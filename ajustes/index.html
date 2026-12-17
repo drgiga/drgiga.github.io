@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
+<title>Painel da loja · Dr. Giga</title>
+<link rel="icon" href="../c/360.webp" type="image/webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<style>
+:root{--red:#d90429;--green:#00a651;--ink:#111;--dim:#6b6560;--line:#e6e2dd;--bg:#f6f4f1;--card:#fff}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+.hidden{display:none!important}
+/* topo */
+.top{position:sticky;top:0;z-index:20;background:#000;color:#fff;display:flex;align-items:center;gap:12px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top))}
+.top img{height:30px;width:auto}
+.top .t{font-weight:900;font-stretch:90%;letter-spacing:.02em;text-transform:uppercase;font-size:15px}
+.top .sp{flex:1}
+.top a,.top button{color:#fff;background:none;border:1.5px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer}
+/* layout */
+.wrap{display:flex;max-width:1100px;margin:0 auto;gap:24px;padding:16px}
+nav.side{width:220px;flex-shrink:0;display:flex;flex-direction:column;gap:4px;position:sticky;top:70px;align-self:flex-start}
+nav.side button{display:flex;align-items:center;gap:10px;border:0;background:none;text-align:left;padding:11px 12px;border-radius:12px;font-weight:700;font-size:15px;cursor:pointer}
+nav.side button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08);color:var(--red)}
+nav.side button[disabled]{color:#aaa49d;cursor:default}
+nav.side small{margin-left:auto;font-size:10.5px;font-weight:800;text-transform:uppercase;background:#ece8e3;color:#8b847c;border-radius:999px;padding:2px 7px}
+main{flex:1;min-width:0}
+h1{font-size:26px;font-weight:900;font-stretch:92%;margin:4px 0 4px}
+.sub{color:var(--dim);margin:0 0 18px;font-size:15px;line-height:1.45}
+.card{background:var(--card);border-radius:18px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:14px}
+.band{border:1.5px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;position:relative}
+.band h3{margin:0 0 10px;font-size:16px;font-weight:900;display:flex;align-items:center;gap:8px}
+.band h3 .chip{background:#fde7ea;color:var(--red);border-radius:999px;padding:3px 9px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.grid .wide{grid-column:1/-1}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:700;color:#3d3833}
+.inp{display:flex;align-items:center;border:1.5px solid var(--line);border-radius:12px;background:#fff;min-height:48px;padding:0 12px;gap:6px}
+.inp:focus-within{border-color:var(--ink)}
+.inp span{color:var(--dim);font-weight:700;font-size:15px}
+.inp input{border:0;outline:0;flex:1;min-width:0;font-size:17px;font-weight:700;background:none;padding:10px 0}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn{border:0;border-radius:999px;min-height:48px;padding:0 20px;font-weight:900;font-stretch:92%;text-transform:uppercase;letter-spacing:.02em;font-size:15px;cursor:pointer}
+.btn.go{background:var(--green);color:#fff}
+.btn.go[disabled]{opacity:.5;cursor:default}
+.btn.ghost{background:#fff;border:2px solid var(--ink)}
+.btn.small{min-height:38px;font-size:13px;padding:0 14px}
+.del{position:absolute;top:10px;right:10px;border:0;background:none;color:var(--red);font-weight:800;font-size:13px;cursor:pointer;padding:6px}
+.sw{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;cursor:pointer;user-select:none}
+.sw input{width:20px;height:20px;accent-color:var(--green)}
+.prev{background:#fafaf8;border:1.5px dashed var(--line);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.55}
+.prev b{color:var(--ink)}
+.prev li{color:#3d3833}
+.bar{position:sticky;bottom:0;z-index:15;background:rgba(246,244,241,.94);backdrop-filter:blur(6px);padding:12px 0;padding-bottom:max(12px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.msg{font-size:14px;font-weight:700}
+.msg.ok{color:#0d7a3e}.msg.err{color:var(--red)}
+.note{font-size:13px;color:var(--dim);line-height:1.5}
+/* login */
+.login{max-width:440px;margin:28px auto;padding:0 16px}
+.login ol{padding-left:20px;line-height:1.6;font-size:14.5px;color:#3d3833}
+.login a{color:var(--red);font-weight:800}
+.tabs{display:none}
+@media (max-width:820px){
+  nav.side{display:none}
+  .tabs{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 0;scrollbar-width:none}
+  .tabs button{flex-shrink:0;border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-weight:800;font-size:14px;white-space:nowrap}
+  .tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .tabs button[disabled]{color:#b3ada6}
+  .wrap{padding:12px 14px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid .km{grid-column:1/-1}
+  h1{font-size:23px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="../c/359.webp" alt="" onerror="this.remove()">
+  <span class="t">Painel da loja</span>
+  <span class="sp"></span>
+  <a href="../" target="_self">Ver site</a>
+  <button id="sair" class="hidden" type="button">Sair</button>
+</header>
+
+<!-- ENTRAR -->
+<section id="tela-login" class="login hidden">
+  <div class="card">
+    <h1>Entrar</h1>
+    <p class="sub">O painel usa a sua conta do GitHub, a mesma que guarda o site. Só quem tem permissão no site consegue salvar mudanças.</p>
+    <label class="f">Chave de acesso do GitHub
+      <div class="inp"><input id="token" type="password" autocomplete="off" placeholder="github_pat_..." spellcheck="false"></div>
+    </label>
+    <div class="row" style="margin-top:12px"><button id="entrar" class="btn go" type="button">Entrar</button><span id="login-msg" class="msg"></span></div>
+    <p class="note" style="margin-top:12px">A chave fica guardada só neste aparelho. Para sair, toque em "Sair" no topo.</p>
+  </div>
+  <div class="card">
+    <b>Primeira vez neste aparelho? Crie a chave (uma vez só):</b>
+    <ol>
+      <li>Abra <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> e entre com seu login do GitHub.</li>
+      <li>Em <b>Token name</b> escreva "Painel Dr. Giga". Em <b>Expiration</b> escolha 1 ano.</li>
+      <li>Em <b>Resource owner</b> escolha <b>drgiga</b>.</li>
+      <li>Em <b>Repository access</b> marque <b>Only select repositories</b> e escolha <b>drgiga.github.io</b>.</li>
+      <li>Em <b>Permissions → Repository permissions → Contents</b> escolha <b>Read and write</b>.</li>
+      <li>Toque em <b>Generate token</b>, copie a chave e cole aqui.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- PAINEL -->
+<section id="tela-painel" class="hidden">
+  <div class="tabs" id="tabs"></div>
+  <div class="wrap">
+    <nav class="side" id="side"></nav>
+    <main>
+      <div id="sec-frete">
+        <h1>Frete</h1>
+        <p class="sub">O frete sai pela distância em linha reta do CEP do cliente até a loja. Cada faixa tem uma taxa e um valor mínimo de compra para o frete sair grátis. Acima da última faixa, o frete é combinado no WhatsApp. Retirada na loja é sempre grátis.</p>
+        <div id="carregando" class="card">Carregando as configurações…</div>
+        <div id="faixas"></div>
+        <div class="row" style="margin-bottom:16px"><button id="add" class="btn ghost small" type="button">+ Adicionar faixa</button></div>
+        <div class="card">
+          <b style="font-size:15px">Como o cliente vê</b>
+          <div class="prev" id="preview" style="margin-top:8px"></div>
+        </div>
+        <div class="bar">
+          <button id="salvar" class="btn go" type="button" disabled>Salvar mudanças</button>
+          <span id="save-msg" class="msg"></span>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+
+<script>
+(function(){
+var OWNER='drgiga', REPO='drgiga.github.io', BRANCH='claude/project-thread-3nnckl', FILE='dados.json';
+var KEY='drgiga-painel-token';
+var SECOES=[
+  {id:'frete',nome:'Frete',ativo:true},
+  {id:'letreiro',nome:'Letreiro do topo'},
+  {id:'banners',nome:'Banners'},
+  {id:'cupons',nome:'Cupons'},
+  {id:'pagamento',nome:'Pagamento'},
+  {id:'loja',nome:'Dados da loja'}
+];
+var $=function(id){return document.getElementById(id)};
+var token=localStorage.getItem(KEY)||'';
+var faixas=[], original='', sujo=false;
+
+function api(path,opt){
+  opt=opt||{};
+  return fetch('https://api.github.com/repos/'+OWNER+'/'+REPO+path,{
+    method:opt.method||'GET',cache:'no-store',
+    headers:Object.assign({'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},opt.body?{'Content-Type':'application/json'}:{}),
+    body:opt.body?JSON.stringify(opt.body):undefined
+  });
+}
+function b64dec(s){var bin=atob(s.replace(/\s/g,''));var u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new TextDecoder().decode(u)}
+function b64enc(str){var u=new TextEncoder().encode(str),bin='';for(var i=0;i<u.length;i+=8192)bin+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(bin)}
+function lerArquivo(){
+  return api('/contents/'+FILE+'?ref='+encodeURIComponent(BRANCH)).then(function(r){
+    if(r.status===401)throw new Error('login');
+    if(!r.ok)throw new Error('Não consegui ler as configurações ('+r.status+').');
+    return r.json();
+  }).then(function(j){return {sha:j.sha,dados:JSON.parse(b64dec(j.content))}});
+}
+function reais(c){if(c===null||c===undefined||c==='')return '';var v=c/100;return v%1===0?String(v):v.toFixed(2).replace('.',',')}
+function centavos(t){t=String(t).trim().replace(/[^\d,\.]/g,'');if(!t)return null;if(t.indexOf(',')>=0)t=t.replace(/\./g,'').replace(',','.');var n=Math.round(parseFloat(t)*100);return isFinite(n)?n:null}
+function km(t){t=String(t).trim().replace(',','.');var n=parseFloat(t);return isFinite(n)?Math.round(n*10)/10:null}
+function fmtKm(n){return String(n).replace('.',',')+' km'}
+function brl(c){return 'R$ '+(c/100).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.')}
+function curto(c){return c%100===0?'R$ '+(c/100):brl(c)}
+
+/* navegação */
+function montarNav(){
+  var side=$('side'),tabs=$('tabs');side.innerHTML='';tabs.innerHTML='';
+  SECOES.forEach(function(s){
+    var b=document.createElement('button');b.type='button';b.textContent=s.nome;
+    if(s.ativo)b.className='on';else{b.disabled=true;var sm=document.createElement('small');sm.textContent='Em breve';b.appendChild(sm)}
+    side.appendChild(b);
+    var t=document.createElement('button');t.type='button';t.textContent=s.nome+(s.ativo?'':' · em breve');
+    if(s.ativo)t.className='on';else t.disabled=true;tabs.appendChild(t);
+  });
+}
+
+/* faixas */
+function render(){
+  var box=$('faixas');box.innerHTML='';
+  faixas.forEach(function(f,i){
+    var de=i>0&&faixas[i-1].ateKm!=null?faixas[i-1].ateKm:0;
+    var el=document.createElement('div');el.className='band card';
+    el.innerHTML='<h3><span class="chip">Faixa '+(i+1)+'</span><span class="rng"></span></h3>'+
+      '<div class="grid">'+
+      '<label class="f km">Vai até (distância)<div class="inp"><input inputmode="decimal" data-k="ateKm"><span>km</span></div></label>'+
+      '<label class="f">Taxa de entrega<div class="inp"><span>R$</span><input inputmode="decimal" data-k="taxa" placeholder="a combinar"></div></label>'+
+      '<label class="f">Grátis a partir de<div class="inp"><span>R$</span><input inputmode="decimal" data-k="gratis" placeholder="sem grátis"></div></label>'+
+      '<label class="f wide">Bairros de exemplo (aparecem pro cliente)<div class="inp"><input data-k="regiao" maxlength="80" placeholder="Ex.: Candeias, Piedade, Prazeres"></div></label>'+
+      '</div>'+
+      '<div class="row" style="margin-top:10px"><label class="sw"><input type="checkbox" data-k="visivel"> Faixa ativa</label></div>'+
+      (faixas.length>1?'<button class="del" type="button">Remover</button>':'');
+    el.querySelector('.rng').textContent=i===0?'Até '+(f.ateKm!=null?fmtKm(f.ateKm):'…'):'De '+fmtKm(de).replace(' km','')+' a '+(f.ateKm!=null?fmtKm(f.ateKm):'…');
+    var q=function(k){return el.querySelector('[data-k="'+k+'"]')};
+    q('ateKm').value=f.ateKm==null?'':String(f.ateKm).replace('.',',');
+    q('taxa').value=reais(f.taxaCentavos);
+    q('gratis').value=reais(f.freteGratisAPartirDeCentavos);
+    q('regiao').value=f.regiaoTexto||'';
+    q('visivel').checked=f.visivel!==false;
+    q('ateKm').oninput=function(){f.ateKm=km(this.value);mudou(true)};
+    q('taxa').oninput=function(){f.taxaCentavos=centavos(this.value);mudou()};
+    q('gratis').oninput=function(){f.freteGratisAPartirDeCentavos=centavos(this.value);mudou()};
+    q('regiao').oninput=function(){f.regiaoTexto=this.value;mudou()};
+    q('visivel').onchange=function(){f.visivel=this.checked;mudou()};
+    var d=el.querySelector('.del');if(d)d.onclick=function(){if(confirm('Remover a faixa '+(i+1)+'?')){faixas.splice(i,1);mudou(true)}};
+    box.appendChild(el);
+  });
+  $('add').disabled=faixas.length>=8;
+  preview();
+}
+function ativas(){return faixas.filter(function(f){return f.visivel!==false&&f.ateKm!=null}).slice().sort(function(a,b){return a.ateKm-b.ateKm})}
+function preview(){
+  var a=ativas(),h='<ul style="margin:0;padding-left:18px">';
+  a.forEach(function(f,i){
+    var rng=i===0?'Até '+fmtKm(f.ateKm):'De '+fmtKm(a[i-1].ateKm).replace(' km','')+' a '+fmtKm(f.ateKm);
+    var fee=f.taxaCentavos!=null?'frete '+curto(f.taxaCentavos):'frete a confirmar no WhatsApp';
+    var free=f.freteGratisAPartirDeCentavos!=null?', grátis acima de '+curto(f.freteGratisAPartirDeCentavos):'';
+    h+='<li><b>'+rng+'</b>'+(f.regiaoTexto?' ('+esc(f.regiaoTexto)+')':'')+': '+fee+free+'</li>';
+  });
+  if(a.length)h+='<li>Acima de '+fmtKm(a[a.length-1].ateKm)+': frete combinado no WhatsApp</li>';
+  h+='</ul>';
+  if(a.length&&a[0].freteGratisAPartirDeCentavos!=null)h+='<p style="margin:10px 0 0">Faixa vermelha do topo, sem CEP: <b>Frete grátis a partir de '+curto(a[0].freteGratisAPartirDeCentavos)+' até '+fmtKm(a[0].ateKm)+' da loja</b></p>';
+  $('preview').innerHTML=h;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function mudou(rerender){sujo=JSON.stringify(faixas)!==original;$('salvar').disabled=!sujo;$('save-msg').textContent=sujo?'Mudanças ainda não salvas':'';$('save-msg').className='msg';if(rerender)render();else preview()}
+function erros(){
+  var e=[],a=faixas;
+  if(!a.length)e.push('Deixe pelo menos uma faixa.');
+  a.forEach(function(f,i){
+    if(f.ateKm==null||f.ateKm<=0)e.push('Faixa '+(i+1)+': informe até quantos km vai.');
+    if(i>0&&f.ateKm!=null&&a[i-1].ateKm!=null&&f.ateKm<=a[i-1].ateKm)e.push('Faixa '+(i+1)+': a distância tem que ser maior que a da faixa anterior.');
+    if(f.ateKm>200)e.push('Faixa '+(i+1)+': distância grande demais.');
+  });
+  if(!ativas().length)e.push('Deixe pelo menos uma faixa ativa.');
+  return e;
+}
+$('add').onclick=function(){var u=faixas[faixas.length-1];faixas.push({id:'faixa-'+Date.now().toString(36),ateKm:u&&u.ateKm!=null?u.ateKm+10:5,taxaCentavos:null,freteGratisAPartirDeCentavos:null,prazoTexto:'',regiaoTexto:'',visivel:true});mudou(true)};
+$('salvar').onclick=function(){
+  var e=erros(),m=$('save-msg');
+  if(e.length){m.textContent=e[0];m.className='msg err';return}
+  var btn=this;btn.disabled=true;m.textContent='Salvando…';m.className='msg';
+  // relê a versão mais nova e troca só o frete (não apaga mudanças feitas em outro lugar)
+  lerArquivo().then(function(r){
+    var d=r.dados,fr=d.config.frete;
+    fr.faixasKm=faixas.map(function(f){return {id:f.id,ateKm:f.ateKm,taxaCentavos:f.taxaCentavos,freteGratisAPartirDeCentavos:f.freteGratisAPartirDeCentavos,prazoTexto:f.prazoTexto||'',regiaoTexto:(f.regiaoTexto||'').trim(),visivel:f.visivel!==false}});
+    var a=ativas();
+    if(a.length&&a[0].freteGratisAPartirDeCentavos!=null)fr.freteGratisAPartirDeCentavos=a[0].freteGratisAPartirDeCentavos;
+    return api('/contents/'+FILE,{method:'PUT',body:{message:'Painel: frete atualizado',content:b64enc(JSON.stringify(d)),sha:r.sha,branch:BRANCH}});
+  }).then(function(r){
+    if(r.status===401)throw new Error('login');
+    if(r.status===403||r.status===404)throw new Error('Sua chave não tem permissão para salvar. Confira o passo "Contents: Read and write".');
+    if(r.status===409)throw new Error('O arquivo mudou enquanto você salvava. Toque em Salvar de novo.');
+    if(!r.ok)throw new Error('Não consegui salvar ('+r.status+'). Tente de novo.');
+    original=JSON.stringify(faixas);sujo=false;
+    m.textContent='Salvo! O site mostra as mudanças em até 10 minutos.';m.className='msg ok';
+  }).catch(function(err){
+    if(err.message==='login'){sair('Sua chave expirou ou foi apagada. Entre de novo.');return}
+    m.textContent=err.message;m.className='msg err';btn.disabled=false;
+  });
+};
+window.addEventListener('beforeunload',function(e){if(sujo){e.preventDefault();e.returnValue=''}});
+
+/* entrar/sair */
+function sair(msg){localStorage.removeItem(KEY);token='';mostrarLogin(msg)}
+$('sair').onclick=function(){if(!sujo||confirm('Sair sem salvar as mudanças?'))sair('')};
+function mostrarLogin(msg){$('tela-painel').classList.add('hidden');$('sair').classList.add('hidden');$('tela-login').classList.remove('hidden');$('login-msg').textContent=msg||'';$('login-msg').className='msg err'}
+$('entrar').onclick=function(){
+  var t=$('token').value.trim(),m=$('login-msg');
+  if(!t){m.textContent='Cole a chave do GitHub.';m.className='msg err';return}
+  token=t;m.textContent='Conferindo…';m.className='msg';
+  api('').then(function(r){
+    if(r.status===401)throw new Error('Chave inválida. Confira se copiou inteira.');
+    if(!r.ok)throw new Error('Essa chave não enxerga o site drgiga.github.io. Confira os passos 3 e 4.');
+    return r.json();
+  }).then(function(j){
+    if(j.permissions&&j.permissions.push===false)throw new Error('Essa chave só pode ler. No passo 5, escolha "Read and write".');
+    localStorage.setItem(KEY,token);abrir();
+  }).catch(function(e){token='';m.textContent=e.message;m.className='msg err'});
+};
+$('token').addEventListener('keydown',function(e){if(e.key==='Enter')$('entrar').click()});
+function abrir(){
+  $('tela-login').classList.add('hidden');$('tela-painel').classList.remove('hidden');$('sair').classList.remove('hidden');
+  montarNav();$('carregando').classList.remove('hidden');$('faixas').innerHTML='';
+  lerArquivo().then(function(r){
+    var fr=r.dados.config&&r.dados.config.frete||{};
+    faixas=(fr.faixasKm||[]).map(function(f){return Object.assign({},f)}).sort(function(a,b){return a.ateKm-b.ateKm});
+    original=JSON.stringify(faixas);$('carregando').classList.add('hidden');render();mudou();
+  }).catch(function(e){if(e.message==='login'){sair('Sua chave expirou ou foi apagada. Entre de novo.');return}$('carregando').textContent=e.message});
+}
+if(token)abrir();else mostrarLogin('');
+})();
+</script>
+</body>
+</html>
