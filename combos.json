@@ -1,0 +1,54 @@
+{
+  "_leia": "Combos da seção 'Monte seu combo'. Cada item aponta produtos pelo SKU (o mesmo do Olist). Preço e estoque NÃO ficam aqui: vêm sempre dos produtos em dados.json, então quando o Olist atualizar preço ou estoque, o combo acompanha sozinho. Em cada item, a lista 'skus' são as opções que o cliente pode trocar; a primeira com estoque e foto aparece primeiro. Se nenhuma opção de um item tiver estoque, o combo some da vitrine até voltar.",
+  "visivel": true,
+  "titulo": "Monte seu combo",
+  "subtitulo": "Junte o que anda junto no treino e escolha a marca e o sabor de cada item.",
+  "descontoCombo": {
+    "ativo": false,
+    "percentual": 0,
+    "_nota": "Desligado. Nenhum desconto de combo existe hoje. Só ligar com decisão do Fernando (precisa ajuste no fechamento do pedido)."
+  },
+  "combos": [
+    {
+      "id": "ganho-de-massa",
+      "ativo": true,
+      "titulo": "Combo Ganho de Massa",
+      "descricao": "Whey + creatina, a dupla mais pedida por quem treina pra ganhar massa.",
+      "itens": [
+        { "rotulo": "Whey", "qtd": 1, "skus": ["VDX03", "CZN01", "NUT001", "ADP008"] },
+        { "rotulo": "Creatina", "qtd": 1, "skus": ["VDX14", "ATL17", "MAX003", "BYO024"] }
+      ]
+    },
+    {
+      "id": "treino-completo",
+      "ativo": true,
+      "titulo": "Combo Treino Completo",
+      "descricao": "Pré-treino pra chegar com energia, whey e creatina pro pós.",
+      "itens": [
+        { "rotulo": "Pré-treino", "qtd": 1, "skus": ["UND004", "VDX11", "MAX004", "CZN-02"] },
+        { "rotulo": "Whey", "qtd": 1, "skus": ["VDX03", "CZN01", "NUT001", "ADP008"] },
+        { "rotulo": "Creatina", "qtd": 1, "skus": ["VDX14", "ATL17", "MAX003", "BYO024"] }
+      ]
+    },
+    {
+      "id": "secar-e-definir",
+      "ativo": true,
+      "titulo": "Combo Secar e Definir",
+      "descricao": "Pra fase de definição: proteína e termogênico.",
+      "itens": [
+        { "rotulo": "Whey", "qtd": 1, "skus": ["VDX03", "CZN01", "NUT001", "ADP008"] },
+        { "rotulo": "Termogênico", "qtd": 1, "skus": ["BYO18", "VDX12", "MD008", "ATL005"] }
+      ]
+    },
+    {
+      "id": "saude-em-dia",
+      "ativo": true,
+      "titulo": "Combo Saúde em Dia",
+      "descricao": "Multivitamínico e ômega 3 pra rotina de cuidado.",
+      "itens": [
+        { "rotulo": "Multivitamínico", "qtd": 1, "skus": ["UND631", "BYO32"] },
+        { "rotulo": "Ômega 3", "qtd": 1, "skus": ["UND412", "NUT002", "NUT003"] }
+      ]
+    }
+  ]
+}
