@@ -156,17 +156,22 @@
       "id": "saude-em-dia",
       "ativo": true,
       "titulo": "Combo Saúde em Dia",
-      "descricao": "Multivitamínico e ômega 3 pra rotina de cuidado.",
+      "descricao": "Vitaminas e minerais com ômega 3 pra rotina de cuidado.",
       "itens": [
         {
-          "rotulo": "Multivitamínico",
+          "rotulo": "Vitaminas e minerais",
           "qtd": 1,
           "skus": [
             "UND631",
+            "BYO011",
+            "BYO39",
+            "MW14",
             "BYO32"
           ],
           "categorias": [
-            "saude-multivitaminico"
+            "saude-multivitaminico",
+            "saude-vitaminas",
+            "saude-magnesio"
           ]
         },
         {
