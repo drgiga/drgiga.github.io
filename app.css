@@ -16,3 +16,4 @@
 .bg-\[\#f4f4f2\]{background-color:#f4f4f2}.empty\:hidden:empty{display:none}
 .min-h-7{min-height:calc(var(--spacing)*7)}
 .h-\[56px\]{height:56px}.text-\[40px\]{font-size:40px}.text-\[14\.5px\]{font-size:14.5px}.text-\[\#2a6fb0\]{color:#2a6fb0}.text-\[\#4a4a4a\]{color:#4a4a4a}
+html.drgiga-salto main{opacity:0}main{transition:opacity .12s ease-out}html.drgiga-salto main{transition:none}
