@@ -17,3 +17,4 @@
 .min-h-7{min-height:calc(var(--spacing)*7)}
 .h-\[56px\]{height:56px}.text-\[40px\]{font-size:40px}.text-\[14\.5px\]{font-size:14.5px}.text-\[\#2a6fb0\]{color:#2a6fb0}.text-\[\#4a4a4a\]{color:#4a4a4a}
 html.drgiga-salto main{opacity:0}main{transition:opacity .12s ease-out}html.drgiga-salto main{transition:none}
+@layer utilities{.mb-1{margin-bottom:calc(var(--spacing)*1)}.border-\[\#c9c9c9\]{border-color:#c9c9c9}.border-\[\#d90429\]{border-color:#d90429}.border-\[\#d90429\]\/15{border-color:oklab(55.9129% .205408 .0913248/.15)}.text-\[\#5c4300\]{color:#5c4300}}
