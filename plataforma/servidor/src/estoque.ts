@@ -26,7 +26,10 @@ export async function ajustarEstoque(env: Env, b: Raw, por: string) {
   if (depois < row.reservado) throw new ErroUsuario(`Há ${row.reservado} un. reservadas em pedidos abertos. O estoque não pode ficar abaixo disso.`, 409);
   const delta = depois - antes;
   if (delta === 0) return { antes, depois, olist: "nada mudou" };
-  const status = soSite ? "so_site" : "pendente";
+  // Olist ainda não conectado (antes do balanço): o ajuste vale só na loja e NÃO entra na fila,
+  // senão seria mandado ao Olist semanas depois, quando ligassem a conexão.
+  const conectado = !!(await env.KV.get("olist:tokens"));
+  const status = soSite ? "so_site" : conectado ? "pendente" : "sem_olist";
   const res = await env.DB.batch([
     env.DB.prepare(`UPDATE ${a.tab} SET estoque=?, ajuste_local=ajuste_local+? WHERE ${a.onde} AND COALESCE(estoque,0)=?`).bind(depois, soSite ? delta : 0, ...a.args, antes),
     env.DB.prepare("INSERT INTO movimentos_estoque (produto_id, rotulo, tipo, quantidade, delta, antes, depois, motivo, por, em, olist_status) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE changes() > 0")
@@ -35,7 +38,7 @@ export async function ajustarEstoque(env: Env, b: Raw, por: string) {
   if (!res[0].meta.changes) throw new ErroUsuario("O estoque mudou enquanto você editava. Tente de novo.", 409);
   await auditar(env, por, "estoque", `${id}${rotulo ? "|" + rotulo : ""}`, soSite ? `${modo} só no site` : modo, antes, depois);
   const envio = soSite ? null : await enviarPendentes(env);
-  return { antes, depois, olist: soSite ? "só no site" : envio?.enviados ? "enviado" : envio?.motivo ?? "na fila" };
+  return { antes, depois, olist: soSite ? "só no site" : !conectado ? "só na loja (Olist não conectado)" : envio?.enviados ? "enviado" : envio?.motivo ?? "na fila" };
 }
 
 /** Manda ao Olist os ajustes do painel que ainda não foram. Só com OLIST_ESCRITA=ligado e Olist conectado. */
@@ -44,10 +47,10 @@ export async function enviarPendentes(env: Env): Promise<{ enviados: number; mot
   if (!(await env.KV.get("olist:tokens"))) return { enviados: 0, motivo: "na fila (Olist não conectado)" };
   const pend = (await env.DB.prepare(`SELECT m.*, COALESCE(v.olist_id, p.olist_id) AS oid, COALESCE(v.olist_custo, p.olist_custo, 0) AS custo
     FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id LEFT JOIN variacoes v ON v.produto_id=m.produto_id AND v.rotulo=m.rotulo
-    WHERE m.olist_status IN ('pendente','erro') ORDER BY m.id LIMIT 50`).all<Raw>()).results;
+    WHERE m.olist_status IN ('pendente','erro') ORDER BY (COALESCE(v.olist_id, p.olist_id) IS NULL), m.id LIMIT 50`).all<Raw>()).results;
   let n = 0;
   for (const m of pend) {
-    if (!m.oid) { await env.DB.prepare("UPDATE movimentos_estoque SET olist_status='erro', olist_erro=? WHERE id=?").bind("Produto/sabor sem par no Olist (SKU). Rode \"Atualizar do Olist\" antes.", m.id).run(); continue; }
+    if (!m.oid) { if (m.olist_status === "pendente") await env.DB.prepare("UPDATE movimentos_estoque SET olist_status='erro', olist_erro=? WHERE id=?").bind("Produto/sabor sem par no Olist (SKU). Rode \"Atualizar do Olist\" antes.", m.id).run(); continue; }
     try {
       await olist(env, "POST", `/estoque/${m.oid}`, { tipo: m.delta > 0 ? "E" : "S", quantidade: Math.abs(m.delta), precoUnitario: (m.custo ?? 0) / 100, observacoes: `Painel Dr. Giga: ${m.motivo ?? "ajuste"} (${m.por})`.slice(0, 200) });
       await env.DB.batch([
@@ -98,10 +101,12 @@ export async function mudarPromocao(env: Env, id: number, promo: number | null, 
   const p = await env.DB.prepare("SELECT preco, preco_promo FROM produtos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Produto não encontrado.", 404);
   if (promo != null && !(Number.isInteger(promo) && promo > 0 && promo < p.preco)) throw new ErroUsuario("O preço promocional precisa ser maior que zero e menor que o preço normal.", 400, "preco_promo");
+  const conectado = !!(await env.KV.get("olist:tokens"));
   await env.DB.prepare("UPDATE produtos SET preco_promo=?, promo_local=?, promo_olist_status=?, promo_olist_erro=NULL, atualizado_em=? WHERE id=?")
-    .bind(promo, soSite ? 1 : 0, soSite ? null : "pendente", agora(), id).run();
+    .bind(promo, soSite ? 1 : 0, soSite || !conectado ? null : "pendente", agora(), id).run();
   await auditar(env, por, "produto", String(id), soSite ? "promoção só no site" : "promoção", p.preco_promo, promo);
   if (soSite) return { olist: "só no site" };
+  if (!conectado) return { olist: "só na loja (Olist não conectado)" };
   const e = await enviarPromosPendentes(env);
   return { olist: e.enviados ? "enviado" : e.motivo ?? "na fila" };
 }
@@ -109,7 +114,7 @@ export async function mudarPromocao(env: Env, id: number, promo: number | null, 
 export async function enviarPromosPendentes(env: Env): Promise<{ enviados: number; motivo?: string }> {
   if (env.OLIST_ESCRITA !== "ligado") return { enviados: 0, motivo: "na fila (envio ao Olist desligado)" };
   if (!(await env.KV.get("olist:tokens"))) return { enviados: 0, motivo: "na fila (Olist não conectado)" };
-  const pend = (await env.DB.prepare("SELECT id, olist_id, preco, preco_promo FROM produtos WHERE promo_olist_status IN ('pendente','erro') LIMIT 50").all<Raw>()).results;
+  const pend = (await env.DB.prepare("SELECT id, olist_id, preco, preco_promo FROM produtos WHERE promo_olist_status IN ('pendente','erro') ORDER BY (olist_id IS NULL), id LIMIT 50").all<Raw>()).results;
   let n = 0;
   for (const p of pend) {
     if (!p.olist_id) { await env.DB.prepare("UPDATE produtos SET promo_olist_status='erro', promo_olist_erro=? WHERE id=?").bind("Produto sem par no Olist (SKU). Rode \"Atualizar do Olist\" antes.", p.id).run(); continue; }

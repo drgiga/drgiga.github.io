@@ -24,7 +24,7 @@ CREATE TABLE movimentos_estoque (
   delta INTEGER NOT NULL,               -- efeito no estoque (+/-)
   antes INTEGER, depois INTEGER,
   motivo TEXT, por TEXT NOT NULL, em TEXT NOT NULL,
-  olist_status TEXT NOT NULL,           -- pendente | enviado | erro | so_site | do_olist
+  olist_status TEXT NOT NULL,           -- pendente | enviado | erro | so_site | do_olist | sem_olist (antes de conectar o Olist: só na loja)
   olist_erro TEXT, enviado_em TEXT
 );
 CREATE INDEX movimentos_produto ON movimentos_estoque(produto_id, rotulo);

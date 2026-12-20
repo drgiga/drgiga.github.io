@@ -20,6 +20,9 @@ const est = async (id: number) => (await env.DB.prepare("SELECT estoque, ajuste_
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" }));
   await importar(env, dados, "teste");
+  // antes de conectar o Olist (antes do balanço): ajuste vale só na loja e nunca entra na fila
+  const r0 = await ajustarEstoque(env, { produtoId: simples.id, modo: "E", quantidade: 1, motivo: "antes do Olist" }, "dono");
+  if (!/Olist não conectado/.test(r0.olist)) throw new Error("ajuste antes de conectar deveria ficar só na loja: " + r0.olist);
   await env.KV.put("olist:tokens", await cifrar(env, JSON.stringify({ access: "tok", refresh: "r", expira: Date.now() + 3600_000 })));
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url), metodo = init?.method ?? "GET";
@@ -39,6 +42,8 @@ describe("estoque nos dois sentidos com o Olist", () => {
   it("primeira leitura: loja passa a mostrar o número do Olist e guarda o par (olist_id, custo)", async () => {
     await sincronizarDoOlist(env, "aplicar", { estoque: true, precos: false }, "dono");
     expect(await est(simples.id)).toEqual({ estoque: 7, ajuste_local: 0, olist_estoque: 7 });
+    const m = await env.DB.prepare("SELECT olist_status FROM movimentos_estoque WHERE produto_id=? ORDER BY id LIMIT 1").bind(simples.id).first();
+    expect(m.olist_status).toBe("sem_olist"); // o ajuste de antes não vai ao Olist depois
   });
 
   it("ajuste no painel com envio desligado fica na fila e não se perde quando o Olist é relido", async () => {
