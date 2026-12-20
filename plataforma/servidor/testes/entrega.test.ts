@@ -114,4 +114,35 @@ describe("acompanhamento de entrega", () => {
     const id = await pedidoEntrega();
     expect((await entregaDoPedido(env, id)).mensagemCliente).toMatch(/^Fala Maria! Pedido \d+: https:/);
   });
+  it("mapa ao vivo: posição do motoboy chega na página do cliente com previsão; conferência do GPS no Entreguei", async () => {
+    await env.KV.put("cep:54a", JSON.stringify({ r: { "430050": ["", "", "", -81976, -349242] } }));
+    const id = await pedidoEntrega("pix");
+    await mudarSituacao(env, id, "separando", "dono");
+    const r = await prepararEntrega(env, id, { nome: "Carlos", telefone: "81966665555" }, "dono");
+    const te = tok(r.linkEntregador), tc = tok(r.linkCliente);
+    expect((await pub("POST", `/api/entregador/${te}`, { acao: "posicao", lat: -8.17, lng: -34.914 })).corpo).toEqual({ ok: false, parado: true }); // ainda não saiu
+    await pub("POST", `/api/entregador/${te}`, { acao: "saiu" });
+    expect((await pub("POST", `/api/entregador/${te}`, { acao: "posicao", lat: "x", lng: 1 })).status).toBe(400);
+    expect((await pub("POST", `/api/entregador/${te}`, { acao: "posicao", lat: -8.1705123, lng: -34.9164 })).corpo).toEqual({ ok: true });
+    expect((await pub("POST", `/api/entregador/${te}`, { acao: "posicao", lat: -8.18, lng: -34.915 })).corpo.ignorado).toBe(true); // menos de 10 s
+    const c = (await pub("GET", `/api/acompanhar/${tc}`)).corpo;
+    expect(c.aoVivo).toMatchObject({ lat: -8.17051, lng: -34.9164 });
+    expect(c.aoVivo.chegaMin).toBeGreaterThanOrEqual(5);
+    expect(JSON.stringify(c)).not.toMatch(/-81976|-8\.1976/); // não entrega a posição do cliente
+    expect((await entregaDoPedido(env, id)).aoVivo).toMatchObject({ lat: -8.17051 });
+    // Entreguei a ~3 km do CEP → avisa a loja; posição ao vivo é apagada.
+    await pub("POST", `/api/entregador/${te}`, { acao: "entregue", lat: -8.1705, lng: -34.9164 });
+    const pn = await entregaDoPedido(env, id);
+    expect(pn.entregueLonge).toBe(true);
+    expect(pn.distanciaEntregaM).toBeGreaterThan(2500);
+    expect(pn.aoVivo).toBeNull();
+    const nota = (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=? AND para='entregue'").bind(id).first()).nota;
+    expect(nota).toMatch(/ATENÇÃO: marcado a 3,\d km do endereço/);
+    expect((await pub("GET", `/api/acompanhar/${tc}`)).corpo.aoVivo).toBeNull();
+    // Perto do endereço: sem alerta.
+    const id2 = await pedidoEntrega("pix");
+    const r2 = await prepararEntrega(env, id2, { nome: "Carlos" }, "dono");
+    await pub("POST", `/api/entregador/${tok(r2.linkEntregador)}`, { acao: "entregue", lat: -8.1978, lng: -34.9240 });
+    expect((await entregaDoPedido(env, id2)).entregueLonge).toBe(false);
+  });
 });

@@ -5,12 +5,28 @@
 // - o painel monta as mensagens e abre o WhatsApp (wa.me) já com o texto: a loja só toca em enviar.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, tokenAleatorio, auditar } from "./util";
-import { SITUACOES, mudarSituacao } from "./pedidos";
+import { SITUACOES, mudarSituacao, contexto } from "./pedidos";
 import { eventosRastreio, linkRastreio } from "./rastreio";
 
 const DIAS_LINK_ENTREGADOR = 3;          // o link do motoboy vence 3 dias depois de criado
 const HORAS_DEPOIS_DE_ENTREGUE = 24;     // e 24 h depois de marcar "Entreguei"
 const FOTO_MAX = 1_500_000;
+const POS_MIN_S = 10;                    // posição ao vivo: no máximo 1 a cada 10 s
+const POS_VALE_MIN = 15;                 // cliente só vê a posição se for dos últimos 15 min
+export const LONGE_M = 1000;             // "Entreguei" a mais de 1 km do CEP → avisa a loja (CEP é aproximado)
+const VEL_KMH = 22, FATOR_RUA = 1.35;    // previsão de chegada: linha reta x 1,35 a 22 km/h
+/** Distância em metros entre dois pontos (fórmula de haversine). */
+export function metros(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371000, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dg = (b.lng - a.lng) * r;
+  const x = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dg / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(x)));
+}
+async function coordsCliente(env: Env, p: Raw) { const cep = String(end(p).cep || "").replace(/\D/g, ""); return cep.length === 8 ? contexto(env).coordsCep(cep).catch(() => null) : null; }
+function lerPos(b: Raw) {
+  const lat = Number(b?.lat), lng = Number(b?.lng);
+  if (!(Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) throw new ErroUsuario("Localização inválida.", 400, "local");
+  return { lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 };
+}
 const FOTO_TTL = 90 * 86400;             // foto da entrega some em 90 dias (LGPD: guardar só o necessário)
 
 export const MSG_PADRAO = {
@@ -72,7 +88,9 @@ export async function entregaDoPedido(env: Env, id: string) {
     const txtEnt = preencher(msgs.entregador, { ...v, link: linkEnt });
     Object.assign(r, { entregador: { nome: e.entregador_nome, telefone: e.entregador_tel }, linkApp: e.link_app, linkEntregador: linkEnt, mensagemEntregador: txtEnt,
       whatsappEntregador: e.entregador_tel ? waLink(e.entregador_tel, txtEnt) : `https://wa.me/?text=${encodeURIComponent(txtEnt)}`,
-      saiuEm: e.saiu_em, entregueEm: e.entregue_em, recebidoPor: e.recebido_por, nota: e.nota, temFoto: !!e.foto, local: e.lat != null ? { lat: e.lat, lng: e.lng } : null, expiraEm: e.expira_em });
+      saiuEm: e.saiu_em, entregueEm: e.entregue_em, recebidoPor: e.recebido_por, nota: e.nota, temFoto: !!e.foto, local: e.lat != null ? { lat: e.lat, lng: e.lng } : null, expiraEm: e.expira_em,
+      aoVivo: e.pos_em && p.situacao === "saiu_entrega" ? { lat: e.pos_lat, lng: e.pos_lng, em: e.pos_em } : null,
+      distanciaEntregaM: e.distancia_entrega_m ?? null, entregueLonge: e.distancia_entrega_m != null && e.distancia_entrega_m > LONGE_M });
   }
   return r;
 }
@@ -124,7 +142,15 @@ export async function acompanhar(env: Env, tok: string) {
   const p = await env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.entrega, p.rastreio, p.rastreio_empresa, p.rastreio_url, p.criado_em, c.nome FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE acompanhar_token=?").bind(tok).first<Raw>();
   if (!p) throw new ErroUsuario("Link não encontrado. Confira se copiou inteiro.", 404);
   const ev = (await env.DB.prepare("SELECT para, em FROM pedido_eventos WHERE pedido_id=? ORDER BY id").bind(p.id).all<Raw>()).results;
-  const e = await env.DB.prepare("SELECT link_app, entregador_nome, saiu_em, entregue_em, foto FROM entregas WHERE pedido_id=?").bind(p.id).first<Raw>();
+  const e = await env.DB.prepare("SELECT link_app, entregador_nome, saiu_em, entregue_em, foto, pos_lat, pos_lng, pos_em FROM entregas WHERE pedido_id=?").bind(p.id).first<Raw>();
+  // Mapa ao vivo: posição recente do motoboy + previsão de chegada (sem mandar o endereço do cliente).
+  let aoVivo: Raw | null = null;
+  if (p.situacao === "saiu_entrega" && e?.pos_em && Date.now() - Date.parse(e.pos_em) < POS_VALE_MIN * 60_000) {
+    aoVivo = { lat: e.pos_lat, lng: e.pos_lng, em: e.pos_em, chegaMin: null as number | null };
+    const pe = await env.DB.prepare("SELECT endereco FROM pedidos WHERE id=?").bind(p.id).first<Raw>();
+    const alvo = pe ? await coordsCliente(env, pe) : null;
+    if (alvo) aoVivo.chegaMin = Math.max(1, Math.round(metros({ lat: e.pos_lat, lng: e.pos_lng }, alvo) * FATOR_RUA / 1000 / VEL_KMH * 60));
+  }
   const quando = (k: string) => ev.filter((x) => x.para === k).pop()?.em ?? null;
   // Transportadora/Correios: o pedido foi postado (tem código) → etapas do rastreio.
   const transp = p.entrega === "entrega" && (!!p.rastreio || ["postado", "em_transito"].includes(p.situacao));
@@ -163,6 +189,7 @@ export async function acompanhar(env: Env, tok: string) {
     problema,
     rastreioCorreios: p.rastreio || null, linkApp: e?.link_app || null, entregador: e?.entregador_nome ? primeiroNome(e.entregador_nome) : null,
     fotoEntrega: !!e?.foto && p.situacao === "entregue",
+    aoVivo,
   };
 }
 export async function fotoAcompanhar(env: Env, tok: string) {
@@ -205,6 +232,14 @@ export async function marcarEntrega(env: Env, tok: string, b: Raw) {
     await env.DB.prepare("UPDATE entregas SET saiu_em=?, atualizado_em=? WHERE pedido_id=?").bind(t, t, e.pedido_id).run();
     return verEntrega(env, tok);
   }
+  if (acao === "posicao") {
+    // Mapa ao vivo: só enquanto está "Saiu para entrega". Resposta curta (a página manda a cada ~15 s).
+    if (e.situacao !== "saiu_entrega") return { ok: false, parado: true };
+    const pos = lerPos(b);
+    if (e.pos_em && Date.now() - Date.parse(e.pos_em) < POS_MIN_S * 1000) return { ok: true, ignorado: true };
+    await env.DB.prepare("UPDATE entregas SET pos_lat=?, pos_lng=?, pos_em=? WHERE pedido_id=?").bind(pos.lat, pos.lng, t, e.pedido_id).run();
+    return { ok: true };
+  }
   if (acao === "entregue") {
     if (e.situacao === "entregue") return verEntrega(env, tok);
     let foto: string | null = null, tipo = "";
@@ -217,15 +252,18 @@ export async function marcarEntrega(env: Env, tok: string, b: Raw) {
       await env.KV.put(foto, bytes, { expirationTtl: FOTO_TTL, metadata: { tipo } });
     }
     let lat: number | null = null, lng: number | null = null;
+    let dist: number | null = null;
     if (b.lat != null || b.lng != null) {
-      lat = Number(b.lat); lng = Number(b.lng);
-      if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) throw new ErroUsuario("Localização inválida.", 400, "local");
+      ({ lat, lng } = lerPos(b));
+      const alvo = await coordsCliente(env, e);
+      if (alvo) dist = metros({ lat, lng }, alvo);
     }
     const recebido = String(b.recebidoPor ?? "").trim().slice(0, 60) || null;
     await garantirSaiu(env, e, por);
-    await mudarSituacao(env, e.pedido_id, "entregue", por, { nota: recebido ? `Recebido por ${recebido}` : "Marcado pelo entregador" });
-    await env.DB.prepare("UPDATE entregas SET saiu_em=COALESCE(saiu_em, ?), entregue_em=?, recebido_por=?, foto=COALESCE(?, foto), lat=?, lng=?, atualizado_em=? WHERE pedido_id=?")
-      .bind(t, t, recebido, foto, lat, lng, t, e.pedido_id).run();
+    const longe = dist != null && dist > LONGE_M ? ` · ATENÇÃO: marcado a ${(dist / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km do endereço (pelo CEP)` : "";
+    await mudarSituacao(env, e.pedido_id, "entregue", por, { nota: (recebido ? `Recebido por ${recebido}` : "Marcado pelo entregador") + longe });
+    await env.DB.prepare("UPDATE entregas SET saiu_em=COALESCE(saiu_em, ?), entregue_em=?, recebido_por=?, foto=COALESCE(?, foto), lat=?, lng=?, distancia_entrega_m=?, pos_lat=NULL, pos_lng=NULL, pos_em=NULL, atualizado_em=? WHERE pedido_id=?")
+      .bind(t, t, recebido, foto, lat, lng, dist, t, e.pedido_id).run();
     return verEntrega(env, tok);
   }
   if (acao === "nao_entregue") {
