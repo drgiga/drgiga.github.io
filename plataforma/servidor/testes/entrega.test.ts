@@ -1,0 +1,110 @@
+// Acompanhamento de entrega por motoboy (Fernando, 20/12), sem API oficial do WhatsApp.
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { importar } from "../src/catalogo";
+import { criarPedido, mudarSituacao } from "../src/pedidos";
+import { entregaDoPedido, prepararEntrega, acompanhar, verEntrega, marcarEntrega, salvarMensagensEntrega } from "../src/entrega";
+
+const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const [prod, sab] = dados.produtos.filter((p: any) => p.at !== false && !p.pc && p.v?.length).flatMap((p: any) => p.v.map((v: any) => [p, v])).sort((a: any, b: any) => (b[1].st ?? 0) - (a[1].st ?? 0))[0];
+let env: any, fim: any;
+const ENDERECO = { cep: "54430050", street: "Rua Antônio Ferreira Campos", addressNumber: "100", complement: "Apto 2", neighborhood: "Candeias", city: "Jaboatão", state: "PE", reference: "Perto da praça" };
+async function pedidoEntrega(forma = "dinheiro") {
+  const p = await criarPedido(env, { name: "Maria Souza", phone: "81988887777", items: [{ productId: prod.id, flavor: sab.l, qty: 1 }], delivery: "retirada", paymentMethod: forma } as any);
+  await env.DB.prepare("UPDATE pedidos SET entrega='entrega', endereco=? WHERE id=?").bind(JSON.stringify(ENDERECO), p.id).run();
+  return p.id as string;
+}
+const tok = (url: string) => new URL(url).searchParams.get("c")!;
+const pub = async (m: string, path: string, body?: unknown) => { const r = await worker.fetch(new Request("https://srv" + path, { method: m, headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io" }, body: body === undefined ? undefined : JSON.stringify(body) }), env); return { status: r.status, corpo: await r.json() as any }; };
+
+beforeAll(async () => { ({ env, fim } = await ambiente()); await importar(env, dados, "teste"); }, 60_000);
+afterAll(async () => fim?.());
+
+describe("acompanhamento de entrega", () => {
+  it("painel: link do cliente e mensagem pronta no WhatsApp (wa.me com o número dele)", async () => {
+    const id = await pedidoEntrega();
+    const r = await entregaDoPedido(env, id);
+    expect(r.linkCliente).toMatch(/^https:\/\/drgiga\.github\.io\/acompanhar\/\?c=[\w-]{20,}$/);
+    expect(r.mensagemCliente).toContain("Maria");
+    expect(r.whatsappCliente).toMatch(/^https:\/\/wa\.me\/5581988887777\?text=/);
+    expect((await entregaDoPedido(env, id)).linkCliente).toBe(r.linkCliente); // o link não muda
+  });
+  it("página do cliente não mostra endereço, telefone nem valores", async () => {
+    const id = await pedidoEntrega();
+    const t = tok((await entregaDoPedido(env, id)).linkCliente);
+    const { status, corpo } = await pub("GET", `/api/acompanhar/${t}`);
+    expect(status).toBe(200);
+    expect(corpo.nome).toBe("Maria");
+    const txt = JSON.stringify(corpo);
+    expect(txt).not.toMatch(/Ferreira|98888|Souza|total/i);
+    expect(corpo.passos.map((p: any) => p.k)).toEqual(["recebido", "separando", "saiu_entrega", "entregue"]);
+    expect((await pub("GET", "/api/acompanhar/xxxxxxxxxxxxxxxxxxxxxxxx")).status).toBe(404);
+  });
+  it("motoboy: vê endereço, mapa e o que cobrar; marca Saí e Entreguei (com foto e local); cliente vê tudo", async () => {
+    const id = await pedidoEntrega("dinheiro");
+    await mudarSituacao(env, id, "separando", "dono");
+    const r = await prepararEntrega(env, id, { nome: "João Moto", telefone: "81977776666" }, "dono");
+    expect(r.whatsappEntregador).toMatch(/^https:\/\/wa\.me\/5581977776666\?text=/);
+    expect(decodeURIComponent(r.whatsappEntregador)).toContain("Candeias");
+    const te = tok(r.linkEntregador);
+    const v = await verEntrega(env, te);
+    expect(v.endereco).toContain("Rua Antônio Ferreira Campos, 100");
+    expect(v.mapa).toMatch(/^https:\/\/www\.google\.com\/maps\/search\//);
+    expect(v.cobrar?.forma).toBe("Dinheiro");
+    expect(v.pode).toEqual({ sair: true, entregar: true, naoEntregue: false });
+    expect((await pub("POST", `/api/entregador/${te}`, { acao: "saiu" })).corpo.situacao).toBe("saiu_entrega");
+    expect((await pub("POST", `/api/entregador/${te}`, { acao: "saiu" })).status).toBe(200); // tocou duas vezes
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const fim2 = await pub("POST", `/api/entregador/${te}`, { acao: "entregue", foto: png, lat: -8.2, lng: -34.9, recebidoPor: "Maria" });
+    expect(fim2.corpo.situacao).toBe("entregue");
+    const tc = tok((await entregaDoPedido(env, id)).linkCliente);
+    const a = await acompanhar(env, tc);
+    expect(a.passos.every((p: any) => p.feito)).toBe(true);
+    expect(a.fotoEntrega).toBe(true);
+    const foto = await worker.fetch(new Request(`https://srv/api/acompanhar/${tc}/foto`), env);
+    expect(foto.status).toBe(200); expect(foto.headers.get("Content-Type")).toBe("image/png");
+    const ev = (await env.DB.prepare("SELECT por FROM pedido_eventos WHERE pedido_id=? AND para='entregue'").bind(id).first());
+    expect(ev.por).toBe("entregador:João Moto");
+  });
+  it("saída do motoboy com pedido ainda Novo baixa o estoque (passa por Separando); aguardando pagamento é barrado", async () => {
+    const id = await pedidoEntrega();
+    const st0 = (await env.DB.prepare("SELECT estoque FROM variacoes WHERE produto_id=? AND rotulo=?").bind(prod.id, sab.l).first()).estoque;
+    const te = tok((await prepararEntrega(env, id, { nome: "Ana" }, "dono")).linkEntregador);
+    await marcarEntrega(env, te, { acao: "saiu" });
+    const st1 = (await env.DB.prepare("SELECT estoque FROM variacoes WHERE produto_id=? AND rotulo=?").bind(prod.id, sab.l).first()).estoque;
+    expect(st1).toBe(st0 - 1);
+    const passos = (await env.DB.prepare("SELECT para FROM pedido_eventos WHERE pedido_id=? ORDER BY id").bind(id).all()).results.map((x: any) => x.para);
+    expect(passos.slice(-2)).toEqual(["separando", "saiu_entrega"]);
+    const id2 = await pedidoEntrega();
+    await env.DB.prepare("UPDATE pedidos SET situacao='aguardando_pagamento' WHERE id=?").bind(id2).run();
+    await expect(prepararEntrega(env, id2, {}, "dono")).rejects.toThrow(/não dá para mudar/);
+  });
+  it("não entregue exige motivo; link do app precisa ser https; trocar link invalida o antigo; link vence", async () => {
+    const id = await pedidoEntrega();
+    await mudarSituacao(env, id, "separando", "dono");
+    await expect(prepararEntrega(env, id, { linkApp: "uber.com/x" }, "dono")).rejects.toThrow(/https/);
+    const r1 = await prepararEntrega(env, id, { linkApp: "https://m.uber.com/looking/abc" }, "dono");
+    const t1 = tok(r1.linkEntregador);
+    expect((await acompanhar(env, tok(r1.linkCliente))).linkApp).toBe("https://m.uber.com/looking/abc");
+    await marcarEntrega(env, t1, { acao: "saiu" });
+    await expect(marcarEntrega(env, t1, { acao: "nao_entregue" })).rejects.toThrow(/aconteceu/);
+    await marcarEntrega(env, t1, { acao: "nao_entregue", nota: "Ninguém em casa" });
+    expect((await acompanhar(env, tok(r1.linkCliente))).tentativaFalhou).toBe(true);
+    const r2 = await prepararEntrega(env, id, { nome: "Outro", novoLink: true }, "dono");
+    expect(r2.linkEntregador).not.toBe(r1.linkEntregador);
+    await expect(verEntrega(env, t1)).rejects.toThrow(/não encontrado/);
+    await env.DB.prepare("UPDATE entregas SET expira_em=? WHERE pedido_id=?").bind(new Date(Date.now() - 1000).toISOString(), id).run();
+    expect((await pub("GET", `/api/entregador/${tok(r2.linkEntregador)}`)).status).toBe(410);
+  });
+  it("retirada não tem entregador; mensagens editáveis exigem {link}", async () => {
+    const p = await criarPedido(env, { name: "Zé", phone: "81911112222", items: [{ productId: prod.id, flavor: sab.l, qty: 1 }], delivery: "retirada", paymentMethod: "pix" } as any);
+    await expect(prepararEntrega(env, p.id, {}, "dono")).rejects.toThrow(/retirar/);
+    await expect(salvarMensagensEntrega(env, { cliente: "Oi {nome}" }, "dono")).rejects.toThrow(/\{link\}/);
+    await salvarMensagensEntrega(env, { cliente: "Fala {nome}! Pedido {numero}: {link}" }, "dono");
+    const id = await pedidoEntrega();
+    expect((await entregaDoPedido(env, id)).mensagemCliente).toMatch(/^Fala Maria! Pedido \d+: https:/);
+  });
+});

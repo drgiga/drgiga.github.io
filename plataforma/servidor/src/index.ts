@@ -1,4 +1,5 @@
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
+import { acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
@@ -47,6 +48,14 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const p = await env.DB.prepare("SELECT id, situacao, pagamento_status, total FROM pedidos WHERE id=?").bind(m[1]).first<Raw>();
     return p ? json({ id: p.id, situacao: p.situacao, pagamento: p.pagamento_status, totalCents: p.total }) : json({ erro: "Pedido não encontrado." }, 404);
   }
+  const ma = url.pathname.match(/^\/api\/acompanhar\/([\w-]+)(\/foto)?$/);
+  if (ma && req.method === "GET") {
+    if (ma[2]) return (await fotoAcompanhar(env, ma[1])) ?? json({ erro: "Sem foto." }, 404);
+    return json(await acompanhar(env, ma[1]), 200, { "Cache-Control": "no-store" });
+  }
+  const men = url.pathname.match(/^\/api\/entregador\/([\w-]+)$/);
+  if (men && req.method === "GET") return json(await verEntrega(env, men[1]), 200, { "Cache-Control": "no-store" });
+  if (men && req.method === "POST") return json(await marcarEntrega(env, men[1], await lerJson(req, 2_200_000)));
   if (rota("POST", "/api/asaas/webhook")(c)) return webhookAsaas(env, req);
   const w = url.pathname.match(/^\/api\/olist\/webhook\/([\w-]+)$/);
   if (req.method === "POST" && w) return webhookOlist(env, req, w[1]);
@@ -115,6 +124,11 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ pedido: p, itens, eventos, podeIrPara: SITUACOES[(p as Raw).situacao]?.vai ?? [] });
   }
   if (mpe && mpe[2] && req.method === "POST") { const b = await lerJson(req); return json(await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota })); }
+  const men2 = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/entrega$/);
+  if (men2 && req.method === "GET") return json(await entregaDoPedido(env, men2[1]));
+  if (men2 && req.method === "PUT") return json(await prepararEntrega(env, men2[1], await lerJson(req), por));
+  if (rota("GET", "/api/admin/ajustes/mensagens-entrega")(c)) return json({ ...(await mensagensEntrega(env)), padrao: MSG_PADRAO });
+  if (rota("PUT", "/api/admin/ajustes/mensagens-entrega")(c)) return json(await salvarMensagensEntrega(env, await lerJson(req), por));
   if (rota("GET", "/api/admin/ajustes/reserva")(c)) return json({ horas: await horasReservaWhatsapp(env) });
   if (rota("PUT", "/api/admin/ajustes/reserva")(c)) {
     const b = await lerJson(req);

@@ -43,6 +43,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 - 20/12 23h Pedidos na prévia: filtros com etiquetas, ações em vários pedidos, alertas na linha, cartões no celular (prévia 1797805617-cec1, R18, 36/36). Depois (Fernando): abas salvas, linha do tempo/notas, ordenar e escolher colunas no PC. No servidor: filtros/seleção/situação em massa usam as rotas de pedidos já existentes; alertas vêm de pago/reserva/data da última mudança.
 
+- 20/12 23h Entrega por motoboy (Fernando: tudo que NÃO depende da API oficial do WhatsApp): servidor src/entrega.ts + migração 0003 (link "Acompanhe seu pedido" por pedido; link do entregador sem app para Saí / Entreguei / Não consegui, foto e localização opcionais, vence em 3 dias ou 24 h após entregue, "gerar outro link" invalida o antigo; link de app de entrega; mensagens wa.me prontas e editáveis com {link} obrigatório). Páginas novas em plataforma/paginas/acompanhar e /entregador (NÃO publicadas: mostrar ao Fernando antes; preencher meta api-base na implantação). Prévia: cartão "Entrega por motoboy" no pedido + Configurar > Pedido e checkout > mensagens. Testes: entrega.test.ts (6), npm test 45/45; prévia R21 (42/42). Prints: /mnt/project-files/entrega-motoboy/.
+
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
 - cf97bc2 (20/12): estoque e promoção nos dois sentidos, 35/35.
@@ -69,6 +71,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - (APROVADO 20/12) Tirar o # dos endereços (SEO), links antigos com # continuam abrindo, visual igual. Em andamento.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- Mensagens da entrega por motoboy (cliente e entregador): Configurar > Pedido e checkout (KV ajuste:msgsEntrega, rota /api/admin/ajustes/mensagens-entrega).
 Toda mudança da loja precisa de um controle no painel. Pendentes:
 - Endereços sem # (20/12): nada a ajustar pelo painel; ao publicar dados.json com produto novo, o servidor deve rodar a geração das páginas (_ferramentas/gerar-paginas.mjs) ou o produto fica só no 404.html até a próxima geração.
 
