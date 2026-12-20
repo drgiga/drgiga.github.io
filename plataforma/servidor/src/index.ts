@@ -7,6 +7,7 @@ import { criarPedido, mudarSituacao, expirarReservas, SITUACOES, horasReservaWha
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
 import { publicar, lerDoSite } from "./publicar";
+import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite } from "./estoque";
 import { validarCupons, validarFrete, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
@@ -79,12 +80,19 @@ async function painel(c: Ctx): Promise<Response | null> {
     const atual = await env.DB.prepare("SELECT * FROM produtos WHERE id=?").bind(id).first<Raw>();
     if (!atual) throw new ErroUsuario("Produto não encontrado.", 404);
     const cats = new Set((await env.DB.prepare("SELECT chave FROM categorias").all<{ chave: string }>()).results.map((x) => x.chave));
-    const mud = validarProdutoPatch(await lerJson(req), cats, atual.preco);
+    const corpo = await lerJson(req);
+    const mud = validarProdutoPatch(corpo, cats, atual.preco);
+    // promoção segue a regra do estoque: vai ao Olist, salvo "só no site"
+    let promo: Raw | undefined;
+    if ("preco_promo" in mud) { promo = await mudarPromocao(env, id, mud.preco_promo, !!corpo.soSite, por); delete mud.preco_promo; }
     const cols = Object.keys(mud);
+    if (!cols.length) return json({ ok: true, promocao: promo });
     await env.DB.prepare(`UPDATE produtos SET ${cols.map((k) => `${k}=?`).join(", ")}, atualizado_em=? WHERE id=?`).bind(...cols.map((k) => mud[k]), agora(), id).run();
     await auditar(env, por, "produto", String(id), "alterar", Object.fromEntries(cols.map((k) => [k, atual[k]])), mud);
-    return json({ ok: true });
+    return json({ ok: true, promocao: promo });
   }
+  const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
+  if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
   if (rota("GET", "/api/admin/cupons")(c)) return json({ itens: (await configChave(env, "cupons")) ?? [] });
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   if (rota("PUT", "/api/admin/config/frete")(c)) { const b = await lerJson(req); await gravarConfig(env, "frete", validarFrete(b), por); return json({ ok: true }); }
@@ -122,7 +130,12 @@ async function painel(c: Ctx): Promise<Response | null> {
     });
   }
   if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
-  if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular")); }
+  if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
+  if (rota("POST", "/api/admin/estoque")(c)) return json(await ajustarEstoque(env, await lerJson(req), por));
+  if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
+  if (rota("POST", "/api/admin/estoque/enviar-pendentes")(c)) return json({ estoque: await enviarPendentes(env), promocoes: await enviarPromosPendentes(env) });
+  const mh = url.pathname.match(/^\/api\/admin\/estoque\/(\d+)\/historico$/);
+  if (mh && req.method === "GET") return json({ itens: await historicoEstoque(env, Number(mh[1]), url.searchParams.get("sabor")) });
   if (rota("POST", "/api/admin/publicar")(c)) { const b = await lerJson(req); return json(await publicar(env, b.modo === "aplicar" ? "aplicar" : "simular", por)); }
   return null;
 }
@@ -157,7 +170,9 @@ export default {
       await expirarReservas(env);
       if (await env.KV.get("olist:tokens")) {
         try { await tokenAcesso(env, true); } catch (e) { console.log("olist renovar", e); }
-        if ((await env.KV.get("olist:auto")) === "1") { try { await sincronizarDoOlist(env, "aplicar"); } catch (e) { console.log("olist sync", e); } }
+        // dois sentidos: manda os ajustes do painel (estoque e promoção) e traz estoque, preço e promoção do Olist
+        try { await enviarPendentes(env); await enviarPromosPendentes(env); } catch (e) { console.log("olist enviar", e); }
+        if ((await env.KV.get("olist:auto")) !== "0") { try { await sincronizarDoOlist(env, "aplicar", { estoque: true, precos: true }); } catch (e) { console.log("olist sync", e); } }
       }
     })());
   },

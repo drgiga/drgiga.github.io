@@ -1,7 +1,8 @@
 // Olist ERP (Tiny) API v3: https://api-docs.erp.olist.com
 // Autenticação OAuth2 (accounts.tiny.com.br): access token dura 4 h, refresh token dura 1 dia.
 // Por isso o cron renova a cada 3 h. Os tokens ficam CIFRADOS no KV (AES-GCM com CHAVE_CRIPTO).
-// Leitura (produtos, estoque) é sempre segura. Escrita no Olist (pedido) só com OLIST_ESCRITA=ligado.
+// Leitura é sempre segura. Escrita no Olist (ajuste de estoque do painel; pedido, no futuro) só com
+// OLIST_ESCRITA=ligado. Regra do estoque (Fernando 20/12): dois sentidos, com opção "só no site".
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, tokenAleatorio, iguaisSeguro, json } from "./util";
 
@@ -95,50 +96,67 @@ export async function listarProdutosOlist(env: Env) {
 }
 
 /**
- * Compara SKU, preço e estoque do Olist com o banco. modo "simular" só mostra as diferenças;
- * "aplicar" grava no banco (o Olist nunca é alterado aqui). Produto que não está na loja é ignorado.
- * Variações: dependem do SKU de cada sabor no banco (hoje o dados.json não tem; ver ACOMPANHAMENTO).
+ * Olist -> loja. Estoque da loja = Olist + ajuste "só no site" + ajustes do painel ainda não enviados
+ * (nunca abaixo do que está reservado em pedidos). modo "simular" só mostra; "aplicar" grava no banco.
+ * campos: estoque e/ou preços. skus: opcional, só alguns produtos. O Olist nunca é alterado aqui.
+ * Variações dependem do SKU de cada sabor no banco (hoje o dados.json não tem; ver ACOMPANHAMENTO).
  */
-export async function sincronizarDoOlist(env: Env, modo: "simular" | "aplicar") {
+export async function sincronizarDoOlist(env: Env, modo: "simular" | "aplicar", opc: { estoque?: boolean; precos?: boolean; skus?: string[] } = {}, por = "sistema") {
+  const { pendentesPorItem } = await import("./estoque");
+  const querEstoque = opc.estoque !== false, querPreco = opc.precos !== false;
+  const filtro = opc.skus?.length ? new Set(opc.skus.map((s) => s.trim().toUpperCase())) : null;
   const lista = await listarProdutosOlist(env);
   const porSku = new Map(lista.map((p) => [String(p.sku).trim().toUpperCase(), p]));
-  const nossos = (await env.DB.prepare("SELECT id, sku, olist_id, preco, preco_promo, estoque, reservado FROM produtos").all<Raw>()).results;
-  const varsSku = (await env.DB.prepare("SELECT produto_id, rotulo, sku, olist_id, estoque, reservado FROM variacoes WHERE sku IS NOT NULL").all<Raw>()).results;
+  const nossos = (await env.DB.prepare("SELECT id, sku, olist_id, preco, preco_promo, promo_local, promo_olist_status, estoque, reservado, ajuste_local FROM produtos").all<Raw>()).results.filter((n) => !filtro || filtro.has(String(n.sku).toUpperCase()));
+  const varsSku = (await env.DB.prepare("SELECT produto_id, rotulo, sku, olist_id, estoque, reservado, ajuste_local FROM variacoes WHERE sku IS NOT NULL").all<Raw>()).results.filter((v) => !filtro || filtro.has(String(v.sku).toUpperCase()));
+  const pend = await pendentesPorItem(env);
   const dif: Raw[] = [], semPar: string[] = [];
-  const promoDoOlist = (await env.KV.get("dono:promo")) === "olist";
   const st: D1PreparedStatement[] = [];
+  const t = agora();
+  const lerDisp = async (oid: number) => { const e = await olist(env, "GET", `/estoque/${oid}`); return Math.max(0, Math.floor(Number(e.disponivel ?? e.saldo ?? 0))); };
+  const alvo = (disp: number, r: Raw, chave: string) => Math.max(r.reservado ?? 0, disp + (r.ajuste_local ?? 0) + (pend.get(chave) ?? 0));
+  const mov = (pid: number, rot: string | null, antes: number | null, depois: number) =>
+    env.DB.prepare("INSERT INTO movimentos_estoque (produto_id, rotulo, tipo, quantidade, delta, antes, depois, motivo, por, em, olist_status) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(pid, rot, "O", depois, depois - (antes ?? 0), antes, depois, "Atualizado do Olist", por, t, "do_olist");
   for (const n of nossos) {
     const o = porSku.get(String(n.sku).toUpperCase());
     if (!o) { semPar.push(n.sku); continue; }
-    const preco = o.precos?.preco != null ? Math.round(o.precos.preco * 100) : null;
-    const promo = o.precos?.precoPromocional ? Math.round(o.precos.precoPromocional * 100) : null;
     const mud: Raw = {};
-    if (preco != null && preco !== n.preco) mud.preco = [n.preco, preco];
-    // Promoção: quem manda é o painel, a menos que o Fernando escolha o Olist (KV dono:promo = "olist").
-    if (promoDoOlist && (promo ?? null) !== (n.preco_promo ?? null) && !(promo != null && preco != null && promo >= preco)) mud.preco_promo = [n.preco_promo, promo];
-    if (o.tipoVariacao !== "P") {
-      const e = await olist(env, "GET", `/estoque/${o.id}`);
-      const disp = Math.max(0, Math.floor(Number(e.disponivel ?? e.saldo ?? 0)));
-      if (disp !== n.estoque) mud.estoque = [n.estoque, disp];
+    const custo = o.precos?.precoCusto != null ? Math.round(o.precos.precoCusto * 100) : null;
+    if (querPreco) {
+      const preco = o.precos?.preco != null ? Math.round(o.precos.preco * 100) : null;
+      let promo = o.precos?.precoPromocional ? Math.round(o.precos.precoPromocional * 100) : null;
+      if (promo != null && preco != null && promo >= preco) promo = null; // promoção inválida no Olist: ignora
+      if (preco != null && preco !== n.preco) mud.preco = [n.preco, preco];
+      // promoção "só no site" ou mudança do painel ainda não enviada ao Olist: não sobrescreve
+      const promoTravada = n.promo_local || n.promo_olist_status === "pendente" || n.promo_olist_status === "erro";
+      const promoAtual = n.preco_promo ?? null, precoFinal = preco ?? n.preco;
+      if (!promoTravada && (promo ?? null) !== promoAtual) mud.preco_promo = [n.preco_promo, promo];
+      // preço normal caiu abaixo da promoção que ficou: a promoção deixa de valer (não fica "promoção" mais cara)
+      if (promoTravada && promoAtual != null && promoAtual >= precoFinal) mud.preco_promo = [n.preco_promo, null];
     }
-    if (Object.keys(mud).length || !n.olist_id) {
-      dif.push({ sku: n.sku, ...mud });
-      if (modo === "aplicar") st.push(env.DB.prepare("UPDATE produtos SET olist_id=?, preco=COALESCE(?,preco), preco_promo=?, estoque=CASE WHEN ? IS NULL THEN estoque ELSE MAX(?, reservado) END, atualizado_em=? WHERE id=?")
-        .bind(o.id, mud.preco?.[1] ?? null, (mud.preco_promo ? mud.preco_promo[1] : n.preco_promo) ?? null, mud.estoque?.[1] ?? null, mud.estoque?.[1] ?? 0, agora(), n.id));
+    let disp: number | null = null;
+    if (querEstoque && o.tipoVariacao !== "P") { disp = await lerDisp(o.id); const novo = alvo(disp, n, `${n.id}|`); if (novo !== n.estoque) mud.estoque = [n.estoque, novo]; }
+    if (Object.keys(mud).length) dif.push({ sku: n.sku, ...mud, ...(n.ajuste_local ? { soNoSite: n.ajuste_local } : {}), ...(n.promo_local ? { promoSoNoSite: true } : {}) });
+    if (modo === "aplicar") {
+      st.push(env.DB.prepare("UPDATE produtos SET olist_id=?, olist_custo=COALESCE(?, olist_custo), olist_estoque=COALESCE(?, olist_estoque), preco=?, preco_promo=?, estoque=?, atualizado_em=? WHERE id=?")
+        .bind(o.id, custo, disp, mud.preco?.[1] ?? n.preco, mud.preco_promo ? mud.preco_promo[1] : n.preco_promo, mud.estoque ? mud.estoque[1] : n.estoque, t, n.id));
+      if (mud.estoque) st.push(mov(n.id, null, n.estoque, mud.estoque[1]));
     }
   }
-  for (const v of varsSku) {
+  if (querEstoque) for (const v of varsSku) {
     const o = porSku.get(String(v.sku).toUpperCase());
     if (!o) { semPar.push(v.sku); continue; }
-    const e = await olist(env, "GET", `/estoque/${o.id}`);
-    const disp = Math.max(0, Math.floor(Number(e.disponivel ?? e.saldo ?? 0)));
-    if (disp !== v.estoque) {
-      dif.push({ sku: v.sku, estoque: [v.estoque, disp] });
-      if (modo === "aplicar") st.push(env.DB.prepare("UPDATE variacoes SET olist_id=?, estoque=MAX(?, reservado) WHERE produto_id=? AND rotulo=?").bind(o.id, disp, v.produto_id, v.rotulo));
+    const disp = await lerDisp(o.id);
+    const novo = alvo(disp, v, `${v.produto_id}|${v.rotulo}`);
+    if (novo !== v.estoque) dif.push({ sku: v.sku, estoque: [v.estoque, novo], ...(v.ajuste_local ? { soNoSite: v.ajuste_local } : {}) });
+    if (modo === "aplicar") {
+      st.push(env.DB.prepare("UPDATE variacoes SET olist_id=?, olist_estoque=?, estoque=? WHERE produto_id=? AND rotulo=?").bind(o.id, disp, novo, v.produto_id, v.rotulo));
+      if (novo !== v.estoque) st.push(mov(v.produto_id, v.rotulo, v.estoque, novo));
     }
   }
   if (st.length) for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
-  await estado(env, "conectada", `Última comparação: ${dif.length} diferenças, ${semPar.length} SKUs sem par no Olist (${modo}).`);
+  await estado(env, "conectada", `Última ${modo === "aplicar" ? "atualização" : "comparação"}: ${dif.length} diferenças, ${semPar.length} SKUs sem par no Olist.`);
   return { modo, diferencas: dif, semParNoOlist: semPar, totalOlist: lista.length };
 }
 
@@ -148,6 +166,6 @@ export async function webhookOlist(env: Env, req: Request, segredo: string) {
   const corpo = await req.text();
   const id = `${Date.now()}:${corpo.length}:${corpo.slice(0, 40)}`;
   await env.DB.prepare("INSERT OR IGNORE INTO eventos_externos (origem, id, recebido_em, resultado) VALUES ('olist',?,?,?)").bind(id, agora(), corpo.slice(0, 2000)).run();
-  await env.KV.put("olist:sync-pendente", "1", { expirationTtl: 3600 }); // o próximo cron (ou o botão do painel) relê do Olist
+  await env.KV.put("olist:sync-pendente", "1", { expirationTtl: 86400 }); // o próximo cron relê o estoque do Olist (ou o botão "Atualizar do Olist")
   return json({ ok: true });
 }

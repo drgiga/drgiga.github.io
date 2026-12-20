@@ -17,7 +17,10 @@ Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Worke
 - [ ] [F] Liberar na rede do ambiente do Claude: accounts.tiny.com.br, api.tiny.com.br, erp.olist.com (para testes).
 - [ ] [F] Clicar em "Conectar Olist" no painel e autorizar.
 - [ ] [C] Rodar a comparação em modo simular; listar SKUs sem par; só depois aplicar (grava no banco, não no Olist).
-- [ ] [F] Decidir: dono do estoque (este servidor ou o outro projeto) e dono da promoção (painel ou Olist).
+- [x] [F] Decidido 20/12: estoque e promoção nos dois sentidos, com opção "só no site" por ajuste.
+- [ ] [F] Ligar OLIST_ESCRITA=ligado para os ajustes do painel (estoque e promoção) irem ao Olist. Antes: [C] testar 1 entrada, 1 saída e 1 promoção num produto combinado e desfazer.
+- [ ] [C] Conferir no Olist real: precoUnitario da entrada (usamos o custo do Olist) e como tirar promoção (mandamos precoPromocional 0).
+- [ ] [F] Desligar a gravação de estoque do outro projeto quando este assumir (KV dono:estoque=plataforma).
 - [ ] [C] Cadastrar SKU/EAN por sabor a partir do Olist (hoje o site não tem).
 - [ ] [F] Autorizar envio de pedidos ao Olist (OLIST_ESCRITA=ligado) depois de testar com um pedido de teste combinado.
 - [ ] [F] (Opcional, plano com webhooks) Instalar o app Webhooks no Olist e apontar estoque/vendas para /api/olist/webhook/<segredo>.

@@ -31,6 +31,13 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 - [x] 20/12 Prazo da reserva do pedido pelo WhatsApp: 24 h (decisão do Fernando), ajustável no painel (Configurar > Pedido e checkout; servidor: GET/PUT /api/admin/ajustes/reserva, 1–168 h, no KV, com histórico). Depois do prazo só libera o estoque, não cancela. Testes: servidor 21/21, prévia R13 (26/26).
 
+- [x] 20/12 Estoque e promoção nos dois sentidos com o Olist (regra final do Fernando: "sincronizado indo e voltando, com opção de mexer no site sem alterar no Olist").
+  - Ajuste de estoque no painel vai ao Olist como ENTRADA/SAÍDA (POST /estoque/{id}), soma com o que acontece lá; nunca sobrescreve.
+  - "Só no site": vira ajuste_local por cima do número do Olist (loja = Olist + ajuste_local + ajustes na fila). Desfazer volta ao Olist.
+  - Promoção igual: mudou no painel vai ao Olist (PUT /produtos/{id}/preco), salvo "só no site" (promo_local=1); preço normal vem do Olist.
+  - Sem OLIST_ESCRITA ou sem Olist conectado, os ajustes ficam na fila e a leitura do Olist não os apaga. Cron 3/3 h: envia fila e lê estoque+preço+promoção.
+  - Código: migrations/0002, src/estoque.ts, sincronizarDoOlist. Testes: estoque-olist.test.ts (14). Servidor 35/35.
+
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
 
@@ -41,13 +48,15 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 1. Deploy na Cloudflare (depende da conta) → importar catálogo → criar login do dono.
 2. Ligar as telas do painel ao servidor: Pedidos, Cupons, Frete, Produtos (visibilidade, categoria, regras).
 3. Olist: conectar, rodar comparação em modo "simular", conferir SKUs sem par, depois "aplicar".
-4. Combinar com o Fernando quem é dono do estoque (este projeto ou o outro) e da promoção (painel ou Olist).
+4. Quando a plataforma assumir o estoque: o outro projeto (estoque Olist) para de gravar estoque no dados.json (KV dono:estoque=plataforma), senão os dois brigam.
+4b. Pedido do site precisa ir ao Olist (OLIST_ESCRITA) para a baixa aparecer lá; até lá, a leitura do Olist pode devolver ao site o que a loja já baixou ao separar.
 5. Asaas sandbox ponta a ponta; depois produção.
 6. Site chamar /api/pedido no fechamento (sem mudar aparência) → pedidos e relatórios reais.
 7. SuperFrete, SEO (páginas com endereço próprio — muda URLs, pedir ok), gerenciador de imagens.
 
 ## Decisões pendentes do Fernando (regra comercial)
-- Dono do estoque e da promoção (ver acima).
+- (resolvido 20/12) Estoque e promoção: dois sentidos + "só no site".
+- Confirmar com o Fernando: entrada de estoque no Olist usa o preço de custo do Olist como valor unitário.
 - Limite de usos e "primeira compra" passam a valer por telefone quando o site usar o servidor.
 
 ## Para aprovação (melhorias visuais da loja pública — NÃO aplicar sem ok)
@@ -58,6 +67,6 @@ Conta Cloudflare; app no Olist (client id/secret) e liberar accounts.tiny.com.br
 conta Asaas sandbox + chave nova de produção; token fine-grained do GitHub (Contents, só no repo da loja); token SuperFrete; domínio (opcional).
 
 ## Testes executados (20/12)
-- `npm test` no servidor: 20/20.
+- `npm test` no servidor: 35/35 (atualizado 20/12 noite).
 - `wrangler dev --local`: /api/saude 200, /api/pedido 400 com mensagem clara, /api/admin/eu 401 sem login.
 - Prévia: regressao.js 24/24; crawl-botoes em cadastrar e produtos sem botão morto (só falsos positivos conhecidos).
