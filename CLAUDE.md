@@ -8,6 +8,11 @@ vitrines, cores, tipografia, página inicial, menus, cabeçalho, rodapé, layout
 - O painel pode ganhar ferramentas de personalização, mas não pode mudar as personalizações que já estão no ar.
 - Garantia técnica: `plataforma/servidor/testes/catalogo.test.ts` prova que banco → dados.json sai idêntico byte a byte.
 
+## 1b. Tudo que mudar na loja ganha controle no painel (Fernando, 20/12)
+Cada melhoria ou função nova do site (texto, regra, seção, efeito, selo, configuração) deve aparecer no painel de
+configurações para ele ajustar sozinho, e ser registrada em `plataforma/ACOMPANHAMENTO.md` (seção "Controles do painel").
+Não deixar ajuste que só dá para fazer mexendo no código.
+
 ## 2. Pedir autorização só para
 Aparência pública, regra comercial (preço, desconto, frete, cupom, prazo de reserva), risco de perda de dados,
 mudança crítica de arquitetura, qualquer custo, e mudanças sensíveis em produção (ligar pagamento real, escrever no Olist).

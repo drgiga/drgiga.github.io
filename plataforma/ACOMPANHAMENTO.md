@@ -66,6 +66,10 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Para aprovação (melhorias visuais da loja pública — NÃO aplicar sem ok)
 - (APROVADO 20/12) Tirar o # dos endereços (SEO), links antigos com # continuam abrindo, visual igual. Em andamento.
 
+## Controles do painel (regra 1b do CLAUDE.md)
+Toda mudança da loja precisa de um controle no painel. Pendentes:
+- Endereços sem # (20/12): nada a ajustar pelo painel; ao publicar dados.json com produto novo, o servidor deve rodar a geração das páginas (_ferramentas/gerar-paginas.mjs) ou o produto fica só no 404.html até a próxima geração.
+
 ## Dependências externas
 Conta Cloudflare; app no Olist (client id/secret) e liberar accounts.tiny.com.br, api.tiny.com.br e erp.olist.com na rede do ambiente;
 conta Asaas sandbox + chave nova de produção; token fine-grained do GitHub (Contents, só no repo da loja); token SuperFrete; domínio (opcional).
