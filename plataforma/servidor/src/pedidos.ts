@@ -20,7 +20,12 @@ export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: bo
   expirado: { nome: "Expirado (não pago)", vai: [], final: true },
 };
 const RESERVA_ONLINE_MIN = 60;          // checkout do Asaas expira em 60 min
-const RESERVA_WHATSAPP_HORAS = 24;      // pedido pelo WhatsApp segura o estoque por 24 h (configurável depois)
+export const RESERVA_WHATSAPP_HORAS_PADRAO = 24; // Fernando 20/12: 24 h; ele muda no painel (Configurar > Pedido e checkout)
+/** Horas que o pedido pelo WhatsApp segura o estoque. Fica no KV (ajuste do servidor, não vai para o dados.json da loja). */
+export async function horasReservaWhatsapp(env: Env) {
+  const v = Number(await env.KV.get("ajuste:reservaWhatsappHoras"));
+  return Number.isInteger(v) && v >= 1 && v <= 168 ? v : RESERVA_WHATSAPP_HORAS_PADRAO;
+}
 
 export const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Recife" }).format(new Date());
 
@@ -70,7 +75,7 @@ export async function criarPedido(env: Env, inp: EntradaPedido) {
   if (inp.delivery === "entrega" && calc.shippingStatus === "to-confirm" && inp.online) throw new ErroUsuario("O frete pro seu endereço é combinado pelo WhatsApp. Mande o pedido por lá.");
   const online = !!inp.online && inp.paymentMethod !== "dinheiro";
   const t = agora();
-  const expira = new Date(Date.now() + (online ? RESERVA_ONLINE_MIN * 60_000 : RESERVA_WHATSAPP_HORAS * 3600_000)).toISOString();
+  const expira = new Date(Date.now() + (online ? RESERVA_ONLINE_MIN * 60_000 : (await horasReservaWhatsapp(env)) * 3600_000)).toISOString();
   const num = ((await env.DB.prepare("SELECT MAX(numero) AS n FROM pedidos").first<{ n: number | null }>())?.n ?? 1000) + 1;
   const id = `DG${num}`;
   // cliente (um por telefone)
@@ -155,7 +160,7 @@ export async function expirarReservas(env: Env) {
     // Pedido pelo WhatsApp não é cancelado sozinho (regra comercial: decisão do Fernando); só devolve o estoque reservado.
     await env.DB.batch([...(await liberarReserva(env, v.id)),
       env.DB.prepare("UPDATE pedidos SET reserva_expira_em=NULL, atualizado_em=? WHERE id=?").bind(agora(), v.id),
-      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(v.id, v.situacao, v.situacao, "Reserva de estoque liberada após 24 h sem confirmação", "sistema", agora())]);
+      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(v.id, v.situacao, v.situacao, `Reserva de estoque liberada após ${await horasReservaWhatsapp(env)} h sem confirmação`, "sistema", agora())]);
   }
   return vencidos.length;
 }

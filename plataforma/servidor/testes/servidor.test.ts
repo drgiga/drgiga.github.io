@@ -157,3 +157,18 @@ describe("configurações do painel", () => {
     expect((await chamar("PUT", "/api/admin/config/frete", f)).status).toBe(400);
   });
 });
+
+describe("prazo da reserva do pedido pelo WhatsApp", () => {
+  it("padrão 24 h; o painel muda; valor inválido é barrado; vale para o próximo pedido", async () => {
+    expect((await chamar("GET", "/api/admin/ajustes/reserva")).corpo.horas).toBe(24);
+    expect((await chamar("PUT", "/api/admin/ajustes/reserva", { horas: 0 })).status).toBe(400);
+    expect((await chamar("PUT", "/api/admin/ajustes/reserva", { horas: 2.5 })).status).toBe(400);
+    expect((await chamar("PUT", "/api/admin/ajustes/reserva", { horas: 48 })).corpo.horas).toBe(48);
+    await env.DB.prepare("UPDATE produtos SET ativo=1").run();
+    const r = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81922221111" }));
+    const p = await env.DB.prepare("SELECT criado_em, reserva_expira_em FROM pedidos WHERE id=?").bind(r.corpo.id).first<any>();
+    const horas = (Date.parse(p.reserva_expira_em) - Date.parse(p.criado_em)) / 3600_000;
+    expect(Math.round(horas)).toBe(48);
+    await chamar("PUT", "/api/admin/ajustes/reserva", { horas: 24 });
+  });
+});

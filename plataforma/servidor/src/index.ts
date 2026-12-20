@@ -3,7 +3,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { importar } from "./catalogo";
-import { criarPedido, mudarSituacao, expirarReservas, SITUACOES } from "./pedidos";
+import { criarPedido, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
 import { publicar, lerDoSite } from "./publicar";
@@ -102,6 +102,16 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ pedido: p, itens, eventos, podeIrPara: SITUACOES[(p as Raw).situacao]?.vai ?? [] });
   }
   if (mpe && mpe[2] && req.method === "POST") { const b = await lerJson(req); return json(await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota })); }
+  if (rota("GET", "/api/admin/ajustes/reserva")(c)) return json({ horas: await horasReservaWhatsapp(env) });
+  if (rota("PUT", "/api/admin/ajustes/reserva")(c)) {
+    const b = await lerJson(req);
+    const h = Number(b.horas);
+    if (!Number.isInteger(h) || h < 1 || h > 168) throw new ErroUsuario("Use um número inteiro de horas, de 1 a 168 (7 dias).", 400, "horas");
+    const antes = await horasReservaWhatsapp(env);
+    await env.KV.put("ajuste:reservaWhatsappHoras", String(h));
+    await auditar(env, por, "ajuste", "reservaWhatsappHoras", "alterar", antes, h);
+    return json({ ok: true, horas: h });
+  }
   if (rota("GET", "/api/admin/auditoria")(c)) return json({ itens: (await env.DB.prepare("SELECT * FROM auditoria ORDER BY id DESC LIMIT 200").all()).results });
   if (rota("GET", "/api/admin/integracoes")(c)) {
     const est = Object.fromEntries((await env.DB.prepare("SELECT nome, estado, detalhe, ultima_execucao FROM integracoes").all<Raw>()).results.map((r) => [r.nome, r]));

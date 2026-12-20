@@ -29,6 +29,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
   - asaas.ts: checkout sandbox, webhook com senha e sem processar duas vezes, estorno registrado.
   - validar.ts: cupom, frete e produto validados no servidor.
 
+- [x] 20/12 Prazo da reserva do pedido pelo WhatsApp: 24 h (decisão do Fernando), ajustável no painel (Configurar > Pedido e checkout; servidor: GET/PUT /api/admin/ajustes/reserva, 1–168 h, no KV, com histórico). Depois do prazo só libera o estoque, não cancela. Testes: servidor 21/21, prévia R13 (26/26).
+
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
 
@@ -45,7 +47,6 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 7. SuperFrete, SEO (páginas com endereço próprio — muda URLs, pedir ok), gerenciador de imagens.
 
 ## Decisões pendentes do Fernando (regra comercial)
-- Pedido do WhatsApp segura o estoque por quanto tempo? (hoje no código: 24 h e só libera a reserva, não cancela.)
 - Dono do estoque e da promoção (ver acima).
 - Limite de usos e "primeira compra" passam a valer por telefone quando o site usar o servidor.
 
