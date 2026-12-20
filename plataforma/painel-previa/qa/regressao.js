@@ -95,6 +95,14 @@ for(const [vp,W,H] of [['cel',390,844],['pc',1366,800]]){
   await p.evaluate(()=>{closeSheet();go('pedido')});await p.waitForTimeout(80);await p.fill('[data-pedm="cli"]','sem link');await p.press('[data-pedm="cli"]','Tab');await p.waitForTimeout(60);const t2=await toast(p);
   const vbk=await p.$$eval('.vbk,.sh-back',e=>e.length);
   ok('R21 Entrega por motoboy: entregador, link do app, WhatsApp pronto, status, {link} obrigatório; sem Voltar duplicado',vp,/quem vai entregar/.test(t0)&&/https/.test(t1)&&/^https:\/\/wa\.me\/5581977776666\?text=Entrega Dr\. Giga #1050/.test(href)&&/Link enviado a João/.test(st)&&/\{link\}/.test(t2)&&vbk==0,`st=${st}`)}catch(e){ok('R21 (erro)',vp,false,'ERRO: '+e.message.split('\n')[0])}await p.close()}
+ // R22 Variações por produto (como Olist): sem lista da loja; novo produto digita opções (vírgula, repetida barrada, SKU-01); existente renomeia/inclui/tira, com estoque trava
+ {const p=await P();try{await p.evaluate(()=>go('cadastrar'));const lib=await p.evaluate(()=>/Sabores e tamanhos|Gerenciar variações/.test(document.body.innerText));
+  await p.click('[data-act=novoProd]');await p.fill('#npN','Teste R22');await p.fill('#npS','r22');await p.fill('#npP','10');await p.click('[data-np="on|1"]');await p.fill('#npNew','Morango, Chocolate, morango');await p.press('#npNew','Enter');await p.waitForTimeout(60);const t0=await toast(p);const codes=await p.$$eval('.vsku',e=>e.map(x=>x.textContent).join());
+  await p.click('[data-np="ok|"]');await p.waitForTimeout(120);const np=await p.evaluate(()=>{const q=window.__qa.S.produtos.find(x=>x.sku=='R22');return q&&q.v.map(v=>v[0]).join()});
+  await p.evaluate(()=>{closeSheet();const q=window.__qa.S.produtos.find(x=>x.v&&x.v.length>=3&&x.v[0][1]>0);window.__s=q.sku;window.__ean=q.ean[0];q.v[2][1]=0;pmenu(q.sku)});await p.click('[data-pa^="var|"]');await p.waitForTimeout(60);
+  const lk=await p.$$eval('.vop:nth-child(1) .vlk',e=>e.length);await p.fill('[data-vop="0"]','Renomeado R22');await p.click('[data-pa^="vrm:2|"]');await p.fill('#vNew','Nova R22');await p.press('#vNew','Enter');await p.waitForTimeout(60);await p.click('[data-pa^="varOk|"]');await p.waitForTimeout(80);
+  const ex=await p.evaluate(()=>{const q=window.__qa.S.produtos.find(x=>x.sku==window.__s);return [q.v[0][0],q.ean[0]==window.__ean,q.v[q.v.length-1][0],q.v.length==q.ean.length]});
+  ok('R22 Variações próprias de cada produto (sem lista da loja), como no Olist',vp,!lib&&/já existe/.test(t0)&&codes=='R22-01,R22-02'&&np=='Morango,Chocolate'&&lk==1&&ex[0]=='Renomeado R22'&&ex[1]&&ex[2]=='Nova R22'&&ex[3]&&!p._e.length,JSON.stringify({lib,t0,codes,np,lk,ex}))}catch(e){ok('R22 (erro)',vp,false,'ERRO: '+e.message.split('\n')[0])}await p.close()}
  await ctx.close()}
 await b.close();
 const f=res.filter(r=>r[0]=='FALHOU');console.log(res.map(r=>r.join(' | ')).join('\n'));console.log(`\n${res.length-f.length} de ${res.length} passaram`);process.exit(f.length?1:0)})();
