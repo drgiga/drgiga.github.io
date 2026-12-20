@@ -33,3 +33,4 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 - Novo: tela "Ordem, fotos e esconder" dos sabores. Risco achado ao escrever o teste: reordenar p.v desalinhava p.ean e p.va (guardados por posição). Corrigido com vsReorder; R15 confere EAN e valor a mais seguindo o sabor.
 - R16: "Atualizar do Olist" avisa sem conexão, lista diferenças e só aplica ao confirmar; textos antigos ("a cada 5 minutos") removidos.
 - Resultado: 32/32 (cel 390 e pc 1366).
+- 20/12 22h: Compartilhar mostrava só as 9 categorias principais (Fernando perguntou). Agora Categorias tem setinha com as 37 subcategorias reais (dados.json) e o filtro de Produtos agrupa por principal. Links do painel passaram ao formato sem # (/produto/…/, /categoria/…/, /ofertas/), igual ao site. R17. Resultado 34/34.
