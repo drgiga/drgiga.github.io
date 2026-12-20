@@ -29,6 +29,9 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
   - asaas.ts: checkout sandbox, webhook com senha e sem processar duas vezes, estorno registrado.
   - validar.ts: cupom, frete e produto validados no servidor.
 
+## Pontos de restauração
+- 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
+
 ## Em andamento
 - Nada parado no meio.
 

@@ -29,7 +29,7 @@ Para cada bug: reproduzir → causa raiz → o que mais é afetado → correçã
 ## 5. Continuidade
 - Estado do trabalho: `plataforma/ACOMPANHAMENTO.md` (pendente, em andamento, concluído, testes, dependências). Atualizar a cada entrega.
 - Implantação: `plataforma/IMPLANTACAO.md`.
-- Commits pequenos e descritivos; cada entrega validada vira um ponto de restauração (tag `restauro-AAAAMMDD-n`).
+- Commits pequenos e descritivos; cada entrega validada é um ponto de restauração anotado em ACOMPANHAMENTO.md (hash do commit; o ambiente não deixa subir tags).
 - Não repetir auditorias: os resultados estão no doc "Auditoria da plataforma Dr. Giga" (link no ACOMPANHAMENTO).
 
 ## 6. Regras comerciais em vigor (não mudar sem o Fernando)
