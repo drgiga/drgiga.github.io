@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><title>Teste do leitor · Dr. Giga</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif;background:#f5f5f6;color:#17171a}
+header{background:#111;color:#fff;padding:14px 16px;border-bottom:2px solid #d90429}header b{font-size:17px}header small{display:block;color:#b9b9c0}
+main{padding:14px 16px 40px;max-width:560px;margin:0 auto}
+.cam{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:3/4;max-height:58vh;width:100%}
+video{width:100%;height:100%;object-fit:cover;display:block}
+.aim{position:absolute;left:10%;right:10%;top:38%;bottom:38%;border:3px solid #fff;border-radius:12px;box-shadow:0 0 0 999px #0007}
+.aim::after{content:"";position:absolute;left:6px;right:6px;top:50%;height:2px;background:#ff2d4f;box-shadow:0 0 8px #ff2d4f}
+.cam.hit .aim{border-color:#22c55e}
+.msg{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;color:#fff;font-size:13px;text-align:center;background:linear-gradient(transparent,#000c)}
+button{font:inherit;border:0;border-radius:12px;height:50px;width:100%;font-weight:700;font-size:16px;margin-top:12px;background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff}
+button.s{background:#fff;color:#17171a;box-shadow:0 0 0 1px #d6d6db inset;height:42px;font-size:14px}
+.card{background:#fff;border-radius:16px;padding:14px 16px;margin-top:14px;box-shadow:0 1px 2px #0000000d,0 0 0 1px #0000000a}
+.code{font:700 24px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.04em;word-break:break-all}.fmt{color:#5f5f66;font-size:13px}
+.prod{margin-top:8px;padding:10px 12px;border-radius:10px;font-size:14px}.prod.ok{background:#cdfee1;color:#0c5132}.prod.no{background:#f1f1f3;color:#5f5f66}
+ul{list-style:none;padding:0;margin:6px 0 0}li{padding:8px 0;border-top:1px solid #eee;display:flex;justify-content:space-between;gap:10px;font-size:14px}li:first-child{border-top:0}li span{color:#8d8d94;font-size:12px;white-space:nowrap}
+.tiny{color:#8d8d94;font-size:12.5px}
+</style></head><body>
+<header><b>Teste do leitor de código de barras</b><small>Página de teste do painel Dr. Giga · não aparece na loja</small></header>
+<main>
+<div class="cam" id="cam"><video id="v" playsinline muted autoplay></video><div class="aim"></div><div class="msg" id="msg">Toque em "Abrir câmera" e permita o acesso.</div></div>
+<button id="go">Abrir câmera</button>
+<div class="card" id="res" hidden><div class="fmt" id="fmt"></div><div class="code" id="code"></div><div class="prod no" id="prod"></div><button class="s" id="cp">Copiar código</button></div>
+<div class="card"><b>Leituras</b><ul id="hist"><li class="tiny">Nenhuma ainda.</li></ul></div>
+<p class="tiny">Funciona no Safari do iPhone e no Chrome do Android. Aponte para o código de barras do pote, com boa luz, deixando as barrinhas dentro do quadro. Os produtos do site ainda não têm o código de barras cadastrado (virão do Olist), então por enquanto a página mostra o número lido e tenta achar pelo SKU.</p>
+</main>
+<script src="zxing.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);let prods=[],last='',lt=0,hist=[],reader=null,running=false;
+fetch('../dados.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{prods=d.produtos||[]}).catch(()=>{});
+const FMT={EAN_13:'EAN-13',EAN_8:'EAN-8',UPC_A:'UPC-A',UPC_E:'UPC-E',CODE_128:'Code 128',CODE_39:'Code 39',ITF:'ITF',QR_CODE:'QR Code'};
+function beep(){try{navigator.vibrate&&navigator.vibrate(80);const ac=new (window.AudioContext||window.webkitAudioContext)(),o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1800;g.gain.value=.08;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.1)}catch(e){}}
+function found(text,fmt){const now=Date.now();if(text==last&&now-lt<2000)return;last=text;lt=now;beep();
+ $('#cam').classList.add('hit');setTimeout(()=>$('#cam').classList.remove('hit'),500);
+ $('#res').hidden=false;$('#code').textContent=text;$('#fmt').textContent=(FMT[fmt]||fmt)+' · lido agora';
+ const t=text.trim().toUpperCase(),p=prods.find(p=>(p.sku||'').toUpperCase()==t||String(p.ean||'')==t);
+ const pe=$('#prod');if(p){pe.className='prod ok';pe.textContent='Produto do site: '+p.n}else{pe.className='prod no';pe.textContent='Ainda não ligado a um produto do site (o código virá do Olist).'}
+ hist.unshift([text,new Date().toLocaleTimeString('pt-BR')]);$('#hist').innerHTML=hist.slice(0,10).map(([c,h])=>`<li><b>${c}</b><span>${h}</span></li>`).join('')}
+$('#cp').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(last).then(()=>{$('#cp').textContent='Copiado!';setTimeout(()=>$('#cp').textContent='Copiar código',1200)});
+async function start(){if(running){stop();return}$('#msg').textContent='Abrindo a câmera…';
+ try{
+  if('BarcodeDetector' in window){const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
+   const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});const v=$('#v');v.srcObject=st;await v.play();running=true;
+   const loop=async()=>{if(!running)return;try{const r=await det.detect(v);if(r[0])found(r[0].rawValue,(r[0].format||'').toUpperCase())}catch(e){}setTimeout(loop,200)};loop();
+  }else{const Z=window.ZXing,h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E,Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.ITF]);h.set(Z.DecodeHintType.TRY_HARDER,true);
+   reader=new Z.BrowserMultiFormatReader(h,250);running=true;
+   await reader.decodeFromConstraints({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false},'v',(r,err)=>{if(r)found(r.getText(),Z.BarcodeFormat[r.getBarcodeFormat()])});
+  }
+  $('#msg').textContent='Aponte para o código de barras';$('#go').textContent='Parar câmera';
+ }catch(e){running=false;$('#msg').textContent=e&&e.name=='NotAllowedError'?'Acesso à câmera negado. No iPhone: Ajustes > Safari > Câmera > Permitir, e recarregue.':'Não consegui abrir a câmera ('+(e&&e.name||'erro')+').'}}
+function stop(){running=false;try{reader&&reader.reset()}catch(e){}const v=$('#v');if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}$('#go').textContent='Abrir câmera';$('#msg').textContent='Câmera parada.'}
+$('#go').onclick=start;
+</script></body></html>
