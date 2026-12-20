@@ -1,0 +1,59 @@
+# Acompanhamento da plataforma Dr. Giga
+
+Atualizado: 20/12/2026. Ler antes de continuar o trabalho; não repetir o que está em "Concluído e validado".
+Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
+Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
+
+## Situação das integrações
+| Item | Situação | O que falta |
+|---|---|---|
+| Servidor + banco (Cloudflare Workers + D1) | Preparado e testado localmente | Conta Cloudflare (Fernando) e deploy |
+| Login do painel | Preparado e testado | Deploy + SETUP_TOKEN |
+| Pedido registrado com reserva de estoque | Preparado e testado | Deploy; site passar a chamar /api/pedido (sem mudar visual; pedir ok) |
+| Asaas (Pix, cartão 3x, webhook, estorno) | Preparado; testado com Asaas simulado | Conta sandbox, chave nova, teste real no sandbox, depois produção |
+| Olist (OAuth, leitura de produtos/estoque/preço) | Preparado; NÃO testado contra a API real | App no Olist (client id/secret), liberar hosts, 1ª conexão |
+| Olist: enviar pedido | Aguardando | Precisa da conexão real para mapear contato, vendedor e forma de pagamento |
+| Publicar painel → site (dados.json via GitHub) | Preparado e testado (mescla de 3 vias) | GITHUB_TOKEN e PUBLICAR_SITE=ligado |
+| SuperFrete | Aguardando | Token e definição de embalagens |
+| Telas do painel ligadas ao servidor | Aguardando | Hoje a prévia é só modelo; ligar tela por tela após o deploy |
+
+## Concluído e validado
+- [x] 20/12 Auditoria (16 problemas, matriz Olist, plano 5 etapas, revisão dos 16 módulos) — doc acima.
+- [x] 20/12 Prévia: 8 bugs corrigidos (QA-01 a QA-08) e bateria de 12 testes x 2 telas (24/24). Ver painel-previa/qa/registro-qa.md.
+- [x] 20/12 Servidor (`plataforma/servidor`), 20/20 testes:
+  - preco.ts: cálculo igual ao do site (teste diferencial com 503 carrinhos reais).
+  - catalogo.ts: banco ↔ dados.json idêntico byte a byte (dados de 18/12 e de 20/12).
+  - mesclar.ts: publicação não atropela o projeto de estoque nem a página /ajustes; conflito bloqueia.
+  - auth.ts: PBKDF2, cookie HttpOnly/SameSite, bloqueio após 5 erros, instalação com código único, proteção CSRF.
+  - pedidos.ts: reserva de estoque garantida pelo banco (último pote não vende duas vezes), transições de situação, baixa ao separar, devolução ao cancelar/expirar.
+  - asaas.ts: checkout sandbox, webhook com senha e sem processar duas vezes, estorno registrado.
+  - validar.ts: cupom, frete e produto validados no servidor.
+
+## Em andamento
+- Nada parado no meio.
+
+## Pendente (ordem de execução)
+1. Deploy na Cloudflare (depende da conta) → importar catálogo → criar login do dono.
+2. Ligar as telas do painel ao servidor: Pedidos, Cupons, Frete, Produtos (visibilidade, categoria, regras).
+3. Olist: conectar, rodar comparação em modo "simular", conferir SKUs sem par, depois "aplicar".
+4. Combinar com o Fernando quem é dono do estoque (este projeto ou o outro) e da promoção (painel ou Olist).
+5. Asaas sandbox ponta a ponta; depois produção.
+6. Site chamar /api/pedido no fechamento (sem mudar aparência) → pedidos e relatórios reais.
+7. SuperFrete, SEO (páginas com endereço próprio — muda URLs, pedir ok), gerenciador de imagens.
+
+## Decisões pendentes do Fernando (regra comercial)
+- Pedido do WhatsApp segura o estoque por quanto tempo? (hoje no código: 24 h e só libera a reserva, não cancela.)
+- Dono do estoque e da promoção (ver acima).
+- Limite de usos e "primeira compra" passam a valer por telefone quando o site usar o servidor.
+
+## Para aprovação (melhorias visuais da loja pública — NÃO aplicar sem ok)
+- Produtos abrem por # no endereço (ruim para Google). Proposta: endereço próprio por produto, mesmo visual.
+
+## Dependências externas
+Conta Cloudflare; app no Olist (client id/secret) e liberar accounts.tiny.com.br, api.tiny.com.br e erp.olist.com na rede do ambiente;
+conta Asaas sandbox + chave nova de produção; token fine-grained do GitHub (Contents, só no repo da loja); token SuperFrete; domínio (opcional).
+
+## Testes executados (20/12)
+- `npm test` no servidor: 20/20.
+- `wrangler dev --local`: /api/saude 200, /api/pedido 400 com mensagem clara, /api/admin/eu 401 sem login.
+- Prévia: regressao.js 24/24; crawl-botoes em cadastrar e produtos sem botão morto (só falsos positivos conhecidos).
