@@ -27,3 +27,9 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 - A prévia não salva de verdade: tudo some ao recarregar a página. Persistência real só com servidor e banco (etapa 1). O teste de "persistência após recarregar" entra na bateria quando houver banco.
 - Reflexo na loja e consistência com o Olist só são testáveis com o servidor no ar.
 - Testes R10–R12 cobrem correções anteriores (promoção 12,5%, variações sem Sim/Não, SKU repetido).
+
+## 20/12 noite: Olist nos dois sentidos + extras dos sabores (prévia 1797803736-c2ed e seguinte)
+- Mudança de regra (não bug): com Olist ligado o estoque travava ("o estoque muda pelo Olist"). Regra final do Fernando: dois sentidos + "Só no site". Destravado e coberto por R14.
+- Novo: tela "Ordem, fotos e esconder" dos sabores. Risco achado ao escrever o teste: reordenar p.v desalinhava p.ean e p.va (guardados por posição). Corrigido com vsReorder; R15 confere EAN e valor a mais seguindo o sabor.
+- R16: "Atualizar do Olist" avisa sem conexão, lista diferenças e só aplica ao confirmar; textos antigos ("a cada 5 minutos") removidos.
+- Resultado: 32/32 (cel 390 e pc 1366).

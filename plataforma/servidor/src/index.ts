@@ -8,6 +8,7 @@ import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
 import { publicar, lerDoSite } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite } from "./estoque";
+import { salvarVariacoes, fotoVariacao } from "./variacoes";
 import { validarCupons, validarFrete, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
@@ -91,6 +92,10 @@ async function painel(c: Ctx): Promise<Response | null> {
     await auditar(env, por, "produto", String(id), "alterar", Object.fromEntries(cols.map((k) => [k, atual[k]])), mud);
     return json({ ok: true, promocao: promo });
   }
+  const mvs = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes$/);
+  if (mvs && req.method === "PATCH") return json(await salvarVariacoes(env, Number(mvs[1]), await lerJson(req), por));
+  const mvf = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes\/foto$/);
+  if (mvf && req.method === "PUT") { const b = await lerJson(req, 2_200_000); return json(await fotoVariacao(env, Number(mvf[1]), String(b.rotulo ?? ""), b.foto ?? null, por)); }
   const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
   if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
   if (rota("GET", "/api/admin/cupons")(c)) return json({ itens: (await configChave(env, "cupons")) ?? [] });

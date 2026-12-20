@@ -38,8 +38,12 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
   - Sem OLIST_ESCRITA ou sem Olist conectado, os ajustes ficam na fila e a leitura do Olist não os apaga. Cron 3/3 h: envia fila e lê estoque+preço+promoção.
   - Código: migrations/0002, src/estoque.ts, sincronizarDoOlist. Testes: estoque-olist.test.ts (14). Servidor 35/35.
 
+- [x] 20/12 Extras dos sabores (aprovados pelo Fernando): esconder só no site (variacoes.ativo=0, some do dados.json, estoque e Olist iguais), ordem (variacoes.ordem), foto própria (img do sabor; arquivo sobe ao GitHub antes do dados.json na publicação). Rotas PATCH /api/admin/produtos/:id/variacoes e PUT .../variacoes/foto. Testes variacoes.test.ts (4). Servidor 39/39. Prévia: tela "Ordem, fotos e esconder", regressão 32/32.
+  - Atenção: se o outro projeto (estoque Olist) reconstruir a lista de sabores no dados.json, pode trazer de volta um sabor escondido. Resolver quando a plataforma assumir o estoque.
+
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
+- cf97bc2 (20/12): estoque e promoção nos dois sentidos, 35/35.
 
 ## Em andamento
 - Nada parado no meio.
@@ -60,13 +64,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Limite de usos e "primeira compra" passam a valer por telefone quando o site usar o servidor.
 
 ## Para aprovação (melhorias visuais da loja pública — NÃO aplicar sem ok)
-- Produtos abrem por # no endereço (ruim para Google). Proposta: endereço próprio por produto, mesmo visual.
+- (APROVADO 20/12) Tirar o # dos endereços (SEO), links antigos com # continuam abrindo, visual igual. Em andamento.
 
 ## Dependências externas
 Conta Cloudflare; app no Olist (client id/secret) e liberar accounts.tiny.com.br, api.tiny.com.br e erp.olist.com na rede do ambiente;
 conta Asaas sandbox + chave nova de produção; token fine-grained do GitHub (Contents, só no repo da loja); token SuperFrete; domínio (opcional).
 
 ## Testes executados (20/12)
-- `npm test` no servidor: 35/35 (atualizado 20/12 noite).
+- `npm test` no servidor: 39/39 (atualizado 20/12 noite).
+- Prévia: regressao.js 32/32 (R14–R16 novos).
 - `wrangler dev --local`: /api/saude 200, /api/pedido 400 com mensagem clara, /api/admin/eu 401 sem login.
 - Prévia: regressao.js 24/24; crawl-botoes em cadastrar e produtos sem botão morto (só falsos positivos conhecidos).

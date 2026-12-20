@@ -4,6 +4,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, sha256Hex, auditar } from "./util";
 import { exportar } from "./catalogo";
 import { mesclar } from "./mesclar";
+import { arquivosPendentes } from "./variacoes";
 
 const gh = (env: Env, caminho: string, init: RequestInit = {}) =>
   fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/contents/${caminho}`, { ...init, headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "drgiga-plataforma", "X-GitHub-Api-Version": "2022-11-28", ...(init.headers ?? {}) } });
@@ -30,6 +31,18 @@ export async function publicar(env: Env, modo: "simular" | "aplicar", por: strin
   if (conflitos.length) return { publicado: false, conflitos, muda };
   if (modo === "simular" || !muda) return { publicado: false, conflitos, muda, tamanho: novoTxt.length };
   if (env.PUBLICAR_SITE !== "ligado") throw new ErroUsuario("A publicação no site ainda está desligada (PUBLICAR_SITE).", 503);
+  // fotos novas dos sabores sobem ANTES do dados.json, para o site nunca apontar para foto que não existe
+  for (const caminho of await arquivosPendentes(env)) {
+    if (!novoTxt.includes(`"${caminho}"`)) { await env.KV.delete(`arquivo:${caminho}`); continue; } // trocada de novo antes de publicar
+    const b64 = await env.KV.get(`arquivo:${caminho}`);
+    if (!b64) continue;
+    const ex = await gh(env, `${caminho}?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`);
+    if (ex.status === 404) {
+      const up = await gh(env, caminho, { method: "PUT", body: JSON.stringify({ message: `Painel: foto ${caminho} (${por})`, content: b64, branch: env.GITHUB_BRANCH }) });
+      if (!up.ok) throw new Error(`GitHub ${up.status} ao enviar ${caminho}`);
+    } else if (!ex.ok) throw new Error(`GitHub ${ex.status} ao conferir ${caminho}`);
+    await env.KV.delete(`arquivo:${caminho}`);
+  }
   const r = await gh(env, "dados.json", { method: "PUT", body: JSON.stringify({ message: `Painel: publica alterações (${por})`, content: b64utf8(novoTxt), sha, branch: env.GITHUB_BRANCH }) });
   if (r.status === 409 || r.status === 422) throw new ErroUsuario("O arquivo do site mudou enquanto você publicava. Tente de novo.", 409);
   if (!r.ok) throw new Error(`GitHub ${r.status} ao gravar dados.json`);
