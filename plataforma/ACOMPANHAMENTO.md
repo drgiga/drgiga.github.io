@@ -41,6 +41,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - [x] 20/12 Extras dos sabores (aprovados pelo Fernando): esconder só no site (variacoes.ativo=0, some do dados.json, estoque e Olist iguais), ordem (variacoes.ordem), foto própria (img do sabor; arquivo sobe ao GitHub antes do dados.json na publicação). Rotas PATCH /api/admin/produtos/:id/variacoes e PUT .../variacoes/foto. Testes variacoes.test.ts (4). Servidor 39/39. Prévia: tela "Ordem, fotos e esconder", regressão 32/32.
   - Atenção: se o outro projeto (estoque Olist) reconstruir a lista de sabores no dados.json, pode trazer de volta um sabor escondido. Resolver quando a plataforma assumir o estoque.
 
+- 20/12 23h Pedidos na prévia: filtros com etiquetas, ações em vários pedidos, alertas na linha, cartões no celular (prévia 1797805617-cec1, R18, 36/36). Depois (Fernando): abas salvas, linha do tempo/notas, ordenar e escolher colunas no PC. No servidor: filtros/seleção/situação em massa usam as rotas de pedidos já existentes; alertas vêm de pago/reserva/data da última mudança.
+
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
 - cf97bc2 (20/12): estoque e promoção nos dois sentidos, 35/35.
