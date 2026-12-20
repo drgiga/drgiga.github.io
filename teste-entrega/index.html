@@ -71,7 +71,20 @@ li small{font-size:12.5px;color:#666}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .seg button{min-height:42px;border-radius:10px;border:1.5px solid #d4d4d8;background:#fff;font:700 14px Archivo,sans-serif;color:#111}
 .seg button.on{background:#111;color:#fff;border-color:#111}
+.mapa{height:230px;border-radius:12px;overflow:hidden;margin-top:10px;background:#e5e7eb;z-index:0}
+.mk{width:40px;height:40px;border-radius:50%;background:#d90429;border:3px solid #fff;box-shadow:0 2px 8px #0005;display:grid;place-items:center;color:#fff}
+.mk.casa{background:#111;width:34px;height:34px}
+.mk.loja{background:#fff;color:#d90429;width:30px;height:30px;border-color:#d90429}
+.pulso{position:absolute;inset:-10px;border-radius:50%;background:#d9042933;z-index:-1}
+@media(prefers-reduced-motion:no-preference){.pulso{animation:pz 1.8s ease-out infinite}@keyframes pz{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.5);opacity:0}}}
+.eta{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.eta b{font-size:17px}.eta small{font-size:12.5px;color:#666}
+.sim{background:#eef2ff;color:#3730a3;border-radius:10px;padding:8px 10px;font-size:12.5px;margin-top:8px;line-height:1.4}
+.gps{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#047a3b;font-weight:700;margin-top:10px}
+.gps i{width:9px;height:9px;border-radius:50%;background:#00a651;display:inline-block}
+.leaflet-control-attribution{font-size:9px!important}
 </style>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<script src="leaflet/leaflet.js" defer></script>
 </head>
 <body>
 <div class="tst">PÁGINA DE TESTE · pedido de exemplo, nada vai para a loja</div>
@@ -100,7 +113,17 @@ function hora(ms){return new Date(ms).toLocaleString("pt-BR",{weekday:"short",ho
 function fechar(){var s=document.querySelector(".sheet");if(s)s.remove()}
 function sheet(h){fechar();var s=document.createElement("div");s.className="sheet";s.innerHTML="<div>"+h+"</div>";s.addEventListener("click",function(e){if(e.target===s)fechar()});document.body.appendChild(s);return s}
 // Dados que o cliente pode ver (sem endereço, telefone nem valores)
-function pubCli(d){return{n:d.n,c:primeiro(d.c),m:primeiro(d.m),a:d.a||"",s:d.s,t:d.t,f:d.f||""}}
+function pubCli(d){var o={n:d.n,c:primeiro(d.c),m:primeiro(d.m),a:d.a||"",s:d.s,t:d.t,f:d.f||""};if(d.s==="saiu"&&d.g)o.g=d.g;return o}
+
+/* ---------- Mapa (Leaflet + OpenStreetMap) ---------- */
+var MOTO_SVG='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M8.5 17h5l3-6h-4l-2-4H8M15 6h3l2 5"/></svg>';
+var CASA_SVG='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg>';
+function quando(cb){if(window.L)cb();else window.addEventListener("load",cb)}
+function novoMapa(el,ll){var m=L.map(el,{zoomControl:false,attributionControl:true,dragging:true,scrollWheelZoom:false}).setView(ll,15);
+ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m);return m}
+function icone(tipo){return L.divIcon({className:"",html:tipo==="moto"?'<div class="mk" style="position:relative"><span class="pulso"></span>'+MOTO_SVG+'</div>':'<div class="mk casa">'+CASA_SVG+'</div>',iconSize:tipo==="moto"?[40,40]:[34,34],iconAnchor:tipo==="moto"?[20,20]:[17,17]})}
+function km(a,b){var R=6371,r=Math.PI/180,dl=(b[0]-a[0])*r,dg=(b[1]-a[1])*r,x=Math.sin(dl/2)*Math.sin(dl/2)+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dg/2)*Math.sin(dg/2);return 2*R*Math.asin(Math.sqrt(x))}
+function hhmm(ms){return new Date(ms).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Recife"})}
 
 /* ---------- 1) Tela da loja (você) ---------- */
 function loja(){
@@ -125,7 +148,7 @@ function loja(){
  '<p class="err" id="tErr"></p>'+
  '<div class="card"><div class="stp"><i>1</i><div><b>Mandar o link para o motoboy</b><p class="sm">Ele abre, vê endereço e cobrança e marca Saí, Entreguei ou Não consegui.</p></div></div><a class="btn dk" id="bMoto" href="#">'+I.zap+'Enviar para o motoboy</a></div>'+
  '<div class="card"><div class="stp"><i>2</i><div><b>Mandar o acompanhamento para o cliente</b><p class="sm">Página sem endereço, telefone nem valores. Só as etapas.</p></div></div><a class="btn gr" id="bCli" href="#">'+I.zap+'Enviar para o cliente</a></div>'+
- '<p class="muted">Use o mesmo número nos dois campos se quiser fazer o papel de motoboy e de cliente. Os números ficam só neste aparelho.</p>';
+ '<a class="btn ln" href="?v=demo" style="margin-bottom:10px">'+I.moto+'Ver simulação do mapa ao vivo</a>'+'<p class="muted">Use o mesmo número nos dois campos se quiser fazer o papel de motoboy e de cliente. Os números ficam só neste aparelho.</p>';
  app.querySelectorAll("[data-pg]").forEach(function(b){b.onclick=function(){app.querySelectorAll("[data-pg]").forEach(function(x){x.classList.toggle("on",x===b)});document.getElementById("tKw").hidden=b.dataset.pg==="1"}});
  function ler(){var gv=function(id){return document.getElementById(id).value.trim()};
   var pagoOn=app.querySelector('[data-pg="1"]').classList.contains("on");
@@ -147,6 +170,10 @@ function loja(){
 }
 
 /* ---------- 2) Tela do motoboy ---------- */
+var GPS={on:false,w:null};
+function gpsLigar(){if(!navigator.geolocation){alert("Este celular não deu acesso à localização.");return}
+ GPS.w=navigator.geolocation.watchPosition(function(p){GPS.on=true;D.g=[+p.coords.latitude.toFixed(5),+p.coords.longitude.toFixed(5),Date.now()];salvar();var b=document.getElementById("gpsBox");if(b)b.innerHTML='<p class="gps"><i></i>Localização ligada · '+hhmm(D.g[2])+'</p>';var a=document.querySelector("a.btn.gr");if(a&&D.w)a.href=avisoCli()},
+ function(e){var b=document.getElementById("gpsBox");if(b)b.insertAdjacentHTML("beforeend",'<p class="err">'+(e.code===1?"Você não liberou a localização. Libere nas permissões do navegador.":"Não deu para pegar a localização agora.")+'</p>')},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})}
 var NOMES={sep:"Pronto para sair",saiu:"Saiu para entrega",ent:"Entregue",nao:"Não entregue"};
 function salvar(){history.replaceState(null,"",link("moto",D))}
 function avisoCli(){
@@ -163,6 +190,7 @@ function moto(){
   h+='<div class="card done"><div class="ic">'+I.ok+'</div><p class="big">'+(d.s==="saiu"?"Saída marcada":d.s==="ent"?"Entrega registrada. Obrigado!":"Tentativa registrada")+'</p>'+
   '<p class="sm">Na versão final a página do cliente muda sozinha. Neste teste, toque abaixo para mandar o aviso.</p>'+
   (av?'<div class="acts" style="margin-top:12px"><a class="btn gr" href="'+esc(av)+'">'+I.zap+'Avisar o cliente</a></div>':'')+
+  (d.s==="saiu"?'<div id="gpsBox" style="margin-top:12px">'+(GPS.on?'<p class="gps"><i></i>Localização ligada'+(d.g?' · '+hhmm(d.g[2]):'')+'</p>':'<button class="btn ln" id="gpsOn">'+I.map+'Mostrar minha localização ao cliente</button>')+'</div>':'')+
   (d.s==="nao"?'<div class="acts" style="margin-top:10px"><a class="btn ln" href="'+esc(wa(LOJA_WA,"Entrega #"+d.n+" não feita: "+d.f))+'">Avisar a loja</a></div>':'')+'</div>';}
  if(fim){app.innerHTML=h;return}
  h+='<div class="card"><p class="lb">Cliente</p><p class="big">'+esc(d.c)+'</p>'+(d.w?'<div class="row"><a class="btn ln" href="tel:+'+esc(d.w)+'">Ligar</a><a class="btn ln" href="https://wa.me/'+esc(d.w)+'">'+I.zap+'WhatsApp</a></div>':'')+'</div>';
@@ -170,9 +198,10 @@ function moto(){
  h+=d.k?'<div class="pay"><p class="lb" style="color:#9a3412">Cobrar na entrega</p><b>'+esc(d.k)+'</b></div>':'<div class="card"><p class="lb">Pagamento</p><p class="big" style="color:#047a3b">Já pago. Não cobre nada.</p></div>';
  h+='<div class="acts">'+(d.s==="sep"||d.s==="nao"?'<button class="btn rd" data-a="saiu">Saí para entrega</button>':'')+(d.s==="saiu"?'<button class="btn gr" data-a="ent">Entreguei</button><button class="btn ln" data-a="nao">Não consegui entregar</button>':'')+'</div>';
  app.innerHTML=h}
-function marcar(s,extra){D.s=s;D.t=D.t||{};D.t[s]=Date.now();if(extra)for(var k in extra)D[k]=extra[k];salvar();fechar();moto();window.scrollTo(0,0)}
+function marcar(s,extra){if(s!=="saiu"&&GPS.w!=null){navigator.geolocation.clearWatch(GPS.w);GPS.w=null;GPS.on=false}D.s=s;D.t=D.t||{};D.t[s]=Date.now();if(extra)for(var k in extra)D[k]=extra[k];salvar();fechar();moto();window.scrollTo(0,0)}
+app.addEventListener("click",function(e){if(e.target.closest("#gpsOn")){gpsLigar();return}});
 app.addEventListener("click",function(e){var b=e.target.closest("[data-a]");if(!b||modo!=="moto")return;var a=b.dataset.a;
- if(a==="saiu")marcar("saiu",{f:""});
+ if(a==="saiu"){marcar("saiu",{f:""});gpsLigar()}
  if(a==="ent"){var s=sheet('<h2>Confirmar entrega</h2><label class="fl" for="fQ">Quem recebeu (opcional)</label><input class="in" id="fQ" maxlength="60" placeholder="Ex.: o próprio cliente, porteiro"><p class="sm">Na versão final dá para mandar foto e localização junto. Neste teste fica só o nome.</p><div class="acts" style="margin-top:14px"><button class="btn gr" id="fOk">Confirmar entrega</button><button class="btn ln" id="fX">Voltar</button></div>');
   s.querySelector("#fX").onclick=fechar;s.querySelector("#fOk").onclick=function(){marcar("ent",{q:s.querySelector("#fQ").value.trim()})}}
  if(a==="nao"){var m="",s2=sheet('<h2>Não consegui entregar</h2><div class="chips">'+["Ninguém em casa","Endereço não encontrado","Cliente pediu outro horário","Cliente não atende"].map(function(x){return'<button class="chip" data-m="'+x+'">'+x+'</button>'}).join("")+'</div><label class="fl" for="fN">Ou escreva</label><input class="in" id="fN" maxlength="200" placeholder="O que aconteceu?"><p class="err"></p><div class="acts"><button class="btn rd" id="fOk">Registrar</button><button class="btn ln" id="fX">Voltar</button></div>');
@@ -192,12 +221,26 @@ function cli(){
  var h='<p class="hi">Oi'+(d.c?", "+esc(d.c):"")+'!</p><h1>Pedido #'+esc(d.n)+'</h1>';
  h+='<div class="card"><div class="now '+cls+'"><span class="ic">'+ic+'</span><div><b>'+esc(tit)+'</b><small>'+esc(sub)+'</small></div></div></div>';
  h+='<div class="card"><ol>'+passos.map(function(p,i){var f=i<=idx&&!(d.s==="nao"&&i===2),c=i===idx&&d.s!=="ent"&&d.s!=="nao";return'<li class="'+(f?"f":"")+(c?" c":"")+'"><span class="d">'+(f?I.check:"")+'</span><div><b>'+esc(p[0])+'</b>'+(f&&p[1]?'<small>'+esc(hora(p[1]))+'</small>':"")+'</div></li>'}).join("")+'</ol></div>';
+ if(d.s==="saiu"&&(d.g||DEMO))h+='<div class="card"><div class="eta"><b id="etaT">'+(DEMO?'Chega em uns 12 min':esc(d.m||"Entregador")+' está aqui')+'</b><small id="etaH">'+(d.g?'atualizado às '+hhmm(d.g[2]):'')+'</small></div><div class="mapa" id="mapa"></div>'+(DEMO?'<p class="sim">Simulação: na versão final o ponto anda sozinho com o GPS do celular do motoboy, sem recarregar.</p>':'<p class="sim">Teste: mostra onde ele estava quando mandou o aviso. Na versão final o ponto anda sozinho, ao vivo.</p>')+'</div>';
  if(d.a&&d.s==="saiu")h+='<div class="acts" style="margin-bottom:12px"><a class="btn dk" href="'+esc(d.a)+'" rel="noopener">'+I.moto+'Ver o entregador no mapa</a></div>';
+ setTimeout(function(){if(d.s==="saiu"&&(d.g||DEMO))quando(DEMO?demoMapa:function(){var m=novoMapa("mapa",[d.g[0],d.g[1]]);L.marker([d.g[0],d.g[1]],{icon:icone("moto")}).addTo(m)})},0);
  h+='<div class="acts"><a class="btn gr" href="'+esc(wa(LOJA_WA,"Oi! Sobre o pedido #"+d.n))+'">'+I.zap+'Falar com a loja</a></div><p class="muted">Na versão final esta página atualiza sozinha. Guarde o link para ver de novo.</p>';
  app.innerHTML=h}
 
-if(modo==="loja")loja();
-else{D=dec(q.get("d")||"");
+var DEMO=modo==="demo";
+// Simulação: motoboy saindo da loja (Candeias) até um endereço de exemplo em Piedade.
+var ROTA=[[-8.21005,-34.92340],[-8.20690,-34.92050],[-8.20240,-34.91790],[-8.19640,-34.91580],[-8.18980,-34.91470],[-8.18310,-34.91410],[-8.17700,-34.91380],[-8.17260,-34.91430],[-8.17080,-34.91620]];
+function demoMapa(){var fim=ROTA[ROTA.length-1],m=novoMapa("mapa",ROTA[0]);
+ L.marker(fim,{icon:icone("casa")}).addTo(m);var mk=L.marker(ROTA[0],{icon:icone("moto")}).addTo(m);
+ m.fitBounds(L.latLngBounds(ROTA),{padding:[30,30]});
+ var pts=[],i,j;for(i=0;i<ROTA.length-1;i++)for(j=0;j<12;j++){var t=j/12;pts.push([ROTA[i][0]+(ROTA[i+1][0]-ROTA[i][0])*t,ROTA[i][1]+(ROTA[i+1][1]-ROTA[i][1])*t])}pts.push(fim);
+ var k=0;function passo(){var p=pts[k];mk.setLatLng(p);var rest=0;for(var x=k;x<pts.length-1;x++)rest+=km(pts[x],pts[x+1]);var min=Math.max(1,Math.round(rest/22*60));
+  document.getElementById("etaT").textContent=k>=pts.length-1?"Chegou!":"Chega em uns "+min+" min";document.getElementById("etaH").textContent="atualizado às "+hhmm(Date.now());
+  if(k<pts.length-1){k++;setTimeout(passo,1500)}else setTimeout(function(){k=0;passo()},4000)}
+ passo()}
+if(DEMO){D={n:"1051",c:"Fernando",m:"João",s:"saiu",t:{r:Date.now()-40*60000,p:Date.now()-25*60000,saiu:Date.now()-6*60000}};cli()}
+else if(modo==="loja")loja();
+else if(!DEMO){D=dec(q.get("d")||"");
  if(!D||!D.n||!/^(sep|saiu|ent|nao)$/.test(D.s||"")){hd.innerHTML='<header class="c"><img src="/c/358.webp" alt="Dr. Giga"></header>';app.innerHTML='<div class="card"><p class="big">Esse link está incompleto. Peça de novo à loja.</p></div>'}
  else{if(D.a&&!/^https:\/\//.test(D.a))D.a="";if(D.w&&!/^55\d{10,11}$/.test(D.w))D.w="";if(modo==="moto")moto();else cli()}}
 })();
