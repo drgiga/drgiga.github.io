@@ -229,7 +229,7 @@ function cli(){
 
 var DEMO=modo==="demo";
 // Simulação: motoboy saindo da loja (Candeias) até um endereço de exemplo em Piedade.
-var ROTA=[[-8.21005,-34.92340],[-8.20690,-34.92050],[-8.20240,-34.91790],[-8.19640,-34.91580],[-8.18980,-34.91470],[-8.18310,-34.91410],[-8.17700,-34.91380],[-8.17260,-34.91430],[-8.17080,-34.91620]];
+var ROTA=[[-8.19760,-34.92420],[-8.19700,-34.92050],[-8.19620,-34.91680],[-8.19150,-34.91560],[-8.18500,-34.91480],[-8.17900,-34.91430],[-8.17420,-34.91420],[-8.17120,-34.91520],[-8.17050,-34.91640]];
 function demoMapa(){var fim=ROTA[ROTA.length-1],m=novoMapa("mapa",ROTA[0]);
  L.marker(fim,{icon:icone("casa")}).addTo(m);var mk=L.marker(ROTA[0],{icon:icone("moto")}).addTo(m);
  m.fitBounds(L.latLngBounds(ROTA),{padding:[30,30]});
