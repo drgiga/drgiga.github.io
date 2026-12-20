@@ -1,0 +1,70 @@
+// Gera as páginas com endereço próprio (sem #) para o Google achar cada produto e categoria.
+// Fernando aprovou em 20/12/2026. O visual NÃO muda: cada página é o mesmo index.html,
+// só com título, descrição e endereço certos no <head>. O app lê o caminho e abre a tela.
+// Rodar depois de mudar index.html ou dados.json (produto novo):  node _ferramentas/gerar-paginas.mjs
+// Produto novo sem página ainda abre pelo 404.html (mesmo app), então nada quebra.
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+const RAIZ = new URL("..", import.meta.url).pathname;
+const SITE = "https://drgiga.github.io";
+const LOJA = "Dr. Giga Suplementos";
+const base = readFileSync(join(RAIZ, "index.html"), "utf8");
+if (!base.includes('<base href="/">')) throw new Error('index.html precisa ter <base href="/"> (senão fotos e app não carregam fora da raiz)');
+const dados = JSON.parse(readFileSync(join(RAIZ, "dados.json"), "utf8"));
+const desc = JSON.parse(readFileSync(join(RAIZ, "descricoes.json"), "utf8"));
+
+// igual ao slugify/productSlug do App.tsx (não mudar um sem o outro)
+const slugify = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/g, "");
+const productSlug = (p) => `${slugify(p.n) || "produto"}-${slugify(p.sku) || p.id}`;
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const texto = (html) => String(html).replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const corta = (s, n = 155) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, "") + "…");
+const PADRAO = "5% OFF no Pix, 3x sem juros e entrega rápida em Jaboatão e Recife.";
+
+function pagina({ caminho, titulo, descricao, imagem, indexar = true }) {
+  const url = SITE + caminho;
+  let h = base
+    .replace(/<title>[^<]*<\/title>/, `<title>${esc(titulo)}</title>`)
+    .replace(/(<meta name="description" content=")[^"]*(")/, `$1${esc(descricao)}$2`)
+    .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${esc(titulo)}$2`)
+    .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${esc(descricao)}$2`)
+    .replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${url}$2`)
+    .replace(/<link rel="canonical"[^>]*>\n?/, "");
+  if (imagem) h = h.replace(/(<meta property="og:image" content=")[^"]*(")/, `$1${SITE}/${imagem}$2`).replace(/<meta property="og:image:(width|height)"[^>]*>\n?/g, "");
+  const extra = `<link rel="canonical" href="${url}">\n${indexar ? "" : '<meta name="robots" content="noindex">\n'}`;
+  return h.replace("</title>\n", `</title>\n${extra}`);
+}
+const grava = (dir, html) => { mkdirSync(join(RAIZ, dir), { recursive: true }); writeFileSync(join(RAIZ, dir, "index.html"), html); };
+
+rmSync(join(RAIZ, "produto"), { recursive: true, force: true });
+rmSync(join(RAIZ, "categoria"), { recursive: true, force: true });
+const urls = ["/"];
+let np = 0, nc = 0;
+for (const p of dados.produtos) {
+  if (p.at === false) continue;
+  const caminho = `/produto/${productSlug(p)}/`;
+  const d = desc[p.id] ? texto(desc[p.id]) : "";
+  grava(caminho, pagina({ caminho, titulo: `${p.n} | ${LOJA}`, descricao: corta(d || `${p.n}${p.b ? " da " + p.b : ""} na ${LOJA}. ${PADRAO}`), imagem: p.img }));
+  urls.push(caminho); np++;
+}
+for (const c of dados.config.categorias ?? []) {
+  for (const k of [c, ...(c.subcategorias ?? [])]) {
+    if (!k.chave) continue;
+    const caminho = `/categoria/${k.chave}/`;
+    grava(caminho, pagina({ caminho, titulo: `${k.rotulo ?? k.chave} | ${LOJA}`, descricao: corta(`${k.rotulo ?? k.chave} na ${LOJA}. ${PADRAO}`) }));
+    urls.push(caminho); nc++;
+  }
+}
+for (const [chave, nome, indexar] of [["ofertas", "Ofertas", true], ["mais-vendidos", "Mais vendidos", true], ["favoritos", "Favoritos", false]]) {
+  const caminho = `/${chave}/`;
+  grava(caminho, pagina({ caminho, titulo: `${nome} | ${LOJA}`, descricao: `${nome} na ${LOJA}. ${PADRAO}`, indexar }));
+  if (indexar) urls.push(caminho);
+}
+// raiz com endereço canônico; 404 = mesmo app (produto novo ainda sem página abre normal), fora do Google
+writeFileSync(join(RAIZ, "index.html"), base.replace(/<link rel="canonical"[^>]*>\n?/, "").replace("</title>\n", `</title>\n<link rel="canonical" href="${SITE}/">\n`));
+writeFileSync(join(RAIZ, "404.html"), base.replace("</title>\n", `</title>\n<meta name="robots" content="noindex">\n`));
+const hoje = new Date().toISOString().slice(0, 10);
+writeFileSync(join(RAIZ, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc><lastmod>${hoje}</lastmod></url>`).join("\n")}\n</urlset>\n`);
+writeFileSync(join(RAIZ, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /ajustes/\nDisallow: /teste-leitor/\nDisallow: /_ferramentas/\nSitemap: ${SITE}/sitemap.xml\n`);
+console.log(`${np} produtos, ${nc} categorias, 3 seções, sitemap com ${urls.length} endereços`);
