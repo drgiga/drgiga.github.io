@@ -99,6 +99,13 @@ describe("acompanhamento de entrega", () => {
     await env.DB.prepare("UPDATE entregas SET expira_em=? WHERE pedido_id=?").bind(new Date(Date.now() - 1000).toISOString(), id).run();
     expect((await pub("GET", `/api/entregador/${tok(r2.linkEntregador)}`)).status).toBe(410);
   });
+  it("criar pedido pelo site já devolve o link de acompanhamento (botão na tela final)", async () => {
+    const r = await pub("POST", "/api/pedido", { name: "Ana Lima", phone: "81955554444", items: [{ productId: prod.id, flavor: sab.l, qty: 1 }], delivery: "retirada", paymentMethod: "pix" });
+    expect(r.status).toBe(200);
+    expect(r.corpo.acompanharUrl).toMatch(/^https:\/\/drgiga\.github\.io\/acompanhar\/\?c=[\w-]{20,}$/);
+    const a = await pub("GET", `/api/acompanhar/${tok(r.corpo.acompanharUrl)}`);
+    expect(a.corpo.numero).toBe(r.corpo.numero);
+  });
   it("retirada não tem entregador; mensagens editáveis exigem {link}", async () => {
     const p = await criarPedido(env, { name: "Zé", phone: "81911112222", items: [{ productId: prod.id, flavor: sab.l, qty: 1 }], delivery: "retirada", paymentMethod: "pix" } as any);
     await expect(prepararEntrega(env, p.id, {}, "dono")).rejects.toThrow(/retirar/);

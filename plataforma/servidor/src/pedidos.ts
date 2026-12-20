@@ -12,7 +12,8 @@ export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: bo
   separando: { nome: "Separando", vai: ["saiu_entrega", "pronto_retirada", "postado", "cancelado"] },
   saiu_entrega: { nome: "Saiu para entrega", vai: ["entregue", "nao_entregue"] },
   nao_entregue: { nome: "Não entregue", vai: ["saiu_entrega", "cancelado"] },
-  postado: { nome: "Postado", vai: ["entregue"] },
+  postado: { nome: "Postado", vai: ["em_transito", "entregue"] },
+  em_transito: { nome: "Em trânsito", vai: ["entregue"] }, // normalmente muda sozinho pelo rastreio (src/rastreio.ts)
   pronto_retirada: { nome: "Pronto para retirar", vai: ["retirado", "cancelado"] },
   entregue: { nome: "Entregue", vai: [], final: true },
   retirado: { nome: "Retirado", vai: [], final: true },
@@ -32,7 +33,7 @@ export const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Am
 export function contexto(env: Env): Contexto {
   return {
     hoje: hojeRecife(),
-    jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
+    jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
     usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
     coordsCep: async (cep) => {
       const nome = `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
@@ -130,13 +131,13 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   if (de === para) return { ok: true, igual: true };
   const regra = SITUACOES[de];
   if (!SITUACOES[para]) throw new ErroUsuario("Situação desconhecida.");
-  const sistema = extra.sistema && ((de === "aguardando_pagamento" && (para === "pago" || para === "expirado")) || (de === "postado" && para === "entregue"));
+  const sistema = extra.sistema && ((de === "aguardando_pagamento" && (para === "pago" || para === "expirado")) || ((de === "postado" || de === "em_transito") && (para === "em_transito" || para === "entregue")));
   if (!sistema && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
   if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
   if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Faça o estorno no Asaas antes de cancelar (o estorno pelo painel entra junto com o pagamento online).", 409);
   const t = agora();
   const st: D1PreparedStatement[] = [];
-  const baixou = ["separando", "saiu_entrega", "nao_entregue", "postado", "pronto_retirada", "entregue", "retirado"].includes(de);
+  const baixou = ["separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "pronto_retirada", "entregue", "retirado"].includes(de);
   if (para === "cancelado" || para === "expirado") { if (!baixou) st.push(...(await liberarReserva(env, id))); }
   if (para === "separando" && !baixou) st.push(...(await baixarEstoque(env, id)));
   st.push(env.DB.prepare("UPDATE pedidos SET situacao=?, rastreio=COALESCE(?, rastreio), reserva_expira_em=CASE WHEN ? IN ('separando','cancelado','expirado') THEN NULL ELSE reserva_expira_em END, pagamento_status=CASE WHEN ?='pago' THEN 'pago' WHEN ?='expirado' THEN 'expirado' ELSE pagamento_status END, atualizado_em=? WHERE id=? AND situacao=?")

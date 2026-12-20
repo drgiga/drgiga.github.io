@@ -1,5 +1,6 @@
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
-import { acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
+import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
+import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
@@ -41,7 +42,8 @@ async function publicas(c: Ctx): Promise<Response | null> {
         throw e;
       }
     }
-    return json({ id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, ...p.calc });
+    const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
+    return json({ id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...p.calc });
   }
   const m = url.pathname.match(/^\/api\/pedido\/(DG\d+)$/);
   if (req.method === "GET" && m) {
@@ -123,7 +125,16 @@ async function painel(c: Ctx): Promise<Response | null> {
     const eventos = (await env.DB.prepare("SELECT * FROM pedido_eventos WHERE pedido_id=? ORDER BY id").bind(mpe[1]).all()).results;
     return json({ pedido: p, itens, eventos, podeIrPara: SITUACOES[(p as Raw).situacao]?.vai ?? [] });
   }
-  if (mpe && mpe[2] && req.method === "POST") { const b = await lerJson(req); return json(await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota })); }
+  if (mpe && mpe[2] && req.method === "POST") {
+    const b = await lerJson(req);
+    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota });
+    if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
+    return json(r);
+  }
+  // Rastreio de transportadora/Correios: a loja lança evento à mão (o automático usa a mesma função).
+  const mrs = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/rastreio(-info)?$/);
+  if (mrs && !mrs[2] && req.method === "POST") { const b = await lerJson(req); return json(await registrarRastreio(env, mrs[1], Array.isArray(b.eventos) ? b.eventos : [b], "loja", por)); }
+  if (mrs && mrs[2] && req.method === "PUT") return json(await salvarInfoRastreio(env, mrs[1], await lerJson(req), por));
   const men2 = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/entrega$/);
   if (men2 && req.method === "GET") return json(await entregaDoPedido(env, men2[1]));
   if (men2 && req.method === "PUT") return json(await prepararEntrega(env, men2[1], await lerJson(req), por));

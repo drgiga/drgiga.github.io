@@ -6,6 +6,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, tokenAleatorio, auditar } from "./util";
 import { SITUACOES, mudarSituacao } from "./pedidos";
+import { eventosRastreio, linkRastreio } from "./rastreio";
 
 const DIAS_LINK_ENTREGADOR = 3;          // o link do motoboy vence 3 dias depois de criado
 const HORAS_DEPOIS_DE_ENTREGUE = 24;     // e 24 h depois de marcar "Entreguei"
@@ -120,22 +121,46 @@ const vencido = (e: Raw) => Date.now() > Date.parse(e.expira_em) || (e.entregue_
 /** Página pública "Acompanhe seu pedido". Mostra só o necessário: nada de endereço, telefone ou valores. */
 export async function acompanhar(env: Env, tok: string) {
   if (!/^[\w-]{20,40}$/.test(tok)) throw new ErroUsuario("Link não encontrado. Confira se copiou inteiro.", 404);
-  const p = await env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.entrega, p.rastreio, p.criado_em, c.nome FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE acompanhar_token=?").bind(tok).first<Raw>();
+  const p = await env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.entrega, p.rastreio, p.rastreio_empresa, p.rastreio_url, p.criado_em, c.nome FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE acompanhar_token=?").bind(tok).first<Raw>();
   if (!p) throw new ErroUsuario("Link não encontrado. Confira se copiou inteiro.", 404);
   const ev = (await env.DB.prepare("SELECT para, em FROM pedido_eventos WHERE pedido_id=? ORDER BY id").bind(p.id).all<Raw>()).results;
   const e = await env.DB.prepare("SELECT link_app, entregador_nome, saiu_em, entregue_em, foto FROM entregas WHERE pedido_id=?").bind(p.id).first<Raw>();
   const quando = (k: string) => ev.filter((x) => x.para === k).pop()?.em ?? null;
-  const passosEntrega: [string, string][] = p.entrega === "retirada"
-    ? [["recebido", "Pedido recebido"], ["separando", "Separando seu pedido"], ["pronto_retirada", "Pronto para retirar"], ["retirado", "Retirado"]]
-    : [["recebido", "Pedido recebido"], ["separando", "Separando seu pedido"], [p.situacao === "postado" || p.rastreio ? "postado" : "saiu_entrega", p.situacao === "postado" || p.rastreio ? "Postado" : "Saiu para entrega"], ["entregue", "Entregue"]];
-  const ordem = passosEntrega.map((x) => x[0]);
-  const atual = p.situacao === "pago" || p.situacao === "novo" || p.situacao === "aguardando_pagamento" ? "recebido" : p.situacao === "nao_entregue" ? "saiu_entrega" : p.situacao;
+  // Transportadora/Correios: o pedido foi postado (tem código) → etapas do rastreio.
+  const transp = p.entrega === "entrega" && (!!p.rastreio || ["postado", "em_transito"].includes(p.situacao));
+  const rast = transp ? await eventosRastreio(env, p.id) : [];
+  const primeiro = (t: string) => rast.filter((x) => x.tipo === t).map((x) => x.em).sort()[0] ?? null;
+  type Passo = { k: string; nome: string; em: string | null; feito: boolean };
+  let passos: Passo[];
+  if (p.entrega === "retirada") {
+    passos = [["recebido", "Pedido recebido"], ["separando", "Separando seu pedido"], ["pronto_retirada", "Pronto para retirar"], ["retirado", "Retirado"]].map(([k, nome]) => ({ k, nome, em: null, feito: false }));
+  } else if (transp) {
+    passos = [["recebido", "Pedido recebido"], ["separando", "Separando seu pedido"], ["postado", "Postado"], ["em_transito", "A caminho"], ["saiu", "Saiu para entrega"], ["entregue", "Entregue"]].map(([k, nome]) => ({ k, nome, em: null, feito: false }));
+  } else {
+    passos = [["recebido", "Pedido recebido"], ["separando", "Separando seu pedido"], ["saiu_entrega", "Saiu para entrega"], ["entregue", "Entregue"]].map(([k, nome]) => ({ k, nome, em: null, feito: false }));
+  }
+  const ordem = passos.map((x) => x.k);
+  let atual = p.situacao === "pago" || p.situacao === "novo" || p.situacao === "aguardando_pagamento" ? "recebido" : p.situacao === "nao_entregue" ? "saiu_entrega" : p.situacao;
+  if (transp && atual === "em_transito" && rast.some((x) => x.tipo === "saiu")) atual = "saiu";
   const idx = ordem.indexOf(atual);
-  const passos = passosEntrega.map(([k, nome], i) => ({ k, nome, feito: idx >= i, em: k === "recebido" ? p.criado_em : quando(k) }));
+  for (const [i, ps] of passos.entries()) {
+    ps.feito = idx >= i;
+    ps.em = ps.k === "recebido" ? p.criado_em
+      : transp && ps.k === "postado" ? (quando("postado") ?? primeiro("postado"))
+      : transp && ps.k === "em_transito" ? (primeiro("transito") ?? quando("em_transito"))
+      : transp && ps.k === "saiu" ? primeiro("saiu")
+      : transp && ps.k === "entregue" ? (primeiro("entregue") ?? quando("entregue"))
+      : quando(ps.k);
+  }
+  // Aviso de problema só se for o evento mais recente (ex.: "destinatário ausente" e depois "saiu de novo" some).
+  const problema = transp && rast[0]?.tipo === "problema" && p.situacao !== "entregue" ? rast[0].descricao : null;
   return {
     numero: p.numero, nome: primeiroNome(p.nome), entrega: p.entrega, situacao: p.situacao, nomeSituacao: SITUACOES[p.situacao]?.nome ?? p.situacao,
     passos, cancelado: p.situacao === "cancelado" || p.situacao === "expirado", tentativaFalhou: p.situacao === "nao_entregue",
     aguardandoPagamento: p.situacao === "aguardando_pagamento",
+    rastreio: transp && p.rastreio ? { codigo: p.rastreio, empresa: p.rastreio_empresa || null, url: linkRastreio(p.rastreio, p.rastreio_url) } : null,
+    historico: rast.filter((x) => x.tipo !== "info" || x.descricao).map((x) => ({ em: x.em, descricao: x.descricao, local: x.local, tipo: x.tipo })),
+    problema,
     rastreioCorreios: p.rastreio || null, linkApp: e?.link_app || null, entregador: e?.entregador_nome ? primeiroNome(e.entregador_nome) : null,
     fotoEntrega: !!e?.foto && p.situacao === "entregue",
   };

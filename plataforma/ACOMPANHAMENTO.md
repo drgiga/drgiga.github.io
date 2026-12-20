@@ -44,6 +44,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - 20/12 23h Pedidos na prévia: filtros com etiquetas, ações em vários pedidos, alertas na linha, cartões no celular (prévia 1797805617-cec1, R18, 36/36). Depois (Fernando): abas salvas, linha do tempo/notas, ordenar e escolher colunas no PC. No servidor: filtros/seleção/situação em massa usam as rotas de pedidos já existentes; alertas vêm de pago/reserva/data da última mudança.
 
 - 20/12 23h Entrega por motoboy (Fernando: tudo que NÃO depende da API oficial do WhatsApp): servidor src/entrega.ts + migração 0003 (link "Acompanhe seu pedido" por pedido; link do entregador sem app para Saí / Entreguei / Não consegui, foto e localização opcionais, vence em 3 dias ou 24 h após entregue, "gerar outro link" invalida o antigo; link de app de entrega; mensagens wa.me prontas e editáveis com {link} obrigatório). Páginas novas em plataforma/paginas/acompanhar e /entregador (NÃO publicadas: mostrar ao Fernando antes; preencher meta api-base na implantação). Prévia: cartão "Entrega por motoboy" no pedido + Configurar > Pedido e checkout > mensagens. Testes: entrega.test.ts (6), npm test 45/45; prévia R21 (42/42). Prints: /mnt/project-files/entrega-motoboy/.
+- 20/12 23h20 Acompanhar pedido para TODAS as entregas (Fernando gostou das etapas "estilo iFood"): migração 0004 (pedidos.rastreio_empresa/url + tabela rastreio_eventos), situação nova em_transito, src/rastreio.ts (lê frases do rastreio → postado/transito/saiu/entregue/problema; grava sem repetir; Postado → Em trânsito → Entregue sozinho; "problema" só avisa). Rotas admin POST /api/admin/pedidos/:id/rastreio e PUT .../rastreio-info; POST /api/pedido devolve acompanharUrl (botão "Acompanhar meu pedido" da tela final: o shim do site deve mapear acompanharUrl → result.trackUrl). Página do cliente: etapas de 6 passos p/ transportadora, código + empresa + link, "Por onde passou", aviso de problema. FALTA: consulta automática ao provedor (SuperFrete/Melhor Envio, conta do Fernando) e, no painel, campos empresa/link ao marcar Postado + "Lançar rastreio". Testes rastreio.test.ts (4), npm test 50/50. Teste real sem servidor no ar: drgiga.github.io/teste-entrega/ (Pages 353e3a1).
 
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
@@ -73,6 +74,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Controles do painel (regra 1b do CLAUDE.md)
 - Mensagens da entrega por motoboy (cliente e entregador): Configurar > Pedido e checkout (KV ajuste:msgsEntrega, rota /api/admin/ajustes/mensagens-entrega).
 Toda mudança da loja precisa de um controle no painel. Pendentes:
+- Rastreio de transportadora (20/12): no pedido, ao marcar Postado, campos "Transportadora" e "Link de rastreio" + botão "Lançar rastreio" (rotas prontas no servidor; falta a prévia/painel).
 - Endereços sem # (20/12): nada a ajustar pelo painel; ao publicar dados.json com produto novo, o servidor deve rodar a geração das páginas (_ferramentas/gerar-paginas.mjs) ou o produto fica só no 404.html até a próxima geração.
 
 ## Dependências externas
