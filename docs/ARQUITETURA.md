@@ -62,7 +62,7 @@ Por isso o `dados.json` do repositório pode estar mais novo que qualquer cópia
 
 ## 4. Servidor: rotas
 
-Públicas: `GET /api/saude` · `POST /api/pedido` · `GET /api/pedido/:id` · `GET /api/acompanhar/:token[/foto]` ·
+Públicas: `GET /api/saude` · `POST /api/pedido` (cabeçalho opcional `Idempotency-Key`) · `GET /api/pedido/:id?c=<código do link Acompanhar>` · `GET /api/acompanhar/:token[/foto]` ·
 `GET|POST /api/entregador/:token` · `POST /api/asaas/webhook` · `POST /api/olist/webhook/:segredo` · `GET /api/olist/retorno` ·
 `POST /api/admin/instalar` (SETUP_TOKEN) · `POST /api/admin/entrar`.
 
@@ -77,7 +77,7 @@ Cron (`17 */3 * * *`): expira reservas, renova token do Olist, envia fila de aju
 `categorias`, `produtos` (CHECK `reservado <= estoque`), `variacoes`, `config`, `clientes` (1 por telefone), `pedidos`,
 `pedido_itens`, `pedido_eventos`, `cupom_usos`, `admins` (papel dono/equipe), `sessoes` (hash do token), `tentativas_login`,
 `auditoria`, `eventos_externos` (idempotência de webhooks), `integracoes`; 0002 fila de sincronização/ajustes; 0003 entregas;
-0004 rastreio; 0005 posição do motoboy.
+0004 rastreio; 0005 posição do motoboy; 0006 `pedido_chaves` (idempotência) e `contadores` (número do pedido atômico).
 
 ## 6. Variáveis e segredos (servidor)
 Variáveis (`wrangler.toml`): `SITE_URL`, `ALLOWED_ORIGINS`, `ASAAS_ENV`, `PAGAMENTO_ONLINE`, `OLIST_ESCRITA`, `PUBLICAR_SITE`,

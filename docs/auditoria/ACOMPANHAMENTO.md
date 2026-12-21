@@ -6,8 +6,8 @@
 Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: sessão Claude do tópico "Auditar plataforma e preparar produção".
 
 ## Onde parou
-- Etapa atual: **E1/E2 concluídas → E5 (servidor: pedidos, idempotência, concorrência)**.
-- Próximo passo exato: corrigir F-006 e os achados de concorrência/idempotência do servidor listados em "Fila de trabalho".
+- Etapa atual: **E3 (loja no navegador) e E4 (regras comerciais)**.
+- Próximo passo exato: item 7 da "Fila de trabalho" em diante; criar a bateria de navegador da loja em `plataforma/loja/testes/`.
 
 ## Etapas
 | Etapa | Situação | Data |
@@ -39,12 +39,7 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 | Dados pessoais no repositório | Só e-mails fictícios de teste |
 
 ## Fila de trabalho (próximos itens, em ordem)
-1. F-006 base de CEP: falha de rede não pode derrubar o pedido; teste sem rede.
-2. Número do pedido em concorrência (`MAX(numero)+1`): dois pedidos ao mesmo tempo → erro com mensagem errada ("último item").
-3. Pedido repetido por clique duplo / reenvio: `POST /api/pedido` sem chave de idempotência.
-4. Mudança de situação concorrente: duas confirmações ao mesmo tempo podem baixar o estoque duas vezes.
-5. Webhook do Asaas: checagem de repetido não é atômica; pagamento que chega com pedido já expirado é ignorado em silêncio.
-6. `GET /api/pedido/:id` público com número sequencial expõe situação e total de qualquer pedido.
+1–6. (feitos 21/12: F-006 a F-012)
 7. Login: cookie `SameSite=Strict` não chega ao servidor se o painel ficar em outro site (github.io × workers.dev) → definir onde o painel é servido.
 8. Papel `equipe` existe no banco, mas não há controle por papel nem rota para criar usuário.
 9. Storefront: bateria de navegador (celular/tablet/PC), jornada até a mensagem do WhatsApp, cupons, frete, estoque.
@@ -55,12 +50,16 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 |---|---|---|---|
 | 21/12 | F-001, F-002 | (ver git log) | npm ci ok, 51/51, audit 0 |
 | 21/12 | F-004 | (ver git log) | build --verificar: app.js igual |
+| 21/12 | F-003, F-006 a F-012 | (ver git log) | servidor 63/63 (12 novos em `testes/auditoria.test.ts`; 10 falhavam no código antigo); migrações 0001–0006 aplicam em banco novo |
 
 ## Decisões técnicas
 - 21/12: branch da auditoria = merge de x532q3 (servidor) + 3nnckl (loja no ar). Merge sem conflito (x532q3 só adicionava `plataforma/` e `CLAUDE.md`).
 - 21/12: `overrides @types/node ^22` (só tipos) para `npm ci` funcionar no npm 10.
 - 21/12: vitest 5 em vez de 4 (a 4 quebra o `npm install` do npm 10).
 - 21/12: a loja no ar não é tocada; correções visuais ficam em "Aguardando decisão".
+- 21/12: número do pedido por contador atômico (`UPDATE ... RETURNING`), não por MAX+1. Pode deixar buracos na numeração quando um pedido falha (aceitável).
+- 21/12: idempotência por cabeçalho `Idempotency-Key` gravado no mesmo lote do pedido (garantia do banco, não do KV).
+- 21/12: `GET /api/pedido/:id` passa a exigir o código do link Acompanhar (contrato novo; nenhuma página usava a rota sem código).
 
 ## Testes executados
 Ver `docs/TESTES.md` (comandos e resultados por data).

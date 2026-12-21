@@ -65,7 +65,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 4. Quando a plataforma assumir o estoque: o outro projeto (estoque Olist) para de gravar estoque no dados.json (KV dono:estoque=plataforma), senão os dois brigam.
 4b. Pedido do site precisa ir ao Olist (OLIST_ESCRITA) para a baixa aparecer lá; até lá, a leitura do Olist pode devolver ao site o que a loja já baixou ao separar.
 5. Asaas sandbox ponta a ponta; depois produção.
-6. Site chamar /api/pedido no fechamento (sem mudar aparência) → pedidos e relatórios reais.
+6. Site chamar /api/pedido no fechamento (sem mudar aparência) → pedidos e relatórios reais. Mandar `Idempotency-Key` (uma por tentativa de compra) e usar `?c=` do acompanharUrl para consultar o pedido (auditoria 21/12, docs/auditoria/FALHAS.md F-008/F-011).
 7. SuperFrete, SEO (páginas com endereço próprio — muda URLs, pedir ok), gerenciador de imagens.
 
 ## Decisões pendentes do Fernando (regra comercial)

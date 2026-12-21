@@ -8,10 +8,16 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 |---|---|---|---|---|
 | F-001 | Alta | Servidor / build | `npm ci` falhava: lock fora de sincronia (`@types/node`) | Corrigida e validada |
 | F-002 | Média | Servidor / dependências | 3 vulnerabilidades (2 críticas) em ferramentas de teste (vitest/tinypool) | Corrigida e validada |
-| F-003 | Baixa | Servidor / scripts | `npm run e2e` aponta para `testes/e2e.mjs`, que não existe | Aberta |
+| F-003 | Baixa | Servidor / scripts | `npm run e2e` aponta para `testes/e2e.mjs`, que não existe | Corrigida e validada |
 | F-004 | Alta | Loja / versionamento | Código-fonte da loja e da prévia do painel fora do repositório | Corrigida e validada |
 | F-005 | Média | Loja / CSS publicado | `app.css` no ar não é reproduzível e não tem 13 classes usadas pelo código | Aguardando decisão (muda visual) |
-| F-006 | Média | Servidor / pedidos | Falha de rede ao buscar a base de CEP derruba o pedido inteiro (500) | Aberta |
+| F-006 | Média | Servidor / pedidos | Falha de rede ao buscar a base de CEP derruba o pedido inteiro (500) | Corrigida e validada |
+| F-007 | Alta | Servidor / pedidos | Dois pedidos ao mesmo tempo pegam o mesmo número: um falha com "acabou o último item" | Corrigida e validada |
+| F-008 | Alta | Servidor / pedidos | Sem idempotência: clique duplo/reenvio cria dois pedidos e reserva o estoque duas vezes | Corrigida e validada |
+| F-009 | Crítica | Servidor / estoque | Mudança de situação simultânea (2 cliques, painel + cron) baixa/devolve estoque duas vezes | Corrigida e validada |
+| F-010 | Alta | Servidor / Asaas | Webhook: aviso repetido simultâneo processado 2x; pagamento após expirar ignorado em silêncio; falha no meio perdia o aviso | Corrigida e validada |
+| F-011 | Média | Servidor / segurança | `GET /api/pedido/DGn` público e sequencial expõe situação e valor de qualquer pedido | Corrigida e validada |
+| F-012 | Baixa | Servidor / testes | Testes dependiam de internet (buscavam drgiga.github.io) | Corrigida e validada |
 
 ---
 
@@ -29,7 +35,7 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 - **Evidência:** `npm audit` → 0 vulnerabilidades; `npm test` 51/51.
 
 ## F-003 · Baixa · script `e2e` sem arquivo
-- `package.json` tem `"e2e": "node testes/e2e.mjs"`; o arquivo não existe. Tratamento: substituir pela bateria de navegador criada nesta auditoria (ver TESTES).
+- `package.json` tinha `"e2e": "node testes/e2e.mjs"`; o arquivo não existia. Removido; `db:local` virou `migrar:local`. Testes de navegador da loja: ver `docs/TESTES.md`.
 
 ## F-004 · Alta · fonte da loja e da prévia fora do repositório
 - **Reprodução:** a raiz do repositório só tinha `app.js`/`app.css` compilados; o fonte (`App.tsx`, `shim/`) e a prévia do painel existiam só na pasta de arquivos do projeto do Claude.
@@ -51,4 +57,43 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 - **Onde:** `plataforma/servidor/src/pedidos.ts` (`contexto().coordsCep`): `fetch(SITE_URL/cep/...)` sem `try/catch`.
 - **Impacto:** se o GitHub Pages oscilar, o `POST /api/pedido` com entrega devolve erro 500 em vez de seguir com "frete a combinar". Os testes também
   dependem de rede (tentam buscar drgiga.github.io).
-- **Status:** a corrigir na etapa E5.
+- **Solução:** `try/catch` em volta do `fetch`; sem a base, o frete fica "a combinar" (mesmo comportamento de CEP desconhecido).
+- **Evidência:** `testes/auditoria.test.ts` "F-006" (rede derrubada → 200 com `shippingStatus: to-confirm`); falhava antes.
+
+## F-007 · Alta · número do pedido em compras simultâneas
+- **Reprodução:** 8 `POST /api/pedido` em paralelo → alguns 500/409 `UNIQUE constraint failed: pedidos.numero`, cliente lia "Alguém acabou de comprar o último item".
+- **Causa raiz:** `SELECT MAX(numero)+1` seguido de `INSERT` em passos separados (condição de corrida).
+- **Solução:** migração `0006` cria `contadores`; `UPDATE contadores SET valor=... RETURNING valor` é atômico; se o número já existir, tenta o próximo (até 5x).
+  A mensagem de "último item" agora só aparece quando é falta de estoque (CHECK).
+- **Evidência:** teste "8 pedidos simultâneos" (falhava antes; passa depois).
+
+## F-008 · Alta · pedido repetido por clique duplo / reenvio
+- **Causa raiz:** `POST /api/pedido` não tinha chave de idempotência.
+- **Solução:** cabeçalho `Idempotency-Key` (opcional, 8–100 caracteres; liberado no CORS). A chave entra no mesmo lote do pedido (tabela `pedido_chaves`,
+  chave primária): repetição devolve a 1ª resposta (`repetido: true`); simultânea recebe 409 "já está sendo registrado"; se o pagamento online falhar ao abrir,
+  a chave é apagada para o cliente tentar de novo. **Pendente para quando o site chamar o servidor:** o site deve gerar uma chave por tentativa de compra.
+- **Evidência:** 3 testes em `auditoria.test.ts` (mesma chave em sequência e em paralelo; chave inválida).
+
+## F-009 · Crítica · estoque baixado/devolvido duas vezes
+- **Reprodução:** `mudarSituacao(id,"separando")` duas vezes em paralelo → estoque −4 para pedido de 2; o mesmo com cancelar (reserva devolvida 2x, roubando
+  reserva de outro pedido) e com o cron expirando a reserva enquanto a loja confirma.
+- **Causa raiz:** as instruções de estoque eram montadas com o estado lido antes do lote e rodavam sem condição; só o `UPDATE pedidos ... WHERE situacao=?` era condicional.
+- **Solução:** toda instrução de estoque do lote só age se o pedido ainda está na situação lida e se a reserva ainda está ativa (subconsulta dentro da transação);
+  evento e uso de cupom só são gravados se a mudança aconteceu; quem perde a corrida recebe 409 "pedido acabou de ser alterado".
+- **Evidência:** 3 testes de concorrência em `auditoria.test.ts` (falhavam antes).
+
+## F-010 · Alta · webhook do Asaas
+- **Problemas:** (1) checagem "já processado" e gravação eram passos separados → dois avisos iguais ao mesmo tempo processavam 2x; (2) `CHECKOUT_PAID` com pedido já
+  expirado/cancelado era marcado "ignorado" — dinheiro recebido sem ninguém saber; (3) se o processamento quebrasse no meio, o aviso ficava marcado e a nova tentativa do Asaas era descartada.
+- **Solução:** marca atômica (`INSERT OR IGNORE` antes de processar); pagamento fora do prazo grava `pagamento_status='pago'` + evento "ATENÇÃO ... estornar ou reativar"
+  (não inventa regra: só registra e alerta); em erro a marca é apagada para o reenvio funcionar.
+- **Não verificado (depende do sandbox real):** o valor pago no aviso não é conferido com o total do pedido — o formato exato do evento `CHECKOUT_PAID` precisa ser confirmado no sandbox (ver INTEGRACOES).
+- **Evidência:** 2 testes em `auditoria.test.ts` + os testes antigos do Asaas.
+
+## F-011 · Média · consulta pública de pedido
+- **Reprodução:** `GET /api/pedido/DG1001`, `DG1002`... devolvia situação, pagamento e total de qualquer pedido.
+- **Solução:** exige `?c=<código do link Acompanhar>` (o mesmo devolvido em `acompanharUrl` ao criar o pedido); sem código ou errado → 404.
+- **Evidência:** teste "consulta pública de pedido"; testes antigos atualizados para mandar o código.
+
+## F-012 · Baixa · testes dependiam de internet
+- `testes/sem-rede.ts` (setup do Vitest) serve a base de CEP do repositório e bloqueia qualquer outra chamada externa. A suíte não abre mais conexões.
