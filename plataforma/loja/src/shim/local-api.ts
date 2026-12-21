@@ -210,6 +210,9 @@ async function checkCoupon(rawCode: string, subtotalCents: number) {
       valid: false as const,
       message: `O cupom ${c.codigo} é só pra primeira compra e este aparelho já fez pedido na loja. Remove o cupom e fecha o pedido sem desconto.`,
     };
+  // Só "percent" e "fixed" têm regra definida (cupom de frete grátis ainda sem regra; igual ao servidor, auditoria 21/12).
+  if (c.tipo !== "percent" && c.tipo !== "fixed")
+    return { valid: false as const, message: "Esse cupom ainda não vale no site. Fecha o pedido sem ele e fala com a loja no WhatsApp." };
   if (c.min != null && subtotalCents < c.min)
     return {
       valid: false as const,

@@ -47,6 +47,7 @@ export function cotarFrete(frete: Raw, bairro: string, distKm: number | null, va
   return { status: "to-confirm" as const, feeCents: null, distanciaKm: km };
 }
 
+export const CUPOM_SEM_REGRA = "Esse cupom ainda não vale no site. Fecha o pedido sem ele e fala com a loja no WhatsApp.";
 export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: number, telefone: string, ctx: Contexto) {
   const code = String(codigoBruto ?? "").trim().toUpperCase().replace(/\s+/g, "");
   if (!code) throw new ErroUsuario("Digite o código do cupom.");
@@ -55,6 +56,9 @@ export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: nu
   if (c.validade && ctx.hoje > c.validade) throw new ErroUsuario("Esse cupom já venceu. Mas seu pedido segue normal, sem desconto.");
   if (c.primeira && (await ctx.jaComprou(telefone))) throw new ErroUsuario(`O cupom ${c.codigo} é só pra primeira compra.`);
   if (c.limite != null && (await ctx.usosCupom(code)) >= c.limite) throw new ErroUsuario("Esse cupom já atingiu o limite de usos.");
+  // Só "percent" e "fixed" têm regra de cálculo definida. O painel deixa cadastrar "frete" (frete grátis), mas a regra
+  // ainda não foi definida pelo Fernando: recusar em vez de dar NaN ou um desconto inventado (auditoria 21/12, F-017).
+  if (c.tipo !== "percent" && c.tipo !== "fixed") throw new ErroUsuario(CUPOM_SEM_REGRA);
   if (c.min != null && subtotal < c.min) throw new ErroUsuario(`Esse cupom vale em compras a partir de ${brl(c.min)}. Faltam ${brl(c.min - subtotal)} no seu pedido.`);
   const bruto = c.tipo === "percent" ? Math.round((subtotal * c.valor) / 100) : c.valor;
   return { code: String(c.codigo).toUpperCase(), discountCents: Math.max(0, Math.min(bruto, subtotal)) };

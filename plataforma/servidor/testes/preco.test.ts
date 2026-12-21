@@ -1,5 +1,5 @@
 // Teste diferencial: o cálculo do servidor (src/preco.ts) tem que dar EXATAMENTE o mesmo
-// resultado do site (cópia de site-muse/src/shim/local-api.ts em testes/referencia/) para
+// resultado do site (o código real da loja: plataforma/loja/src/shim/local-api.ts; antes era uma cópia que ficava velha) para
 // centenas de carrinhos aleatórios com os dados reais (dados.json e base de CEP do repositório).
 import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
@@ -23,7 +23,7 @@ beforeAll(async () => {
     if (m) { const d = lerCep(m[1]); return d ? new Response(JSON.stringify(d)) : new Response("", { status: 404 }); }
     throw new Error("rede bloqueada no teste: " + u);
   });
-  site = (await import("./referencia/local-api.site")).api;
+  site = (await import("../../loja/src/shim/local-api")).api;
 });
 
 const ctx: Contexto = {

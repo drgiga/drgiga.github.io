@@ -150,3 +150,16 @@ describe("consulta pública de pedido", () => {
     expect(ok.status).toBe(200); expect(ok.corpo.situacao).toBe("novo");
   });
 });
+
+describe("F-017 cupom de frete grátis (regra ainda não definida)", () => {
+  it("é recusado com mensagem clara, sem total NaN", async () => {
+    const { calcularPedido, CUPOM_SEM_REGRA } = await import("../src/preco");
+    const d2 = structuredClone(dados);
+    d2.config.cupons = [...(d2.config.cupons ?? []), { codigo: "FRETEZERO", tipo: "frete", ativo: true }];
+    const ctx = { hoje: "2026-12-21", jaComprou: async () => false, usosCupom: async () => 0, coordsCep: async () => null };
+    const base = { items: [{ productId: prod.id, flavor: sabor.l, qty: 1 }], delivery: "retirada" as const, paymentMethod: "pix" as const, phone: "81999990000" };
+    await expect(calcularPedido(d2, { ...base, couponCode: "FRETEZERO" }, ctx)).rejects.toThrow(CUPOM_SEM_REGRA);
+    const ok = await calcularPedido(d2, { ...base, couponCode: "PRIMEIRA10" }, ctx);
+    expect(Number.isFinite(ok.totalCents)).toBe(true);
+  });
+});
