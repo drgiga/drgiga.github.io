@@ -6,9 +6,9 @@
 Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: sessão Claude do tópico "Auditar plataforma e preparar produção".
 
 ## Onde parou
-- Etapa atual: **E6 (prévia do painel) e E7 (integrações)**.
-- Próximo passo exato: rodar a regressão da prévia (`plataforma/painel-previa/build.sh` + `qa/regressao.js`), inventariar telas simuladas × reais,
-  depois `docs/INTEGRACOES.md` (Olist/Asaas contra a documentação oficial).
+- Etapa atual: **auditoria concluída (E12)**, classificação "Preparada para homologação" (`RELATORIO-FINAL.md`).
+- Próximo passo exato: esperar as decisões do Fernando (lista em `RELATORIO-FINAL.md` > Pendências). Com o ok para publicar, levar `app.js`, `index.html` e páginas geradas
+  desta branch para a branch do Pages, conferindo antes `comparar-visual.cjs` (igual) e `precos-loja-x-servidor.cjs` (8/8). Com a conta Cloudflare, seguir `plataforma/IMPLANTACAO.md`.
 
 ## Etapas
 | Etapa | Situação | Data |
@@ -18,14 +18,14 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 | E2 Linha de base | Concluída (ver Testes) | 21/12 |
 | E3 Storefront no navegador | Concluída (jornada, preços, varredura, aparência) | 21/12 |
 | E4 Regras comerciais | Concluída (`docs/REGRAS-DE-NEGOCIO.md`; 5 decisões pendentes) | 21/12 |
-| E5 Servidor e banco | Em andamento | |
-| E6 Painel | Não iniciada | |
-| E7 Integrações | Não iniciada | |
-| E8 Segurança | Em andamento (segredos no histórico: ok) | |
-| E9 Desempenho | Não iniciada | |
-| E10 Correções | Em andamento | |
-| E11 Produção | Não iniciada | |
-| E12 Relatório final | Não iniciada | |
+| E5 Servidor e banco | Concluída (F-006 a F-012, F-019, F-020) | 21/12 |
+| E6 Painel | Concluída: prévia 46/46; toda simulada, não ligada ao servidor (`INVENTARIO.md`) | 21/12 |
+| E7 Integrações | Concluída por documentação e simulador (`../INTEGRACOES.md`); real não validado | 21/12 |
+| E8 Segurança | Concluída (segredos ok; F-011, F-016; cookie e papéis em `../PRODUCAO.md`) | 21/12 |
+| E9 Desempenho | Concluída (F-021: −28% imagens na abertura) | 21/12 |
+| E10 Correções | Concluída: 19 de 21 corrigidas, 2 aguardam decisão | 21/12 |
+| E11 Produção | Concluída (`../PRODUCAO.md`, IMPLANTACAO revisado) | 21/12 |
+| E12 Relatório final | Concluída (`RELATORIO-FINAL.md`) | 21/12 |
 
 ## Linha de base (21/12, antes das correções)
 | Item | Resultado |
@@ -44,10 +44,8 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 7. Login: cookie `SameSite=Strict` não chega ao servidor se o painel ficar em outro site (github.io × workers.dev) → definir onde o painel é servido.
 8. Papel `equipe` existe no banco, mas não há controle por papel nem rota para criar usuário.
 9–10. (feitos 21/12: F-013 a F-018, testes de navegador, REGRAS-DE-NEGOCIO)
-11. Prévia do painel: regressão, telas simuladas × ligadas ao servidor, permissões.
-12. Integrações: Olist v3 e Asaas contra documentação oficial; o que falta para produção.
-13. Desempenho: tamanho dos arquivos, tempo de carga (medir antes/depois), imagens.
-14. PRODUCAO.md + revisão do IMPLANTACAO.md; relatório final.
+11–14. (feitos 21/12: INVENTARIO, INTEGRACOES, F-019 a F-021, PRODUCAO, RELATORIO-FINAL)
+15. Depois de produção aprovada: tela dos lançamentos "incertos" no painel; papéis; retenção dos registros de webhook; carrossel do topo sob demanda.
 
 ## Correções realizadas
 | Data | Falha | Commit | Testes |
@@ -57,8 +55,12 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 | 21/12 | F-003, F-006 a F-012 | (ver git log) | servidor 63/63 (12 novos em `testes/auditoria.test.ts`; 10 falhavam no código antigo); migrações 0001–0006 aplicam em banco novo |
 | 21/12 | F-013 a F-015 | (ver git log) | gerador: 99 páginas noindex, sitemap 254; varredura; aparência 12/12 igual |
 | 21/12 | F-017, F-018 | (ver git log) | servidor 64/64; loja × servidor 8/8; aparência igual |
+| 21/12 | F-019, F-020 | 87218ff | servidor 68/68; tsc ok |
+| 21/12 | F-021 | 9bde5ef | aparência 12/12 igual; loja × servidor 8/8; jornada cel e PC ok |
 
 ## Decisões técnicas
+- 21/12: Olist POST (lançamento que soma) nunca é repetido sozinho em falha de rede/5xx; fica "incerto" para a loja conferir (F-019).
+- 21/12: `comparar-visual.cjs` rola a página antes do print, para comparar com as fotos sob demanda carregadas.
 - 21/12: branch da auditoria = merge de x532q3 (servidor) + 3nnckl (loja no ar). Merge sem conflito (x532q3 só adicionava `plataforma/` e `CLAUDE.md`).
 - 21/12: `overrides @types/node ^22` (só tipos) para `npm ci` funcionar no npm 10.
 - 21/12: vitest 5 em vez de 4 (a 4 quebra o `npm install` do npm 10).
@@ -71,4 +73,4 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 Ver `docs/TESTES.md` (comandos e resultados por data).
 
 ## Interrupções
-- Nenhuma até agora.
+- Nenhuma.

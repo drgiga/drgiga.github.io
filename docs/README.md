@@ -14,9 +14,10 @@ Comece por aqui. Tudo em português; nenhum segredo (token, senha, chave) pode e
 | [`/plataforma/ACOMPANHAMENTO.md`](../plataforma/ACOMPANHAMENTO.md) | Estado do produto (o que foi construído, pendências do Fernando, controles do painel). |
 | [`/plataforma/IMPLANTACAO.md`](../plataforma/IMPLANTACAO.md) | Checklist de implantação ([F] Fernando / [C] Claude). |
 
-## Auditoria em andamento
+## Auditoria (concluída em 21/12/2026)
 1. [`auditoria/PROMPT-MESTRE.md`](auditoria/PROMPT-MESTRE.md) — pedido integral (não editar).
 2. [`auditoria/METODOLOGIA.md`](auditoria/METODOLOGIA.md) — como é feita, branches, gravidade, critérios de conclusão.
 3. [`auditoria/ACOMPANHAMENTO.md`](auditoria/ACOMPANHAMENTO.md) — **onde parou e próximo passo**.
 4. [`auditoria/FALHAS.md`](auditoria/FALHAS.md) — falhas com reprodução, causa, solução e evidência.
 5. [`auditoria/INVENTARIO.md`](auditoria/INVENTARIO.md) — matriz de rastreabilidade das funcionalidades.
+6. [`auditoria/RELATORIO-FINAL.md`](auditoria/RELATORIO-FINAL.md) — resultado, classificação e pendências.

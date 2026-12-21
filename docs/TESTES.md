@@ -15,6 +15,7 @@ Tudo roda a partir de uma cópia limpa do repositório. Nenhum teste usa interne
 | Jornada do cliente (navegador) | `node plataforma/loja/testes/qa-jornada.cjs cel\|pc` | menus, busca, filtros, favoritos, sabor, quantidade, carrinho, validações do checkout, CEP, voltar do celular, envio, recarregar |
 | Varredura de páginas | `node plataforma/loja/testes/varredura-paginas.cjs pc\|cel [N]` | erro de JS, arquivo 404, imagem quebrada, alt, nome acessível, h1, links internos |
 | Aparência igual | `node plataforma/loja/testes/comparar-visual.cjs js\|css\|ambos` | prints da loja publicada × recém-compilada, pixel a pixel (celular, tablet, PC) |
+| Desempenho | `node plataforma/loja/testes/medir-desempenho.cjs` | página inicial: arquivos, KB por tipo, FCP e LCP (celular 4G simulado e PC) |
 | Prévia do painel | `plataforma/painel-previa/build.sh && node plataforma/painel-previa/qa/regressao.js plataforma/painel-previa/dist/index.html` | 46 testes × 2 telas da prévia |
 
 Observação: no ambiente do Claude o ViaCEP/BrasilAPI são bloqueados; a loja cai na base própria de CEP e mostra "preencha o endereço" para CEP fora dela.
@@ -33,3 +34,7 @@ Os avisos `ERR_TUNNEL_CONNECTION_FAILED` na jornada vêm disso, não da loja.
 | 21/12 | Integridade dos arquivos | 304 produtos, 0 problemas |
 | 21/12 | Varredura (pc 88 páginas, cel 64) | 0 erro de JS, 0 imagem quebrada, 0 arquivo 404; h1 ausente na home (corrigido) e nas páginas de produto fora da vitrine (F-013) |
 | 21/12 | Aparência igual (app.js com F-014) | 12/12 telas iguais (1 diferença de 3×9 px no carrossel, não repetiu em 2 novas rodadas: animação) |
+| 21/12 | Servidor depois de F-019/F-020 | 68/68; `tsc` ok |
+| 21/12 | Desempenho home (`medir-desempenho.cjs`, celular 4G) | antes 55 arquivos/3.249 KB/LCP 3,2 s; depois 37/2.642 KB/LCP 2,7 s (F-021) |
+| 21/12 | Aparência com F-021 (rolando a página) | 12/12 iguais (carrossel do PC oscilou 1 vez, igual na repetição) |
+| 21/12 | Loja × servidor e jornada com F-021 | cel 8/8; jornada cel e PC ok (só avisos ViaCEP/BrasilAPI bloqueados) |

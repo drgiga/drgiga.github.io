@@ -28,7 +28,7 @@ Cada funcionalidade com onde mora, situação e evidência. Atualizado em 21/12/
 | Combos ("Monte seu combo") | OK-I | N `qa-jornada.cjs` (abre e adiciona) |
 | Endereços sem `#`, páginas estáticas, sitemap, 404 | CORR F-013, F-015 | N `varredura-paginas.cjs`; gerador |
 | h1 na página inicial | CORR F-014 | N `varredura-paginas.cjs`, `comparar-visual.cjs` |
-| Fonte versionado e build reproduzível | CORR F-001/F-002 | `build.sh --verificar` (app.js idêntico) |
+| Fonte versionado e build reproduzível | CORR F-004 | `build.sh --verificar` (app.js idêntico) |
 | `app.css` publicado diferente do fonte (13 classes faltando) | DEC F-005 | `build.sh --verificar`; publicar muda o visual |
 | Estoque da loja baixar com pedido | NI | Só com servidor ligado (reserva no D1) |
 | Avaliações de clientes | OK-I | Aprovadas em `dados.json`; envio via WhatsApp |
@@ -37,22 +37,22 @@ Cada funcionalidade com onde mora, situação e evidência. Atualizado em 21/12/
 
 ## 2. Servidor (`plataforma/servidor`, Cloudflare Workers + D1 + KV; **não está no ar**)
 
-68 testes, 10 arquivos, todos passando (`npm test`).
+68 testes, 10 arquivos, todos passando (`npm test`). Instalação e testes: F-001 (`npm ci`), F-002 (vulnerabilidades), F-003 (script quebrado), F-012 (testes sem internet), F-018 (teste diferencial usa o código real da loja).
 
 | Rota / função | Situação | Evidência |
 |---|---|---|
 | `GET /api/saude` | OK-T | T `servidor.test.ts` |
-| `POST /api/pedido` (preço recalculado, reserva, número atômico, `Idempotency-Key`) | CORR F-003, F-007, F-008 | T `servidor.test.ts`, `auditoria.test.ts` |
+| `POST /api/pedido` (preço recalculado, reserva, número atômico, `Idempotency-Key`) | CORR F-007, F-008 | T `servidor.test.ts`, `auditoria.test.ts` |
 | CEP fora do ar não derruba o pedido | CORR F-006 | T `auditoria.test.ts` |
 | `GET /api/pedido/:id?c=` (só com código do link) | CORR F-011 | T `auditoria.test.ts` |
 | `/api/acompanhar/:token`, `/api/entregador/:token` | OK-T | T `entrega.test.ts` |
 | Rastreio de transportadora (manual) | OK-T | T `rastreio.test.ts`; automático depende de SuperFrete/Melhor Envio (NI) |
-| `POST /api/asaas/webhook` (repetição, erro no meio, pago fora do prazo) | CORR F-009, F-010 | T `auditoria.test.ts`; NV contra o Asaas real |
+| `POST /api/asaas/webhook` (repetição, erro no meio, pago fora do prazo) | CORR F-010 | T `auditoria.test.ts`; NV contra o Asaas real |
 | Login do painel (instalar, entrar, sair, eu), PBKDF2, bloqueio | OK-T | T `servidor.test.ts` |
 | Papéis (`dono`/`equipe`) com permissões diferentes | NI | I: papel existe, nenhuma rota confere |
 | `/api/admin/importar`, `/api/admin/produtos[...]`, sabores | OK-T | T `catalogo.test.ts`, `variacoes.test.ts` |
 | Cupons e frete (`/api/admin/cupons`, `/config/frete`) com validação | OK-T | T `servidor.test.ts` |
-| Pedidos no painel, mudança de situação (concorrência) | CORR F-004, F-012 | T `auditoria.test.ts` |
+| Pedidos no painel, mudança de situação (estoque não baixa 2x em cliques simultâneos) | CORR F-009 | T `auditoria.test.ts` |
 | Reserva do WhatsApp 24h (ajustável) e expiração | OK-T | T `servidor.test.ts` |
 | Estoque e promoção nos dois sentidos com Olist, "só no site" | OK-T | T `estoque-olist.test.ts`; NV contra o Olist real |
 | Lançamento de estoque no Olist sem duplicar ("incerto") | CORR F-019 | T `olist-escrita.test.ts` |

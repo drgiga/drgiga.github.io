@@ -1,5 +1,7 @@
 # Checklist de implantação definitiva
 
+Avaliação de prontidão, bloqueios e riscos: `docs/PRODUCAO.md`. Revisado na auditoria de 21/12/2026.
+
 Legenda: [F] só o Fernando pode fazer (conta, pagamento, senha); [C] Claude faz depois que o [F] estiver pronto.
 Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Workers > drgiga-plataforma > Settings > Variables > Secrets).
 
@@ -10,6 +12,8 @@ Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Worke
 - [ ] [C] Importar o catálogo do site para o banco (botão no painel); conferir: banco → dados.json idêntico.
 - [ ] [F] Criar o login do dono (e-mail + senha forte) pela tela de instalação.
 - [ ] [C] Ligar a prévia às rotas reais, tela por tela, com testes.
+- [ ] [F/C] Decidir ONDE o painel fica: o cookie de login é `SameSite=Strict` e não viaja de drgiga.github.io para *.workers.dev. O painel precisa estar no mesmo site da API (servido pelo próprio Worker, ou painel e API em subdomínios de drgiga.com.br). Ver docs/PRODUCAO.md.
+- [ ] [C] Permissões por papel (dono × equipe) antes de criar qualquer login de equipe.
 
 ## Etapa 2 — Olist
 - [ ] [F] No Olist: criar um aplicativo (Configurações > aplicativos/API), anotar client id e secret, colocar como URL de retorno a URL de /api/olist/retorno.
@@ -19,7 +23,7 @@ Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Worke
 - [ ] [C] Rodar a comparação em modo simular; listar SKUs sem par; só depois aplicar (grava no banco, não no Olist).
 - [x] [F] Decidido 20/12: estoque e promoção nos dois sentidos, com opção "só no site" por ajuste.
 - [ ] [F] Ligar OLIST_ESCRITA=ligado para os ajustes do painel (estoque e promoção) irem ao Olist. Antes: [C] testar 1 entrada, 1 saída e 1 promoção num produto combinado e desfazer.
-- [ ] [C] Conferir no Olist real: precoUnitario da entrada (usamos o custo do Olist) e como tirar promoção (mandamos precoPromocional 0).
+- [ ] [C] Conferir no Olist real: precoUnitario da entrada (usamos o custo do Olist) e como tirar promoção (desde 21/12 mandamos precoPromocional null, como na documentação oficial; F-020). Conferir também a tela de lançamentos "incertos" (F-019).
 - [ ] [F] Desligar a gravação de estoque do outro projeto quando este assumir (KV dono:estoque=plataforma).
 - [ ] [C] Cadastrar SKU/EAN por sabor a partir do Olist (hoje o site não tem).
 - [ ] [F] Autorizar envio de pedidos ao Olist (OLIST_ESCRITA=ligado) depois de testar com um pedido de teste combinado.
@@ -37,6 +41,9 @@ Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Worke
 - [ ] [F] Token fine-grained do GitHub só com Contents no repo da loja → segredo GITHUB_TOKEN.
 - [ ] [C] Publicar em modo simular, mostrar diferenças; depois PUBLICAR_SITE=ligado.
 - [ ] [F] Aprovar o site chamar /api/pedido ao fechar pedido (visual igual; pedidos passam a ser registrados).
+- [ ] [C] Nessa ligação, o site manda `Idempotency-Key` (uma por tentativa de pedido) e usa o link `acompanharUrl` com `?c=` (F-008, F-011).
+- [ ] [F] Decidir F-005 (publicar o app.css compilado do fonte, muda detalhes visuais) e F-016 (chave do GitHub no /ajustes).
+- [ ] [F] Autorizar levar a branch da auditoria (claude/project-thread-9thjkr) para a branch publicada; antes, [C] conferir de novo aparência igual e loja × servidor.
 - [ ] [F] Política de privacidade (texto preparado pelo Claude para aprovação) — LGPD.
 
 ## Etapa 5 — Fretes, domínio, rotina
