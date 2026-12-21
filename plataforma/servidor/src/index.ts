@@ -5,7 +5,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { importar } from "./catalogo";
-import { criarPedido, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp } from "./pedidos";
+import { criarPedido, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
 import { publicar, lerDoSite } from "./publicar";
@@ -31,7 +31,10 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   if (rota("POST", "/api/pedido")(c)) {
     const inp = await lerJson(req);
-    const p = await criarPedido(env, inp);
+    const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
+    const repetido = await respostaRepetida(env, chave);
+    if (repetido) return json(repetido);
+    const p = await criarPedido(env, inp, chave);
     let checkoutUrl: string | null = null;
     if (p.situacao === "aguardando_pagamento") {
       try {
@@ -39,15 +42,21 @@ async function publicas(c: Ctx): Promise<Response | null> {
         checkoutUrl = await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo: p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ") }, cfg?.condicoes?.parcelasSemJurosMaximas ?? 3);
       } catch (e) {
         await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
+        if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
         throw e;
       }
     }
     const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
-    return json({ id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...p.calc });
+    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...p.calc };
+    await guardarResposta(env, chave, resposta);
+    return json(resposta);
   }
   const m = url.pathname.match(/^\/api\/pedido\/(DG\d+)$/);
   if (req.method === "GET" && m) {
-    const p = await env.DB.prepare("SELECT id, situacao, pagamento_status, total FROM pedidos WHERE id=?").bind(m[1]).first<Raw>();
+    // Exige o código do link "Acompanhar meu pedido" (?c=): o número é sequencial e qualquer um poderia
+    // consultar situação e valor de pedidos de outros clientes (auditoria 21/12).
+    const c = url.searchParams.get("c") ?? "";
+    const p = /^[\w-]{20,40}$/.test(c) ? await env.DB.prepare("SELECT id, situacao, pagamento_status, total FROM pedidos WHERE id=? AND acompanhar_token=?").bind(m[1], c).first<Raw>() : null;
     return p ? json({ id: p.id, situacao: p.situacao, pagamento: p.pagamento_status, totalCents: p.total }) : json({ erro: "Pedido não encontrado." }, 404);
   }
   const ma = url.pathname.match(/^\/api\/acompanhar\/([\w-]+)(\/foto)?$/);

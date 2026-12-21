@@ -122,7 +122,8 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
     expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "errada" })).status).toBe(401);
     expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "senha-webhook-teste" })).corpo.resultado).toBe("pago");
     expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "senha-webhook-teste" })).corpo.repetido).toBe(true);
-    expect((await chamar("GET", `/api/pedido/${r.corpo.id}`)).corpo.pagamento).toBe("pago");
+    expect((await chamar("GET", `/api/pedido/${r.corpo.id}`)).status).toBe(404); // sem o código do link: não mostra
+    expect((await chamar("GET", `/api/pedido/${r.corpo.id}?c=${new URL(r.corpo.acompanharUrl).searchParams.get("c")}`)).corpo.pagamento).toBe("pago");
     // cupom de primeira compra não vale mais para esse telefone
     const de_novo = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81977778888", couponCode: "PRIMEIRA10" }));
     expect(de_novo.corpo.erro).toMatch(/primeira compra/);
@@ -133,7 +134,7 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
     await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00Z' WHERE id=?").bind(r.corpo.id).run();
     expect(await expirarReservas(env)).toBeGreaterThanOrEqual(1);
     expect((await reservado(comSabor.id, saborOk.l)).reservado).toBe(a.reservado - 2);
-    expect((await chamar("GET", `/api/pedido/${r.corpo.id}`)).corpo.situacao).toBe("expirado");
+    expect((await chamar("GET", `/api/pedido/${r.corpo.id}?c=${new URL(r.corpo.acompanharUrl).searchParams.get("c")}`)).corpo.situacao).toBe("expirado");
   });
 });
 

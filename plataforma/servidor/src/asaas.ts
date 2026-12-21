@@ -39,23 +39,39 @@ export async function webhookAsaas(env: Env, req: Request) {
   const ev: Raw = await req.json().catch(() => null);
   if (!ev?.event) return json({ ok: false }, 400);
   const evId = String(ev.id ?? `${ev.event}:${ev.checkout?.id ?? ev.payment?.id}`);
-  const ja = await env.DB.prepare("SELECT 1 FROM eventos_externos WHERE origem='asaas' AND id=?").bind(evId).first();
-  if (ja) return json({ ok: true, repetido: true });
+  // Marca o aviso ANTES de processar (INSERT OR IGNORE é atômico): dois avisos iguais ao mesmo tempo não processam duas vezes.
+  const marca = await env.DB.prepare("INSERT OR IGNORE INTO eventos_externos (origem, id, recebido_em, resultado) VALUES ('asaas',?,?,'processando')").bind(evId, agora()).run();
+  if (!marca.meta.changes) return json({ ok: true, repetido: true });
   let resultado = "ignorado";
-  const ped = ev.checkout?.id
-    ? await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE asaas_checkout_id=?").bind(ev.checkout.id).first<Raw>()
-    : ev.payment?.externalReference ? await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE id=?").bind(ev.payment.externalReference).first<Raw>() : null;
-  if (ped) {
-    if (ev.event === "CHECKOUT_PAID" && ped.situacao === "aguardando_pagamento") { await mudarSituacao(env, ped.id, "pago", "asaas", { sistema: true }); resultado = "pago"; }
-    else if ((ev.event === "CHECKOUT_EXPIRED" || ev.event === "CHECKOUT_CANCELED") && ped.situacao === "aguardando_pagamento") { await mudarSituacao(env, ped.id, "expirado", "asaas", { sistema: true }); resultado = "expirado"; }
-    else if (ev.event === "PAYMENT_REFUNDED") {
-      await env.DB.batch([
-        env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado', asaas_pagamento_id=COALESCE(asaas_pagamento_id, ?), atualizado_em=? WHERE id=?").bind(ev.payment?.id ?? null, agora(), ped.id),
-        env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(ped.id, ped.situacao, ped.situacao, "Pagamento estornado no Asaas", "asaas", agora()),
-      ]);
-      resultado = "estornado";
+  try {
+    const ped = ev.checkout?.id
+      ? await env.DB.prepare("SELECT id, situacao, pagamento_status FROM pedidos WHERE asaas_checkout_id=?").bind(ev.checkout.id).first<Raw>()
+      : ev.payment?.externalReference ? await env.DB.prepare("SELECT id, situacao, pagamento_status FROM pedidos WHERE id=?").bind(ev.payment.externalReference).first<Raw>() : null;
+    if (ped) {
+      if (ev.event === "CHECKOUT_PAID" && ped.situacao === "aguardando_pagamento") { await mudarSituacao(env, ped.id, "pago", "asaas", { sistema: true }); resultado = "pago"; }
+      else if (ev.event === "CHECKOUT_PAID" && ped.pagamento_status !== "pago") {
+        // Dinheiro entrou, mas o pedido já tinha expirado/cancelado (reserva devolvida). Não some em silêncio:
+        // registra o pagamento e deixa um alerta no histórico para a loja decidir (estornar ou reativar).
+        await env.DB.batch([
+          env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), ped.id),
+          env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(ped.id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado pelo Asaas com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "asaas", agora()),
+        ]);
+        resultado = "pago_fora_do_prazo";
+      }
+      else if ((ev.event === "CHECKOUT_EXPIRED" || ev.event === "CHECKOUT_CANCELED") && ped.situacao === "aguardando_pagamento") { await mudarSituacao(env, ped.id, "expirado", "asaas", { sistema: true }); resultado = "expirado"; }
+      else if (ev.event === "PAYMENT_REFUNDED") {
+        await env.DB.batch([
+          env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado', asaas_pagamento_id=COALESCE(asaas_pagamento_id, ?), atualizado_em=? WHERE id=?").bind(ev.payment?.id ?? null, agora(), ped.id),
+          env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(ped.id, ped.situacao, ped.situacao, "Pagamento estornado no Asaas", "asaas", agora()),
+        ]);
+        resultado = "estornado";
+      }
     }
+  } catch (e) {
+    // Falhou no meio: apaga a marca para o Asaas poder reenviar (ele tenta de novo quando a resposta não é 200).
+    await env.DB.prepare("DELETE FROM eventos_externos WHERE origem='asaas' AND id=?").bind(evId).run();
+    throw e;
   }
-  await env.DB.prepare("INSERT INTO eventos_externos (origem, id, recebido_em, resultado) VALUES ('asaas',?,?,?)").bind(evId, agora(), resultado).run();
+  await env.DB.prepare("UPDATE eventos_externos SET resultado=? WHERE origem='asaas' AND id=?").bind(resultado, evId).run();
   return json({ ok: true, resultado });
 }

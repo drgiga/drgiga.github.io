@@ -4,11 +4,10 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local",
-    "db:local": "wrangler d1 migrations apply drgiga --local",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "node testes/e2e.mjs",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "migrar:local": "wrangler d1 migrations apply drgiga --local"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4",

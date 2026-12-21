@@ -40,9 +40,15 @@ export function contexto(env: Env): Contexto {
       const cache = await env.KV.get(`cep:${nome}`, "json") as Raw;
       let d = cache;
       if (!d) {
-        const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
-        if (!r.ok) return null;
-        d = await r.json();
+        try {
+          const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
+          if (!r.ok) return null;
+          d = await r.json();
+        } catch (e) {
+          // Site fora do ar ou rede instável: segue com "frete a combinar" em vez de derrubar o pedido (auditoria F-006).
+          console.log("base de CEP indisponível", nome, String(e));
+          return null;
+        }
         await env.KV.put(`cep:${nome}`, JSON.stringify(d), { expirationTtl: 86400 * 7 });
       }
       const row = d?.r?.[cep.slice(2)];
@@ -65,7 +71,33 @@ async function catalogoDisponivel(env: Env) {
 
 export interface EntradaPedido extends PedidoEntrada { name: string; online?: boolean; address?: Raw; note?: string }
 
-export async function criarPedido(env: Env, inp: EntradaPedido) {
+/** Chave de idempotência enviada pelo site (cabeçalho Idempotency-Key). Formato livre, 8–100 caracteres seguros. */
+export function chaveIdempotencia(v: string | null) {
+  if (v == null || v === "") return null;
+  if (!/^[\w.:-]{8,100}$/.test(v)) throw new ErroUsuario("Chave do pedido inválida. Atualize a página e tente de novo.", 400);
+  return v;
+}
+/** Se a chave já foi usada, devolve a resposta da 1ª vez (ou avisa que ainda está em andamento). */
+export async function respostaRepetida(env: Env, chave: string | null): Promise<Raw | null> {
+  if (!chave) return null;
+  const r = await env.DB.prepare("SELECT pedido_id, resposta FROM pedido_chaves WHERE chave=?").bind(chave).first<Raw>();
+  if (!r) return null;
+  if (!r.resposta) throw new ErroUsuario("Seu pedido já está sendo registrado. Aguarde alguns segundos.", 409);
+  return { ...JSON.parse(r.resposta), repetido: true };
+}
+export async function guardarResposta(env: Env, chave: string | null, resposta: Raw) {
+  if (chave) await env.DB.prepare("UPDATE pedido_chaves SET resposta=? WHERE chave=?").bind(JSON.stringify(resposta), chave).run();
+}
+
+const TENTATIVAS_NUMERO = 5;
+async function proximoNumero(env: Env) {
+  const r = await env.DB.prepare("UPDATE contadores SET valor=MAX(valor, (SELECT COALESCE(MAX(numero),1000) FROM pedidos))+1 WHERE nome='pedido' RETURNING valor").first<{ valor: number }>();
+  if (r) return r.valor;
+  await env.DB.prepare("INSERT OR IGNORE INTO contadores (nome, valor) SELECT 'pedido', COALESCE(MAX(numero),1000) FROM pedidos").run();
+  return proximoNumero(env);
+}
+
+export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | null = null) {
   const nome = String(inp.name ?? "").trim().slice(0, 80);
   const tel = soDigitos(inp.phone);
   if (!nome) throw new ErroUsuario("Preencha seu nome.", 400, "name");
@@ -77,14 +109,32 @@ export async function criarPedido(env: Env, inp: EntradaPedido) {
   const online = !!inp.online && inp.paymentMethod !== "dinheiro";
   const t = agora();
   const expira = new Date(Date.now() + (online ? RESERVA_ONLINE_MIN * 60_000 : (await horasReservaWhatsapp(env)) * 3600_000)).toISOString();
-  const num = ((await env.DB.prepare("SELECT MAX(numero) AS n FROM pedidos").first<{ n: number | null }>())?.n ?? 1000) + 1;
-  const id = `DG${num}`;
   // cliente (um por telefone)
   await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES (?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome").bind(tel, nome, t).run();
   const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
+  // Número sequencial vem de um contador atômico (auditoria 21/12: antes era MAX+1 e dois pedidos simultâneos
+  // pegavam o mesmo número; o cliente via "acabou o último item"). Se o número já existir (pedido inserido à mão),
+  // o UNIQUE do banco barra e tenta o próximo.
+  for (let tentativa = 1; ; tentativa++) {
+    const num = await proximoNumero(env);
+    try { return await gravarPedido(env, { num, cli: cli!.id, online, inp, calc, expira, t, chave }); }
+    catch (e: any) {
+      const msg = String(e?.message ?? e);
+      // mesma chave chegando duas vezes ao mesmo tempo: só uma grava; a outra é avisada (repetição depois disso devolve a 1ª resposta)
+      if (chave && /UNIQUE constraint failed: pedido_chaves/.test(msg)) throw new ErroUsuario("Seu pedido já está sendo registrado. Aguarde alguns segundos.", 409);
+      if (/UNIQUE constraint failed: pedidos\.(numero|id)/.test(msg) && tentativa < TENTATIVAS_NUMERO) continue;
+      if (/CHECK constraint/.test(msg)) throw new ErroUsuario("Alguém acabou de comprar o último item. Atualize o carrinho e tente de novo.", 409);
+      throw e;
+    }
+  }
+}
+
+async function gravarPedido(env: Env, a: { num: number; cli: number; online: boolean; inp: EntradaPedido; calc: Awaited<ReturnType<typeof calcularPedido>>; expira: string; t: string; chave: string | null }) {
+  const { num, online, inp, calc, expira, t } = a;
+  const id = `DG${num}`;
   const st: D1PreparedStatement[] = [
     env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, desconto_pix, frete, total, observacao, reserva_expira_em, criado_em, atualizado_em)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, cli!.id, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, a.cli, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
       inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, calc.pixDiscountCents,
       calc.shippingFeeCents, calc.totalCents, String(inp.note ?? "").slice(0, 500) || null, expira, t, t),
     env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, online ? "aguardando_pagamento" : "novo", online ? "Pedido com pagamento online" : "Pedido pelo WhatsApp", "cliente", t),
@@ -96,33 +146,32 @@ export async function criarPedido(env: Env, inp: EntradaPedido) {
       ? env.DB.prepare("UPDATE variacoes SET reservado=reservado+? WHERE produto_id=? AND rotulo=?").bind(l.qty, l.productId, l.flavor)
       : env.DB.prepare("UPDATE produtos SET reservado=reservado+? WHERE id=?").bind(l.qty, l.productId));
   });
-  try { await env.DB.batch(st); }
-  catch (e: any) {
-    if (/CHECK constraint|UNIQUE constraint failed: pedidos/.test(String(e?.message))) throw new ErroUsuario("Alguém acabou de comprar o último item. Atualize o carrinho e tente de novo.", 409);
-    throw e;
-  }
+  if (a.chave) st.push(env.DB.prepare("INSERT INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(a.chave, id, t));
+  await env.DB.batch(st); // erros (estoque, número repetido, chave repetida) são tratados em criarPedido
   return { id, numero: num, situacao: online ? "aguardando_pagamento" : "novo", calc };
 }
 
-async function liberarReserva(env: Env, id: string): Promise<D1PreparedStatement[]> {
-  const ped = await env.DB.prepare("SELECT reserva_ativa FROM pedidos WHERE id=?").bind(id).first<{ reserva_ativa: number }>();
-  if (!ped?.reserva_ativa) return [];
-  const itens = (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
+// Concorrência (auditoria 21/12): as instruções de estoque são preparadas antes do lote rodar. Duas mudanças ao
+// mesmo tempo (dois cliques, painel + cron) podiam baixar ou devolver o estoque duas vezes. Cada instrução agora
+// só age se o pedido ainda está na situação lida ("de") e se a reserva ainda está ativa, conferido DENTRO do lote.
+const GUARDA = "EXISTS (SELECT 1 FROM pedidos WHERE id=?5 AND situacao=?6)";
+const ATIVA = "(SELECT reserva_ativa FROM pedidos WHERE id=?5)";
+
+function liberarReserva(env: Env, id: string, de: string, itens: Raw[]): D1PreparedStatement[] {
   return [...itens.map((i) => i.variacao
-    ? env.DB.prepare("UPDATE variacoes SET reservado=MAX(0,reservado-?) WHERE produto_id=? AND rotulo=?").bind(i.quantidade, i.produto_id, i.variacao)
-    : env.DB.prepare("UPDATE produtos SET reservado=MAX(0,reservado-?) WHERE id=?").bind(i.quantidade, i.produto_id)),
-    env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=?").bind(id)];
+    ? env.DB.prepare(`UPDATE variacoes SET reservado=MAX(0,reservado-?1) WHERE produto_id=?2 AND rotulo=?3 AND ${ATIVA}=1 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, i.variacao, 0, id, de)
+    : env.DB.prepare(`UPDATE produtos SET reservado=MAX(0,reservado-?1) WHERE id=?2 AND ${ATIVA}=1 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, 0, 0, id, de)),
+    env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=? AND situacao=?").bind(id, de)];
 }
 /** Baixa de estoque: tira do estoque e da reserva ao mesmo tempo (quando o pedido é confirmado). */
-async function baixarEstoque(env: Env, id: string): Promise<D1PreparedStatement[]> {
-  const ped = await env.DB.prepare("SELECT reserva_ativa FROM pedidos WHERE id=?").bind(id).first<{ reserva_ativa: number }>();
-  const r = ped?.reserva_ativa ? 1 : 0; // só tira da reserva se este pedido ainda está reservado
-  const itens = (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
+function baixarEstoque(env: Env, id: string, de: string, itens: Raw[]): D1PreparedStatement[] {
+  // só tira da reserva se este pedido ainda está reservado (lido dentro do lote)
   return [...itens.map((i) => i.variacao
-    ? env.DB.prepare("UPDATE variacoes SET reservado=MAX(0,reservado-?1*?4), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE produto_id=?2 AND rotulo=?3").bind(i.quantidade, i.produto_id, i.variacao, r)
-    : env.DB.prepare("UPDATE produtos SET reservado=MAX(0,reservado-?1*?3), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE id=?2").bind(i.quantidade, i.produto_id, r)),
-    env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=?").bind(id)];
+    ? env.DB.prepare(`UPDATE variacoes SET reservado=MAX(0,reservado-?1*${ATIVA}), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE produto_id=?2 AND rotulo=?3 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, i.variacao, 0, id, de)
+    : env.DB.prepare(`UPDATE produtos SET reservado=MAX(0,reservado-?1*${ATIVA}), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE id=?2 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, 0, 0, id, de)),
+    env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=? AND situacao=?").bind(id, de)];
 }
+const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
 
 export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean } = {}) {
   const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();
@@ -138,17 +187,22 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const t = agora();
   const st: D1PreparedStatement[] = [];
   const baixou = ["separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "pronto_retirada", "entregue", "retirado"].includes(de);
-  if (para === "cancelado" || para === "expirado") { if (!baixou) st.push(...(await liberarReserva(env, id))); }
-  if (para === "separando" && !baixou) st.push(...(await baixarEstoque(env, id)));
+  const itens = await itensDoPedido(env, id);
+  if (para === "cancelado" || para === "expirado") { if (!baixou) st.push(...liberarReserva(env, id, de, itens)); }
+  if (para === "separando" && !baixou) st.push(...baixarEstoque(env, id, de, itens));
   st.push(env.DB.prepare("UPDATE pedidos SET situacao=?, rastreio=COALESCE(?, rastreio), reserva_expira_em=CASE WHEN ? IN ('separando','cancelado','expirado') THEN NULL ELSE reserva_expira_em END, pagamento_status=CASE WHEN ?='pago' THEN 'pago' WHEN ?='expirado' THEN 'expirado' ELSE pagamento_status END, atualizado_em=? WHERE id=? AND situacao=?")
     .bind(para, extra.rastreio?.trim() || null, para, para, para, t, id, de));
-  st.push(env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, de, para, extra.nota ?? null, por, t));
-  if ((para === "pago" || para === "separando") && p.cupom) st.push(env.DB.prepare("INSERT OR IGNORE INTO cupom_usos (cupom, pedido_id, telefone, em) SELECT ?, ?, telefone, ? FROM clientes WHERE id=?").bind(p.cupom, id, t, p.cliente_id));
-  try { await env.DB.batch(st); }
+  // evento e uso do cupom só entram se a mudança acima realmente aconteceu (changes()=1 logo após o UPDATE do pedido)
+  st.push(env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,?,?,? WHERE changes()=1").bind(id, de, para, extra.nota ?? null, por, t));
+  if ((para === "pago" || para === "separando") && p.cupom) st.push(env.DB.prepare("INSERT OR IGNORE INTO cupom_usos (cupom, pedido_id, telefone, em) SELECT ?, ?, telefone, ? FROM clientes WHERE id=? AND EXISTS (SELECT 1 FROM pedidos WHERE id=? AND situacao=? AND atualizado_em=?)").bind(p.cupom, id, t, p.cliente_id, id, para, t));
+  let res: D1Result[];
+  try { res = await env.DB.batch(st); }
   catch (e: any) {
     if (/CHECK constraint/.test(String(e?.message))) throw new ErroUsuario("Não há estoque livre para confirmar este pedido (outros pedidos já reservaram). Confira o estoque.", 409);
     throw e;
   }
+  const mudou = res[st.length - ((para === "pago" || para === "separando") && p.cupom ? 3 : 2)]?.meta?.changes ?? 0;
+  if (!mudou) throw new ErroUsuario("Este pedido acabou de ser alterado por outra pessoa ou pelo sistema. Atualize a tela e confira.", 409);
   if (!sistema) await auditar(env, por, "pedido", id, "situacao", { situacao: de }, { situacao: para });
   return { ok: true, de, para };
 }
@@ -159,9 +213,10 @@ export async function expirarReservas(env: Env) {
   for (const v of vencidos) {
     if (v.situacao === "aguardando_pagamento") { await mudarSituacao(env, v.id, "expirado", "sistema", { sistema: true, nota: "Pagamento não feito no prazo" }); continue; }
     // Pedido pelo WhatsApp não é cancelado sozinho (regra comercial: decisão do Fernando); só devolve o estoque reservado.
-    await env.DB.batch([...(await liberarReserva(env, v.id)),
-      env.DB.prepare("UPDATE pedidos SET reserva_expira_em=NULL, atualizado_em=? WHERE id=?").bind(agora(), v.id),
-      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(v.id, v.situacao, v.situacao, `Reserva de estoque liberada após ${await horasReservaWhatsapp(env)} h sem confirmação`, "sistema", agora())]);
+    const horas = await horasReservaWhatsapp(env);
+    await env.DB.batch([...liberarReserva(env, v.id, v.situacao, await itensDoPedido(env, v.id)),
+      env.DB.prepare("UPDATE pedidos SET reserva_expira_em=NULL, atualizado_em=? WHERE id=? AND situacao=? AND reserva_expira_em IS NOT NULL").bind(agora(), v.id, v.situacao),
+      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,?,?,? WHERE changes()=1").bind(v.id, v.situacao, v.situacao, `Reserva de estoque liberada após ${horas} h sem confirmação`, "sistema", agora())]);
   }
   return vencidos.length;
 }
