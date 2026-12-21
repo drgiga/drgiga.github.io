@@ -9,7 +9,7 @@ import { criarPedido, mudarSituacao, expirarReservas, SITUACOES, horasReservaWha
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
 import { publicar, lerDoSite } from "./publicar";
-import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite } from "./estoque";
+import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { salvarVariacoes, fotoVariacao } from "./variacoes";
 import { validarCupons, validarFrete, validarProdutoPatch } from "./validar";
 
@@ -172,6 +172,9 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
   if (rota("POST", "/api/admin/estoque")(c)) return json(await ajustarEstoque(env, await lerJson(req), por));
   if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
+  if (rota("GET", "/api/admin/estoque/incertos")(c)) return json({ itens: await listarIncertos(env) });
+  const minc = url.pathname.match(/^\/api\/admin\/estoque\/incertos\/(\d+)$/);
+  if (minc && req.method === "POST") { const b = await lerJson(req); return json(await resolverIncerto(env, Number(minc[1]), String(b.acao ?? ""), por)); }
   if (rota("POST", "/api/admin/estoque/enviar-pendentes")(c)) return json({ estoque: await enviarPendentes(env), promocoes: await enviarPromosPendentes(env) });
   const mh = url.pathname.match(/^\/api\/admin\/estoque\/(\d+)\/historico$/);
   if (mh && req.method === "GET") return json({ itens: await historicoEstoque(env, Number(mh[1]), url.searchParams.get("sabor")) });

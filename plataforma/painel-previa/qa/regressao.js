@@ -2,7 +2,7 @@
 // Uso: node regressao.js /caminho/index.html   (roda celular 390 e PC 1366)
 // Cada teste tem id; o registro de bugs (registro-qa.md) aponta qual teste cobre cada bug.
 const {chromium}=require('playwright');
-const FILE='file://'+(process.argv[2]||'/home/user/vt/index.html');
+const FILE='file://'+require('path').resolve(process.argv[2]||require('path').join(__dirname,'../dist/index.html'));
 const ROUTES=['inicio','pedidos','produtos','estoque','relatorios','clientes','vitrine','cadastrar','mais','entrega','pedido','pagamento','loja','avaliacoes','historico','acesso','compartilhar','pdv'];
 const res=[];const ok=(id,vp,c,info='')=>res.push([c?'PASSOU':'FALHOU',id,vp,info]);
 (async()=>{const b=await chromium.launch();

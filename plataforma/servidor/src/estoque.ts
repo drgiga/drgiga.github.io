@@ -3,7 +3,7 @@
 // a não ser que ele marque "só no site": aí vira ajuste local que se mantém por cima do número do Olist.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar } from "./util";
-import { olist } from "./olist";
+import { olist, OlistIncerto } from "./olist";
 
 const alvo = (id: number, rotulo: string | null) => rotulo
   ? { tab: "variacoes", onde: "produto_id=? AND rotulo=?", args: [id, rotulo] as unknown[] }
@@ -60,7 +60,9 @@ export async function enviarPendentes(env: Env): Promise<{ enviados: number; mot
       ]);
       n++;
     } catch (e: any) {
-      await env.DB.prepare("UPDATE movimentos_estoque SET olist_status='erro', olist_erro=? WHERE id=?").bind(String(e?.message ?? e).slice(0, 300), m.id).run();
+      // incerto: não reenvia sozinho (duplicaria no Olist); a loja confere lá e decide em "Ajustes sem confirmação"
+      const incerto = e instanceof OlistIncerto;
+      await env.DB.prepare("UPDATE movimentos_estoque SET olist_status=?, olist_erro=? WHERE id=?").bind(incerto ? "incerto" : "erro", (incerto ? "Não deu para confirmar se o Olist gravou. Confira o estoque lá e escolha: reenviar ou já gravou. " : "") + String(e?.message ?? e).slice(0, 250), m.id).run();
     }
   }
   return { enviados: n, motivo: n ? undefined : pend.length ? "erro ao enviar (ver histórico)" : undefined };
@@ -119,8 +121,9 @@ export async function enviarPromosPendentes(env: Env): Promise<{ enviados: numbe
   for (const p of pend) {
     if (!p.olist_id) { await env.DB.prepare("UPDATE produtos SET promo_olist_status='erro', promo_olist_erro=? WHERE id=?").bind("Produto sem par no Olist (SKU). Rode \"Atualizar do Olist\" antes.", p.id).run(); continue; }
     try {
-      // sem promoção = 0 no Olist (conferir no sandbox: IMPLANTACAO.md)
-      await olist(env, "PUT", `/produtos/${p.olist_id}/preco`, { preco: p.preco / 100, precoPromocional: p.preco_promo != null ? p.preco_promo / 100 : 0 });
+      // sem promoção = null (a documentação oficial do PUT /produtos/{id}/preco diz "precoPromocional: number, nullable";
+      // antes mandava 0, que pode virar promoção de R$ 0,00 no Olist). Conferir no 1º teste real (IMPLANTACAO.md).
+      await olist(env, "PUT", `/produtos/${p.olist_id}/preco`, { preco: p.preco / 100, precoPromocional: p.preco_promo != null ? p.preco_promo / 100 : null });
       await env.DB.prepare("UPDATE produtos SET promo_olist_status='enviado', promo_olist_erro=NULL WHERE id=?").bind(p.id).run();
       n++;
     } catch (e: any) {
@@ -135,4 +138,21 @@ export async function desfazerPromoSoSite(env: Env, id: number, por: string) {
   const r = await env.DB.prepare("UPDATE produtos SET promo_local=0 WHERE id=? AND promo_local=1").bind(id).run();
   if (r.meta.changes) await auditar(env, por, "produto", String(id), "promoção volta a seguir o Olist", 1, 0);
   return { ok: true };
+}
+
+/** Ajuste que ficou "incerto" (o Olist pode ou não ter gravado). A loja confere no Olist e decide. */
+export async function resolverIncerto(env: Env, id: number, acao: string, por: string) {
+  const m = await env.DB.prepare("SELECT * FROM movimentos_estoque WHERE id=? AND olist_status='incerto'").bind(id).first<Raw>();
+  if (!m) throw new ErroUsuario("Esse ajuste não está esperando conferência.", 404);
+  if (acao !== "reenviar" && acao !== "ja_gravado") throw new ErroUsuario("Escolha reenviar ou já gravado.");
+  if (acao === "reenviar") await env.DB.prepare("UPDATE movimentos_estoque SET olist_status='pendente', olist_erro=NULL WHERE id=?").bind(id).run();
+  else await env.DB.batch([
+    env.DB.prepare("UPDATE movimentos_estoque SET olist_status='enviado', olist_erro=NULL, enviado_em=? WHERE id=?").bind(agora(), id),
+    env.DB.prepare(`UPDATE ${m.rotulo ? "variacoes" : "produtos"} SET olist_estoque=COALESCE(olist_estoque,0)+? WHERE ${m.rotulo ? "produto_id=? AND rotulo=?" : "id=?"}`).bind(m.delta, ...(m.rotulo ? [m.produto_id, m.rotulo] : [m.produto_id])),
+  ]);
+  await auditar(env, por, "estoque", String(id), acao === "reenviar" ? "ajuste incerto: reenviar" : "ajuste incerto: já estava no Olist", "incerto", acao);
+  return { ok: true };
+}
+export async function listarIncertos(env: Env) {
+  return (await env.DB.prepare("SELECT m.id, m.produto_id, p.nome, m.rotulo, m.delta, m.motivo, m.por, m.em, m.olist_erro FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE m.olist_status='incerto' ORDER BY m.id").all()).results;
 }

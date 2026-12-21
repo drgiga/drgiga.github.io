@@ -140,3 +140,19 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 
 ## F-018 · Média · teste diferencial com cópia velha da loja
 - `testes/referencia/local-api.site.ts` era cópia manual e já divergia da loja publicada. Agora o teste importa `plataforma/loja/src/shim/local-api.ts` (o código real) e a cópia foi apagada.
+
+## F-019 · Alta · lançamento de estoque no Olist podia duplicar
+- **Reprodução (teste):** `olist()` repetia qualquer pedido HTTP que desse erro de rede ou 5xx, inclusive o `POST /estoque/{id}`, que **soma** (entrada/saída).
+  Quando o Olist grava mas a resposta se perde (502/queda), a nova tentativa lançava a mesma entrada duas vezes. Na fila (`enviarPendentes`) o item voltava para
+  `erro` e o cron reenviava de novo.
+- **Causa raiz:** a regra de nova tentativa não diferenciava leitura/substituição (GET/PUT, que podem repetir) de lançamento (POST, que não pode).
+- **Solução:** GET e PUT continuam tentando de novo (rede, 429, 5xx). POST só repete em 429 (pedido recusado antes de processar); em rede/5xx vira
+  `OlistIncerto` e o lançamento fica com `olist_status='incerto'`, fora do reenvio automático. A loja decide no painel:
+  `GET /api/admin/estoque/incertos` lista; `POST /api/admin/estoque/incertos/:id` com `{acao:"ja_gravado"}` (fecha sem reenviar) ou `{acao:"reenviar"}` (volta para a fila). Tudo vai para a auditoria.
+- **Pendente:** a prévia do painel ainda não tem a tela desses "incertos" (entra junto quando o painel for ligado ao servidor).
+- **Evidência:** `testes/olist-escrita.test.ts` (3 testes: POST 502 = 1 chamada e `incerto`; "já gravado"/"reenviar"; GET 503 repete). Suíte 68/68.
+
+## F-020 · Média · tirar promoção mandava `precoPromocional: 0`
+- A documentação oficial (`PUT /produtos/{id}/preco`, https://api-docs.erp.olist.com/api-reference/produtos/atualizar-preço-do-produto) aceita `null` para o campo.
+  Mandar `0` pode ser lido como "promoção a R$ 0,00". Agora vai `null`. O teste antigo que esperava `0` foi corrigido.
+- **Evidência:** `olist-escrita.test.ts` "F-020" e `estoque-olist.test.ts`. **Não validado contra a API real** (sem acesso ao Olist neste ambiente).

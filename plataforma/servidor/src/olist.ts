@@ -73,12 +73,27 @@ export async function tokenAcesso(env: Env, forcarRenovar = false): Promise<stri
 }
 
 /** GET/POST com renovação de token e nova tentativa em 429/5xx (até 3 vezes). */
+/** Erro em que NÃO dá para saber se o Olist gravou (timeout, queda, 5xx num POST). Não pode ser reenviado sozinho. */
+export class OlistIncerto extends Error {}
+
 export async function olist(env: Env, metodo: string, caminho: string, corpo?: unknown): Promise<Raw> {
   let tentativa = 0, renovou = false;
+  // POST (lançamento de estoque) não é idempotente: um 5xx ou queda de conexão pode ter sido gravado lá.
+  // Repetir sozinho duplicaria a entrada/saída (auditoria 21/12, F-019). GET e PUT podem repetir.
+  const repetivel = metodo === "GET" || metodo === "PUT";
   for (;;) {
-    const r = await fetch(`${OLIST_API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${await tokenAcesso(env)}`, "Content-Type": "application/json", Accept: "application/json" }, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+    let r: Response;
+    try {
+      r = await fetch(`${OLIST_API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${await tokenAcesso(env)}`, "Content-Type": "application/json", Accept: "application/json" }, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+    } catch (e) {
+      if (repetivel && tentativa < 3) { tentativa++; await new Promise((ok) => setTimeout(ok, 800 * 2 ** tentativa)); continue; }
+      if (!repetivel) throw new OlistIncerto(`Olist ${metodo} ${caminho}: sem resposta (${String(e).slice(0, 120)})`);
+      throw e;
+    }
     if (r.status === 401 && !renovou) { renovou = true; await tokenAcesso(env, true); continue; }
-    if ((r.status === 429 || r.status >= 500) && tentativa < 3) { tentativa++; await new Promise((ok) => setTimeout(ok, 800 * 2 ** tentativa)); continue; }
+    // 429 = recusado por limite (não gravou): sempre pode repetir. 5xx só se a operação for repetível.
+    if ((r.status === 429 || (r.status >= 500 && repetivel)) && tentativa < 3) { tentativa++; await new Promise((ok) => setTimeout(ok, 800 * 2 ** tentativa)); continue; }
+    if (r.status >= 500 && !repetivel) throw new OlistIncerto(`Olist ${metodo} ${caminho} → ${r.status} (pode ter gravado)`);
     const out: Raw = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`Olist ${metodo} ${caminho} → ${r.status}: ${out?.mensagem ?? ""} ${JSON.stringify(out?.detalhes ?? "")}`.slice(0, 400));
     return out;
@@ -166,6 +181,7 @@ export async function webhookOlist(env: Env, req: Request, segredo: string) {
   const corpo = await req.text();
   const id = `${Date.now()}:${corpo.length}:${corpo.slice(0, 40)}`;
   await env.DB.prepare("INSERT OR IGNORE INTO eventos_externos (origem, id, recebido_em, resultado) VALUES ('olist',?,?,?)").bind(id, agora(), corpo.slice(0, 2000)).run();
-  await env.KV.put("olist:sync-pendente", "1", { expirationTtl: 86400 }); // o próximo cron relê o estoque do Olist (ou o botão "Atualizar do Olist")
+  // O aviso só fica registrado: o cron de 3 h (ou o botão "Atualizar do Olist") relê estoque e preço.
+  // (auditoria 21/12: havia uma marca "sync-pendente" no KV que nada lia.)
   return json({ ok: true });
 }

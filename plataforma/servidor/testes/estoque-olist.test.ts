@@ -139,7 +139,7 @@ describe("promoção igual ao estoque (dois sentidos + só no site)", () => {
     expect(await promo()).toMatchObject({ preco_promo: null, promo_olist_status: "pendente" });
     env.OLIST_ESCRITA = "ligado";
     expect((await enviarPromosPendentes(env)).enviados).toBe(1);
-    expect(chamadas.filter((c) => c.metodo === "PUT").at(-1)!.corpo.precoPromocional).toBe(0);
+    expect(chamadas.filter((c) => c.metodo === "PUT").at(-1)!.corpo.precoPromocional).toBe(null); // F-020: doc oficial do Olist aceita null p/ tirar a promoção
   });
 
   it("\"só no site\" não chama o Olist e se mantém; desfazer volta a seguir o Olist", async () => {
