@@ -1,0 +1,228 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --text: #111111;
+  --dim: #6b6660;
+  --border: #e8e4de;
+  --accent: #d90429;
+  --on-accent: #ffffff;
+  /* Aparência editável no Gerenciar > Loja > Aparência: estes são
+     os padrões Dr. Giga; o app sobrescreve com as cores salvas. */
+  --button: #00a651;
+  --header-bg: #000000;
+  --header-text: #ffffff;
+  --header-border: rgba(255, 255, 255, 0.16);
+  --benefits-bg: #f7f5f2;
+  --benefits-text: #111111;
+  --marquee-bg: #ffffff;
+  --marquee-text: #111111;
+  --radius: 12px;
+  --space-surface: var(--surface);
+  --space-surface-alt: #f4f2ef;
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+/* Sem âncora de rolagem do navegador: ao trocar vitrine <-> página
+   do produto, quem manda na posição é o app (topo na página nova,
+   posição guardada na volta) — a âncora automática empurrava a
+   página do produto pro fim quando a vitrine estava bem rolada. */
+[data-generated-space-root] {
+  overflow-anchor: none;
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* Bottom sheets e barra do pedido sobem suave, como nos apps de loja. */
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.sheet-up {
+  animation: sheet-up 0.25s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-up {
+    animation: none;
+  }
+}
+
+/* Menu lateral de categorias: a gaveta desliza da esquerda e o
+   fundo escurecido entra suave, como nas grandes lojas. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.drawer-panel {
+  animation: drawer-in 0.28s cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+
+@keyframes drawer-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.drawer-backdrop {
+  animation: drawer-backdrop-in 0.28s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-panel,
+  .drawer-backdrop {
+    animation: none;
+  }
+}
+
+/* Troca de foto na telinha do produto (sabor escolhido ou
+   miniatura): entra suave, sem piscar nem mudar o tamanho. */
+@keyframes photo-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.photo-fade {
+  animation: photo-fade 0.22s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-fade {
+    animation: none;
+  }
+}
+
+/* Tarjinha de avisos no topo: letreiro contínuo da direita pra
+   esquerda, sem salto — a trilha tem duas metades idênticas e anda
+   exatamente metade da largura antes de repetir. A duração vem do
+   componente (largura da metade ÷ velocidade configurada). */
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  animation-name: marquee-scroll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+}
+
+/* Carrossel de fotos do produto: desliza pro lado sem barra de
+   rolagem aparecendo (os pontinhos indicam a posição). */
+.no-scrollbar {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* O campo de busca já tem botão de limpar próprio: esconde o X nativo
+   do navegador pra não ficar dois X lado a lado. */
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* Descrição importada da Olist (HTML sanitizado no servidor): títulos,
+   listas e tabela nutricional legíveis no celular, sem estourar a largura. */
+.product-description p {
+  margin: 0.5rem 0;
+}
+.product-description h2,
+.product-description h3,
+.product-description h4,
+.product-description h5 {
+  margin: 1rem 0 0.375rem;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 15px;
+  text-transform: uppercase;
+}
+.product-description ul,
+.product-description ol {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+.product-description ul {
+  list-style: disc;
+}
+.product-description ol {
+  list-style: decimal;
+}
+.product-description table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 13px;
+}
+.product-description td,
+.product-description th {
+  border: 1px solid var(--border);
+  padding: 0.375rem 0.5rem;
+  text-align: left;
+  white-space: nowrap;
+}
