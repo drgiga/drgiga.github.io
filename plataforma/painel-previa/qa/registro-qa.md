@@ -65,3 +65,10 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 ## 21/12 — Editor fiel ao site + A receber completo (prévia 1797813623-f086)
 - Editor abre com a configuração real (dados.json); novidades começam desligadas.
 - A receber: parcial, troco, entregador/acerto, data combinada/vencidos, recebidos c/ líquido e desfazer. Testado por script (ed/t3.js efêmero); regressão 46/46.
+
+## 21/12 Financeiro + resumo premium (prévia 1797815310-d6f4)
+- "A receber" virou **Financeiro**; abas de cima viraram blocos com ícone (Pedidos/Financeiro/Clientes/Relatórios).
+- Filtros trazidos do Contas a receber do Olist: situação (Em aberto/Atrasadas/Recebidas/Canceladas/Todas com contagem), período por vencimento/emissão/pagamento, forma, conta (Caixa/Itaú/Infinite Pay, editável), valor de/até, busca, rodapé com quantidade e total, imprimir lista ou agrupado por cliente. Conta escolhida ao registrar pagamento.
+- Resumo do topo premium (cartão escuro + blocos clicáveis + busca com filtro dentro) em Clientes e Financeiro.
+- Bug achado: com a amostra de pedido cancelado, o filtro "Aguardando" de Pedidos mostrava cancelado. Causa: filtro só olhava p.pg. Correção: cancelado não entra em "Aguardando". R18 atualizado (amostras do Financeiro agora existem em toda a área de Pedidos).
+- Regressão 46/46.
