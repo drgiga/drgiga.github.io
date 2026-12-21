@@ -61,3 +61,7 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 - Desfazer/refazer, Descartar volta ao publicado, Publicar barrado com aviso quando falta algo (imagem, produtos, data).
 - Sem duplicar: redes, endereço, pagamento, frete, checkout e cupons continuam nos lugares deles (links).
 - Teste R23 novo; regressão 46/46.
+
+## 21/12 — Editor fiel ao site + A receber completo (prévia 1797813623-f086)
+- Editor abre com a configuração real (dados.json); novidades começam desligadas.
+- A receber: parcial, troco, entregador/acerto, data combinada/vencidos, recebidos c/ líquido e desfazer. Testado por script (ed/t3.js efêmero); regressão 46/46.
