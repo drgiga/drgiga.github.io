@@ -18,6 +18,9 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 | F-010 | Alta | Servidor / Asaas | Webhook: aviso repetido simultâneo processado 2x; pagamento após expirar ignorado em silêncio; falha no meio perdia o aviso | Corrigida e validada |
 | F-011 | Média | Servidor / segurança | `GET /api/pedido/DGn` público e sequencial expõe situação e valor de qualquer pedido | Corrigida e validada |
 | F-012 | Baixa | Servidor / testes | Testes dependiam de internet (buscavam drgiga.github.io) | Corrigida e validada |
+| F-013 | Média | Loja / SEO | 99 produtos fora da vitrine (sem foto/sem categoria) tinham página indexável e estavam no sitemap, mas abrem "Produto não encontrado" | Corrigida e validada (falta publicar) |
+| F-014 | Baixa | Loja / SEO e acessibilidade | Página inicial sem título h1 | Corrigida e validada (falta publicar) |
+| F-015 | Baixa | Loja / SEO | Gerador de páginas copiava o `canonical` da home para o `404.html` quando rodado de novo | Corrigida e validada |
 
 ---
 
@@ -97,3 +100,20 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 
 ## F-012 · Baixa · testes dependiam de internet
 - `testes/sem-rede.ts` (setup do Vitest) serve a base de CEP do repositório e bloqueia qualquer outra chamada externa. A suíte não abre mais conexões.
+
+## F-013 · Média · páginas "Produto não encontrado" no Google
+- **Reprodução:** abrir `/produto/riot-dose-bs005/` (ou `/produto/whey-1kg-level-up-lev01/`) → tela "Produto não encontrado"; a página está no `sitemap.xml` e sem `noindex`.
+- **Causa raiz:** `_ferramentas/gerar-paginas.mjs` gerava página para todo produto ativo; o app só mostra produto com foto, com categoria (`pc` falso) e de categoria visível
+  (`storefrontBlockReason` no App.tsx). 99 de 304 produtos caem fora da vitrine (a maioria sem foto).
+- **Impacto:** Google indexa ~100 páginas vazias ("soft 404"), o que derruba a qualidade do site na busca; cliente que chega pelo Google vê "não encontrado".
+- **Solução:** o gerador usa a mesma regra da vitrine (inclusive fotos embutidas do App.tsx): produto fora da vitrine continua com página (link antigo abre o app),
+  mas com `noindex` e fora do sitemap. Quando o produto ganhar foto, rodar o gerador de novo e ele volta ao sitemap.
+- **Evidência:** gerador → "304 produtos (99 fora da vitrine...)", sitemap 353 → 254 endereços; `integridade-arquivos.py` ok. Só muda o `<head>` (sem mudança visual).
+- **Atenção ao Fernando:** 99 produtos ativos estão invisíveis na loja por falta de foto/categoria (lista: `python3 plataforma/loja/testes/integridade-arquivos.py` + regra acima). Não é falha técnica; é cadastro.
+
+## F-014 · Baixa · página inicial sem h1
+- **Solução:** `<h1 class="sr-only">` com o nome da loja (vem de `config.loja.nome`, nada fixo no código), só para leitor de tela e Google.
+- **Evidência:** `comparar-visual.cjs js` → 12/12 telas iguais; varredura: home com 1 h1; loja × servidor 8/8 depois do build.
+
+## F-015 · Baixa · `canonical` no 404
+- Rodar o gerador duas vezes colocava `<link rel="canonical" href="/">` no `404.html` (sinal contraditório com `noindex`). O gerador agora tira o canonical do 404.
