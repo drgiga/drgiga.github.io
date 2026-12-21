@@ -13,6 +13,11 @@ Cada melhoria ou função nova do site (texto, regra, seção, efeito, selo, con
 configurações para ele ajustar sozinho, e ser registrada em `plataforma/ACOMPANHAMENTO.md` (seção "Controles do painel").
 Não deixar ajuste que só dá para fazer mexendo no código.
 
+## 1c. O sistema será revendido: tudo funciona sozinho, ERP opcional (Fernando, 21/12)
+- Nenhuma função pode depender do Olist para existir. O Olist é UMA opção de "Central do estoque" (Configurar > Estoque e integração: Olist ou Este sistema).
+- Central = Olist: entradas (nota, leitor, ajustes) vão para o Olist e o site acompanha. Central = este sistema: o estoque, o custo e as entradas moram aqui.
+- Para a Dr. Giga a central é o Olist. Ao criar algo novo, prever os dois caminhos e não deixar nome, telefone ou regra da Dr. Giga fixos no código (tudo vem da configuração da loja).
+
 ## 2. Pedir autorização só para
 Aparência pública, regra comercial (preço, desconto, frete, cupom, prazo de reserva), risco de perda de dados,
 mudança crítica de arquitetura, qualquer custo, e mudanças sensíveis em produção (ligar pagamento real, escrever no Olist).

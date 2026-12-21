@@ -1,6 +1,6 @@
 # Acompanhamento da plataforma Dr. Giga
 
-Atualizado: 20/12/2026. Ler antes de continuar o trabalho; não repetir o que está em "Concluído e validado".
+Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que está em "Concluído e validado".
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
@@ -47,6 +47,10 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - 20/12 23h20 Acompanhar pedido para TODAS as entregas (Fernando gostou das etapas "estilo iFood"): migração 0004 (pedidos.rastreio_empresa/url + tabela rastreio_eventos), situação nova em_transito, src/rastreio.ts (lê frases do rastreio → postado/transito/saiu/entregue/problema; grava sem repetir; Postado → Em trânsito → Entregue sozinho; "problema" só avisa). Rotas admin POST /api/admin/pedidos/:id/rastreio e PUT .../rastreio-info; POST /api/pedido devolve acompanharUrl (botão "Acompanhar meu pedido" da tela final: o shim do site deve mapear acompanharUrl → result.trackUrl). Página do cliente: etapas de 6 passos p/ transportadora, código + empresa + link, "Por onde passou", aviso de problema. FALTA: consulta automática ao provedor (SuperFrete/Melhor Envio, conta do Fernando) e, no painel, campos empresa/link ao marcar Postado + "Lançar rastreio". Testes rastreio.test.ts (4), npm test 50/50. Teste real sem servidor no ar: drgiga.github.io/teste-entrega/ (Pages 353e3a1).
 - 20/12 23h50 Mapa ao vivo do motoboy próprio (Fernando): migração 0005 (entregas.pos_lat/lng/em, distancia_entrega_m). Página do entregador manda a posição a cada ~15 s enquanto aberta e "Saiu para entrega" (watchPosition + leitura a cada 20 s; aviso verde "O cliente vê você no mapa", Desligar/Ligar); servidor aceita 1 a cada 10 s. Página do cliente: mapa Leaflet 1.9.4 local (/leaflet/, publicar junto) + OpenStreetMap (exige Referer: referrerPolicy no tileLayer; volume alto → trocar por provedor de mapas pago/grátis com chave), "Chega em uns N min" (linha reta x1,35 a 22 km/h até o CEP), atualiza a cada 15 s sem redesenhar; posição some após 15 min ou ao entregar; o endereço/posição do cliente não vai para a página. Entreguei: GPS marcado por padrão; a mais de 1 km do CEP grava alerta no histórico e entregaDoPedido.entregueLonge (falta mostrar no painel). Testes 51/51. Teste sem servidor: /teste-entrega/ (posição no link) e /teste-entrega/?v=demo (simulação).
 
+- [x] 21/12 DIRETRIZ: sistema será revendido, ERP opcional (CLAUDE.md regra 1c). Prévia: Configurar > "Estoque e integração" com "Central do estoque: Olist / Este sistema" (troca com confirmação e registro no histórico; sem ERP somem os cartões do Olist e o "Só no site").
+- [x] 21/12 Entrada por nota na prévia (Gerenciar > Estoque > Dar entrada, e no Criar): XML da NF-e lido de verdade no navegador (nfeProc/NFe, emitente, itens, cEAN/cEANTrib, caixa fechada pelo qTrib, lote e validade do rastro), chave de acesso com dígito módulo 11, nota de exemplo no formato oficial. Liga item por código de barras, caixa fechada ou ligação lembrada por fornecedor (CNPJ + código do fornecedor); itens sem par travam "Dar entrada" até ligar ou ignorar. Confere quantidade, custo, margem no Pix e validade (alerta < 90 dias); confirmação antes/depois; custo médio, último ou não mudar; bloqueia nota repetida; desfazer com confirmação. Destino conforme a central (Olist, fila se o Olist cair, ou este sistema). Teste: painel-previa/qa/entrada-nota-teste.js (39 x 2 telas). Prévia 1797827227-9139, regressão 46/46.
+  - Falta no servidor: baixar a nota pela chave e listar notas emitidas contra o CNPJ (Distribuição DF-e da SEFAZ com certificado A1 da loja, guardado só em segredo); gravar entrada no Olist (POST /estoque tipo E com custo) quando a central for o Olist; tabela de notas e de ligações fornecedor→SKU no D1.
+
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
 - cf97bc2 (20/12): estoque e promoção nos dois sentidos, 35/35.
@@ -84,6 +88,7 @@ Toda mudança da loja precisa de um controle no painel. Pendentes:
 - Mapa ao vivo (20/12): no pedido do painel, mostrar o ponto do motoboy (aoVivo) e o alerta "entregue longe do endereço" (entregueLonge/distanciaEntregaM).
 - Rastreio de transportadora (20/12): no pedido, ao marcar Postado, campos "Transportadora" e "Link de rastreio" + botão "Lançar rastreio" (rotas prontas no servidor; falta a prévia/painel).
 - Endereços sem # (20/12): nada a ajustar pelo painel; ao publicar dados.json com produto novo, o servidor deve rodar a geração das páginas (_ferramentas/gerar-paginas.mjs) ou o produto fica só no 404.html até a próxima geração.
+- Central do estoque (Olist / Este sistema) e Entrada por nota: Configurar > Estoque e integração; Gerenciar > Estoque > Dar entrada.
 
 ## Dependências externas
 Conta Cloudflare; app no Olist (client id/secret) e liberar accounts.tiny.com.br, api.tiny.com.br e erp.olist.com na rede do ambiente;
