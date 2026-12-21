@@ -1,4 +1,5 @@
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
+import { PAGINA_INSTALAR } from "./instalar";
 import { limparRegistrosAntigos } from "./retencao";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
@@ -29,6 +30,7 @@ async function gravarConfig(env: Env, k: string, v: unknown, por: string) {
 
 async function publicas(c: Ctx): Promise<Response | null> {
   const { env, req, url } = c;
+  if (rota("GET", "/instalar")(c)) return new Response(PAGINA_INSTALAR, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   if (rota("POST", "/api/pedido")(c)) {
     const inp = await lerJson(req);

@@ -1,0 +1,70 @@
+# Sobe o servidor da plataforma (Cloudflare Workers + D1 + KV) em MODO DE TESTE.
+# Roda quando esta branch recebe mudanças em plataforma/servidor. Não mexe na loja (GitHub Pages).
+# Segredos do GitHub (Settings > Secrets and variables > Actions), NUNCA no código:
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, SETUP_TOKEN (código de instalação escolhido pelo Fernando)
+# CHAVE_CRIPTO é gerada aqui na primeira vez e guardada só na Cloudflare (ninguém vê).
+# Pagamento online, escrita no Olist e publicação na loja continuam DESLIGADOS (wrangler.toml).
+name: Servidor (teste)
+on:
+  push:
+    branches: [claude/project-thread-9thjkr]
+    paths: ["plataforma/servidor/**", ".github/workflows/servidor-teste.yml"]
+permissions:
+  contents: read
+concurrency: servidor-teste
+jobs:
+  subir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Conferir segredos
+        env: { SETUP_TOKEN: "${{ secrets.SETUP_TOKEN }}" }
+        run: |
+          falta=""
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || falta="$falta CLOUDFLARE_API_TOKEN"
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || falta="$falta CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$SETUP_TOKEN" ] || falta="$falta SETUP_TOKEN"
+          if [ -n "$falta" ]; then echo "::error::Faltam segredos no GitHub:$falta"; exit 1; fi
+      - run: npm ci --no-audit --no-fund
+      - name: Testes (não sobe se algum falhar)
+        run: npx playwright install --with-deps chromium && npm test
+      - name: Banco D1 e KV (cria se não existir) e preenche os ids
+        run: |
+          set -euo pipefail
+          npx wrangler d1 list --json > /tmp/d1.json
+          ID=$(node -e 'const l=require("/tmp/d1.json");const d=l.find(x=>x.name==="drgiga");console.log(d?d.uuid:"")')
+          if [ -z "$ID" ]; then npx wrangler d1 create drgiga >/dev/null; npx wrangler d1 list --json > /tmp/d1.json; ID=$(node -e 'console.log(require("/tmp/d1.json").find(x=>x.name==="drgiga").uuid)'); fi
+          npx wrangler kv namespace list > /tmp/kv.json
+          KV=$(node -e 'const l=require("/tmp/kv.json");const k=l.find(x=>x.title==="drgiga-kv");console.log(k?k.id:"")')
+          if [ -z "$KV" ]; then npx wrangler kv namespace create drgiga-kv >/dev/null; npx wrangler kv namespace list > /tmp/kv.json; KV=$(node -e 'console.log(require("/tmp/kv.json").find(x=>x.title==="drgiga-kv").id)'); fi
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$KV/" wrangler.toml
+          grep -q PREENCHER_NO_DEPLOY wrangler.toml && { echo "::error::ids não preenchidos"; exit 1; } || true
+      - name: Migrações do banco
+        run: npx wrangler d1 migrations apply drgiga --remote
+      - name: Publicar o servidor
+        run: npx wrangler deploy | tee /tmp/deploy.txt
+      - name: Segredos do servidor
+        env: { SETUP_TOKEN: "${{ secrets.SETUP_TOKEN }}" }
+        run: |
+          set -euo pipefail
+          printf '%s' "$SETUP_TOKEN" | npx wrangler secret put SETUP_TOKEN >/dev/null
+          if ! npx wrangler secret list | grep -q CHAVE_CRIPTO; then openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put CHAVE_CRIPTO >/dev/null; fi
+      - name: Conferir no ar
+        run: |
+          URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.txt | head -1)
+          [ -n "$URL" ] || { echo "::error::endereço workers.dev não encontrado (registrar o subdomínio em Workers e Pages)"; exit 1; }
+          curl -fsS "$URL/api/saude"
+          curl -fsS -o /dev/null "$URL/instalar"
+          echo "### Servidor de teste no ar" >> $GITHUB_STEP_SUMMARY
+          echo "- Saúde: $URL/api/saude" >> $GITHUB_STEP_SUMMARY
+          echo "- Criar login do dono: $URL/instalar" >> $GITHUB_STEP_SUMMARY

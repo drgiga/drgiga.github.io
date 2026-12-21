@@ -6,11 +6,13 @@ Legenda: [F] só o Fernando pode fazer (conta, pagamento, senha); [C] Claude faz
 Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Workers > drgiga-plataforma > Settings > Variables > Secrets).
 
 ## Etapa 1 — Servidor no ar (custo zero no plano grátis)
-- [ ] [F] Criar conta grátis na Cloudflare.
-- [ ] [C] Criar banco D1 "drgiga" e KV; preencher os ids no wrangler.toml; aplicar migrações; deploy.
-- [ ] [F] Criar o segredo SETUP_TOKEN (Claude gera um sugerido) e CHAVE_CRIPTO.
+- [x] [F] Criar conta grátis na Cloudflare (21/12).
+- [ ] [F] Cloudflare: criar token de API (modelo "Edit Cloudflare Workers" + permissão D1 Edit) e copiar o Account ID.
+- [ ] [F] GitHub do repositório > Settings > Secrets and variables > Actions: segredos CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID e SETUP_TOKEN (código de instalação que ele inventa).
+- [x] [C] Automação `.github/workflows/servidor-teste.yml` (21/12): testa, cria D1 "drgiga" e KV "drgiga-kv" se faltarem, migra, publica, grava SETUP_TOKEN e gera CHAVE_CRIPTO (só na Cloudflare), confere /api/saude e /instalar. Roda a cada push em plataforma/servidor na branch da auditoria.
+- [x] [C] Página /instalar servida pelo próprio servidor (testada no Chromium: `testes/instalar.test.ts`).
 - [ ] [C] Importar o catálogo do site para o banco (botão no painel); conferir: banco → dados.json idêntico.
-- [ ] [F] Criar o login do dono (e-mail + senha forte) pela tela de instalação.
+- [ ] [F] Criar o login do dono (e-mail + senha forte) em <endereço>.workers.dev/instalar com o SETUP_TOKEN.
 - [ ] [C] Ligar a prévia às rotas reais, tela por tela, com testes.
 - [ ] [F/C] Decidir ONDE o painel fica: o cookie de login é `SameSite=Strict` e não viaja de drgiga.github.io para *.workers.dev. O painel precisa estar no mesmo site da API (servido pelo próprio Worker, ou painel e API em subdomínios de drgiga.com.br). Ver docs/PRODUCAO.md.
 - [ ] [C] Permissões por papel (dono × equipe) antes de criar qualquer login de equipe.
