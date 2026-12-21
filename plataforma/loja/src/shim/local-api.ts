@@ -98,6 +98,7 @@ function toSettings(c: Raw) {
     // Endereço da retirada (auditoria 17/12/2026): config.loja.enderecoRetirada, senão a rua do CEP da loja.
     pickupAddress: loja.enderecoRetirada || "Rua Antônio Ferreira Campos, Candeias, Jaboatão dos Guararapes/PE, CEP 54430-050",
     bannerText: loja.avisoTopo ?? "",
+    storeName: loja.nome ?? "", // h1 escondido da página inicial (auditoria 21/12)
     paymentMethods: {
       pix: !!pag.metodosAceitos?.pix,
       cartao: !!pag.metodosAceitos?.cartao,

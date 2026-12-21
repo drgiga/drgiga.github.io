@@ -8097,6 +8097,8 @@ function CatalogView({
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-44 pt-4">
+      {/* Título da página inicial só para leitor de tela e Google (auditoria 21/12): a vitrine não tinha h1. Não aparece na tela. */}
+      {isHome && <h1 className="sr-only">{(settings as Settings & { storeName?: string }).storeName || "Loja"}</h1>}
       {!currentGoal && settings.bannerText.trim() && (
         <p
           role="status"
