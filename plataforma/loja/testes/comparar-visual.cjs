@@ -21,6 +21,9 @@ fs.mkdirSync(OUT, { recursive: true });
         if (QUAL !== "js") await p.route(/\/app\.css/, (x) => x.fulfill({ body: fs.readFileSync(path.join(DIST, "app.css")), contentType: "text/css" }));
       }
       await p.goto("http://localhost:8080" + r, { waitUntil: "networkidle" }); await p.waitForTimeout(1500);
+      // rola a página inteira para carregar as fotos com loading="lazy" (nos dois modos) e volta ao topo
+      await p.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 500) { scrollTo(0, y); await new Promise((ok) => setTimeout(ok, 60)); } scrollTo(0, 0); });
+      await p.waitForLoadState("networkidle"); await p.waitForTimeout(1500);
       await p.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important}" });
       const f = `${OUT}/${vp}${r.replace(/\W+/g, "_")}${modo}.png`; await p.screenshot({ path: f, fullPage: true }); shots.push(fs.readFileSync(f));
       await ctx.close();

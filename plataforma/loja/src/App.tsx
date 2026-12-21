@@ -9292,6 +9292,8 @@ function ProductCard({
             <img
               src={image}
               alt={product.name}
+              loading="lazy"
+              decoding="async"
               className={`h-full w-full object-contain p-3 ${outOfStock ? "opacity-50 grayscale" : ""}`}
             />
           ) : (

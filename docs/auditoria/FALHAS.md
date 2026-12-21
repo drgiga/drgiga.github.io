@@ -156,3 +156,14 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 - A documentação oficial (`PUT /produtos/{id}/preco`, https://api-docs.erp.olist.com/api-reference/produtos/atualizar-preço-do-produto) aceita `null` para o campo.
   Mandar `0` pode ser lido como "promoção a R$ 0,00". Agora vai `null`. O teste antigo que esperava `0` foi corrigido.
 - **Evidência:** `olist-escrita.test.ts` "F-020" e `estoque-olist.test.ts`. **Não validado contra a API real** (sem acesso ao Olist neste ambiente).
+
+## F-021 · Média · fotos de todos os produtos baixavam ao abrir a loja
+- **Medição (Chromium, iPhone 13, rede 4G simulada 150 ms/16 Mbps, CPU 4x mais lenta, servidor local sem gzip):** a página inicial baixava 55 arquivos / 3.249 KB,
+  dos quais 2.162 KB de imagens, porque só 9 de 67 imagens tinham `loading="lazy"`. O cartão de produto (`ProductCard`) não tinha.
+- **Solução:** `loading="lazy" decoding="async"` na foto do cartão de produto. Nada mais muda.
+- **Depois:** 37 arquivos / 2.642 KB (imagens 1.554 KB, −28%); FCP 1.328 → 1.036 ms; LCP 3.192 → 2.672 ms (uma medição cada, valores indicativos). PC: 60 → 52 arquivos.
+- **Aparência:** `comparar-visual.cjs js` (agora rola a página para carregar as fotos antes do print, nos dois lados) → 12/12 telas iguais; uma diferença
+  intermitente no carrossel do topo no PC (gira sozinho) sumiu na repetição. Loja × servidor 8/8; `qa-jornada` cel e PC ok (só os avisos do ViaCEP bloqueado aqui).
+- **Não publicado** (vai junto com a próxima publicação aprovada). Script de medida: `plataforma/loja/testes/medir-desempenho.cjs`.
+- **Fica para decisão:** o carrossel do topo baixa todas as artes de uma vez (≈410 KB no celular). Deixar só a primeira imediata muda o momento em que a
+  próxima arte aparece; precisa de conferência visual antes.
