@@ -4,7 +4,7 @@ for(const [nm,vp] of [['cel',{width:390,height:844,isMobile:true,hasTouch:true}]
  const pg=await b.newPage({viewport:{width:vp.width,height:vp.height},isMobile:vp.isMobile,hasTouch:vp.hasTouch,deviceScaleFactor:2});
  pg.on('pageerror',e=>errs.push(nm+': '+e.message));await pg.route('https://wa.me/**',r=>r.fulfill({body:'wa'}));
  const w=()=>pg.waitForTimeout(300),sh=k=>pg.screenshot({path:`/home/user/vt/pc/${nm}-${k}.png`,fullPage:k=='home'});
- await pg.goto('file:///home/user/vt/index.html#pedidos');await w();await pg.click('.ptiles [data-go="parceiros"]');await w();
+ await pg.goto('file:///home/user/vt/index.html#pedidos');await w();await pg.click(nm=='pc'?'#side [data-go="parceiros"]':'#bot [data-go="clientes"]');await w();if(nm=='cel')await pg.click('.ptiles [data-go="parceiros"]');await w();
  ok((await pg.textContent('#main h1'))=='Parceiros',nm+' abre Parceiros pela aba');await sh('home');
  await pg.click('[data-pclista="nutri"]');await w();ok(await pg.locator('.pcrow').count()==2,nm+' filtro nutricionistas');await sh('lista');
  await pg.click('.pcrow >> nth=0');await w();await sh('ficha');await pg.click('[data-pcpag]');await w();await sh('pagina');await pg.click('[data-close],.sheet .x').catch(()=>{});await pg.evaluate(()=>closeSheet());
