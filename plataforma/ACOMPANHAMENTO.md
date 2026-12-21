@@ -76,6 +76,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 ## Controles do painel (regra 1b do CLAUDE.md)
 - Mensagens da entrega por motoboy (cliente e entregador): Configurar > Pedido e checkout (KV ajuste:msgsEntrega, rota /api/admin/ajustes/mensagens-entrega).
+- E-mail no checkout (21/12, aprovado pelo Fernando, aguardando ok do vídeo p/ publicar): config.checkoutEmail {ativo, obrigatorio} no dados.json (sem a chave = ligado e opcional). Painel: Configurar > Pedido e checkout ("Pedir e-mail" + "E-mail obrigatório"). Vai na mensagem do WhatsApp ("E-mail: ...") e no placeOrder como customerEmail (servidor ainda precisa gravar esse campo no pedido/cliente).
+- Aviso "Seu carrinho está te esperando" (21/12, idem): config.carrinhoEspera {ativo, minutos (padrão 30), titulo}. Painel: Configurar > Mensagens automáticas > "Aviso no site". Site usa localStorage drgiga-carrinho-ts e sessionStorage drgiga-lembrete-carrinho (1x por visita). Código e testes: /mnt/project-files/loja-email-carrinho/codigo/.
 Toda mudança da loja precisa de um controle no painel. Pendentes:
 - Mapa ao vivo (20/12): no pedido do painel, mostrar o ponto do motoboy (aoVivo) e o alerta "entregue longe do endereço" (entregueLonge/distanciaEntregaM).
 - Rastreio de transportadora (20/12): no pedido, ao marcar Postado, campos "Transportadora" e "Link de rastreio" + botão "Lançar rastreio" (rotas prontas no servidor; falta a prévia/painel).
