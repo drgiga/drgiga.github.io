@@ -6,8 +6,9 @@
 Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: sessão Claude do tópico "Auditar plataforma e preparar produção".
 
 ## Onde parou
-- Etapa atual: **E3 (loja no navegador) e E4 (regras comerciais)**.
-- Próximo passo exato: item 7 da "Fila de trabalho" em diante; criar a bateria de navegador da loja em `plataforma/loja/testes/`.
+- Etapa atual: **E6 (prévia do painel) e E7 (integrações)**.
+- Próximo passo exato: rodar a regressão da prévia (`plataforma/painel-previa/build.sh` + `qa/regressao.js`), inventariar telas simuladas × reais,
+  depois `docs/INTEGRACOES.md` (Olist/Asaas contra a documentação oficial).
 
 ## Etapas
 | Etapa | Situação | Data |
@@ -15,8 +16,8 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 | E0 Preparação (branch, restauração, docs) | Concluída | 21/12 |
 | E1 Mapeamento | Concluída (`docs/ARQUITETURA.md`) | 21/12 |
 | E2 Linha de base | Concluída (ver Testes) | 21/12 |
-| E3 Storefront no navegador | Em andamento | |
-| E4 Regras comerciais | Não iniciada | |
+| E3 Storefront no navegador | Concluída (jornada, preços, varredura, aparência) | 21/12 |
+| E4 Regras comerciais | Concluída (`docs/REGRAS-DE-NEGOCIO.md`; 5 decisões pendentes) | 21/12 |
 | E5 Servidor e banco | Em andamento | |
 | E6 Painel | Não iniciada | |
 | E7 Integrações | Não iniciada | |
@@ -42,8 +43,11 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 1–6. (feitos 21/12: F-006 a F-012)
 7. Login: cookie `SameSite=Strict` não chega ao servidor se o painel ficar em outro site (github.io × workers.dev) → definir onde o painel é servido.
 8. Papel `equipe` existe no banco, mas não há controle por papel nem rota para criar usuário.
-9. Storefront: bateria de navegador (celular/tablet/PC), jornada até a mensagem do WhatsApp, cupons, frete, estoque.
-10. Regras comerciais: conferir `local-api.ts` × `preco.ts` × textos da loja; cancelamento depois de separar não devolve estoque (regra a definir).
+9–10. (feitos 21/12: F-013 a F-018, testes de navegador, REGRAS-DE-NEGOCIO)
+11. Prévia do painel: regressão, telas simuladas × ligadas ao servidor, permissões.
+12. Integrações: Olist v3 e Asaas contra documentação oficial; o que falta para produção.
+13. Desempenho: tamanho dos arquivos, tempo de carga (medir antes/depois), imagens.
+14. PRODUCAO.md + revisão do IMPLANTACAO.md; relatório final.
 
 ## Correções realizadas
 | Data | Falha | Commit | Testes |
@@ -51,6 +55,8 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 | 21/12 | F-001, F-002 | (ver git log) | npm ci ok, 51/51, audit 0 |
 | 21/12 | F-004 | (ver git log) | build --verificar: app.js igual |
 | 21/12 | F-003, F-006 a F-012 | (ver git log) | servidor 63/63 (12 novos em `testes/auditoria.test.ts`; 10 falhavam no código antigo); migrações 0001–0006 aplicam em banco novo |
+| 21/12 | F-013 a F-015 | (ver git log) | gerador: 99 páginas noindex, sitemap 254; varredura; aparência 12/12 igual |
+| 21/12 | F-017, F-018 | (ver git log) | servidor 64/64; loja × servidor 8/8; aparência igual |
 
 ## Decisões técnicas
 - 21/12: branch da auditoria = merge de x532q3 (servidor) + 3nnckl (loja no ar). Merge sem conflito (x532q3 só adicionava `plataforma/` e `CLAUDE.md`).

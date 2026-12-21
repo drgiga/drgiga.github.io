@@ -21,6 +21,9 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 | F-013 | Média | Loja / SEO | 99 produtos fora da vitrine (sem foto/sem categoria) tinham página indexável e estavam no sitemap, mas abrem "Produto não encontrado" | Corrigida e validada (falta publicar) |
 | F-014 | Baixa | Loja / SEO e acessibilidade | Página inicial sem título h1 | Corrigida e validada (falta publicar) |
 | F-015 | Baixa | Loja / SEO | Gerador de páginas copiava o `canonical` da home para o `404.html` quando rodado de novo | Corrigida e validada |
+| F-016 | Alta | `/ajustes` / segurança | Chave do GitHub (escrita no repositório) guardada sem prazo no `localStorage` do mesmo domínio da loja | Aguardando decisão |
+| F-017 | Alta | Regras / cupons | Cupom tipo "frete" (o painel permite cadastrar) dava total `NaN` ou desconto inventado na loja e no servidor | Corrigida e validada (regra R1 pendente) |
+| F-018 | Média | Testes / duplicidade | Teste diferencial de preço usava uma cópia antiga do código da loja (já faltavam e-mail e aviso de carrinho) | Corrigida e validada |
 
 ---
 
@@ -117,3 +120,23 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 
 ## F-015 · Baixa · `canonical` no 404
 - Rodar o gerador duas vezes colocava `<link rel="canonical" href="/">` no `404.html` (sinal contraditório com `noindex`). O gerador agora tira o canonical do 404.
+
+## F-016 · Alta · chave do GitHub no navegador (`/ajustes`)
+- **Achado (inspeção + leitura do código):** `/ajustes/index.html` guarda a chave fine-grained do GitHub em `localStorage['drgiga-painel-token']` sem prazo.
+  A chave tem escrita no repositório que **publica a loja**. Qualquer script que rode em `drgiga.github.io` (mesma origem da loja, das páginas de teste,
+  de bibliotecas como Leaflet e ZXing) consegue lê-la. Isso contradiz a regra 3 do `CLAUDE.md` ("nunca no navegador").
+- **Verificado:** não achei XSS na loja: o único HTML inserido vem de `descricoes.json` (conteúdo da própria loja); o cupom de impressão
+  (`#cupom-...`) converte todos os campos para texto/número antes de montar a página (`receipt.ts`). O risco é de exposição, não de exploração conhecida.
+- **Opções (decisão do Fernando, muda o uso do `/ajustes`):** (a) guardar só durante a aba aberta (`sessionStorage`) e pedir a chave a cada uso;
+  (b) manter, mas criar a chave com validade curta (30 dias) e só "Contents" deste repositório; (c) desligar o `/ajustes` quando o painel com servidor entrar.
+  Recomendação: (b) já, (c) na implantação.
+
+## F-017 · Alta · cupom de frete grátis sem regra
+- **Reprodução:** cupom `{codigo:"FRETEZERO", tipo:"frete"}` (aceito por `validarCupons` e oferecido na prévia do painel) → `Math.min(undefined, subtotal)` = **NaN**
+  no servidor; na loja virava desconto fixo de `valor`.
+- **Solução:** loja e servidor só aceitam `percent` e `fixed`; outro tipo é recusado com "Esse cupom ainda não vale no site...". Cadastro continua possível.
+  Falta o Fernando definir a regra (REGRAS-DE-NEGOCIO R1).
+- **Evidência:** `auditoria.test.ts` "F-017"; loja × servidor 8/8; aparência igual.
+
+## F-018 · Média · teste diferencial com cópia velha da loja
+- `testes/referencia/local-api.site.ts` era cópia manual e já divergia da loja publicada. Agora o teste importa `plataforma/loja/src/shim/local-api.ts` (o código real) e a cópia foi apagada.
