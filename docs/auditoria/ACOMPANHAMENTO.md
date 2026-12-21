@@ -57,6 +57,8 @@ Branch: `claude/project-thread-9thjkr` · Início: 21/12/2026 · Responsável: s
 | 21/12 | F-017, F-018 | (ver git log) | servidor 64/64; loja × servidor 8/8; aparência igual |
 | 21/12 | F-019, F-020 | 87218ff | servidor 68/68; tsc ok |
 | 21/12 | F-021 | 9bde5ef | aparência 12/12 igual; loja × servidor 8/8; jornada cel e PC ok |
+| 21/12 | Publicação na loja (ok do Fernando) | Pages a791c9d | só app.js, index.html, páginas geradas, sitemap, 404, gerador; Actions success |
+| 21/12 | Retenção de registros (Olist 30 d, Asaas 1 ano) | (ver git log) | servidor 69/69 |
 
 ## Decisões técnicas
 - 21/12: Olist POST (lançamento que soma) nunca é repetido sozinho em falha de rede/5xx; fica "incerto" para a loja conferir (F-019).

@@ -1,0 +1,17 @@
+import type { Env } from "./tipos";
+
+/**
+ * Prazo de guarda dos registros de avisos automáticos (LGPD, auditoria 21/12, aprovado pelo Fernando).
+ * - Olist: o registro guarda parte do corpo do aviso (pode ter dado de cliente) → 30 dias.
+ * - Asaas: guarda só o id do evento e o resultado (sem dado pessoal); o id impede processar o mesmo pagamento 2x → 1 ano.
+ */
+export const RETENCAO_DIAS: Record<string, number> = { olist: 30, asaas: 365 };
+
+export async function limparRegistrosAntigos(env: Env, agora = Date.now()) {
+  const res = await env.DB.batch(
+    Object.entries(RETENCAO_DIAS).map(([origem, dias]) =>
+      env.DB.prepare("DELETE FROM eventos_externos WHERE origem=? AND recebido_em < ?").bind(origem, new Date(agora - dias * 86400_000).toISOString()),
+    ),
+  );
+  return Object.fromEntries(Object.keys(RETENCAO_DIAS).map((o, i) => [o, res[i].meta.changes ?? 0]));
+}

@@ -51,5 +51,5 @@ Exemplo conferido no navegador e no servidor (21/12): Whey R$ 249,90 + PRIMEIRA1
 | R1 | Como funciona o **cupom de frete grátis** (tipo "frete", o painel já deixa cadastrar)? | (a) zera o frete de qualquer faixa com taxa; (b) zera só até X km; (c) desconto em R$ no frete | Recusado com mensagem clara na loja e no servidor (F-017), para não dar total errado |
 | R2 | Pedido **cancelado depois de separado** devolve o estoque? | (a) sim, sempre; (b) sim, com confirmação no painel; (c) não (ajuste manual) | Não devolve; a loja ajusta à mão |
 | R3 | **Pagamento confirmado com pedido já expirado** (cliente pagou depois do prazo) | (a) reativar o pedido se houver estoque; (b) estornar sempre; (c) decidir caso a caso | Registra pago + alerta no histórico (F-010) |
-| R4 | **Desconto de combo** (`combos.json` → `descontoCombo`) | ligar com regra de soma (com Pix? com cupom?) ou manter desligado | Existe desligado e **não** é aplicado no checkout |
+| R4 (DECIDIDO 17/12: sem desconto) | **Desconto de combo** (`combos.json` → `descontoCombo`) | ligar com regra de soma (com Pix? com cupom?) ou manter desligado | Existe desligado e **não** é aplicado no checkout |
 | R5 | Primeira compra e limite de usos valem **por telefone** quando o servidor entrar? | sim (recomendado) / por CPF / por aparelho | Servidor já faz por telefone |

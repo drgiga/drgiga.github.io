@@ -20,7 +20,7 @@ Detalhes: falhas em `FALHAS.md`, matriz em `INVENTARIO.md`, testes em `../TESTES
 - Outras de impacto: número de pedido repetido em compras simultâneas (F-007), pedido duplicado por clique duplo (F-008), webhook do Asaas processando 2x
   ou perdendo pagamento fora do prazo (F-010), lançamento de estoque no Olist que podia duplicar (F-019), páginas "Produto não encontrado" no Google (F-013).
 - Identidade visual: nenhuma mudança. Prova por comparação pixel a pixel em celular, tablet e PC.
-- Nada foi publicado, nenhum serviço externo foi chamado, nenhuma cobrança foi feita.
+- Nenhum serviço externo foi chamado e nenhuma cobrança foi feita. As correções da loja (aparência igual) foram publicadas depois, com ok do Fernando (21/12, Pages `a791c9d`).
 
 ## Números
 
@@ -67,8 +67,9 @@ pedidos com número atômico e repetição segura; webhooks idempotentes; Olist 
 1. Onde o painel vai morar (mesmo endereço do servidor ou domínio próprio): bloqueia o login do painel.
 2. R3 pagamento depois do prazo; R1 cupom de frete; R2 cancelamento depois de separado; R4 desconto de combo; R5 primeira compra por telefone.
 3. F-016 chave do GitHub do `/ajustes`; F-005 publicar o CSS do fonte.
-4. Autorizar publicar na loja as correções desta branch (aparência igual).
-5. Prazo de retenção dos registros de webhook (LGPD).
+4. ~~Publicar as correções~~: autorizado e publicado em 21/12 (Pages `a791c9d`, build ok).
+5. ~~Retenção dos registros~~: Olist 30 dias, Asaas 1 ano, no cron (`src/retencao.ts`, teste `retencao.test.ts`; servidor 69/69).
+6. R4 (desconto de combo) já tinha sido decidido em 17/12: sem desconto. Fica desligado.
 
 ## Riscos residuais e dependências externas
 

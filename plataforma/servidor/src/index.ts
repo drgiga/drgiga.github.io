@@ -1,4 +1,5 @@
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
+import { limparRegistrosAntigos } from "./retencao";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
@@ -210,6 +211,7 @@ export default {
   async scheduled(_ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async () => {
       await expirarReservas(env);
+      try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       if (await env.KV.get("olist:tokens")) {
         try { await tokenAcesso(env, true); } catch (e) { console.log("olist renovar", e); }
         // dois sentidos: manda os ajustes do painel (estoque e promoção) e traz estoque, preço e promoção do Olist
