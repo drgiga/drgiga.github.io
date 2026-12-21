@@ -1,0 +1,152 @@
+// Cálculo do pedido NO SERVIDOR. Porte fiel de placeOrder/checkCoupon/quoteShipping do site
+// (site-muse/src/shim/local-api.ts). Qualquer mudança de regra comercial precisa mudar nos dois
+// lugares e no teste testes/preco.test.ts. O preço nunca vem do navegador.
+import type { Raw } from "./tipos";
+import { ErroUsuario } from "./util";
+
+export interface ItemEntrada { productId: number; flavor?: string | null; qty: number }
+export interface PedidoEntrada {
+  items: ItemEntrada[];
+  couponCode?: string;
+  delivery: "entrega" | "retirada";
+  cep?: string;
+  neighborhood?: string;
+  paymentMethod: "pix" | "cartao" | "dinheiro";
+  installments?: number;
+  phone: string;
+}
+export interface Contexto {
+  /** O telefone já tem pedido pago/confirmado? (cupom de primeira compra) */
+  jaComprou: (telefoneDigitos: string) => Promise<boolean>;
+  /** Quantas vezes o cupom já foi usado (limite de usos). */
+  usosCupom: (codigo: string) => Promise<number>;
+  /** Coordenadas do CEP (base de CEPs do site). */
+  coordsCep: (cep8: string) => Promise<{ lat: number; lng: number } | null>;
+  /** Data de hoje em America/Recife, AAAA-MM-DD. */
+  hoje: string;
+}
+
+const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export const normalizar = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function distanciaKm(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function cotarFrete(frete: Raw, bairro: string, distKm: number | null, valorCentavos: number) {
+  const faixas = (frete.faixasKm ?? []).filter((b: Raw) => b.visivel !== false).sort((a: Raw, b: Raw) => a.ateKm - b.ateKm);
+  const n = normalizar(bairro ?? "");
+  const area = n ? (frete.bairrosFreteGratis ?? []).find((a: string) => { const x = normalizar(a); return n === x || n.startsWith(`${x} `); }) ?? null : null;
+  const km = distKm !== null && Number.isFinite(distKm) && distKm >= 0 ? Math.round(distKm * 10) / 10 : null;
+  const faixa = area ? (faixas[0] ?? null) : km !== null ? (faixas.find((b: Raw) => km <= b.ateKm) ?? null) : null;
+  if (!faixa) return { status: "to-confirm" as const, feeCents: null as number | null, distanciaKm: km };
+  const gratis = faixa.freteGratisAPartirDeCentavos ?? null;
+  if (gratis !== null && valorCentavos >= gratis) return { status: "free" as const, feeCents: 0, distanciaKm: km };
+  if (faixa.taxaCentavos != null) return { status: "fee" as const, feeCents: faixa.taxaCentavos as number, distanciaKm: km };
+  return { status: "to-confirm" as const, feeCents: null, distanciaKm: km };
+}
+
+export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: number, telefone: string, ctx: Contexto) {
+  const code = String(codigoBruto ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  if (!code) throw new ErroUsuario("Digite o código do cupom.");
+  const c = (dados.config.cupons ?? []).find((x: Raw) => String(x.codigo).toUpperCase() === code);
+  if (!c || !c.ativo) throw new ErroUsuario("Esse cupom não existe ou não está ativo. Confira o código e tente de novo.");
+  if (c.validade && ctx.hoje > c.validade) throw new ErroUsuario("Esse cupom já venceu. Mas seu pedido segue normal, sem desconto.");
+  if (c.primeira && (await ctx.jaComprou(telefone))) throw new ErroUsuario(`O cupom ${c.codigo} é só pra primeira compra.`);
+  if (c.limite != null && (await ctx.usosCupom(code)) >= c.limite) throw new ErroUsuario("Esse cupom já atingiu o limite de usos.");
+  if (c.min != null && subtotal < c.min) throw new ErroUsuario(`Esse cupom vale em compras a partir de ${brl(c.min)}. Faltam ${brl(c.min - subtotal)} no seu pedido.`);
+  const bruto = c.tipo === "percent" ? Math.round((subtotal * c.valor) / 100) : c.valor;
+  return { code: String(c.codigo).toUpperCase(), discountCents: Math.max(0, Math.min(bruto, subtotal)) };
+}
+
+export interface Linha { productId: number; flavor: string | null; sku: string | null; nome: string; qty: number; unit: number }
+
+export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Contexto) {
+  const c = dados.config ?? {};
+  const loja = c.loja ?? {};
+  const pag = c.pagamento ?? {};
+  if (args.delivery !== "entrega" && args.delivery !== "retirada") throw new ErroUsuario("Escolha entrega ou retirada.");
+  if (args.delivery === "entrega" && loja.entregaAtiva === false) throw new ErroUsuario("A loja está só com retirada no momento. Escolha retirada pra fechar o pedido.");
+  if (args.delivery === "retirada" && loja.retiradaAtiva === false) throw new ErroUsuario("A loja está só com entrega no momento. Escolha entrega pra fechar o pedido.");
+  const method = args.paymentMethod ?? "pix";
+  if (!["pix", "cartao", "dinheiro"].includes(method) || !pag.metodosAceitos?.[method]) throw new ErroUsuario("Essa forma de pagamento não está aceita no momento. Escolha outra pra fechar o pedido.");
+  if (!Array.isArray(args.items) || args.items.length === 0) throw new ErroUsuario("O carrinho está vazio.");
+  if (args.items.length > 60) throw new ErroUsuario("Itens demais no pedido.");
+
+  let subtotal = 0, cheio = 0;
+  const qd = c.descontoQuantidade;
+  const unidades: Record<number, number> = {};
+  for (const it of args.items) {
+    const q = Number(it.qty);
+    if (!Number.isInteger(q) || q < 1 || q > 99) throw new ErroUsuario("Quantidade inválida no carrinho.");
+    unidades[it.productId] = (unidades[it.productId] ?? 0) + q;
+  }
+  const pctQtd = (p: Raw, v: Raw | undefined, u: number) => {
+    if (!qd?.ativo || !Array.isArray(qd.faixas)) return 0;
+    const sk: string[] = qd.skus ?? [];
+    if (!(p.sku && sk.includes(p.sku)) && !(p.v ?? []).some((x: Raw) => x.sku && sk.includes(x.sku))) return 0;
+    const promo = v ? (v.pp ?? p.pp) : p.pp;
+    if (!qd.acumulaComPromocao && promo != null && promo < (v?.pr ?? p.pr)) return 0;
+    let pct = 0;
+    for (const t of qd.faixas) if (t.min >= 2 && u >= t.min && t.pct > pct) pct = t.pct;
+    return pct;
+  };
+  const linhas: Linha[] = [];
+  for (const it of args.items) {
+    const p = (dados.produtos as Raw[]).find((x) => x.id === it.productId);
+    if (!p || p.at === false || p.pc) throw new ErroUsuario("Um dos produtos do carrinho não está mais disponível.");
+    const v = (p.v ?? []).find((x: Raw) => x.l === it.flavor);
+    if (p.v?.length && !v) throw new ErroUsuario(`Escolha o sabor de ${p.n}.`);
+    const st = v ? v.st : p.st;
+    const nome = `${p.n}${it.flavor ? ` (${it.flavor})` : ""}`;
+    if (st != null && st <= 0) throw new ErroUsuario(`${nome} esgotou. Remove do pedido pra continuar.`);
+    if (st != null && it.qty > st) throw new ErroUsuario(`Só restam ${st} un. de ${nome}. Ajusta a quantidade pra fechar o pedido.`);
+    const unit = v?.pp ?? v?.pr ?? p.pp ?? p.pr;
+    const pct = pctQtd(p, v, unidades[it.productId] ?? it.qty);
+    const u = pct > 0 ? Math.round(unit * (1 - pct / 100)) : unit;
+    subtotal += u * it.qty;
+    cheio += unit * it.qty;
+    linhas.push({ productId: p.id, flavor: v ? v.l : null, sku: v?.sku ?? p.sku ?? null, nome: p.n, qty: it.qty, unit: u });
+  }
+  let discountCents = 0, couponCode = "";
+  if (String(args.couponCode ?? "").trim()) {
+    // Cupom não soma com o leve mais, pague menos: vale o maior.
+    const ck = await validarCupom(dados, args.couponCode!, cheio, args.phone, ctx);
+    if (ck.discountCents >= cheio - subtotal) {
+      subtotal = cheio;
+      for (const l of linhas) {
+        const p = (dados.produtos as Raw[]).find((x) => x.id === l.productId);
+        const v = (p.v ?? []).find((x: Raw) => x.l === l.flavor);
+        l.unit = v?.pp ?? v?.pr ?? p.pp ?? p.pr;
+      }
+      discountCents = ck.discountCents;
+      couponCode = ck.code;
+    }
+  }
+  const after = Math.max(0, subtotal - discountCents);
+  const cond = { visivel: pag.condicoes?.visivel !== false, pix: pag.condicoes?.descontoPixPercentual ?? 5, parcelas: pag.condicoes?.parcelasSemJurosMaximas ?? 3 };
+  const pixDiscountCents = (method === "pix" || method === "dinheiro") && cond.visivel ? Math.max(0, Math.min(Math.round((after * cond.pix) / 100), after)) : 0;
+  const installments = method === "cartao" ? Math.min(Math.max(1, Math.floor(args.installments ?? 1)), cond.visivel ? cond.parcelas : 1) : 1;
+  let total = after - pixDiscountCents;
+  let frete = { status: "pickup" as string, feeCents: 0 as number | null, distanciaKm: null as number | null };
+  if (args.delivery === "entrega") {
+    const f = c.frete ?? {};
+    const cep = String(args.cep ?? "").replace(/\D/g, "");
+    let dist: number | null = null;
+    if (cep.length === 8 && f.origemLat != null) {
+      const pt = await ctx.coordsCep(cep);
+      if (pt) dist = distanciaKm(f.origemLat, f.origemLng, pt.lat, pt.lng);
+    }
+    // frete grátis conta os produtos após cupom; Pix não conta (Fernando 17/12/2026)
+    frete = cotarFrete(f, args.neighborhood ?? "", dist, after);
+  }
+  const shippingFeeCents = frete.status === "fee" ? (frete.feeCents ?? 0) : 0;
+  total += shippingFeeCents;
+  return {
+    linhas, subtotalCents: subtotal, discountCents, couponCode, pixDiscountCents,
+    pixDiscountPercent: pixDiscountCents > 0 ? cond.pix : 0, installments,
+    installmentCents: installments > 1 ? Math.round(total / installments) : total,
+    shippingFeeCents, shippingStatus: frete.status, shippingDistanceKm: frete.distanciaKm, totalCents: total,
+  };
+}

@@ -1,0 +1,39 @@
+# Servidor da plataforma Dr. Giga (Cloudflare Workers + D1 + KV). Plano grátis cobre o volume da loja.
+name = "drgiga-plataforma"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+SITE_URL = "https://drgiga.github.io"
+ALLOWED_ORIGINS = "https://drgiga.github.io"
+ASAAS_ENV = "sandbox"            # "producao" só depois do teste completo no sandbox
+PAGAMENTO_ONLINE = "desligado"   # "ligado" só com Asaas configurado e testado
+OLIST_ESCRITA = "desligado"      # "ligado" só com autorização do Fernando (envia pedido/estoque ao Olist)
+PUBLICAR_SITE = "desligado"      # "ligado" deixa o painel gravar o dados.json no GitHub
+GITHUB_REPO = "drgiga/drgiga.github.io"
+GITHUB_BRANCH = "claude/project-thread-3nnckl"
+OLIST_REDIRECT_URI = "https://drgiga-plataforma.SUBDOMINIO.workers.dev/api/olist/retorno"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "drgiga"
+database_id = "PREENCHER_NO_DEPLOY"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "PREENCHER_NO_DEPLOY"
+
+# A cada 3 horas: renova o acesso ao Olist (o refresh token dura 1 dia), puxa estoque e preço,
+# e libera reservas de pedidos não pagos.
+[triggers]
+crons = ["17 */3 * * *"]
+
+# Segredos (wrangler secret put NOME, ou no painel da Cloudflare). NUNCA neste arquivo:
+#   SETUP_TOKEN            código de uso único para criar o login do dono
+#   CHAVE_CRIPTO           chave para cifrar o token do Olist guardado no KV (32+ caracteres)
+#   ASAAS_API_KEY          chave NOVA do Asaas (não a do Vendizap)
+#   ASAAS_WEBHOOK_TOKEN    senha que o Asaas manda no aviso de pagamento
+#   OLIST_CLIENT_ID / OLIST_CLIENT_SECRET   do aplicativo criado no Olist
+#   OLIST_WEBHOOK_SEGREDO  parte secreta da URL de webhook do Olist
+#   GITHUB_TOKEN           token fine-grained só com Contents no repo da loja

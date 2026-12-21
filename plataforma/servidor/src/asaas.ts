@@ -1,0 +1,61 @@
+// Asaas: checkout (Pix e cartão até 3x) e aviso de pagamento (webhook).
+// Só funciona com PAGAMENTO_ONLINE=ligado e a chave ASAAS_API_KEY configurada como segredo.
+// Usa uma chave NOVA do Asaas (a da conta já usada pelo Vendizap não é tocada).
+import type { Env, Raw } from "./tipos";
+import { ErroUsuario, agora, iguaisSeguro, json } from "./util";
+import { mudarSituacao } from "./pedidos";
+
+export const asaasBase = (env: Env) => (env.ASAAS_ENV === "producao" ? "https://api.asaas.com/v3" : "https://api-sandbox.asaas.com/v3");
+export const pagamentoOnlineAtivo = (env: Env) => env.PAGAMENTO_ONLINE === "ligado" && !!env.ASAAS_API_KEY;
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="; // o Asaas exige imagem por item
+
+export async function criarCheckout(env: Env, pedido: { id: string; total: number; parcelas: number; forma: string; nome: string; telefone: string; resumo: string }, maxParcelas: number) {
+  if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
+  const back = (s: string) => `${env.SITE_URL}/#pagamento-${s}-${pedido.id}`;
+  const cartao = pedido.forma === "cartao";
+  const body: Raw = {
+    billingTypes: [cartao ? "CREDIT_CARD" : "PIX"],
+    chargeTypes: cartao && maxParcelas > 1 ? ["DETACHED", "INSTALLMENT"] : ["DETACHED"],
+    minutesToExpire: 60,
+    externalReference: pedido.id,
+    callback: { successUrl: back("ok"), cancelUrl: back("cancelado"), expiredUrl: back("expirado") },
+    items: [{ name: `Pedido Dr. Giga ${pedido.id}`.slice(0, 30), description: pedido.resumo.slice(0, 150), quantity: 1, value: pedido.total / 100, imageBase64: PIXEL }],
+    customerData: { name: pedido.nome, phone: pedido.telefone },
+  };
+  if (cartao && maxParcelas > 1) body.installment = { maxInstallmentCount: maxParcelas };
+  const r = await fetch(`${asaasBase(env)}/checkouts`, { method: "POST", headers: { "Content-Type": "application/json", access_token: env.ASAAS_API_KEY!, "User-Agent": "drgiga-plataforma" }, body: JSON.stringify(body) });
+  const out: Raw = await r.json().catch(() => ({}));
+  if (!r.ok || !out.link) {
+    console.log("asaas erro", r.status, JSON.stringify(out).slice(0, 500));
+    throw new ErroUsuario("O pagamento online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.", 502);
+  }
+  await env.DB.prepare("UPDATE pedidos SET asaas_checkout_id=?, atualizado_em=? WHERE id=?").bind(out.id, agora(), pedido.id).run();
+  return out.link as string;
+}
+
+/** Aviso do Asaas. Confere a senha do header, ignora repetidos e só muda situações permitidas. */
+export async function webhookAsaas(env: Env, req: Request) {
+  if (!env.ASAAS_WEBHOOK_TOKEN || !iguaisSeguro(req.headers.get("asaas-access-token") ?? "", env.ASAAS_WEBHOOK_TOKEN)) return json({ ok: false }, 401);
+  const ev: Raw = await req.json().catch(() => null);
+  if (!ev?.event) return json({ ok: false }, 400);
+  const evId = String(ev.id ?? `${ev.event}:${ev.checkout?.id ?? ev.payment?.id}`);
+  const ja = await env.DB.prepare("SELECT 1 FROM eventos_externos WHERE origem='asaas' AND id=?").bind(evId).first();
+  if (ja) return json({ ok: true, repetido: true });
+  let resultado = "ignorado";
+  const ped = ev.checkout?.id
+    ? await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE asaas_checkout_id=?").bind(ev.checkout.id).first<Raw>()
+    : ev.payment?.externalReference ? await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE id=?").bind(ev.payment.externalReference).first<Raw>() : null;
+  if (ped) {
+    if (ev.event === "CHECKOUT_PAID" && ped.situacao === "aguardando_pagamento") { await mudarSituacao(env, ped.id, "pago", "asaas", { sistema: true }); resultado = "pago"; }
+    else if ((ev.event === "CHECKOUT_EXPIRED" || ev.event === "CHECKOUT_CANCELED") && ped.situacao === "aguardando_pagamento") { await mudarSituacao(env, ped.id, "expirado", "asaas", { sistema: true }); resultado = "expirado"; }
+    else if (ev.event === "PAYMENT_REFUNDED") {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado', asaas_pagamento_id=COALESCE(asaas_pagamento_id, ?), atualizado_em=? WHERE id=?").bind(ev.payment?.id ?? null, agora(), ped.id),
+        env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(ped.id, ped.situacao, ped.situacao, "Pagamento estornado no Asaas", "asaas", agora()),
+      ]);
+      resultado = "estornado";
+    }
+  }
+  await env.DB.prepare("INSERT INTO eventos_externos (origem, id, recebido_em, resultado) VALUES ('asaas',?,?,?)").bind(evId, agora(), resultado).run();
+  return json({ ok: true, resultado });
+}

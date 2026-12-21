@@ -1,0 +1,4 @@
+29a30
+>   email?: string; // e-mail do cliente (Fernando, 21/12)
+145a147
+>   if (d.email) lines.push(`E-mail: ${d.email}`);

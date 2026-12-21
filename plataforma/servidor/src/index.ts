@@ -1,0 +1,209 @@
+// Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
+import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
+import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
+import type { Env, Raw } from "./tipos";
+import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
+import { criarDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
+import { importar } from "./catalogo";
+import { criarPedido, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp } from "./pedidos";
+import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
+import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
+import { publicar, lerDoSite } from "./publicar";
+import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite } from "./estoque";
+import { salvarVariacoes, fotoVariacao } from "./variacoes";
+import { validarCupons, validarFrete, validarProdutoPatch } from "./validar";
+
+type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
+const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
+
+async function configChave(env: Env, k: string) {
+  const r = await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string }>();
+  return r ? JSON.parse(r.valor) : null;
+}
+async function gravarConfig(env: Env, k: string, v: unknown, por: string) {
+  const antes = await configChave(env, k);
+  await env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em, atualizado_por) VALUES (?,?,?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por").bind(k, JSON.stringify(v), agora(), por).run();
+  await auditar(env, por, "config", k, "alterar", antes, v);
+}
+
+async function publicas(c: Ctx): Promise<Response | null> {
+  const { env, req, url } = c;
+  if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
+  if (rota("POST", "/api/pedido")(c)) {
+    const inp = await lerJson(req);
+    const p = await criarPedido(env, inp);
+    let checkoutUrl: string | null = null;
+    if (p.situacao === "aguardando_pagamento") {
+      try {
+        const cfg = await configChave(env, "pagamento");
+        checkoutUrl = await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo: p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ") }, cfg?.condicoes?.parcelasSemJurosMaximas ?? 3);
+      } catch (e) {
+        await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
+        throw e;
+      }
+    }
+    const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
+    return json({ id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...p.calc });
+  }
+  const m = url.pathname.match(/^\/api\/pedido\/(DG\d+)$/);
+  if (req.method === "GET" && m) {
+    const p = await env.DB.prepare("SELECT id, situacao, pagamento_status, total FROM pedidos WHERE id=?").bind(m[1]).first<Raw>();
+    return p ? json({ id: p.id, situacao: p.situacao, pagamento: p.pagamento_status, totalCents: p.total }) : json({ erro: "Pedido não encontrado." }, 404);
+  }
+  const ma = url.pathname.match(/^\/api\/acompanhar\/([\w-]+)(\/foto)?$/);
+  if (ma && req.method === "GET") {
+    if (ma[2]) return (await fotoAcompanhar(env, ma[1])) ?? json({ erro: "Sem foto." }, 404);
+    return json(await acompanhar(env, ma[1]), 200, { "Cache-Control": "no-store" });
+  }
+  const men = url.pathname.match(/^\/api\/entregador\/([\w-]+)$/);
+  if (men && req.method === "GET") return json(await verEntrega(env, men[1]), 200, { "Cache-Control": "no-store" });
+  if (men && req.method === "POST") return json(await marcarEntrega(env, men[1], await lerJson(req, 2_200_000)));
+  if (rota("POST", "/api/asaas/webhook")(c)) return webhookAsaas(env, req);
+  const w = url.pathname.match(/^\/api\/olist\/webhook\/([\w-]+)$/);
+  if (req.method === "POST" && w) return webhookOlist(env, req, w[1]);
+  if (rota("GET", "/api/olist/retorno")(c)) { await retornoOAuth(env, url); return new Response("Olist conectado. Pode fechar esta aba e voltar ao painel.", { headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
+  if (rota("POST", "/api/admin/instalar")(c)) { const b = await lerJson(req); await criarDono(env, b.setup, b.email, b.nome, b.senha); return json({ ok: true }); }
+  if (rota("POST", "/api/admin/entrar")(c)) { const b = await lerJson(req); const t = await entrar(env, b.email, b.senha, c.ip); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao(t) }); }
+  return null;
+}
+
+async function painel(c: Ctx): Promise<Response | null> {
+  const { env, req, url } = c;
+  const a = c.admin!;
+  const por = a.email;
+  if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
+  if (rota("GET", "/api/admin/eu")(c)) return json(a);
+  if (rota("POST", "/api/admin/importar")(c)) {
+    const { dados, txt } = await lerDoSite(env);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos").first<{ n: number }>();
+    const r = await importar(env, dados, por);
+    await env.KV.put("publicado:base", txt);
+    await auditar(env, por, "site", "dados.json", "importar", null, { produtos: r.produtos, pedidosExistentes: n?.n });
+    return json(r);
+  }
+  if (rota("GET", "/api/admin/produtos")(c)) {
+    const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
+    const rows = (await env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo FROM produtos WHERE nome LIKE ?1 OR sku LIKE ?1 ORDER BY ordem LIMIT 500").bind(q).all()).results;
+    return json({ itens: rows });
+  }
+  const mp = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)$/);
+  if (mp && req.method === "PATCH") {
+    const id = Number(mp[1]);
+    const atual = await env.DB.prepare("SELECT * FROM produtos WHERE id=?").bind(id).first<Raw>();
+    if (!atual) throw new ErroUsuario("Produto não encontrado.", 404);
+    const cats = new Set((await env.DB.prepare("SELECT chave FROM categorias").all<{ chave: string }>()).results.map((x) => x.chave));
+    const corpo = await lerJson(req);
+    const mud = validarProdutoPatch(corpo, cats, atual.preco);
+    // promoção segue a regra do estoque: vai ao Olist, salvo "só no site"
+    let promo: Raw | undefined;
+    if ("preco_promo" in mud) { promo = await mudarPromocao(env, id, mud.preco_promo, !!corpo.soSite, por); delete mud.preco_promo; }
+    const cols = Object.keys(mud);
+    if (!cols.length) return json({ ok: true, promocao: promo });
+    await env.DB.prepare(`UPDATE produtos SET ${cols.map((k) => `${k}=?`).join(", ")}, atualizado_em=? WHERE id=?`).bind(...cols.map((k) => mud[k]), agora(), id).run();
+    await auditar(env, por, "produto", String(id), "alterar", Object.fromEntries(cols.map((k) => [k, atual[k]])), mud);
+    return json({ ok: true, promocao: promo });
+  }
+  const mvs = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes$/);
+  if (mvs && req.method === "PATCH") return json(await salvarVariacoes(env, Number(mvs[1]), await lerJson(req), por));
+  const mvf = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes\/foto$/);
+  if (mvf && req.method === "PUT") { const b = await lerJson(req, 2_200_000); return json(await fotoVariacao(env, Number(mvf[1]), String(b.rotulo ?? ""), b.foto ?? null, por)); }
+  const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
+  if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
+  if (rota("GET", "/api/admin/cupons")(c)) return json({ itens: (await configChave(env, "cupons")) ?? [] });
+  if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
+  if (rota("PUT", "/api/admin/config/frete")(c)) { const b = await lerJson(req); await gravarConfig(env, "frete", validarFrete(b), por); return json({ ok: true }); }
+  if (rota("GET", "/api/admin/pedidos")(c)) {
+    const sit = url.searchParams.get("situacao");
+    const rows = (await env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.entrega, p.total, p.criado_em, c.nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ${sit ? "WHERE p.situacao=?" : ""} ORDER BY p.numero DESC LIMIT 200`).bind(...(sit ? [sit] : [])).all()).results;
+    return json({ itens: rows, situacoes: SITUACOES });
+  }
+  const mpe = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)(\/situacao)?$/);
+  if (mpe && req.method === "GET" && !mpe[2]) {
+    const p = await env.DB.prepare("SELECT p.*, c.nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id=?").bind(mpe[1]).first();
+    if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+    const itens = (await env.DB.prepare("SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY linha").bind(mpe[1]).all()).results;
+    const eventos = (await env.DB.prepare("SELECT * FROM pedido_eventos WHERE pedido_id=? ORDER BY id").bind(mpe[1]).all()).results;
+    return json({ pedido: p, itens, eventos, podeIrPara: SITUACOES[(p as Raw).situacao]?.vai ?? [] });
+  }
+  if (mpe && mpe[2] && req.method === "POST") {
+    const b = await lerJson(req);
+    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota });
+    if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
+    return json(r);
+  }
+  // Rastreio de transportadora/Correios: a loja lança evento à mão (o automático usa a mesma função).
+  const mrs = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/rastreio(-info)?$/);
+  if (mrs && !mrs[2] && req.method === "POST") { const b = await lerJson(req); return json(await registrarRastreio(env, mrs[1], Array.isArray(b.eventos) ? b.eventos : [b], "loja", por)); }
+  if (mrs && mrs[2] && req.method === "PUT") return json(await salvarInfoRastreio(env, mrs[1], await lerJson(req), por));
+  const men2 = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/entrega$/);
+  if (men2 && req.method === "GET") return json(await entregaDoPedido(env, men2[1]));
+  if (men2 && req.method === "PUT") return json(await prepararEntrega(env, men2[1], await lerJson(req), por));
+  if (rota("GET", "/api/admin/ajustes/mensagens-entrega")(c)) return json({ ...(await mensagensEntrega(env)), padrao: MSG_PADRAO });
+  if (rota("PUT", "/api/admin/ajustes/mensagens-entrega")(c)) return json(await salvarMensagensEntrega(env, await lerJson(req), por));
+  if (rota("GET", "/api/admin/ajustes/reserva")(c)) return json({ horas: await horasReservaWhatsapp(env) });
+  if (rota("PUT", "/api/admin/ajustes/reserva")(c)) {
+    const b = await lerJson(req);
+    const h = Number(b.horas);
+    if (!Number.isInteger(h) || h < 1 || h > 168) throw new ErroUsuario("Use um número inteiro de horas, de 1 a 168 (7 dias).", 400, "horas");
+    const antes = await horasReservaWhatsapp(env);
+    await env.KV.put("ajuste:reservaWhatsappHoras", String(h));
+    await auditar(env, por, "ajuste", "reservaWhatsappHoras", "alterar", antes, h);
+    return json({ ok: true, horas: h });
+  }
+  if (rota("GET", "/api/admin/auditoria")(c)) return json({ itens: (await env.DB.prepare("SELECT * FROM auditoria ORDER BY id DESC LIMIT 200").all()).results });
+  if (rota("GET", "/api/admin/integracoes")(c)) {
+    const est = Object.fromEntries((await env.DB.prepare("SELECT nome, estado, detalhe, ultima_execucao FROM integracoes").all<Raw>()).results.map((r) => [r.nome, r]));
+    return json({
+      asaas: { ambiente: env.ASAAS_ENV, chave: !!env.ASAAS_API_KEY, webhook: !!env.ASAAS_WEBHOOK_TOKEN, ligado: pagamentoOnlineAtivo(env) },
+      olist: { app: !!(env.OLIST_CLIENT_ID && env.OLIST_CLIENT_SECRET), conectado: !!(await env.KV.get("olist:tokens")), escrita: env.OLIST_ESCRITA === "ligado", ...(est.olist ?? {}) },
+      site: { token: !!env.GITHUB_TOKEN, publicar: env.PUBLICAR_SITE === "ligado", repo: env.GITHUB_REPO, donoEstoque: (await env.KV.get("dono:estoque")) ?? "outro_projeto" },
+    });
+  }
+  if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
+  if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
+  if (rota("POST", "/api/admin/estoque")(c)) return json(await ajustarEstoque(env, await lerJson(req), por));
+  if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
+  if (rota("POST", "/api/admin/estoque/enviar-pendentes")(c)) return json({ estoque: await enviarPendentes(env), promocoes: await enviarPromosPendentes(env) });
+  const mh = url.pathname.match(/^\/api\/admin\/estoque\/(\d+)\/historico$/);
+  if (mh && req.method === "GET") return json({ itens: await historicoEstoque(env, Number(mh[1]), url.searchParams.get("sabor")) });
+  if (rota("POST", "/api/admin/publicar")(c)) { const b = await lerJson(req); return json(await publicar(env, b.modo === "aplicar" ? "aplicar" : "simular", por)); }
+  return null;
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const h = cors(env, req);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
+    const c: Ctx = { env, req, url, admin: null, ip: req.headers.get("CF-Connecting-IP") ?? "local" };
+    try {
+      const pub = await publicas(c);
+      if (pub) { for (const [k, v] of Object.entries(h)) pub.headers.set(k, v); return pub; }
+      if (url.pathname.startsWith("/api/admin/")) {
+        c.admin = await adminDaSessao(env, req);
+        if (!c.admin) return json({ erro: "Entre no painel de novo." }, 401, h);
+        // contra CSRF: escrita só vinda do próprio painel
+        const origem = req.headers.get("Origin");
+        if (req.method !== "GET" && origem && !env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).includes(origem)) return json({ erro: "Origem não permitida." }, 403, h);
+        const r = await painel(c);
+        if (r) { for (const [k, v] of Object.entries(h)) r.headers.set(k, v); return r; }
+      }
+      return json({ erro: "Não encontrado." }, 404, h);
+    } catch (e: any) {
+      if (e instanceof ErroUsuario) return json({ erro: e.message, campo: e.campo }, e.status, h);
+      console.log("erro interno", e?.stack ?? e);
+      return json({ erro: "Erro inesperado no servidor. Tente de novo; se continuar, avise o suporte." }, 500, h);
+    }
+  },
+  async scheduled(_ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil((async () => {
+      await expirarReservas(env);
+      if (await env.KV.get("olist:tokens")) {
+        try { await tokenAcesso(env, true); } catch (e) { console.log("olist renovar", e); }
+        // dois sentidos: manda os ajustes do painel (estoque e promoção) e traz estoque, preço e promoção do Olist
+        try { await enviarPendentes(env); await enviarPromosPendentes(env); } catch (e) { console.log("olist enviar", e); }
+        if ((await env.KV.get("olist:auto")) !== "0") { try { await sincronizarDoOlist(env, "aplicar", { estoque: true, precos: true }); } catch (e) { console.log("olist sync", e); } }
+      }
+    })());
+  },
+};

@@ -1,0 +1,52 @@
+import type { Env } from "./tipos";
+
+/** Erro que pode ser mostrado ao usuário (mensagem em português, sem detalhe interno). */
+export class ErroUsuario extends Error {
+  constructor(msg: string, public status = 400, public campo?: string) { super(msg); }
+}
+export const agora = () => new Date().toISOString();
+export const soDigitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+
+export function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...extra },
+  });
+}
+
+export function cors(env: Env, req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin") ?? "";
+  const ok = env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean).includes(origin);
+  return ok
+    ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization", Vary: "Origin" }
+    : {};
+}
+
+/** Lê JSON do corpo com limite de tamanho (evita corpo gigante). */
+export async function lerJson<T = any>(req: Request, max = 64_000): Promise<T> {
+  const txt = await req.text();
+  if (txt.length > max) throw new ErroUsuario("Dados grandes demais.", 413);
+  try { return JSON.parse(txt || "{}"); } catch { throw new ErroUsuario("Dados em formato inválido."); }
+}
+
+export async function sha256Hex(s: string) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+export function tokenAleatorio(bytes = 32) {
+  const a = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+/** Comparação em tempo constante (segredos de webhook). */
+export function iguaisSeguro(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+export async function auditar(env: Env, por: string, entidade: string, chave: string, acao: string, antes: unknown, depois: unknown) {
+  await env.DB.prepare("INSERT INTO auditoria (em, por, entidade, chave, acao, antes, depois) VALUES (?,?,?,?,?,?,?)")
+    .bind(agora(), por, entidade, chave, acao, antes === undefined ? null : JSON.stringify(antes), depois === undefined ? null : JSON.stringify(depois))
+    .run();
+}
