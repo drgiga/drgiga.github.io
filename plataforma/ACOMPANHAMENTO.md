@@ -70,6 +70,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Limite de usos e "primeira compra" passam a valer por telefone quando o site usar o servidor.
 
 ## Para aprovação (melhorias visuais da loja pública — NÃO aplicar sem ok)
+
+- 21/12 (prévia): carrinho abandonado no painel (Clientes > Carrinhos abandonados; Configurar > Mensagens automáticas). Para aprovação do Fernando (muda a loja): pedir e-mail opcional no checkout; faixa "seu carrinho está te esperando"; site enviar o carrinho ao servidor ao preencher nome e WhatsApp (atualizar política de privacidade). Servidor: tabela de carrinhos, cron da sequência de e-mail, serviço de e-mail, WhatsApp API só se ele decidir.
 - (APROVADO 20/12) Tirar o # dos endereços (SEO), links antigos com # continuam abrindo, visual igual. Em andamento.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
