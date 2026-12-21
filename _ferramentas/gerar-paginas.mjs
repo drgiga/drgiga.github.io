@@ -41,12 +41,28 @@ rmSync(join(RAIZ, "produto"), { recursive: true, force: true });
 rmSync(join(RAIZ, "categoria"), { recursive: true, force: true });
 const urls = ["/"];
 let np = 0, nc = 0;
+// Mesma regra da vitrine do app (storefrontBlockReason no App.tsx): produto sem foto, sem categoria (pc) ou de categoria
+// oculta abre "Produto não encontrado". A página continua existindo (link antigo abre o app), mas fica fora do Google
+// (noindex) e do sitemap — antes o Google recebia ~100 páginas "não encontrado" (auditoria 21/12, F-013).
+// Fotos embutidas no app (PRODUCT_IMAGES do App.tsx) contam como foto.
+let fotosEmbutidas = new Set();
+try {
+  const app = readFileSync(join(RAIZ, "plataforma/loja/src/App.tsx"), "utf8");
+  const bloco = app.slice(app.indexOf("const PRODUCT_IMAGES"), app.indexOf("};", app.indexOf("const PRODUCT_IMAGES")));
+  fotosEmbutidas = new Set([...bloco.matchAll(/^\s+([A-Za-z0-9_-]+):/gm)].map((m) => m[1]));
+} catch { /* sem o fonte: só conta a foto do dados.json */ }
+const ocultas = new Set(dados.config.categoriasOcultas ?? []);
+const principal = (chave) => (dados.config.categorias ?? []).find((c) => c.chave === chave || (c.subcategorias ?? []).some((s) => s.chave === chave))?.chave;
+const naVitrine = (p) => p.at !== false && !p.pc && !!(p.img || fotosEmbutidas.has(p.sku)) && !ocultas.has(p.c) && !ocultas.has(principal(p.c));
+let fora = 0;
 for (const p of dados.produtos) {
   if (p.at === false) continue;
   const caminho = `/produto/${productSlug(p)}/`;
   const d = desc[p.id] ? texto(desc[p.id]) : "";
-  grava(caminho, pagina({ caminho, titulo: `${p.n} | ${LOJA}`, descricao: corta(d || `${p.n}${p.b ? " da " + p.b : ""} na ${LOJA}. ${PADRAO}`), imagem: p.img }));
-  urls.push(caminho); np++;
+  const indexar = naVitrine(p);
+  grava(caminho, pagina({ caminho, titulo: `${p.n} | ${LOJA}`, descricao: corta(d || `${p.n}${p.b ? " da " + p.b : ""} na ${LOJA}. ${PADRAO}`), imagem: p.img, indexar }));
+  if (indexar) urls.push(caminho); else fora++;
+  np++;
 }
 for (const c of dados.config.categorias ?? []) {
   for (const k of [c, ...(c.subcategorias ?? [])]) {
@@ -63,8 +79,8 @@ for (const [chave, nome, indexar] of [["ofertas", "Ofertas", true], ["mais-vendi
 }
 // raiz com endereço canônico; 404 = mesmo app (produto novo ainda sem página abre normal), fora do Google
 writeFileSync(join(RAIZ, "index.html"), base.replace(/<link rel="canonical"[^>]*>\n?/, "").replace("</title>\n", `</title>\n<link rel="canonical" href="${SITE}/">\n`));
-writeFileSync(join(RAIZ, "404.html"), base.replace("</title>\n", `</title>\n<meta name="robots" content="noindex">\n`));
+writeFileSync(join(RAIZ, "404.html"), base.replace(/<link rel="canonical"[^>]*>\n?/, "").replace("</title>\n", `</title>\n<meta name="robots" content="noindex">\n`));
 const hoje = new Date().toISOString().slice(0, 10);
 writeFileSync(join(RAIZ, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc><lastmod>${hoje}</lastmod></url>`).join("\n")}\n</urlset>\n`);
 writeFileSync(join(RAIZ, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /ajustes/\nDisallow: /teste-leitor/\nDisallow: /_ferramentas/\nSitemap: ${SITE}/sitemap.xml\n`);
-console.log(`${np} produtos, ${nc} categorias, 3 seções, sitemap com ${urls.length} endereços`);
+console.log(`${np} produtos (${fora} fora da vitrine: noindex e fora do sitemap), ${nc} categorias, 3 seções, sitemap com ${urls.length} endereços`);
