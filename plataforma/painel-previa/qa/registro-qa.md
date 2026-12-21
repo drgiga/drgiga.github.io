@@ -43,3 +43,13 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 ## 20/12 23h20 · Variações próprias de cada produto (pedido do Fernando: "como no Olist")
 - Mudança: removida a lista de variações da loja (Cadastrar > Sabores e tamanhos). Cada produto cria o tipo (Sabor, Tamanho, Cor ou outro) e as opções dele, com código SKU-01, SKU-02…; opção com estoque não sai (cadeado); repetida avisa "Essa opção já existe neste produto".
 - Teste: R22 (sem lista da loja, duplicada, códigos, renomear/adicionar/remover em produto existente, produto único → Balanço). Bateria 44/44. Prévia 1797808932-0d46.
+
+## 20/12 noite — pente fino (prévia 1797811657-19f9)
+- Varredura de todas as telas (celular 390px e PC) com rolagem + robô que abre todos os botões/janelas.
+- Corrigido: rolagem lateral de 394px no celular (.ltabs), linhas de transportadora apertadas, valor quebrando no Início.
+- Corrigido: fundo rolando atrás de janela aberta (trava body; volta à mesma posição ao fechar, conferido 500→500).
+- Janelas abertas a partir de menu (⋮, categorias, exportar) ganham seta de voltar em cima; Exportar relatório → todos volta pela seta.
+- Novo: Filtrar pedidos redesenhado (contagens, seções), aba "A receber", Situação da loja (aberta/fechada/manutenção c/ confirmação), botão "Ver relatórios".
+- Categorias: criar, criar subcategoria e excluir (com confirmação) funcionando.
+- Regressão 44/44 + novos.js sem erro de JS.
+- Ainda "em breve" (dependem do servidor/integração): planilha, Puxar do Olist, regras atacado/combo, convidar equipe, conectar, Avise-me WhatsApp, Google.
