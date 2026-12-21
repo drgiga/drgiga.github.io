@@ -53,3 +53,11 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 - Categorias: criar, criar subcategoria e excluir (com confirmação) funcionando.
 - Regressão 44/44 + novos.js sem erro de JS.
 - Ainda "em breve" (dependem do servidor/integração): planilha, Puxar do Olist, regras atacado/combo, convidar equipe, conectar, Avise-me WhatsApp, Google.
+
+## 21/12 — Editor da loja estilo Shopify (prévia 1797812802-bf04)
+- Aba Loja refeita: lista de partes (Topo, Página inicial com seções, Rodapé e fixos, Tema) + editor próprio de cada parte + prévia ao vivo (celular/computador); páginas Produto, Categoria e Carrinho.
+- 14 tipos de seção (banners, faixa, vitrine, categorias, combo, objetivos, explorar, parcerias, imagem, texto, contagem, marcas, avaliações, perguntas); adicionar, duplicar, esconder, excluir c/ confirmação, segurar e arrastar.
+- Banners: imagem PC/celular, texto opcional, destino, agendamento. Tema: paletas, cores c/ aviso de contraste, fontes, botões, cartão de produto, selos, efeitos (cada efeito aprovado com liga/desliga), ícone.
+- Desfazer/refazer, Descartar volta ao publicado, Publicar barrado com aviso quando falta algo (imagem, produtos, data).
+- Sem duplicar: redes, endereço, pagamento, frete, checkout e cupons continuam nos lugares deles (links).
+- Teste R23 novo; regressão 46/46.
