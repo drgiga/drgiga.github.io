@@ -72,3 +72,9 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 - Resumo do topo premium (cartão escuro + blocos clicáveis + busca com filtro dentro) em Clientes e Financeiro.
 - Bug achado: com a amostra de pedido cancelado, o filtro "Aguardando" de Pedidos mostrava cancelado. Causa: filtro só olhava p.pg. Correção: cancelado não entra em "Aguardando". R18 atualizado (amostras do Financeiro agora existem em toda a área de Pedidos).
 - Regressão 46/46.
+
+## 21/12 Clientes/Financeiro por objetivo, blocos nos menus, Lucro e estoque (prévia "Lucro e estoque")
+- Clientes e Financeiro abrem com "O que você quer fazer?" (sem listão); lista só ao escolher, com seta.
+- Blocos com ícone em Gerenciar, Compartilhar e fileira Loja/Cadastrar/Gerenciar/Configurar (Fernando aprovou pela imagem).
+- Nova aba Lucro: estoque a custo/venda, margem por produto (Pix, cartão sem taxa, cupom 10%), lucro do período, ABC do lucro, parados, repor, margem baixa (mínimo editável), lista "sem custo no Olist" com copiar. Custo só vem do Olist (não edita no painel).
+- Regressão 46/46.
