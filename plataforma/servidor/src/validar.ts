@@ -40,6 +40,29 @@ export function validarFrete(f: Raw) {
   return f;
 }
 
+export function validarPagamento(p: Raw) {
+  const m = p?.metodosAceitos, c = p?.condicoes;
+  if (!m || !c) throw new ErroUsuario("Formas de pagamento inválidas.");
+  if (!m.pix && !m.cartao && !m.dinheiro) throw new ErroUsuario("Deixe pelo menos uma forma de pagamento ligada.");
+  if (!(typeof c.descontoPixPercentual === "number" && c.descontoPixPercentual >= 0 && c.descontoPixPercentual <= 30)) throw new ErroUsuario("Desconto no Pix entre 0% e 30%.");
+  if (!(int(c.parcelasSemJurosMaximas) && c.parcelasSemJurosMaximas >= 1 && c.parcelasSemJurosMaximas <= 12)) throw new ErroUsuario("Parcelas sem juros entre 1 e 12.");
+  return p;
+}
+export function validarLetreiro(l: Raw) {
+  if (!Array.isArray(l?.mensagens) || l.mensagens.some((m: unknown) => typeof m !== "string" || !m.trim() || m.length > 160)) throw new ErroUsuario("Mensagens do letreiro: até 160 letras cada, sem mensagem vazia.");
+  if (!(typeof l.velocidadePxPorSegundo === "number" && l.velocidadePxPorSegundo >= 10 && l.velocidadePxPorSegundo <= 200)) throw new ErroUsuario("Velocidade do letreiro inválida.");
+  return l;
+}
+export function validarLoja(l: Raw) {
+  if (!String(l?.nome ?? "").trim()) throw new ErroUsuario("Falta o nome da loja.");
+  if (!/^\d{12,13}$/.test(String(l.whatsappNumero ?? ""))) throw new ErroUsuario("WhatsApp da loja inválido (DDD + número).");
+  return l;
+}
+export function validarAparencia(a: Raw) {
+  for (const k of Object.keys(a ?? {})) if (k.startsWith("cor") && !/^#[0-9a-fA-F]{6}$/.test(String(a[k]))) throw new ErroUsuario("Cor inválida: " + k);
+  return a;
+}
+
 /** Campos do produto que o painel pode mudar. Preço e estoque NÃO entram aqui (vêm do Olist). */
 export function validarProdutoPatch(p: Raw, categoriasValidas: Set<string>, precoAtual: number) {
   const out: Raw = {};

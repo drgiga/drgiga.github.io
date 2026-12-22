@@ -12,6 +12,7 @@ const PUB = resolve(__dirname, "../publico");
 const DADOS = readFileSync(resolve(__dirname, "../../../dados.json"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
 let env: any, fim: any, nav: any;
+let NO_SITE: Buffer = DADOS; const PUTS: any[] = []; // dados.json "no GitHub" e cada publicação feita
 const BASE = "https://drgiga-plataforma.teste";
 
 beforeAll(async () => {
@@ -19,8 +20,10 @@ beforeAll(async () => {
   const antes = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     if (String(url).startsWith("https://raw.githubusercontent.com/") && String(url).endsWith("/dados.json")) return new Response(DADOS);
-    if (String(url).includes("api.github.com/repos/") && String(url).includes("/contents/dados.json"))
-      return new Response(JSON.stringify({ sha: "abc", content: DADOS.toString("base64") }));
+    if (String(url).includes("api.github.com/repos/") && String(url).includes("/contents/dados.json")) {
+      if (init?.method === "PUT") { const b = JSON.parse(init.body); NO_SITE = Buffer.from(b.content, "base64"); PUTS.push(JSON.parse(NO_SITE.toString())); return new Response(JSON.stringify({ content: { sha: "s" + PUTS.length } })); }
+      return new Response(JSON.stringify({ sha: "abc" + PUTS.length, content: NO_SITE.toString("base64") }));
+    }
     return antes(url, init);
   });
   nav = await chromium.launch();
@@ -212,6 +215,51 @@ describe.skipIf(!pronto)("painel real", () => {
     for (const t of ["inicio", "clientes", "receber", "lucro", "relatorios"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(200); }
     await p.evaluate(() => (window as any).__painel.go("clientes", "")); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-clientes.png" });
     await p.evaluate(() => { const S = (window as any).__painel.S; S.finAba = "receber"; (window as any).__painel.go("receber", ""); }); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-financeiro.png" });
+    expect(erros).toEqual([]);
+  }, 120_000);
+
+  it("cupons, frete e loja: mostra o que está no site, publica só o que mudou, descartar volta ao site, sem chave não finge", async () => {
+    env.GITHUB_TOKEN = "chave-de-teste"; env.PUBLICAR_SITE = "ligado";
+    await (await import("../src/espelho-site")).copiarDoSite(env, "teste", true); // catálogo do site no banco (também roda sozinho)
+    const { p, erros } = await abrir();
+    const alertas: string[] = []; p.on("dialog", (d: any) => { alertas.push(d.message()); d.accept(); });
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.waitForSelector("#rl-faixa");
+    const orig = JSON.parse(DADOS.toString());
+    await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.map((c: any) => c.c).join(",")), { timeout: 15000 }).toBe(orig.config.cupons.map((c: any) => c.codigo).join(","));
+    const st = await p.evaluate(() => { const S = (window as any).__painel.S; return { faixas: S.faixas.map((f: any) => [f.km, f.tx, f.gr]), pix: S.pix, parc: S.parc, msgs: S.letreiro.msgs }; });
+    expect(st.faixas).toEqual(orig.config.frete.faixasKm.map((f: any) => [f.ateKm, f.taxaCentavos / 100, f.freteGratisAPartirDeCentavos / 100]));
+    expect(st.pix).toBe(orig.config.pagamento.condicoes.descontoPixPercentual);
+    expect(st.msgs).toEqual(orig.config.letreiroTopo.mensagens);
+    const publicar = async (fn: string, arg?: any) => { await expect.poll(() => p.evaluate(() => document.getElementById("pubGo")!.textContent), { timeout: 15000 }).not.toContain("Publicando"); await p.evaluate(([f, a]: any) => { const P = (window as any).__painel; new Function("S", "a", f)(P.S, a); P.S.pend.push("teste"); P.render(); }, [fn, arg]); await p.click("#pubGo"); };
+    // 1) desligar um cupom: o site recebe só essa mudança (estoque e o resto iguais)
+    const alvo = orig.config.cupons[orig.config.cupons.length - 1].codigo;
+    await publicar("S.cupons.find(c=>c.c===a).on=false", alvo);
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(1);
+    const esperado = JSON.parse(DADOS.toString()); esperado.config.cupons.find((c: any) => c.codigo === alvo).ativo = false;
+    expect(PUTS[0]).toEqual(esperado);
+    await expect.poll(() => p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+    // 2) cupom novo pelo formulário (campos guardados em _raw) + faixa de frete
+    await publicar("S.cupons.push({c:'TESTE15',tipo:'15% de desconto',regra:'Pedido mínimo R$ 200,00',ate:'',lim:'',on:true,usos:'—',_raw:{t:'pct',v:15,r:'min',mn:200,ate:'2027-01-31',lim:''}});S.faixas[0].tx=6");
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(2);
+    expect(PUTS[1].config.cupons.at(-1)).toEqual({ codigo: "TESTE15", tipo: "percent", valor: 15, min: 20000, primeira: false, ativo: true, validade: "2027-01-31" });
+    expect(PUTS[1].config.frete.faixasKm[0].taxaCentavos).toBe(600);
+    expect(PUTS[1].produtos).toEqual(orig.produtos); // estoque e produtos intactos
+    // 3) cupom de frete grátis (regra R1 não definida) não vai
+    await publicar("S.cupons.push({c:'FRETEX',tipo:'Frete grátis',regra:'Todos os clientes',on:true,_raw:{t:'frete',v:0,r:'todos',mn:0,ate:'',lim:''}})");
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("frete grátis ainda não existe no site");
+    expect(PUTS.length).toBe(2);
+    // 4) descartar volta ao que está no site
+    await p.click("#pubDis");
+    await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.some((c: any) => c.c === "FRETEX"))).toBe(false);
+    expect(await p.evaluate(() => (window as any).__painel.S.faixas[0].tx)).toBe(6);
+    // 5) sem a chave do GitHub: avisa e não muda nada
+    delete env.GITHUB_TOKEN;
+    await p.reload(); await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(500);
+    await publicar("S.pix=7");
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("falta a chave do GitHub");
+    expect(PUTS.length).toBe(2);
     expect(erros).toEqual([]);
   }, 120_000);
 });

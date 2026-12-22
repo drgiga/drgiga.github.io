@@ -229,6 +229,93 @@
   addEventListener("beforeunload", (e) => { if (Object.keys(pend).length) { e.preventDefault(); e.returnValue = ""; } });
 
 
+  // ===== Cupons, frete, pagamento, letreiro, dados da loja e cores (22/12) =====
+  // O painel mostra o que está no site (config do dados.json). "Publicar" grava no servidor e publica no site na mesma hora.
+  let CFG = null, podePublicar = false, baseCfg = "";
+  const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const ddmm = (iso) => (iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "");
+  const VEL = { Devagar: 35, Normal: 55, "Rápido": 80 };
+  const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
+  const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
+  const fatias = () => JSON.stringify({ cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores });
+  function aplicarConfig(c) {
+    CFG = c;
+    if (c.cupons) S.cupons = c.cupons.map((x) => ({ c: x.codigo, tipo: x.tipo === "percent" ? String(x.valor).replace(".", ",") + "% de desconto" : x.tipo === "fixed" ? reais(x.valor) + " de desconto" : "Frete grátis",
+      regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, usos: "—", _cfg: x }));
+    if (c.frete?.faixasKm) S.faixas = c.frete.faixasKm.map((f) => ({ km: f.ateKm, tx: (f.taxaCentavos ?? 0) / 100, gr: (f.freteGratisAPartirDeCentavos ?? 0) / 100, reg: f.regiaoTexto || "", _cfg: f }));
+    if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
+    if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
+    if (c.letreiroTopo) S.letreiro = { on: c.letreiroTopo.visivel !== false, vel: velLabel(c.letreiroTopo.velocidadePxPorSegundo || 55), msgs: [...(c.letreiroTopo.mensagens || [])] };
+    if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
+    baseCfg = fatias(); baseOutros = outros();
+  }
+  // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
+  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", lj: "editor da loja", trans: "transportadoras", ped: "pedido e checkout", msgE: "mensagens de entrega" };
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => S[k] ?? null));
+  let baseOutros = "";
+  async function carregarConfig() {
+    const r = await API("/api/admin/config");
+    podePublicar = r.publicar;
+    aplicarConfig(r.config);
+  }
+  function montarConfig() {
+    const c = CFG, out = {}, erro = (m) => { throw Object.assign(new Error(m), { usuario: true }); };
+    const b = JSON.parse(baseCfg);
+    const mudou = (k) => JSON.stringify(S[k]) !== JSON.stringify(b[k]);
+    if (mudou("cupons")) out.cupons = S.cupons.map((x) => {
+      if (x._cfg) return { ...x._cfg, ativo: !!x.on };
+      const r = x._raw || erro(`Cupom ${x.c}: crie de novo pelo botão Novo cupom.`);
+      if (r.t === "frete") erro(`Cupom ${x.c}: cupom de frete grátis ainda não existe no site (regra a definir). Tire esse cupom para publicar.`);
+      if (r.lim) erro(`Cupom ${x.c}: o site ainda não controla limite de usos. Tire o limite para publicar.`);
+      const o = { codigo: x.c, tipo: r.t === "rs" ? "fixed" : "percent", valor: r.t === "rs" ? Math.round(r.v * 100) : r.v, min: r.r === "min" ? Math.round(r.mn * 100) : null, primeira: r.r === "1a", ativo: !!x.on };
+      if (r.ate) o.validade = r.ate;
+      return o;
+    });
+    if (mudou("faixas") || mudou("loja") || mudou("retirada")) {
+      if (mudou("faixas")) out.frete = { ...c.frete, faixasKm: S.faixas.map((f, i) => ({ ...(f._cfg || { id: "faixa-" + (i + 1), prazoTexto: "", visivel: true }), ateKm: +f.km, taxaCentavos: Math.round(f.tx * 100), freteGratisAPartirDeCentavos: f.gr ? Math.round(f.gr * 100) : null, regiaoTexto: f.reg || "" })) };
+      if (mudou("loja") || mudou("retirada")) {
+        const zap = String(S.loja.zap || "").replace(/\D/g, "");
+        out.loja = { ...c.loja, nome: S.loja.nome, whatsappNumero: zap.length >= 12 ? zap : "55" + zap, horarioFuncionamento: S.loja.hor, retiradaAtiva: !!S.retirada };
+        if (S.loja.end !== b.loja.end || S.loja.cep !== b.loja.cep) out.loja.enderecoRetirada = `${S.loja.end}, CEP ${S.loja.cep}`;
+      }
+    }
+    if (mudou("pag") || mudou("pix") || mudou("parc")) out.pagamento = { ...c.pagamento, metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
+    if (mudou("letreiro")) out.letreiroTopo = { ...c.letreiroTopo, visivel: !!S.letreiro.on, mensagens: [...S.letreiro.msgs], velocidadePxPorSegundo: S.letreiro.vel === b.letreiro.vel ? c.letreiroTopo.velocidadePxPorSegundo : VEL[S.letreiro.vel] };
+    if (mudou("cores")) out.aparencia = { ...c.aparencia, corDestaque: S.cores.destaque, corBotaoComprar: S.cores.comprar, corFundoTopo: S.cores.topo };
+    return out;
+  }
+  let publicando = false;
+  // enquanto publica, não deixa mexer (o que mudasse agora seria trocado pelo que acabou de ir para o site)
+  document.addEventListener("click", (ev) => { if (publicando && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
+  document.addEventListener("click", async (ev) => {
+    const id = ev.target.closest && ev.target.closest("#pubGo,#pubDis")?.id;
+    if (!id || !CFG) return;
+    if (id === "pubDis") { // descartar: volta ao que está no site (a prévia voltaria para os exemplos)
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      aplicarConfig(CFG); S.pend = []; render(); toast("Alterações descartadas"); return;
+    }
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    const naoVao = Object.keys(OUTROS).filter((k, i) => JSON.stringify(S[k] ?? null) !== JSON.stringify(JSON.parse(baseOutros)[i]));
+    let config;
+    try { config = montarConfig(); } catch (e) { return alert(e.message); }
+    if (!Object.keys(config).length) {
+      return alert(naoVao.length ? `Estas mudanças ainda não vão para o site pelo painel: ${naoVao.map((k) => OUTROS[k]).join(", ")}. Use Descartar para voltar.` : "Nada para publicar.");
+    }
+    if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
+    const bt = document.getElementById("pubGo"); bt.disabled = true; const txt = bt.textContent; bt.textContent = "Publicando..."; publicando = true;
+    try {
+      const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config }) });
+      await carregarConfig(); S.pend = [];
+      S.hist.unshift({ o: "Publicado no site: " + Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores" })[k]).join(", "), q: "agora", por: "Você" });
+      render();
+      toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
+      if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.map((k) => OUTROS[k]).join(", ")}.`);
+    } catch (e) {
+      if (e.status === 401) return location.reload();
+      alert("Não publicou: " + e.message);
+    } finally { publicando = false; bt.disabled = false; bt.textContent = txt; }
+  }, true);
+
   // ===== Início e Relatórios (22/12): números dos pedidos reais (cancelados não entram; visitas ainda não são medidas) =====
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const FORMA_REL = { pix: ["Pix", "com 5% de desconto"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
@@ -380,6 +467,7 @@
     try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
+    try { await carregarConfig(); render(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
     limparAvisos();

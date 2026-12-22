@@ -54,6 +54,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
 - cf97bc2 (20/12): estoque e promoção nos dois sentidos, 35/35.
+- (22/12) Clientes, Financeiro, Início e Relatórios reais; publicar cupons/frete/pagamento/letreiro/loja/cores (servidor 86/86, prévia 46/46).
 - 44817b0 (22/12): painel real (login, produtos, estoque, pedidos) + pedido do site no painel; servidor 77/77. Loja no Pages 986ded6 (?v=1264).
 
 ## Em andamento
@@ -86,6 +87,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Cupom no link do Compartilhar (21/12, prévia 1797824652-193e): escolhe cupom já cadastrado; mensagem leva o código e o link ganha ?cupom=X antes do #lista- (testado: site de hoje ignora e abre a lista normal). FALTA no site/servidor: ler ?cupom= e aplicar sozinho (validar no servidor).
 - Financeiro: baixa em lote só com a mesma forma de pagamento (21/12, prévia 1797824652-193e); dinheiro com entregador fica no "Acertar". Servidor: baixa no Olist em lote só com OLIST_ESCRITA e ok do Fernando.
 - Aviso "Seu carrinho está te esperando" (21/12, NO AR: Pages 67f6bee): config.carrinhoEspera {ativo, minutos (padrão 30), titulo}. Painel: Configurar > Mensagens automáticas > "Aviso no site". Site usa localStorage drgiga-carrinho-ts e sessionStorage drgiga-lembrete-carrinho (1x por visita). Código e testes: /mnt/project-files/loja-email-carrinho/codigo/.
+- (22/12) Painel publica no site: cupons (ligar/desligar, novo com % ou R$, mínimo, 1ª compra, validade), faixas de frete, retirada, Pix %, parcelas, formas de pagamento, letreiro (mensagens, ligado, velocidade), nome/WhatsApp/horário/endereço da loja, 3 cores. Botão Publicar grava e publica na hora (POST /api/admin/config/publicar; se não publicar, o banco volta). Bloqueados com aviso: cupom de frete grátis (R1 pendente) e limite de usos (site não controla). Banners, seções, ofertas, editor da loja, transportadoras, checkout e mensagens ainda não publicam (o painel avisa). Precisa do segredo LOJA_GITHUB_TOKEN.
 Toda mudança da loja precisa de um controle no painel. Pendentes:
 - Pedido do site no painel (22/12): falta chave "Registrar pedidos do site no painel" em Configurar > Pedido e checkout (hoje liga/desliga pelo <meta name="painel-servidor"> do index.html; trocar para config no dados.json).
 - Mapa ao vivo (20/12): no pedido do painel, mostrar o ponto do motoboy (aoVivo) e o alerta "entregue longe do endereço" (entregueLonge/distanciaEntregaM).

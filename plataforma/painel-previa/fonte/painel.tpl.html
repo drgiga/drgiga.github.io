@@ -2898,7 +2898,7 @@ function fsSave(kind){const hoje=new Date().toISOString().slice(0,10),v=num($('#
   if(t=='rs'&&r=='min'&&v>=mn)return fieldErr('#fV','O desconto precisa ser menor que o pedido mínimo');
   if(ate&&ate<hoje)return fieldErr('#fAte','A data já passou');
   if(lim&&!(isInt(lim)&&+lim>=1))return fieldErr('#fLim','Limite de usos: número inteiro, 1 ou mais');
-  S.cupons.push({c,tipo:t=='frete'?'Frete grátis':t=='rs'?brl(Math.round(v*100))+' de desconto':f2v(v)+'% de desconto',regra:r=='1a'?'Só na primeira compra':r=='min'?'Pedido mínimo '+brl(Math.round(mn*100)):'Todos os clientes',ate:dm(ate),lim:lim||'',on:true,usos:'—'});
+  S.cupons.push({c,tipo:t=='frete'?'Frete grátis':t=='rs'?brl(Math.round(v*100))+' de desconto':f2v(v)+'% de desconto',regra:r=='1a'?'Só na primeira compra':r=='min'?'Pedido mínimo '+brl(Math.round(mn*100)):'Todos os clientes',ate:dm(ate),lim:lim||'',on:true,usos:'—',_raw:{t,v,r,mn,ate,lim}});
   delete $('#layer [role=dialog]').dataset.guard;closeSheet();change('Cupom criado: '+c);toast('Salvo. Falta publicar.');return}
  const n=$('#fNome').value.trim(),q=$('#fQual').value,di=$('#fDi').value,df=$('#fDf').value;
  if(!n)return fieldErr('#fNome','Dê um nome para a oferta');

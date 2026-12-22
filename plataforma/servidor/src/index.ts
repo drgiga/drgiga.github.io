@@ -14,7 +14,7 @@ import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAces
 import { publicar } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { salvarVariacoes, fotoVariacao } from "./variacoes";
-import { validarCupons, validarFrete, validarProdutoPatch } from "./validar";
+import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
 const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
@@ -173,6 +173,30 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
   if (rota("GET", "/api/admin/cupons")(c)) return json({ itens: (await configChave(env, "cupons")) ?? [] });
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
+  // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
+  if (rota("GET", "/api/admin/config")(c)) {
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia')").all<{ chave: string; valor: string }>()).results;
+    return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
+  }
+  if (rota("POST", "/api/admin/config/publicar")(c)) {
+    if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
+    const b = await lerJson(req, 200_000);
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia };
+    const novos: [string, unknown][] = [];
+    for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
+    if (!novos.length) return json({ publicado: false, muda: false });
+    const antes = await Promise.all(novos.map(([k]) => configChave(env, k)));
+    for (const [k, v] of novos) await gravarConfig(env, k, v, por);
+    try {
+      const r = await publicar(env, "aplicar", por);
+      if (r.conflitos?.length) throw new ErroUsuario("O site mudou nas mesmas partes. Atualize o painel e tente de novo.", 409);
+      return json(r);
+    } catch (e) {
+      // não publicou: volta o banco como estava, para o painel não mostrar algo que o site não tem
+      for (const [i, [k]] of novos.entries()) await gravarConfig(env, k, antes[i], por + " (desfeito: não publicou)");
+      throw e;
+    }
+  }
   if (rota("PUT", "/api/admin/config/frete")(c)) { const b = await lerJson(req); await gravarConfig(env, "frete", validarFrete(b), por); return json({ ok: true }); }
   if (rota("GET", "/api/admin/pedidos")(c)) {
     if (url.searchParams.get("completo") === "1") return json(await pedidosCompletos(env));
