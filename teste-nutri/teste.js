@@ -15,7 +15,7 @@
     var real; try { real = window[n]; } catch (e) { return; }
     Object.defineProperty(window, n, { value: separada(real), configurable: true });
   });
-  var FORA = ["BYO20", "CZN02", "CZN01", "DWT01", "BYO47", "BYO41", "BYO48", "BYO020", "BYO37", "BYO01", "BYO08", "BYO021", "BYO11", "BYO02"];
+  var FORA = ["BYO20"];
   var busca = window.fetch.bind(window);
   window.fetch = function (u, o) {
     var alvo = String(u && u.url || u);
