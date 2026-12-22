@@ -273,7 +273,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.click("[data-qmgo]"); await p.click("[data-qmok]");
     await expect.poll(async () => (await env.DB.prepare("SELECT m.motivo FROM movimentos_estoque m JOIN produtos x ON x.id=m.produto_id WHERE x.sku=? ORDER BY m.id DESC LIMIT 1").bind(ps).first())?.motivo, { timeout: 15000 }).toBe("Devolução de cliente · NF 77");
     // descrição mudada no painel: avisa que não vai para o site (antes dizia "Nada para publicar")
-    await p.evaluate(() => { const S = (window as any).__painel.S; S.produtos.find((q: any) => q.real).desc = "Texto novo"; });
+    await p.evaluate(() => { const S = (window as any).__painel.S; const x = S.produtos.find((q: any) => q.real); x.f = { ...(x.f || {}), desc: "Texto novo" }; });
     let alerta = ""; p.once("dialog", (d) => { alerta = d.message(); d.dismiss(); });
     await p.evaluate(() => { const b = document.createElement("button"); b.id = "pubGo"; document.body.appendChild(b); b.click(); b.remove(); });
     await expect.poll(() => alerta).toContain("descrição");

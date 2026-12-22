@@ -328,7 +328,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
     fotoEst = mapaEstoque(); fotoProdEx = JSON.stringify(mapaProdEx());
-    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat, desc: p.desc || "" }]));
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat, fdesc: p.f?.desc }]));
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
     return r.itens.length;
@@ -539,7 +539,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (promo(p.pp, p.pr) !== promo(b.pp, b.pr)) x.preco_promo = promo(p.pp, b.pr);
       if (p.pr !== b.pr) naoVao.add("preço (vem do Olist)");
       if (b.cat !== undefined && p.cat !== b.cat) naoVao.add("categoria (a da loja não muda pelo painel)");
-      if (b.desc !== undefined && (p.desc || "") !== b.desc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
+      if ((p.f?.desc || "").trim() && p.f.desc !== b.fdesc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
       if (Object.keys(x).length > 1) out.push(x);
     }
     return { produtos: out, naoVao: [...naoVao] };
