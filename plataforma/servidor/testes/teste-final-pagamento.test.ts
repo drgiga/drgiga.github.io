@@ -74,14 +74,14 @@ describe("teste final de pagamento", () => {
     expect(asaas.at(-1).customerData).toBeUndefined();
   });
 
-  it("pagamento online ligado: cartão na maquininha só na retirada", async () => {
+  it("pagamento online ligado: sem cartão na maquininha, nem na retirada", async () => {
     env.PAGAMENTO_ONLINE = "ligado";
     const corpo = (delivery: string) => JSON.stringify({ name: "X", phone: "81999990000", delivery, cep: "54430050", neighborhood: "Candeias", address: { street: "Rua", number: "1" }, paymentMethod: "cartao", items: [{ productId: prod().id, qty: 1 }] });
     const r = await worker.fetch(new Request("https://srv/api/pedido", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io" }, body: corpo("entrega") }), env);
     expect(r.status).toBe(400);
     expect(((await r.json()) as any).erro).toMatch(/cartão é pago pelo site/);
     const r2 = await worker.fetch(new Request("https://srv/api/pedido", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io" }, body: corpo("retirada") }), env);
-    expect(r2.status).toBe(200);
+    expect(r2.status).toBe(400);
     env.PAGAMENTO_ONLINE = "desligado";
   });
 

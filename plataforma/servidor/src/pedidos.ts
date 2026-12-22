@@ -106,9 +106,9 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   if (!dados.produtos?.length) throw new ErroUsuario("A loja online está em manutenção. Mande o pedido pelo WhatsApp.", 503);
   const calc = await calcularPedido(dados, { ...inp, phone: tel }, contexto(env));
   if (inp.delivery === "entrega" && calc.shippingStatus === "to-confirm" && inp.online) throw new ErroUsuario("O frete pro seu endereço é combinado pelo WhatsApp. Mande o pedido por lá.");
-  // Fernando (22/12): com o pagamento online ligado, cartão na maquininha só na retirada; na entrega o cartão é pelo site.
-  if (((env.PAGAMENTO_ONLINE === "ligado" && !!env.ASAAS_API_KEY) || opc.teste) && inp.paymentMethod === "cartao" && !inp.online && inp.delivery === "entrega")
-    throw new ErroUsuario("Na entrega o cartão é pago pelo site. Escolha Cartão de crédito.", 400, "paymentMethod");
+  // Fernando (22/12): com o pagamento online ligado, não há cartão na maquininha (nem na retirada); cartão só pelo site.
+  if (((env.PAGAMENTO_ONLINE === "ligado" && !!env.ASAAS_API_KEY) || opc.teste) && inp.paymentMethod === "cartao" && !inp.online)
+    throw new ErroUsuario("O cartão é pago pelo site. Escolha Cartão de crédito.", 400, "paymentMethod");
   const online = !!inp.online && inp.paymentMethod !== "dinheiro";
   const t = agora();
   const expira = new Date(Date.now() + (online ? RESERVA_ONLINE_MIN * 60_000 : (await horasReservaWhatsapp(env)) * 3600_000)).toISOString();
