@@ -21,6 +21,11 @@ export function validarCupons(lista: Raw[]) {
     if (c.validade != null && !/^\d{4}-\d{2}-\d{2}$/.test(c.validade)) throw new ErroUsuario(`${onde}: data de validade inválida.`, 400, "validade");
     if (c.limite != null && !(int(c.limite) && c.limite >= 1)) throw new ErroUsuario(`${onde}: limite de usos precisa ser 1 ou mais.`, 400, "limite");
     if (c.somaComPix != null && typeof c.somaComPix !== "boolean") throw new ErroUsuario(`${onde}: "soma com o Pix" precisa ser sim ou não.`, 400, "somaComPix");
+    // cupom só em alguns produtos (lista de SKUs) e página do parceiro (22/12)
+    if (c.skus != null && !(Array.isArray(c.skus) && c.skus.length && c.skus.length <= 500 && c.skus.every((s: unknown) => typeof s === "string" && !!s))) throw new ErroUsuario(`${onde}: escolha pelo menos um produto para o cupom.`, 400, "skus");
+    if (c.pagina != null && !(typeof c.pagina === "object" && String(c.pagina.nome ?? "").trim() && String(c.pagina.marca ?? "").trim())) throw new ErroUsuario(`${onde}: a página do parceiro precisa de nome e marca.`, 400, "pagina");
+    if (c.pagina != null && (c.tipo !== "percent" || c.skus == null)) throw new ErroUsuario(`${onde}: a página do parceiro precisa de desconto em % e da lista de produtos.`, 400, "pagina");
+    if (c.pagina != null && (c.somaComPix === false || c.min != null)) throw new ErroUsuario(`${onde}: na página do parceiro o preço já aparece com o cupom e o Pix, então ele precisa somar com o Pix e não ter valor mínimo.`, 400, "pagina");
     // mantém campos extras que já existem (ex.: "nota", "parceiro"); somaComPix só fica gravado quando é false (sem o campo = soma)
     const { somaComPix, ...resto } = c;
     return { ...resto, codigo, primeira: !!c.primeira, ativo: c.ativo !== false, ...(somaComPix === false ? { somaComPix: false } : {}) };

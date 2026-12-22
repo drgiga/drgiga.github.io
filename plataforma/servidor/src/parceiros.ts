@@ -1,5 +1,5 @@
 // Parceiros da loja (22/12): cada venda feita com o cupom do parceiro vira CRÉDITO NA LOJA para ele, contado em reais.
-// Base do crédito = produtos pagos (subtotal − cupom − desconto do Pix), sem frete. Libera quando o pedido é entregue ou retirado.
+// Base do crédito = produtos pagos que o cupom cobre (pedidos.base_cupom: já sem cupom e Pix), sem frete. Libera quando o pedido é entregue ou retirado.
 // Nada é gravado por venda: o crédito é calculado dos pedidos, então cancelar um pedido tira o crédito sozinho.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, soDigitos } from "./util";
@@ -40,14 +40,15 @@ export async function listarParceiros(env: Env, so?: number) {
     env.DB.prepare(`SELECT * FROM parceiros ${f} ORDER BY nome`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_taxas ${fp} ORDER BY desde`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_usos ${fp} ORDER BY id DESC`).bind(...arg).all<Raw>(),
-    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.criado_em, c.nome AS cliente
+    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.base_cupom, p.criado_em, c.nome AS cliente
       FROM parceiros r JOIN pedidos p ON (p.cupom=r.cupom OR p.cupom_digitado=r.cupom) LEFT JOIN clientes c ON c.id=p.cliente_id
       WHERE p.teste=0 AND p.situacao NOT IN (${NAO_CONTA.map(() => "?").join(",")}) ${so ? "AND r.id=?" : ""} ORDER BY p.numero DESC`).bind(...NAO_CONTA, ...arg).all<Raw>(),
   ]);
   return ps.results.map((p) => {
     const taxas = ts.results.filter((t) => t.parceiro_id === p.id) as any[];
-    const vendas = vs.results.filter((v) => v.parceiro_id === p.id).map((v) => {
-      const base = Math.max(0, v.subtotal - v.desconto - v.desconto_pix), pct = taxaEm(taxas, v.criado_em);
+    const vendas = vs.results.filter((v) => v.parceiro_id === p.id && v.base_cupom !== 0).map((v) => {
+      // pedido anterior à lista de produtos no cupom (base_cupom nulo): conta o pedido inteiro, como antes
+      const base = v.base_cupom ?? Math.max(0, v.subtotal - v.desconto - v.desconto_pix), pct = taxaEm(taxas, v.criado_em);
       return { id: v.id, numero: v.numero, situacao: v.situacao, cliente: v.cliente, em: v.criado_em, base, pct, credito: Math.round((base * pct) / 100), liberado: LIBERADO.includes(v.situacao) };
     });
     const usos = us.results.filter((u) => u.parceiro_id === p.id).map((u) => ({ id: u.id, valor: u.valor, nota: u.nota, por: u.por, em: u.em, desfeito: !!u.desfeito_em }));

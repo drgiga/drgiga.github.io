@@ -66,7 +66,10 @@ describe("parceiros", () => {
     await p.click("[data-rpnovo]"); await p.fill("#rpN", "Samuel Nutri"); await p.fill("#rpC", "samuelnutri");
     expect(await p.inputValue("#rpP")).toBe("8"); // crédito do nutricionista (Fernando, 22/12); o desconto do cliente ele preenche
     await p.click("[data-rpok]"); expect((await api("GET", "/api/admin/parceiros")).j.itens.length).toBe(0);
-    await p.fill("#rpD", "5"); await p.fill("#rpP", "5"); await p.waitForTimeout(400); await foto("1-cadastro");
+    expect(await p.inputValue("#rpO1")).toBe("linha"); // nutricionista: por padrão o cupom vale em uma linha só
+    await p.fill("#rpD", "5"); await p.fill("#rpP", "5"); await p.click("[data-rpok]"); // sem escolher a marca não salva
+    expect((await api("GET", "/api/admin/parceiros")).j.itens.length).toBe(0);
+    await p.selectOption("#rpO1", "loja"); await p.waitForTimeout(400); await foto("1-cadastro");
     await p.click("[data-rpok]"); await p.waitForSelector("text=O parceiro ganha 5%");
     expect(JSON.parse(NO_SITE).config.cupons.find((c: any) => c.codigo === "SAMUELNUTRI")).toMatchObject({ tipo: "percent", valor: 5, ativo: true });
     expect(JSON.parse(NO_SITE).config.cupons.length).toBe(dados.config.cupons.length + 1);
@@ -87,8 +90,35 @@ describe("parceiros", () => {
     await p.click("[data-rpuso]"); await p.fill("#rpV", "5,00"); await p.fill("#rpO", "1 barra"); await p.click("[data-rpusook]");
     await p.waitForSelector("[data-rpdesf]"); expect(await parceiro()).toMatchObject({ usado: 500, saldo: 172 });
     await p.click("[data-rpdesf]"); await expect.poll(async () => (await parceiro()).saldo).toBe(672);
+    // cupom só na linha: escolhe a marca, tira um produto e ganha a página com link
+    expect(await p.textContent(".rl-pg")).toContain("vale na loja toda");
+    const linha = dados.produtos.filter((x: any) => x.b === "Byopure");
+    await p.click("[data-rpedit]"); await p.selectOption("#rpO1", "linha"); await p.selectOption("#rpM", "Byopure");
+    expect(await p.textContent("#rpQt")).toBe(`${linha.length} de ${linha.length} no cupom`);
+    await p.click(`[data-rpsku="${linha[0].sku}"]`); expect(await p.textContent("#rpQt")).toBe(`${linha.length - 1} de ${linha.length} no cupom`);
+    await p.locator("#rpO1").scrollIntoViewIfNeeded(); await foto("4-linha");
+    await p.click("[data-rpok]"); await p.waitForSelector("[data-rpzap]"); await p.waitForTimeout(400); await foto("5-ficha-link");
+    const c = JSON.parse(NO_SITE).config.cupons.find((x: any) => x.codigo === "SAMUELNUTRI");
+    expect(c).toMatchObject({ valor: 7.5, ativo: true, pagina: { nome: "Samuel Nutri", titulo: "Indicação do nutricionista", marca: "Byopure" } });
+    expect([...c.skus].sort()).toEqual(linha.slice(1).map((x: any) => x.sku).sort());
+    expect(await p.textContent(".rl-pg .lk")).toBe("drgiga.github.io/?nutri=SAMUELNUTRI");
+    expect(await p.textContent(".sbody")).toContain(`em ${linha.length - 1} dos ${linha.length} produtos da linha Byopure`);
+    // abrir e salvar sem mudar nada mantém a lista; mudar só o desconto também
+    await p.click("[data-rpedit]"); expect(await p.isChecked(`[data-rpsku="${linha[0].sku}"]`)).toBe(false);
+    await p.fill("#rpD", "8"); await p.click("[data-rpok]"); await p.waitForSelector("text=8% para o cliente");
+    const c2 = JSON.parse(NO_SITE).config.cupons.find((x: any) => x.codigo === "SAMUELNUTRI"); expect({ ...c2, valor: 7.5 }).toEqual(c);
+    // o crédito passa a contar só os produtos do cupom
+    const antes = (await parceiro()).vendas.length, b = linha[1], fora = linha[0];
+    const item = (x: any, v: number) => ({ productId: x.id, flavor: x.v?.[0]?.l ?? null, qty: 1, unitCents: v, name: x.n, sku: x.v?.[0]?.sku ?? x.sku });
+    await pedir({ items: [item(b, 10000), item(fora, 5000)], subtotalCents: 15000, discountCents: 800, pixDiscountCents: 710, totalCents: 14490 });
+    expect((await parceiro()).vendas[0].base).toBe(9200 - Math.round((710 * 9200) / 14200));
+    await pedir({ items: [item(fora, 5000)], subtotalCents: 5000, discountCents: 0, couponCode: "", pixDiscountCents: 250, totalCents: 5750 });
+    expect((await parceiro()).vendas.length).toBe(antes + 1); // sem produto do cupom não é venda do parceiro
+    // volta para a loja toda: a lista e a página saem do site
+    await p.click("[data-rpedit]"); await p.selectOption("#rpO1", "loja"); await p.click("[data-rpok]"); await p.waitForSelector("text=vale na loja toda");
+    const c3 = JSON.parse(NO_SITE).config.cupons.find((x: any) => x.codigo === "SAMUELNUTRI"); expect([c3.skus, c3.pagina]).toEqual([undefined, undefined]);
     expect(erros).toEqual([]);
-  });
+  }, 60000);
 
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
     const livre = dados.produtos.find((p: any) => p.at !== false && !p.pc && !p.v?.length && (p.st == null || p.st > 0));

@@ -310,7 +310,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const k = "r" + p.id;
     if (p.img && IMG) IMG[k] = LOJA + p.img;
     real[p.sku] = { id: p.id, rotulos: p.variacoes.map((v) => v.rotulo) };
-    const base = { k, sku: p.sku, cat: p.cat, sub: p.sub, n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
+    const base = { k, sku: p.sku, cat: p.cat, sub: p.sub, marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
     else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
     const ex = prodExtra[p.sku]; if (ex) { if (ex.f) base.f = ex.f; if (ex.chs) base.chs = ex.chs; } // ficha do produto (peso, medidas, vídeo...) gravada no painel
@@ -508,7 +508,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   function aplicarConfig(c) {
     CFG = c;
     if (c.cupons) S.cupons = c.cupons.map((x) => ({ c: x.codigo, tipo: x.tipo === "percent" ? String(x.valor).replace(".", ",") + "% de desconto" : x.tipo === "fixed" ? reais(x.valor) + " de desconto" : "Frete grátis",
-      regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, px: x.somaComPix !== false, usos: "—", _cfg: x }));
+      regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : Array.isArray(x.skus) ? `Só em ${x.skus.length} produto${x.skus.length === 1 ? "" : "s"}` : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, px: x.somaComPix !== false, usos: "—", _cfg: x }));
     if (c.frete?.faixasKm) S.faixas = c.frete.faixasKm.map((f) => ({ km: f.ateKm, tx: (f.taxaCentavos ?? 0) / 100, gr: (f.freteGratisAPartirDeCentavos ?? 0) / 100, reg: f.regiaoTexto || "", _cfg: f }));
     if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
     if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
@@ -849,11 +849,28 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const nPct = (v) => { const x = String(v || "").trim().replace("%", "").replace(",", "."); return /^\d+(\.\d{1,2})?$/.test(x) ? +x : NaN; };
     const iniciais = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
     const cupomDe = (c) => (CFG?.cupons || []).find((x) => String(x.codigo).toUpperCase() === c);
-    const txtCupom = (c) => (!c ? "ainda não está no site" : (c.tipo === "percent" ? pct(c.valor) : reais(c.valor)) + " para o cliente" + (c.ativo === false ? " · desligado" : ""));
+    // Onde o cupom desconta (22/12): "skus" = só nesses produtos; "pagina" = página que o link do parceiro abre, com a linha da marca.
+    // Escolher os produtos vale para o crédito também: ele conta só o que o cupom cobre.
+    const daMarca = (m) => (S.produtos || []).filter((p) => p.marca === m);
+    const marcas = () => [...new Set((S.produtos || []).map((p) => p.marca).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const cobertos = (c, m) => { const ks = new Set(c.skus); return daMarca(m).filter((p) => ks.has(p.sku) || (p.vsku || []).some((k) => ks.has(k))); };
+    const onde = (c) => {
+      if (!Array.isArray(c.skus)) return ", na loja toda";
+      const m = c.pagina?.marca; if (!m) return `, só em ${c.skus.length} produtos`;
+      const n = cobertos(c, m).length, t = daMarca(m).length;
+      return n === t ? `, só na linha ${m}` : `, em ${n} dos ${t} produtos da linha ${m}`;
+    };
+    const linkDe = (cod) => LOJA + "?nutri=" + encodeURIComponent(cod);
+    const TITULO = { nutri: "Indicação do nutricionista", infl: "Indicação de", acad: "Indicação da academia", pers: "Indicação do personal" };
+    const txtCupom = (c) => (!c ? "ainda não está no site" : (c.tipo === "percent" ? pct(c.valor) : reais(c.valor)) + " para o cliente" + onde(c) + (c.ativo === false ? " · desligado" : ""));
     const quadro = `<div class="rl-pcred"><b>É crédito na loja, não é dinheiro</b><span>O valor em reais serve só para controlar quanto o parceiro pode gastar em produtos da loja.</span></div>`;
     { const st = document.createElement("style"); st.textContent = `.rl-pcred{border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;border-radius:12px;padding:11px 13px;margin:0 0 12px;font-size:13px;line-height:1.4}.rl-pcred b{display:block;font-size:14px}
 .rl-pn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}.rl-pn div{background:#fff;border-radius:12px;padding:10px 12px}.rl-pn b{display:block;font-size:17px}.rl-pn small{color:#55555c;font-size:12px}
-.rl-pt{display:block;margin:14px 0 4px;font-size:14px}`; document.head.append(st); }
+.rl-pt{display:block;margin:14px 0 4px;font-size:14px}
+.rl-pg{background:#fff;border-radius:16px;padding:16px;margin:0 0 12px}.rl-pg h3{margin:0;font-size:16px}.rl-pg p{margin:3px 0 12px;font-size:13px;color:#55555c;line-height:1.4}.rl-pg .lk{background:#f4f4f5;border-radius:10px;padding:11px 12px;font-size:13px;font-weight:600;margin-bottom:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:all;-webkit-user-select:all}
+.rl-pg .bt{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rl-pg .bt .btn{justify-content:center;width:100%}.rl-pg .wa{grid-column:1/-1;background:#128c4b;border-color:#128c4b;color:#fff}
+.rl-pl{background:#fff;border-radius:12px;padding:4px 12px;margin:0 0 12px;max-height:300px;overflow:auto;-webkit-overflow-scrolling:touch}.rl-pl label{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;border-bottom:1px solid #f0f0f1;font-size:14px;line-height:1.3;cursor:pointer}.rl-pl label:last-child{border:0}.rl-pl input{width:20px;height:20px;flex:none;accent-color:#128c4b}.rl-pl span{flex:1;min-width:0}.rl-pl small{color:#55555c;white-space:nowrap}
+.rl-pc{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:13px}`; document.head.append(st); }
     async function carregarParceiros() {
       try { lista = (await API("/api/admin/parceiros")).itens; falha = ""; } catch (e) { if (e.status === 401) return location.reload(); falha = e.message; }
       if (location.hash === "#parceiros") render();
@@ -872,9 +889,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     function ficha(id) {
       const p = achar(id); if (!p) return;
       const cp = cupomDe(p.cupom), dia = (iso) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
-      P.sheet(p.nome, `<div class="sbody">${quadro}
+      const pg = cp?.ativo !== false && cp?.pagina, prim = p.nome.split(/\s+/)[0];
+      const pagina = pg ? `<section class="rl-pg"><h3>${p.tipo === "nutri" ? "Página dos pacientes" : "Página do parceiro"}</h3><p>Abre com a linha ${esc(pg.marca)} e o cupom já aplicado. Você e ${esc(prim)} mandam o mesmo link.</p><div class="lk">${esc(linkDe(p.cupom).replace(/^https:\/\//, ""))}</div><div class="bt"><button class="btn wa" data-rpzap="${p.id}">Enviar no WhatsApp</button><button class="btn s" data-rpcop="${p.id}">Copiar link</button><button class="btn s" data-rppag="${p.id}">Ver página</button></div></section>`
+        : `<section class="rl-pg"><h3>Página com link</h3><p style="margin-bottom:0">${!cp ? "O cupom ainda não está no site. Toque em Editar e salve o desconto do cliente." : cp.ativo === false ? "O cupom está desligado, então o link não abre a página. Ligue em Cadastrar > Cupons." : "Esse cupom vale na loja toda. Para ter a página com link, toque em Editar e escolha uma linha de produtos."}</p></section>`;
+      P.sheet(p.nome, `<div class="sbody">${pagina}${quadro}
 <div class="rl-pn"><div><b>${reais(p.saldo)}</b><small>crédito disponível</small></div><div><b>${reais(p.aLiberar)}</b><small>a liberar na entrega</small></div><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${reais(p.usado)}</b><small>crédito já usado</small></div></div>
-<div class="rows"><div class="r"><div class="t"><b>Cupom ${esc(p.cupom)}</b><small>${esc(txtCupom(cp))}</small></div></div><div class="r"><div class="t"><b>O parceiro ganha ${pct(p.pct)}</b><small>do valor pago nos produtos, sem frete</small></div></div></div>
+<div class="rows"><div class="r"><div class="t"><b>Cupom ${esc(p.cupom)}</b><small>${esc(txtCupom(cp))}</small></div></div><div class="r"><div class="t"><b>O parceiro ganha ${pct(p.pct)}</b><small>em crédito na loja, sobre os produtos${Array.isArray(cp?.skus) ? " do cupom" : ""} pagos, sem frete</small></div></div></div>
 <b class="rl-pt">Vendas</b>${p.vendas.length ? `<div class="rows">${p.vendas.slice(0, 50).map((v) => `<div class="r"><div class="t"><b>#${v.numero} · ${esc(v.cliente || "Cliente")}</b><small>${dia(v.em)} · ${reais(v.base)} · ${pct(v.pct)} · ${v.liberado ? "liberado" : "libera na entrega"}</small></div><b class="num">${reais(v.credito)}</b></div>`).join("")}</div>${p.vendas.length > 50 ? '<p class="tiny">Mostrando as 50 mais recentes. Os totais contam todas.</p>' : ""}` : '<p class="sub">Nenhuma venda com esse cupom ainda.</p>'}
 ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos.map((u) => `<div class="r"><div class="t"><b>${reais(u.valor)}${u.desfeito ? " (desfeito)" : ""}</b><small>${dia(u.em)}${u.nota ? " · " + esc(u.nota) : ""}</small></div>${u.desfeito ? "" : `<button class="btn s" data-rpdesf="${p.id}/${u.id}">Desfazer</button>`}</div>`).join("")}</div>` : ""}</div>`,
         `<button class="btn s" data-rpedit="${p.id}">Editar</button><span style="flex:1"></span>${p.saldo > 0 ? `<button class="btn p" data-rpuso="${p.id}">Crédito usado</button>` : `<button class="btn s" data-close>Fechar</button>`}`);
@@ -882,18 +902,38 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
     function formulario(id) {
       const p = id ? achar(id) : { nome: "", tipo: "nutri", telefone: "", cupom: "", pct: 8 }, cp = id ? cupomDe(p.cupom) : null;
       const fixo = cp && cp.tipo !== "percent";
+      // parceiro novo: nutricionista já começa em "uma linha" (Fernando, 22/12), com a marca da última página criada
+      const outra = [...(CFG?.cupons || [])].reverse().find((c) => c.pagina?.marca), linha = cp ? Array.isArray(cp.skus) : !id && p.tipo === "nutri";
+      const marca = cp?.pagina?.marca || (cp ? "" : outra?.pagina.marca || "");
       P.sheet(id ? "Editar parceiro" : "Novo parceiro", `<div class="sbody"><label class="f">Nome<input class="in" id="rpN" maxlength="60" value="${esc(p.nome)}"></label>
 <div class="g2"><label class="f">Tipo<select class="in" id="rpT">${Object.entries(TIPOS).map(([k, l]) => `<option value="${k}"${p.tipo === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label class="f">WhatsApp (opcional)<input class="in" id="rpW" inputmode="tel" value="${esc(p.telefone || "")}"></label></div>
 <label class="f">Cupom<input class="in" id="rpC" maxlength="20" style="text-transform:uppercase" value="${esc(p.cupom)}"${id ? " disabled" : ' placeholder="Ex.: SAMUELNUTRI"'}></label>
 <div class="g2"><label class="f">Desconto do cliente (%)<input class="in" id="rpD" inputmode="decimal" value="${fixo ? "" : String(cp ? cp.valor : "").replace(".", ",")}" placeholder="Ex.: 5"${fixo ? " disabled" : ""}></label><label class="f">Crédito do parceiro (%)<input class="in" id="rpP" inputmode="decimal" value="${String(p.pct).replace(".", ",")}"></label></div>
+${fixo ? "" : `<label class="f">Onde o cupom vale<select class="in" id="rpO1"><option value="linha"${linha ? " selected" : ""}>Só em uma linha de produtos, com página e link</option><option value="loja"${linha ? "" : " selected"}>Na loja toda, sem página</option></select></label>
+<div id="rpLinha"${linha ? "" : " hidden"}><label class="f">Marca<select class="in" id="rpM"><option value="">Escolha a marca</option>${marcas().map((m) => `<option${m === marca ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+<div id="rpProds">${marca ? listaProds(marca, cp?.skus ? cp : outra) : ""}</div>
+<div class="g2"><label class="f">Frase em cima do nome<input class="in" id="rpPt" maxlength="40" value="${esc(cp?.pagina?.titulo || TITULO[p.tipo] || "")}"></label><label class="f">Nome na página<input class="in" id="rpPn" maxlength="40" value="${esc(cp?.pagina?.nome || p.nome)}" placeholder="Igual ao nome"></label></div></div>`}
 <p class="tiny">${fixo ? "Esse cupom dá desconto em reais, então o desconto do cliente não muda aqui. " : "O desconto do cliente vai para o site ao salvar. "}Mudar o crédito vale para as próximas vendas; as anteriores não mudam.</p></div>`,
         `${id && !p.vendas.length && !p.usos.length ? `<button class="btn t" style="color:#b42324" data-rpexc="${id}">Excluir</button>` : ""}<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rpok="${id || 0}">Salvar</button>`);
     }
+    // produtos da marca, marcados os que entram no cupom (sem escolha anterior = todos)
+    function listaProds(m, c) {
+      const ps = daMarca(m), dentro = c?.skus && c.pagina?.marca === m ? new Set(cobertos(c, m)) : new Set(ps);
+      return `<div class="rl-pc"><b id="rpQt">${dentro.size} de ${ps.length} no cupom</b><button type="button" class="btn s" data-rptodos="1">Marcar ou desmarcar todos</button></div><div class="rl-pl">${ps.map((p) => `<label><input type="checkbox" data-rpsku="${esc(p.sku)}"${dentro.has(p) ? " checked" : ""}><span>${esc(p.n)}</span><small>${reais(p.pp || p.pr)}</small></label>`).join("")}</div><p class="tiny" style="margin:-4px 0 12px">Os desmarcados continuam na página, com o preço normal e o aviso "Não entra no cupom". Produto novo da marca começa fora do cupom.</p>`;
+    }
+    const contar = () => { const cx = [...document.querySelectorAll("[data-rpsku]")], q = document.getElementById("rpQt"); if (q) q.textContent = `${cx.filter((x) => x.checked).length} de ${cx.length} no cupom`; };
+    document.addEventListener("change", (ev) => {
+      const t = ev.target, g = (s) => document.getElementById(s);
+      if (t.id === "rpO1") g("rpLinha").hidden = t.value !== "linha";
+      else if (t.id === "rpM") g("rpProds").innerHTML = t.value ? listaProds(t.value, [...(CFG?.cupons || [])].reverse().find((c) => c.pagina?.marca === t.value)) : "";
+      else if (t.id === "rpT" && g("rpPt") && (!g("rpPt").value || Object.values(TITULO).includes(g("rpPt").value))) g("rpPt").value = TITULO[t.value] || "";
+      else if (t.dataset?.rpsku !== undefined) contar();
+    });
     // cria o cupom ou muda o percentual dele e publica no site; o resto do cupom fica como está
-    async function publicarCupom(codigo, valor) {
+    async function publicarCupom(codigo, valor, escopo) {
       const cs = CFG?.cupons || [], c = cupomDe(codigo);
-      if (c && (c.tipo !== "percent" || c.valor === valor)) return false;
-      const cupons = c ? cs.map((x) => (x === c ? { ...x, valor } : x)) : [...cs, { codigo, tipo: "percent", valor, min: null, primeira: false, ativo: true }];
+      const com = (x) => { const { skus, pagina, ...resto } = x; return { ...resto, valor, ...(escopo || {}) }; };
+      const cupons = c ? cs.map((x) => (x === c ? com(x) : x)) : [...cs, com({ codigo, tipo: "percent", min: null, primeira: false, ativo: true })];
       await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config: { cupons } }) });
       await carregarConfig();
       return true;
@@ -902,19 +942,34 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
       const g = (s) => document.getElementById(s), codigo = g("rpC").value.trim().toUpperCase(), cli = g("rpD").disabled ? null : nPct(g("rpD").value), par = nPct(g("rpP").value);
       if (cli !== null && !(cli > 0 && cli <= 90)) return toast("Desconto do cliente: use um número maior que 0 e até 90.");
       if (!(par > 0 && par <= 40)) return toast("Crédito do parceiro: use um número maior que 0 e até 40.");
-      const cp = cupomDe(codigo), mudaCupom = cli !== null && (!cp || (cp.tipo === "percent" && cp.valor !== cli));
+      let escopo = null;
+      if (g("rpO1")?.value === "linha") {
+        const marca = g("rpM").value, cx = [...document.querySelectorAll("[data-rpsku]")];
+        if (!marca) return toast("Escolha a marca da linha em que o cupom vale.");
+        const skus = cx.filter((x) => x.checked).map((x) => x.dataset.rpsku);
+        if (!skus.length) return toast("Marque pelo menos um produto para o cupom.");
+        escopo = { skus, pagina: { nome: g("rpPn").value.trim() || g("rpN").value.trim(), titulo: g("rpPt").value.trim(), marca } };
+        if (!escopo.pagina.nome) return toast("Preencha o nome do parceiro.");
+      }
+      const cp = cupomDe(codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca] : null]);
+      if (escopo && cp && (cp.min != null || cp.somaComPix === false)) return toast(`O cupom ${codigo} tem ${cp.min != null ? "pedido mínimo" : "a opção de não somar com o Pix"}. Tire isso em Cadastrar > Cupons antes de criar a página.`);
+      const mudaCupom = cli !== null && (!cp || (cp.tipo === "percent" && (cp.valor !== cli || igual(cp) !== igual(escopo))));
       if (mudaCupom && !CFG) return toast("As configurações da loja não carregaram. Atualize a página e tente de novo.");
       if (mudaCupom && !podePublicar) return toast("Para publicar o cupom no site falta a chave do GitHub.");
       if (mudaCupom && (S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes de mudar o cupom.");
-      if (!id && cp && mudaCupom && !confirm(`O cupom ${codigo} já existe com ${cp.valor}%. Mudar para ${cli}% no site?`)) return;
+      if (!id && cp && mudaCupom && !confirm(`O cupom ${codigo} já existe com ${pct(cp.valor)}${onde(cp)}. Mudar para ${pct(cli)}${escopo ? onde(escopo) : ", na loja toda"}?`)) return;
       const corpo = { nome: g("rpN").value, tipo: g("rpT").value, telefone: g("rpW").value, cupom: codigo, pct: par };
       const r = await API("/api/admin/parceiros" + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", body: JSON.stringify(corpo) });
       let aviso = "";
-      if (mudaCupom) try { await publicarCupom(codigo, cli); } catch (e) { if (e.status === 401) throw e; aviso = "O parceiro foi salvo, mas o cupom não foi para o site: " + e.message + " Abra Editar e salve de novo."; }
+      if (mudaCupom) try { await publicarCupom(codigo, cli, escopo); } catch (e) { if (e.status === 401) throw e; aviso = "O parceiro foi salvo, mas o cupom não foi para o site: " + e.message + " Abra Editar e salve de novo."; }
       closeSheet(); await carregarParceiros(); render(); ficha(id || r.id);
       if (aviso) alert(aviso); else toast(mudaCupom ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
     }
     const AC = {
+      rptodos: () => { const cx = [...document.querySelectorAll("[data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; contar(); },
+      rpzap: (v) => { const p = achar(v), c = cupomDe(p.cupom); location.href = "https://wa.me/?text=" + encodeURIComponent(`Oi! Esta é a página da linha ${c.pagina.marca} com o seu desconto de ${pct(c.valor)} já aplicado: ${linkDe(p.cupom)}`); },
+      rpcop: async (v) => { const l = linkDe(achar(v).cupom); try { await navigator.clipboard.writeText(l); toast("Link copiado."); } catch { prompt("Copie o link:", l); } },
+      rppag: (v) => { location.href = linkDe(achar(v).cupom); },
       rpnovo: () => formulario(0), rpver: (v) => ficha(v), rpedit: (v) => formulario(Number(v)), rpok: (v) => salvar(Number(v)),
       rpuso: (v) => { const p = achar(v); P.sheet("Crédito usado", `<div class="sbody">${quadro}<p class="sub">${esc(p.nome)} tem <b>${reais(p.saldo)}</b> para gastar na loja.</p><label class="f">Quanto usou (R$)<input class="in" id="rpV" inputmode="decimal" placeholder="0,00"></label><label class="f">Em quê (opcional)<input class="in" id="rpO" maxlength="120" placeholder="Ex.: 1 creatina"></label></div>`, `<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rpusook="${p.id}">Registrar</button>`); },
       rpusook: async (v) => {
@@ -927,7 +982,7 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
       rpexc: async (v) => { const p = achar(v); if (!confirm(`Excluir ${p.nome}? O cupom continua no site; para parar, desligue em Cadastrar > Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); closeSheet(); await carregarParceiros(); },
     };
     document.addEventListener("click", async (ev) => {
-      const b = ev.target.closest?.("[data-rpnovo],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
+      const b = ev.target.closest?.("[data-rptodos],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
       if (!b) {
         // ao voltar para a aba, busca de novo: a situação dos pedidos pode ter mudado o crédito
         if (ev.target.closest?.('[data-go="parceiros"],[data-tab="parceiros"]')) lista = null;

@@ -44,4 +44,4 @@ Para cada bug: reproduzir → causa raiz → o que mais é afetado → correçã
 
 ## 6. Regras comerciais em vigor (não mudar sem o Fernando)
 5% no Pix e no dinheiro; cartão até 3x sem juros; frete por faixas de distância (frete grátis conta produtos após cupom, Pix não conta);
-cupom não soma com "leve mais, pague menos" (vale o maior); links de WhatsApp abrem na mesma aba.
+cupom não soma com "leve mais, pague menos" (vale o maior); cupom de parceiro com lista de produtos desconta só neles, soma com o Pix e não soma com outro cupom (22/12); links de WhatsApp abrem na mesma aba.

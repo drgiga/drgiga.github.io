@@ -1081,6 +1081,68 @@ function effectivePrice(p: Product, flavor = ""): number {
 // = 2 un). Desliga sozinho se a config não existir.
 type QtyTier = { min: number; pct: number };
 let QTY_DISCOUNT: { tiers: QtyTier[]; onPromo: boolean; skus: Set<string> } | null = null;
+// Página do parceiro (Fernando aprovou 22/12): o link /?nutri=CUPOM abre só a linha do cupom, com ele já aplicado.
+// O cupom (config.cupons) traz "skus" (onde desconta) e "pagina" {nome, titulo, marca}. A indicação fica guardada no
+// aparelho por 30 dias, e os preços da visita já aparecem com o desconto. Outro cupom digitado tira este (não somam).
+type PartnerLink = { code: string; pct: number; skus: string[]; name: string; title: string; brand: string };
+const PARTNER_KEY = "drgiga-indicacao";
+const PARTNER_VIEW_KEY = "drgiga-indicacao-pagina";
+let PARTNER: PartnerLink | null = null;
+let PARTNER_ON = false; // false quando o cliente trocou por outro cupom
+function readPartnerParam(): string {
+  try {
+    return (new URLSearchParams(window.location.search).get("nutri") ?? "").trim().toUpperCase().slice(0, 20);
+  } catch {
+    return "";
+  }
+}
+// O link acabou de ser aberto: guarda a indicação e o cupom dela passa a ser o do pedido.
+function startPartnerVisit() {
+  const code = readPartnerParam();
+  if (!code) return;
+  try {
+    window.localStorage.setItem(PARTNER_KEY, JSON.stringify({ code, at: Date.now() }));
+    // abriu o link agora: o cupom dele entra no lugar de outro guardado antes (só recarregar a página não tira o que o cliente digitou)
+    if (window.sessionStorage.getItem(PARTNER_VIEW_KEY) !== "1") {
+      window.localStorage.removeItem("drgiga-cupom");
+      window.localStorage.removeItem("drgiga-cupom-info");
+    }
+    window.sessionStorage.setItem(PARTNER_VIEW_KEY, "1");
+  } catch {
+    // Sem armazenamento: vale enquanto o endereço tiver o cupom.
+  }
+}
+function setPartnerConfig(raw: unknown) {
+  PARTNER = null;
+  PARTNER_ON = false;
+  const list = Array.isArray(raw) ? (raw as PartnerLink[]) : [];
+  if (list.length === 0) return;
+  let code = readPartnerParam();
+  let other = "";
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(PARTNER_KEY) ?? "null") as { code?: string; at?: number } | null;
+    if (!code && saved?.code && Date.now() - Number(saved.at) < 30 * 86_400_000) code = saved.code;
+    other = window.localStorage.getItem("drgiga-cupom") ?? "";
+  } catch {
+    // segue só com o endereço
+  }
+  PARTNER = list.find((c) => c.code === code) ?? null;
+  PARTNER_ON = !!PARTNER && (!other || other.toUpperCase() === code);
+}
+function skuCovered(p: Product, skus: string[] | null | undefined): boolean {
+  if (!skus) return true;
+  return (!!p.sku && skus.includes(p.sku)) || p.variants.some((v) => !!(v as { sku?: string | null }).sku && skus.includes((v as { sku?: string }).sku!));
+}
+function partnerPctFor(p: Product): number {
+  return PARTNER && PARTNER_ON && skuCovered(p, PARTNER.skus) ? PARTNER.pct : 0;
+}
+// Preço mostrado na visita: com o cupom do parceiro quando o produto entra nele.
+function visitPrice(p: Product, flavor = ""): number {
+  const price = effectivePrice(p, flavor);
+  const pct = partnerPctFor(p);
+  return pct > 0 ? price - Math.round((price * pct) / 100) : price;
+}
+
 function setQtyDiscountConfig(raw: unknown) {
   const c = raw as { ativo?: boolean; faixas?: QtyTier[]; acumulaComPromocao?: boolean; skus?: string[] } | null;
   if (!c || !c.ativo || !Array.isArray(c.faixas) || c.faixas.length === 0) {
@@ -1383,6 +1445,7 @@ function useSavedCep(): SavedCep | null {
 // 17/12/2026: frete grátis = produtos depois do cupom; Pix não conta).
 const COUPON_INFO_KEY = "drgiga-cupom-info";
 type SavedCouponInfo = {
+  skus?: string[] | null;
   discountType: "percent" | "fixed";
   discountValue: number;
   minSubtotalCents: number | null;
@@ -1404,6 +1467,7 @@ function writeCouponInfo(info: SavedCouponInfo | null) {
           discountType: info.discountType,
           discountValue: info.discountValue,
           minSubtotalCents: info.minSubtotalCents,
+          ...(info.skus ? { skus: info.skus } : {}),
         })
       : null;
     if (next === window.localStorage.getItem(COUPON_INFO_KEY)) return;
@@ -3436,6 +3500,136 @@ function useBackLayer(onBack: () => boolean) {
   }, []);
 }
 
+// O app.css no ar não é gerado de novo a cada versão: as classes que só esta página usa vão junto dela.
+const PARTNER_CSS = `
+.pn-pagina{padding:16px 16px 40px}
+.pn-topo{border:1px solid #eadfcd;background:linear-gradient(115deg,#fffaf1 0%,#f7ecd9 100%)}
+.pn-dentro{padding:20px}
+.pn-quem{display:flex;align-items:center;gap:16px}
+.pn-selo{display:grid;place-items:center;flex-shrink:0;width:76px;height:76px;border-radius:999px;color:#fff;background:radial-gradient(circle at 32% 26%,#f5314f,#d90429 55%,#a8021f);box-shadow:0 10px 24px -8px rgba(217,4,41,.6)}
+.pn-selo svg{width:60%;height:60%}
+.pn-titulo{color:#7a6a52}
+.pn-pct{flex-shrink:0;padding-right:14px;border-right:2px dashed #eadfcd;font-size:34px}
+.pn-check{margin-top:1px}
+.pn-fim{margin-top:36px;padding-top:24px;border-top:1px solid var(--border)}
+@media (min-width:640px){.pn-pagina{padding-top:24px}.pn-dentro{padding:32px}.pn-quem{gap:24px}.pn-selo{width:104px;height:104px}.pn-cupom{max-width:560px}.pn-h2{font-size:24px}}
+`;
+const PARTNER_GOALS: { key: string; label: string; icon: LineIcon; test: (p: Product) => boolean }[] = [
+  { key: "todos", label: "Todos", icon: LayoutGrid, test: () => true },
+  { key: "massa", label: "Ganho de massa", icon: Dumbbell, test: (p) => /^proteinas-|^amino-/.test(p.category) },
+  { key: "peso", label: "Emagrecimento", icon: Flame, test: (p) => /^peso-|zero-lactose/.test(p.category) },
+  { key: "energia", label: "Energia", icon: Zap, test: (p) => /^energia-|cafeina/.test(p.category) },
+  { key: "saude", label: "Saúde e sono", icon: HeartPulse, test: (p) => /^saude-/.test(p.category) },
+];
+function PartnerPage({
+  link, products, settings, cart, goal, onGoal, onOpen, onStore,
+}: {
+  link: PartnerLink; products: Product[]; settings: Settings; cart: CartLine[]; goal: string; onGoal: (key: string) => void; onOpen: (p: Product) => void; onStore: () => void;
+}) {
+  const line = products
+    .filter((p) => inStorefront(p, settings) && (p.brand ?? "") === link.brand && !isOutOfStock(p))
+    .sort(
+      (a, b) =>
+        Number(skuCovered(b, link.skus)) - Number(skuCovered(a, link.skus)) ||
+        Number(a.priceCents <= 2000) - Number(b.priceCents <= 2000) ||
+        Number(b.bestSeller) - Number(a.bestSeller) ||
+        b.priceCents - a.priceCents,
+    );
+  const current = PARTNER_GOALS.find((g) => g.key === goal)!;
+  const shown = line.filter(current.test);
+  const whole = line.every((p) => skuCovered(p, link.skus));
+  const pctText = `${String(link.pct).replace(".", ",")}%`;
+  return (
+    <main className="pn-pagina mx-auto max-w-5xl">
+      <style>{PARTNER_CSS}</style>
+      <section className="pn-topo relative overflow-hidden rounded-3xl">
+        <span
+          aria-hidden
+          className="pointer-events-none absolute hidden font-display font-black sm:block"
+          style={{ right: 8, bottom: -14, fontSize: "clamp(64px,15vw,170px)", lineHeight: 1, color: "rgba(217,4,41,.055)", letterSpacing: "-.04em" }}
+        >
+          NUTRI
+        </span>
+        <div className="pn-dentro relative">
+          <div className="pn-quem">
+            <span className="pn-selo">
+              <NutriAppleIcon />
+            </span>
+            <div className="min-w-0">
+              <p className="pn-titulo text-[13px] font-bold sm:text-[15px]">{link.title}</p>
+              <h1 className="font-display font-black leading-[1.02]" style={{ fontSize: "clamp(30px,5vw,50px)", letterSpacing: "-.02em" }}>
+                {link.name}
+              </h1>
+            </div>
+          </div>
+          <div className="mt-5 flex items-center gap-3.5 rounded-2xl bg-white p-3.5 pn-cupom" style={{ boxShadow: "0 1px 0 #eadfcd" }}>
+            <span className="pn-pct font-display font-black leading-none text-[var(--accent)]">
+              {pctText}
+              <span className="mt-0.5 block text-[13px] font-extrabold">OFF</span>
+            </span>
+            <p className="min-w-0 text-[14.5px] leading-snug">
+              <strong className="block font-extrabold">{whole ? `Seu desconto em toda a linha ${link.brand}` : `Seu desconto na linha ${link.brand}`}</strong>
+              <span className="mt-1 flex items-start gap-1.5 text-[13px] font-semibold text-[#128c4b]">
+                <Check size={16} strokeWidth={3} className="pn-check shrink-0" aria-hidden />
+                <span>{PARTNER_ON ? "Cupom já aplicado" : "Você está usando outro cupom"}</span>
+              </span>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div className="no-scrollbar -mx-4 mt-5 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Filtrar por objetivo">
+        {PARTNER_GOALS.map((g) => {
+          const on = g.key === goal;
+          const Icon = g.icon;
+          return (
+            <button
+              key={g.key}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onGoal(g.key)}
+              className={`flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-4 text-[14px] font-bold active:scale-95 ${
+                on ? "border-black bg-black text-white" : "border-[var(--border)] bg-white"
+              }`}
+            >
+              <Icon size={17} aria-hidden /> {g.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mb-3 mt-4 flex items-baseline justify-between gap-3">
+        <h2 className="pn-h2 font-display text-[20px] font-black">{goal === "todos" ? `Linha ${link.brand}` : current.label}</h2>
+        <span className="text-[13px] font-medium text-[var(--dim)]">{shown.length} {shown.length === 1 ? "produto" : "produtos"}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {shown.map((p) => (
+          <ProductCard
+            key={p.id}
+            product={p}
+            settings={settings}
+            partnerNote
+            showLaunchTag={false}
+            inCartQty={productUnitsInCart(cart, p.id)}
+            onOpen={() => onOpen(p)}
+          />
+        ))}
+      </div>
+
+      <div className="pn-fim text-center">
+        <button
+          type="button"
+          onClick={onStore}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--border)] bg-white px-5 text-[14px] font-bold active:scale-95"
+        >
+          Ver a loja completa <ArrowRight size={16} aria-hidden />
+        </button>
+        <p className="mt-2 text-[13px] text-[var(--dim)]">{whole ? `Seu desconto continua valendo nos produtos ${link.brand}.` : `Seu desconto continua valendo nos produtos com o selo -${pctText}.`}</p>
+      </div>
+    </main>
+  );
+}
+
 export function App() {
   const catalog = useQuery({ queryKey: ["catalog"], queryFn: () => api.listCatalog({}) });
   const [view, setView] = useState<"catalogo" | "gerenciar">("catalogo");
@@ -3478,6 +3672,16 @@ export function App() {
       return false;
     }
   });
+  // Página do parceiro: aberta pelo link; "Ver a loja completa" sai dela (o cupom continua).
+  const [partnerView, setPartnerView] = useState(() => {
+    startPartnerVisit();
+    try {
+      return !!readPartnerParam() || window.sessionStorage.getItem(PARTNER_VIEW_KEY) === "1";
+    } catch {
+      return !!readPartnerParam();
+    }
+  });
+  const [partnerGoal, setPartnerGoal] = useState("todos");
   const cartReminderTsRef = useRef<number>(0);
   if (cartReminderTsRef.current === 0) {
     try {
@@ -3881,6 +4085,7 @@ export function App() {
 
   const products = catalog.data?.products ?? [];
   const settings = catalog.data?.settings;
+  setPartnerConfig((settings as { partnerCoupons?: unknown } | undefined)?.partnerCoupons);
   setQtyDiscountConfig((settings as { qtyDiscount?: unknown } | undefined)?.qtyDiscount ?? null);
   // Busca inteligente (search.ts): entende erro de digitação, sinônimo e
   // termo fora de ordem. O índice é montado uma vez por catálogo carregado.
@@ -3936,8 +4141,23 @@ export function App() {
   );
   // Base do frete grátis: produtos depois do cupom (sem o Pix).
   const savedCouponInfo = useSavedCouponInfo();
+  const partnerInfo = PARTNER && PARTNER_ON ? PARTNER : null;
   const shippingBaseCents = useMemo(() => {
-    const c = savedCouponInfo;
+    const c: SavedCouponInfo | null =
+      savedCouponInfo ?? (partnerInfo ? { discountType: "percent", discountValue: partnerInfo.pct, minSubtotalCents: null, skus: partnerInfo.skus } : null);
+    if (c?.skus) {
+      let plain = 0;
+      let sub = 0;
+      for (const l of cart) {
+        const p = products.find((x) => x.id === l.productId);
+        if (!p || !skuCovered(p, c.skus)) continue;
+        plain += effectivePrice(p, l.flavor) * l.qty;
+        sub += cartUnitPrice(p, l.flavor, cart) * l.qty;
+      }
+      if (c.minSubtotalCents != null && plain < c.minSubtotalCents) return cartTotal;
+      const off = Math.min(plain, c.discountType === "percent" ? Math.round((plain * c.discountValue) / 100) : c.discountValue);
+      return off > 0 && off >= plain - sub ? cartTotal - sub + plain - off : cartTotal;
+    }
     if (!c || cartTotal <= 0) return cartTotal;
     if (c.minSubtotalCents != null && cartTotal < c.minSubtotalCents) return cartTotal;
     const off =
@@ -3945,7 +4165,9 @@ export function App() {
         ? Math.round((cartTotal * c.discountValue) / 100)
         : c.discountValue;
     return Math.max(0, cartTotal - Math.max(0, Math.min(off, cartTotal)));
-  }, [cartTotal, savedCouponInfo]);
+  }, [cart, products, cartTotal, savedCouponInfo, partnerInfo]);
+  // Barra do pedido: com cupom por produto (parceiro) já mostra o valor com ele; nos outros cupons segue como antes.
+  const barTotal = savedCouponInfo ? (savedCouponInfo.skus ? shippingBaseCents : cartTotal) : partnerInfo ? shippingBaseCents : cartTotal;
 
   const addToCart = (product: Product, flavor: string, qty: number) => {
     flyToCart(flavorImage(product, flavor));
@@ -4079,7 +4301,10 @@ export function App() {
         )
         .filter(Boolean)
     : [];
+  // Enquanto está na página do parceiro (e nos produtos abertos por ela), o topo fica só com logo e carrinho.
+  const partnerPage = partnerView && view === "catalogo" ? PARTNER : null;
   const showMarquee =
+    !partnerPage &&
     view === "catalogo" &&
     !!settings?.marquee.visible &&
     marqueeMessages.length > 0;
@@ -4353,7 +4578,7 @@ export function App() {
                 cantinho esquerdo, logo centralizada e demais ícones
                 à direita, no padrão das grandes lojas — só adiciona
                 um caminho; bolinhas de categoria e busca continuam. */}
-            {view === "catalogo" && (
+            {view === "catalogo" && !partnerPage && (
               <button
                 type="button"
                 onClick={() => openDrawer()}
@@ -4407,7 +4632,7 @@ export function App() {
                 <Store size={16} aria-hidden /> Ver catálogo
               </button>
             ))}
-            {view === "catalogo" && (
+            {view === "catalogo" && !partnerPage && (
               <button
                 type="button"
                 onClick={() => {
@@ -4450,7 +4675,7 @@ export function App() {
             </button>
           </div>
         </div>
-        {view === "catalogo" && (
+        {view === "catalogo" && !partnerPage && (
           <div ref={searchRowRef} className={`relative mx-auto max-w-5xl px-4 ${compactRow ? "flex items-center gap-2 py-2" : "pb-3"}`}>
             {compactRow && (
               <>
@@ -4584,7 +4809,7 @@ export function App() {
                         </span>
                       </span>
                       <span className="shrink-0 font-display text-[15px] font-black">
-                        {brl(effectivePrice(product))}
+                        {brl(visitPrice(product))}
                       </span>
                     </button>
                   );
@@ -4611,7 +4836,7 @@ export function App() {
             )}
           </div>
         )}
-        {FIXED_HEADER && view === "catalogo" && !compactHeader && (
+        {FIXED_HEADER && view === "catalogo" && !compactHeader && !partnerPage && (
           <nav data-encolhe aria-label="Atalhos da loja" className="no-scrollbar mx-auto flex max-w-5xl gap-5 overflow-x-auto border-t border-white/10 px-4 py-2.5">
             {([
               ["Mais vendidos", { kind: "mais-vendidos" }],
@@ -4662,7 +4887,31 @@ export function App() {
         </div>
       )}
 
-      {catalog.data && settings && view === "catalogo" && (
+      {partnerPage && settings && catalog.data && !productRouteSlug && (
+        <PartnerPage
+          link={partnerPage}
+          products={products}
+          settings={settings}
+          cart={cart}
+          goal={partnerGoal}
+          onGoal={setPartnerGoal}
+          onOpen={openProduct}
+          onStore={() => {
+            try {
+              window.sessionStorage.removeItem(PARTNER_VIEW_KEY);
+              // tira o cupom do endereço: recarregar a página não pode voltar para a do parceiro
+              const url = new URL(routeUrl("#inicio"), window.location.href);
+              url.searchParams.delete("nutri");
+              window.history.replaceState(null, "", url.pathname + url.search);
+            } catch {
+              // segue pelo estado
+            }
+            setPartnerView(false);
+            window.scrollTo(0, 0);
+          }}
+        />
+      )}
+      {catalog.data && settings && view === "catalogo" && !(partnerPage && !productRouteSlug) && (
         <CatalogView
           key={homeKey}
           products={products}
@@ -4720,7 +4969,7 @@ export function App() {
         !searchFocused &&
         // Na página do produto o menu de baixo some e fica só a barra
         // de compra (igual Growth, pedido do Fernando 17/12).
-        !productPageProduct && (
+        !productPageProduct && !(partnerPage && cartCount === 0) && (
           <BottomNavBar
             cartSlot={
               cartCount > 0 ? (
@@ -4731,17 +4980,17 @@ export function App() {
                   <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
                     <p className="min-w-0 leading-tight">
                       <span className="block text-[12px] font-medium text-white/70">
-                        {cartCount} {cartCount === 1 ? "item" : "itens"} · {brl(cartTotal)}
+                        {cartCount} {cartCount === 1 ? "item" : "itens"} · {brl(barTotal)}
                       </span>
                       <span className="block font-display text-[19px] font-black text-[#7ee2a8]">
-                        {brl(cartTotal - pixDiscountFor(cartTotal, settings))}
+                        {brl(barTotal - pixDiscountFor(barTotal, settings))}
                         <span className="ml-1 font-sans text-[12px] font-bold">no Pix</span>
                       </span>
                     </p>
                     <button
                       type="button"
                       onClick={() => setCartOpen(true)}
-                      aria-label={`Finalizar pedido, ${cartCount} itens, total ${brl(cartTotal)}`}
+                      aria-label={`Finalizar pedido, ${cartCount} itens, total ${brl(barTotal)}`}
                       className="flex min-h-[46px] shrink-0 items-center gap-1.5 rounded-full bg-[var(--button)] px-5 font-display text-[15px] font-extrabold uppercase text-white"
                     >
                       Finalizar <ArrowRight size={17} aria-hidden />
@@ -4876,7 +5125,7 @@ export function App() {
           }
           settings={settings}
           count={cartCount}
-          totalPixCents={cartTotal - pixDiscountFor(cartTotal, settings)}
+          totalPixCents={barTotal - pixDiscountFor(barTotal, settings)}
           photos={cart
             .map((l) => {
               const p = products.find((x) => x.id === l.productId);
@@ -4896,18 +5145,18 @@ export function App() {
                   {cartCount} {cartCount === 1 ? "item" : "itens"} no pedido
                 </span>
                 <span className="block font-display text-[22px] font-black leading-tight">
-                  {brl(cartTotal)}
+                  {brl(barTotal)}
                 </span>
-                {settings && pixDiscountFor(cartTotal, settings) > 0 && (
+                {settings && pixDiscountFor(barTotal, settings) > 0 && (
                   <span className="block text-[12px] font-bold text-[#7ee2a8]">
-                    {brl(cartTotal - pixDiscountFor(cartTotal, settings))} no Pix
+                    {brl(barTotal - pixDiscountFor(barTotal, settings))} no Pix
                   </span>
                 )}
               </p>
               <button
                 type="button"
                 onClick={() => setCartOpen(true)}
-                aria-label={`Finalizar pedido, ${cartCount} itens, total ${brl(cartTotal)}`}
+                aria-label={`Finalizar pedido, ${cartCount} itens, total ${brl(barTotal)}`}
                 className="flex min-h-[52px] shrink-0 items-center gap-1.5 rounded-full bg-[var(--button)] px-6 font-display text-[15px] font-extrabold uppercase text-white"
               >
                 Finalizar <ArrowRight size={17} aria-hidden />
@@ -9272,6 +9521,7 @@ function ProductCard({
   favorite,
   onToggleFavorite,
   onOpen,
+  partnerNote = false,
   showLaunchTag = true,
 }: {
   product: Product;
@@ -9283,8 +9533,11 @@ function ProductCard({
   favorite?: boolean;
   onToggleFavorite?: () => void;
   onOpen: () => void;
+  // Página do parceiro: avisa no cartão quando o produto da linha não entra no cupom.
+  partnerNote?: boolean;
 }) {
-  const price = effectivePrice(product);
+  const price = visitPrice(product);
+  const partnerPct = partnerPctFor(product);
   const hasPromo = product.promoPriceCents !== null && product.promoPriceCents < product.priceCents;
   const image = productImage(product);
   const flavors = flavorOptions(product);
@@ -9313,7 +9566,13 @@ function ProductCard({
             </span>
           )}
         </button>
-        <ProductBadges product={product} discountOnly showLaunchTag={showLaunchTag} settings={settings} />
+        {partnerPct > 0 ? (
+          <span className="absolute left-2.5 top-2.5 rounded-md bg-[var(--accent)] px-2 py-0.5 font-display text-[13px] font-black leading-tight text-white">
+            -{String(partnerPct).replace(".", ",")}%
+          </span>
+        ) : (
+          <ProductBadges product={product} discountOnly showLaunchTag={showLaunchTag} settings={settings} />
+        )}
         <CleanFormulaSeal product={product} />
         {onToggleFavorite && (
           <button
@@ -9376,7 +9635,7 @@ function ProductCard({
           <p className="mt-0.5 text-[12px] font-medium text-[var(--dim)]">Sabor {flavors[0]}</p>
         )}
         <div className="mt-auto pt-2">
-          {hasPromo && (
+          {(hasPromo || partnerPct > 0) && (
             <span className="block text-[13px] text-[var(--dim)] line-through">
               {brl(product.priceCents)}
             </span>
@@ -9395,7 +9654,7 @@ function ProductCard({
                       {brl(price - pixDiscount)}
                     </span>
                     <span className="text-[12px] font-bold text-[#128c4b]">
-                      no Pix (-{settings.paymentConditions.pixDiscountPercent}%)
+                      {partnerPct > 0 ? "no Pix com o cupom" : `no Pix (-${settings.paymentConditions.pixDiscountPercent}%)`}
                     </span>
                   </span>
                   <span className="mt-1 block text-[12px] font-medium leading-snug text-[var(--dim)]">
@@ -9427,6 +9686,9 @@ function ProductCard({
               </>
             );
           })()}
+          {partnerNote && !partnerPct && PARTNER_ON && (
+            <p className="mt-1 text-[12px] font-medium text-[var(--dim)]">Não entra no cupom</p>
+          )}
           {!outOfStock && product.stock !== null && product.stock > 0 && product.stock <= 5 && (
             <p className="mt-1 text-[12px] font-bold text-[var(--accent)]">
               {product.stock === 1 ? "Última unidade" : `Últimas ${product.stock} unidades`}
@@ -9789,7 +10051,9 @@ function ProductPage({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id]);
-  const price = effectivePrice(product, selectedFlavor);
+  const plainPrice = effectivePrice(product, selectedFlavor);
+  const price = visitPrice(product, selectedFlavor);
+  const partnerPct = partnerPctFor(product);
   const variant = selectedFlavor ? variantOf(product, selectedFlavor) : undefined;
   const basePrice = variant?.priceCents ?? product.priceCents;
   const hasPromo = price < basePrice;
@@ -9937,9 +10201,10 @@ function ProductPage({
   // (/produto/<slug>) — mesmo caminho do Gerenciar > Estoque.
   const handleShare = async () => {
     const text = `${product.name} na Dr. Giga Suplementos — ${
+      // quem recebe não tem o cupom desta visita: vai o preço normal
       pixDiscount > 0
-        ? `${brl(price - pixDiscount)} à vista no Pix`
-        : brl(price)
+        ? `${brl(plainPrice - pixDiscountFor(plainPrice, settings))} à vista no Pix`
+        : brl(plainPrice)
     }${selectedFlavor ? ` (sabor ${selectedFlavor})` : ""}`;
     setShareFeedback(
       await shareStoreLink(
@@ -10083,7 +10348,7 @@ function ProductPage({
                     <span className="text-[15px] font-medium text-[var(--dim)] line-through">{brl(basePrice)}</span>
                     {basePrice > price && (
                       <span className="rounded-full bg-[#128c4b] px-2.5 py-0.5 text-[13px] font-extrabold text-white">
-                        -{discountPercent(basePrice, price - pixDiscount) ?? 0}%
+                        -{partnerPct > 0 ? String(partnerPct).replace(".", ",") : (discountPercent(basePrice, price - pixDiscount) ?? 0)}%
                       </span>
                     )}
                   </div>
@@ -10092,6 +10357,11 @@ function ProductPage({
                 <p className="font-display text-[40px] font-black leading-none text-[#128c4b]">
                   {brl(price - pixDiscount)}
                 </p>
+                {partnerPct > 0 && (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-[14px] font-bold text-[#128c4b]">
+                    <TicketPercent size={16} aria-hidden /> no Pix com o cupom {PARTNER?.code}
+                  </p>
+                )}
                 <p className="mt-2 text-[14.5px] leading-snug text-[#4a4a4a]">
                   {installment ? (
                     <>
@@ -10450,7 +10720,7 @@ function ProductPage({
                 return st === null || st > 0;
               });
               const fl = togetherFlavorOf(x);
-              const v = effectivePrice(x.product, fl);
+              const v = visitPrice(x.product, fl);
               const img = flavorImage(x.product, fl) || productImage(x.product);
               const done = !!togetherDone[x.product.id];
               return (
@@ -10618,6 +10888,8 @@ type AppliedCoupon = {
   firstPurchaseOnly: boolean;
   // false = não soma com o desconto do Pix/dinheiro (painel, Fernando 22/12). Sem o campo = soma.
   stacksWithPix?: boolean;
+  // Lista de produtos onde o cupom desconta. Sem a lista = loja toda.
+  skus?: string[] | null;
 };
 
 // Mesma conta do servidor (prévia): desconto sobre o subtotal, nunca
@@ -11028,41 +11300,49 @@ function CartSheet({
   // que der mais desconto pro cliente; o outro fica de fora e avisa.
   const plainTotalCents = items.reduce((sum, i) => sum + effectivePrice(i.product, i.line.flavor) * i.line.qty, 0);
   const qtySavingCents = Math.max(0, plainTotalCents - totalCents);
+  // Cupom com lista de produtos (Fernando 22/12): desconta só neles e a comparação com o "leve mais" é só entre eles;
+  // o resto do carrinho segue como se não houvesse cupom. Mesma conta de preco.ts.
+  const couponCovers = (p: Product) => skuCovered(p, appliedCoupon?.skus);
+  const coveredPlainCents = items.reduce((n, i) => n + (couponCovers(i.product) ? effectivePrice(i.product, i.line.flavor) * i.line.qty : 0), 0);
+  const coveredCents = items.reduce((n, i) => n + (couponCovers(i.product) ? cartUnitPrice(i.product, i.line.flavor, cart) * i.line.qty : 0), 0);
+  const outsideCents = totalCents - coveredCents;
+  const couponHasItems = !appliedCoupon?.skus || coveredPlainCents > 0;
   const couponMinMissing =
-    appliedCoupon?.minSubtotalCents != null && plainTotalCents < appliedCoupon.minSubtotalCents
-      ? appliedCoupon.minSubtotalCents - plainTotalCents
+    couponHasItems && appliedCoupon?.minSubtotalCents != null && coveredPlainCents < appliedCoupon.minSubtotalCents
+      ? appliedCoupon.minSubtotalCents - coveredPlainCents
       : 0;
   const couponOnPlainCents =
-    appliedCoupon && couponMinMissing === 0 ? couponDiscount(appliedCoupon, plainTotalCents) : 0;
+    appliedCoupon && couponMinMissing === 0 ? couponDiscount(appliedCoupon, coveredPlainCents) : 0;
+  const withCouponCents = Math.max(0, coveredPlainCents - couponOnPlainCents) + outsideCents;
   // Cupom que não soma com o Pix/dinheiro (painel, Fernando 22/12): à vista vale o que deixar os produtos mais
   // baratos, o cupom sozinho ou o resto sem ele (empate = cupom). No cartão nada muda. Mesma conta de preco.ts.
-  const couponWinsCard = couponOnPlainCents > 0 && couponOnPlainCents >= qtySavingCents;
+  const couponWinsCard = couponOnPlainCents > 0 && couponOnPlainCents >= coveredPlainCents - coveredCents;
   const couponNoStack = appliedCoupon?.stacksWithPix === false && pixDiscountFor(totalCents, settings) > 0;
   const couponWinsCash =
-    couponWinsCard &&
-    (!couponNoStack || plainTotalCents - couponOnPlainCents <= totalCents - pixDiscountFor(totalCents, settings));
+    couponWinsCard && (!couponNoStack || withCouponCents <= totalCents - pixDiscountFor(totalCents, settings));
   const couponBlocksPix = couponWinsCash && couponNoStack;
   // No carrinho a forma ainda não foi escolhida: as linhas seguem a conta do cartão e o Pix aparece à parte.
   const cashView = step !== "pedido" && hasCashDiscount(payment);
   const couponWins = cashView ? couponWinsCash : couponWinsCard;
   const couponLoses = couponOnPlainCents > 0 && !couponWins;
   const linePrice = (product: Product, flavor: string) =>
-    couponWins ? effectivePrice(product, flavor) : cartUnitPrice(product, flavor, cart);
-  const subtotalCents = couponWins ? plainTotalCents : totalCents;
+    couponWins && couponCovers(product) ? effectivePrice(product, flavor) : cartUnitPrice(product, flavor, cart);
+  const subtotalCents = couponWins ? coveredPlainCents + outsideCents : totalCents;
   const discountCents = couponWins ? couponOnPlainCents : 0;
   // Linha "Desconto leve 2: -R$ X" nos totais (nenhuma regra escondida).
-  const qtyShownCents = couponWins ? 0 : qtySavingCents;
+  const qtyShownCents = couponWins ? Math.max(0, plainTotalCents - coveredPlainCents - outsideCents) : qtySavingCents;
   const qtyDiscountLabel = (() => {
     const got = new Map<number, number>();
     for (const i of items) {
+      if (couponWins && couponCovers(i.product)) continue;
       const u = productUnitsInCart(cart, i.product.id);
       if (qtyPercentFor(i.product, u, i.line.flavor) > 0) got.set(i.product.id, u);
     }
     return got.size === 1 ? `Desconto leve ${[...got.values()][0]}` : "Desconto leve mais, pague menos";
   })();
   const payableCents = Math.max(0, subtotalCents - discountCents);
-  const cardPayableCents = couponWinsCard ? Math.max(0, plainTotalCents - couponOnPlainCents) : totalCents;
-  const cashPayableCents = couponWinsCash ? Math.max(0, plainTotalCents - couponOnPlainCents) : totalCents;
+  const cardPayableCents = couponWinsCard ? withCouponCents : totalCents;
+  const cashPayableCents = couponWinsCash ? withCouponCents : totalCents;
   const pixDiscountCents = couponBlocksPix ? 0 : pixDiscountFor(cashPayableCents, settings);
   const pixFinalCents = cashPayableCents - pixDiscountCents;
   // Quanto o Pix/dinheiro economiza em relação ao cartão (igual ao desconto do Pix, menos quando o cupom fica de fora).
@@ -11111,7 +11391,7 @@ function CartSheet({
 
   const applyCoupon = useMutation({
     mutationFn: async (code: string) =>
-      await api.validateCoupon({ code, subtotalCents: plainTotalCents }),
+      await api.validateCoupon({ code, subtotalCents: plainTotalCents, items: items.map((i) => ({ productId: i.product.id, cents: effectivePrice(i.product, i.line.flavor) * i.line.qty })) }),
     onSuccess: (data) => {
       if (data.valid && data.discountType && data.discountValue !== null) {
         setAppliedCoupon({
@@ -11121,6 +11401,7 @@ function CartSheet({
           minSubtotalCents: data.minSubtotalCents,
           firstPurchaseOnly: data.firstPurchaseOnly,
           stacksWithPix: data.stacksWithPix,
+          skus: data.skus ?? null,
         });
         setCouponInput(data.code);
         setCouponMessage({ kind: "ok", text: data.message });
@@ -11160,7 +11441,7 @@ function CartSheet({
     if (couponRestoredRef.current) return;
     couponRestoredRef.current = true;
     try {
-      const stored = window.localStorage.getItem("drgiga-cupom");
+      const stored = window.localStorage.getItem("drgiga-cupom") || PARTNER?.code;
       if (stored && items.length > 0) applyCoupon.mutate(stored);
     } catch {
       // Sem armazenamento: segue sem cupom guardado.
@@ -11883,6 +12164,8 @@ function CartSheet({
               <span className="text-[var(--dim)]">
                 não soma com o leve mais, pague menos, que já te dá mais desconto (-{brl(qtySavingCents)})
               </span>
+            ) : !couponHasItems ? (
+              <span className="text-[var(--dim)]">não vale para os produtos deste pedido</span>
             ) : (
               <span className="text-[var(--dim)]">aguardando a compra mínima</span>
             )}
@@ -12106,7 +12389,7 @@ function CartSheet({
       return st === null || st > 0;
     });
     const chosen = suggestFlavor[product.id] ?? flavor;
-    const price = effectivePrice(product, chosen);
+    const price = !appliedCoupon || (PARTNER && appliedCoupon.code === PARTNER.code) ? visitPrice(product, chosen) : effectivePrice(product, chosen);
     const variant = chosen ? variantOf(product, chosen) : undefined;
     const fullPrice = Math.max(variant?.priceCents ?? product.priceCents, price);
     const pix = price - pixDiscountFor(price, settings);
@@ -12508,7 +12791,7 @@ function CartSheet({
                   <SwipeRow key={line.key} hint={swipeHint && itemIndex === 0} onRemove={() => removeWithUndo(line, product.name)}>
                   <div className="mb-2.5 rounded-xl border border-[var(--border)] bg-white p-2.5">
                     <div className="flex items-start gap-2.5">
-                      <div className="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-lg bg-white">
+                      <div className="shrink-0 overflow-hidden rounded-lg bg-white" style={{ width: 52, height: 52 }}>
                         {image ? (
                           <img src={image} alt="" className="h-full w-full object-contain" />
                         ) : (
@@ -12534,7 +12817,23 @@ function CartSheet({
                             Sabor: <strong>{line.flavor}</strong>
                           </span>
                         )}
-                        <div className="mt-2 flex items-center justify-between gap-2">
+                        {appliedCoupon?.skus && couponWins && (
+                          <span
+                            className={`mt-1 flex items-center gap-1 text-[12px] font-bold ${
+                              couponCovers(product) ? "text-[#128c4b]" : "text-[var(--dim)]"
+                            }`}
+                          >
+                            {couponCovers(product) ? (
+                              <>
+                                <TicketPercent size={14} aria-hidden />{" "}
+                                {appliedCoupon.discountType === "percent" ? `${String(appliedCoupon.discountValue).replace(".", ",")}% do cupom` : "Entra no cupom"}
+                              </>
+                            ) : (
+                              "Fora do cupom, preço normal"
+                            )}
+                          </span>
+                        )}
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                           <QuantityStepper
                             qty={line.qty}
                             onChange={(next) => setLineQty(line.key, next)}
@@ -12544,9 +12843,13 @@ function CartSheet({
                               return stock !== null && line.qty >= stock;
                             })()}
                           />
-                          <div className="text-right leading-tight">
+                          <div className="whitespace-nowrap text-right leading-tight" style={{ marginLeft: "auto" }}>
                             {(() => {
-                              const lineCents = linePrice(product, line.flavor) * line.qty;
+                              const baseCents = linePrice(product, line.flavor) * line.qty;
+                              const lineCents =
+                                appliedCoupon?.skus && appliedCoupon.discountType === "percent" && couponWins && couponCovers(product)
+                                  ? baseCents - Math.round((baseCents * appliedCoupon.discountValue) / 100)
+                                  : baseCents;
                               const plainCents = effectivePrice(product, line.flavor) * line.qty;
                               const linePixCents = couponBlocksPix ? lineCents : lineCents - pixDiscountFor(lineCents, settings);
                               return (
@@ -12582,7 +12885,7 @@ function CartSheet({
                       const stock = flavorStock(product, line.flavor);
                       const canMore = stock === null || line.qty < stock;
                       if (!pct && !next) return null;
-                      if (couponWins)
+                      if (couponWins && couponCovers(product))
                         return (
                           <p className="mt-2 rounded-lg bg-[var(--space-surface-alt)] px-2.5 py-1.5 text-[12px] leading-snug text-[var(--dim)]">
                             Com o cupom {appliedCoupon?.code} (que dá mais desconto), o "leve mais, pague menos" não soma.
@@ -13401,7 +13704,7 @@ function CartSheet({
             )}
             {appliedCoupon && discountCents > 0 && (
               <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px] font-semibold text-[#128c4b]">
-                <span>Cupom {appliedCoupon.code}</span>
+                <span>{PARTNER && appliedCoupon.code === PARTNER.code ? `Cupom na linha ${PARTNER.brand}` : `Cupom ${appliedCoupon.code}`}</span>
                 <span>-{brl(discountCents)}</span>
               </div>
             )}
