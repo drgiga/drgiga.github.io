@@ -70,7 +70,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await clicar(1); await clicar(1); await clicar(-1);
     const banco = async () => (await env.DB.prepare("SELECT v.estoque FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE p.sku=? AND v.rotulo=?").bind(alvo.sku, alvo.rot).first()).estoque;
     const movs = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM movimentos_estoque").first()).n;
-    await expect.poll(movs, { timeout: 15000 }).toBe(3); // os 3 toques entram um de cada vez, na ordem
+    await expect.poll(movs, { timeout: 15000 }).toBe(1); // 3 toques seguidos viram uma gravação só (+1)
     expect(await banco()).toBe(alvo.st + 1);
     await expect.poll(() => p.evaluate(([s, i]: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).v[i][1], [alvo.sku, alvo.i])).toBe(alvo.st + 1);
 
@@ -82,11 +82,23 @@ describe.skipIf(!pronto)("painel real", () => {
     const [s2, i2] = inc!.split("|");
     const ler = () => p.evaluate(([s, i]: any) => { const x = (window as any).__painel.S.produtos.find((q: any) => q.sku === s); return x.v ? x.v[+i][1] : x.st; }, [s2, i2]);
     const antes2 = await ler();
-    await bt.click();
-    await expect.poll(movs, { timeout: 15000 }).toBe(4);
+    const t0 = Date.now(); await bt.click();
+    await expect.poll(ler, { timeout: 1000 }).toBe(antes2 + 1); // a tela muda na hora, sem esperar o servidor
+    expect(Date.now() - t0).toBeLessThan(1500);
+    await expect.poll(movs, { timeout: 15000 }).toBe(2);
     await expect.poll(ler, { timeout: 15000 }).toBe(antes2 + 1);
     await p.screenshot({ path: "/tmp/painel-real-estoque.png" });
-        // recarregar mantém a sessão e o número
+        // servidor recusa (estoque reservado em pedido): a tela volta ao número gravado e avisa
+    const simples = await p.evaluate(() => { const x = (window as any).__painel.S.produtos.find((q: any) => !q.v && q.st >= 1); return { sku: x.sku, st: x.st }; });
+    await env.DB.prepare("UPDATE produtos SET reservado=estoque WHERE sku=?").bind(simples.sku).run();
+    const lerS = () => p.evaluate((s: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).st, simples.sku);
+    await p.evaluate((s: any) => { const b = document.createElement("button"); b.dataset.inc = `${s}|0|-1`; document.body.appendChild(b); b.click(); b.remove(); }, simples.sku);
+    expect(await lerS()).toBe(simples.st - 1);
+    await expect.poll(lerS, { timeout: 15000 }).toBe(simples.st);
+    expect(await p.textContent("body")).toContain("Não salvou o estoque");
+    await env.DB.prepare("UPDATE produtos SET reservado=0 WHERE sku=?").bind(simples.sku).run();
+
+    // recarregar mantém a sessão e o número
     await p.reload(); await p.waitForSelector("#rl-faixa");
     expect(await p.evaluate(([s, i]: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).v[i][1], [alvo.sku, alvo.i])).toBe(alvo.st + 1);
     // sair volta para a tela de login

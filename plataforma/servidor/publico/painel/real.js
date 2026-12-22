@@ -67,30 +67,39 @@
     return r.itens.length;
   }
 
-  // − e + do estoque: grava no servidor, um toque de cada vez por item (evita sobrescrever)
-  const filas = {};
+  // − e + do estoque: a tela muda na hora (a própria prévia faz isso); aqui só gravamos no servidor por trás.
+  // Toques seguidos no mesmo item viram UMA gravação (espera 600 ms sem toque). Se der erro, a tela volta ao número do servidor.
+  const pend = {}, filas = {};
+  const valor = (p, idx) => (p.v ? p.v[idx][1] : p.st);
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest && ev.target.closest("[data-inc]");
     if (!b) return;
     const [sku, i, dd] = b.dataset.inc.split("|");
-    const info = real[sku]; if (!info) return; // não é produto real: deixa a prévia cuidar
-    ev.preventDefault(); ev.stopImmediatePropagation();
-    const p = S.produtos.find((x) => x.sku === sku), delta = +dd, idx = +i;
+    const info = real[sku]; if (!info) return; // não é produto real: só a prévia cuida
+    const p = S.produtos.find((x) => x.sku === sku), idx = +i, delta = +dd;
+    const atual = valor(p, idx);
+    if (atual + delta < 0) return; // a prévia também não deixa passar de 0
     const rotulo = p.v ? p.v[idx][0] : null, chave = sku + "|" + (rotulo ?? "");
-    filas[chave] = (filas[chave] || Promise.resolve()).then(async () => {
-      const antes = p.v ? p.v[idx][1] : p.st;
-      if (antes + delta < 0) return;
-      try {
-        const r = await API("/api/admin/estoque", { method: "POST", body: JSON.stringify({ produtoId: info.id, rotulo, modo: delta > 0 ? "E" : "S", quantidade: Math.abs(delta), antes, motivo: "Painel: botão " + (delta > 0 ? "+" : "−") }) });
-        if (p.v) p.v[idx][1] = r.depois; else p.st = r.depois;
-      } catch (x) {
-        toast(x.message);
-        if (x.status === 401) return location.reload();
-        if (x.status === 409) await carregar().catch(() => {});
-      }
-      const y = scrollY; render(); scrollTo(0, y);
-    });
+    const x = (pend[chave] ??= { delta: 0, base: atual, timer: 0 });
+    x.delta += delta;
+    clearTimeout(x.timer);
+    x.timer = setTimeout(() => enviar(chave, info.id, rotulo, p, idx), 600);
   }, true);
+  function enviar(chave, produtoId, rotulo, p, idx) {
+    const x = pend[chave]; delete pend[chave];
+    if (!x || x.delta === 0) return;
+    filas[chave] = (filas[chave] || Promise.resolve()).then(async () => {
+      try {
+        await API("/api/admin/estoque", { method: "POST", body: JSON.stringify({ produtoId, rotulo, modo: x.delta > 0 ? "E" : "S", quantidade: Math.abs(x.delta), antes: x.base, motivo: "Painel: botões − / +" }) });
+      } catch (e) {
+        if (e.status === 401) return location.reload();
+        toast("Não salvou o estoque: " + e.message);
+        await carregar().catch(() => {}); // volta a tela ao que está gravado
+      }
+    });
+  }
+  // não deixa fechar a página com alteração ainda não enviada
+  addEventListener("beforeunload", (e) => { if (Object.keys(pend).length) { e.preventDefault(); e.returnValue = ""; } });
 
   (async () => {
     let eu;
