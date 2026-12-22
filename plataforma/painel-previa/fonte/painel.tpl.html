@@ -649,7 +649,7 @@ nav.bot .bnew{color:var(--ink2)}nav.bot .bnew span{width:40px;height:30px;border
 .pcards{display:none}
 .pbulk{max-width:560px}.pbulk .btn{flex:none}
 .prt{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:12px;background:#fff;font-size:13px}.prt b{display:block}.prt small{display:block;color:var(--ink2);margin:2px 0 8px}.prt table{width:100%;border-collapse:collapse}.prt td{padding:5px 4px;border-top:1px solid var(--line2)}.prt td:first-child{width:22px;color:var(--ink3)}.prt .num{text-align:right;font-weight:650}.prt-p+.prt-p{margin-top:14px;padding-top:12px;border-top:2px dashed var(--line)}
-.pselrow{display:none} @media print{body.printing>*:not(#printOut){display:none!important}#printOut{display:block!important;border:0;margin:0}#printOut .prt-p.pg{break-after:page;border-top:0;margin:0;padding:0}#printOut .prt-p.pg:last-child{break-after:auto}} #printOut{display:none}
+@page{size:80mm auto;margin:0} .pselrow{display:none} @media print{body.printing>*:not(#printOut){display:none!important}#printOut{display:block!important;border:0;margin:0;padding:2mm 3mm;width:72mm;font:12px/1.3 Arial,sans-serif;color:#000}#printOut small{color:#000}#printOut td{border-top:1px dashed #000}#printOut .prt-p.pg{break-after:page;border-top:0;margin:0;padding:0}#printOut .prt-p.pg:last-child{break-after:auto}} #printOut{display:none}
 @media(max-width:860px){
  .ptbl{display:none}.pcards{display:block}.pselrow{display:flex;align-items:center;gap:10px;padding:10px 14px;font-weight:600;font-size:13.5px;border-top:1px solid var(--line2)}.pselrow input{width:20px;height:20px}
  .pcard{padding:12px 14px;border-top:1px solid var(--line2);cursor:pointer}.pcard.on{background:#eef4ff}
