@@ -63,7 +63,13 @@ jobs:
         run: |
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.txt | head -1)
           [ -n "$URL" ] || { echo "::error::endereço workers.dev não encontrado (registrar o subdomínio em Workers e Pages)"; exit 1; }
-          curl -fsS "$URL/api/saude"
+          # endereço novo do workers.dev pode levar alguns minutos para responder na primeira vez
+          for i in $(seq 1 20); do
+            CODE=$(curl -sS -o /tmp/saude.txt -w '%{http_code}' "$URL/api/saude" || echo 000)
+            echo "tentativa $i: $CODE $(head -c 200 /tmp/saude.txt)"
+            [ "$CODE" = 200 ] && break; sleep 15
+          done
+          [ "$CODE" = 200 ] || { echo "::error::$URL/api/saude não respondeu 200"; exit 1; }
           curl -fsS -o /dev/null "$URL/instalar"
           echo "### Servidor de teste no ar" >> $GITHUB_STEP_SUMMARY
           echo "- Saúde: $URL/api/saude" >> $GITHUB_STEP_SUMMARY
