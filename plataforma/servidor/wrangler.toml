@@ -14,6 +14,10 @@ GITHUB_REPO = "drgiga/drgiga.github.io"
 GITHUB_BRANCH = "claude/project-thread-3nnckl"
 OLIST_REDIRECT_URI = "https://drgiga-plataforma.SUBDOMINIO.workers.dev/api/olist/retorno"
 
+# Painel servido pelo próprio servidor (mesmo endereço da API: o cookie de login funciona). publico/painel/index.html é gerado no deploy.
+[assets]
+directory = "./publico"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "drgiga"

@@ -8,7 +8,7 @@ name: Servidor (teste)
 on:
   push:
     branches: [claude/project-thread-9thjkr]
-    paths: ["plataforma/servidor/**", ".github/workflows/servidor-teste.yml"]
+    paths: ["plataforma/servidor/**", "plataforma/painel-previa/fonte/**", ".github/workflows/servidor-teste.yml"]
 permissions:
   contents: read
 concurrency: servidor-teste
@@ -35,6 +35,8 @@ jobs:
           [ -n "$SETUP_TOKEN" ] || falta="$falta SETUP_TOKEN"
           if [ -n "$falta" ]; then echo "::error::Faltam segredos no GitHub:$falta"; exit 1; fi
       - run: npm ci --no-audit --no-fund
+      - name: Montar o painel (prévia + camada real)
+        run: ./montar-painel.sh
       - name: Testes (não sobe se algum falhar)
         run: npx playwright install --with-deps chromium && npm test
       - name: Banco D1 e KV (cria se não existir) e preenche os ids
@@ -71,6 +73,8 @@ jobs:
           done
           [ "$CODE" = 200 ] || { echo "::error::$URL/api/saude não respondeu 200"; exit 1; }
           curl -fsS -o /dev/null "$URL/instalar"
+          curl -fsS -o /dev/null "$URL/painel/"
+          echo "- Painel: $URL/painel/" >> $GITHUB_STEP_SUMMARY
           DONOS=$(npx wrangler d1 execute drgiga --remote --json --command "SELECT COUNT(*) AS n FROM admins WHERE papel='dono'" | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log(JSON.parse(t)[0].results[0].n))')
           echo "Logins de dono no banco: $DONOS"
           echo "- Logins de dono no banco: $DONOS" >> $GITHUB_STEP_SUMMARY

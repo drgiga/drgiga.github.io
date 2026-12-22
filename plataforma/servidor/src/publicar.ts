@@ -7,10 +7,10 @@ import { mesclar } from "./mesclar";
 import { arquivosPendentes } from "./variacoes";
 
 const gh = (env: Env, caminho: string, init: RequestInit = {}) =>
-  fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/contents/${caminho}`, { ...init, headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "drgiga-plataforma", "X-GitHub-Api-Version": "2022-11-28", ...(init.headers ?? {}) } });
+  fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/contents/${caminho}`, { ...init, headers: { ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}), Accept: "application/vnd.github+json", "User-Agent": "drgiga-plataforma", "X-GitHub-Api-Version": "2022-11-28", ...(init.headers ?? {}) } });
 
 export async function lerDoSite(env: Env) {
-  if (!env.GITHUB_TOKEN) throw new ErroUsuario("Falta o segredo GITHUB_TOKEN no servidor.", 503);
+  // Leitura: o repositório da loja é público, então funciona sem GITHUB_TOKEN (só a escrita, em publicar, exige o token).
   const r = await gh(env, `dados.json?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`);
   if (!r.ok) throw new Error(`GitHub ${r.status} ao ler dados.json`);
   const j: Raw = await r.json();

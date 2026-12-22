@@ -1,0 +1,95 @@
+// Painel servido pelo servidor (publico/painel) no Chromium: login, importar catálogo, − e + do estoque gravando no banco.
+// Rode antes: ./montar-painel.sh (o deploy roda sozinho). O dados.json do GitHub é simulado com o arquivo do repositório.
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PUB = resolve(__dirname, "../publico");
+const DADOS = readFileSync(resolve(__dirname, "../../../dados.json"));
+const pronto = existsSync(resolve(PUB, "painel/index.html"));
+let env: any, fim: any, nav: any;
+const BASE = "https://drgiga-plataforma.teste";
+
+beforeAll(async () => {
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste" }));
+  const antes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: any, init?: any) => {
+    if (String(url).includes("api.github.com/repos/") && String(url).includes("/contents/dados.json"))
+      return new Response(JSON.stringify({ sha: "abc", content: DADOS.toString("base64") }));
+    return antes(url, init);
+  });
+  nav = await chromium.launch();
+  await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Fernando Teste", email: "dono@exemplo.com", senha: "Senha-forte-123" }) }), env);
+});
+afterAll(async () => { await nav?.close(); await fim?.(); });
+
+async function abrir() {
+  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await ctx.newPage();
+  const erros: string[] = []; p.on("pageerror", (e: any) => erros.push(String(e)));
+  await p.route("**/*", async (rt: any) => {
+    const q = rt.request(), u = new URL(q.url());
+    if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" }); // fotos da loja e fontes: fora do teste
+    if (u.pathname.startsWith("/painel/")) { // o que o [assets] da Cloudflare serve
+      const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
+      return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" });
+    }
+    const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: q.headers(), body: q.postData() ?? undefined }), env);
+    await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+  });
+  await p.goto(BASE + "/painel/");
+  return { p, erros };
+}
+
+describe.skipIf(!pronto)("painel real", () => {
+  it("pede login, entra, importa o catálogo e o + / − do estoque grava no banco", async () => {
+    const { p, erros } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "senha-errada-1");
+    await p.click("#rl-login button");
+    await expect.poll(() => p.textContent("#rl-login .erro")).toContain("incorretos");
+    await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.waitForSelector("#rl-faixa");
+    expect(await p.textContent("#rl-imp")).toContain("Importar catálogo");
+    p.on("dialog", (d: any) => { if (d.type() === "alert") erros.push("alerta: " + d.message()); d.accept(); });
+    await p.click("#rl-imp");
+    await expect.poll(async () => (await p.textContent("#rl-imp")) + erros.join(";"), { timeout: 20000 }).toContain("Atualizar");
+    const n = await p.evaluate(() => (window as any).__painel.S.produtos.length);
+    expect(n).toBe(JSON.parse(DADOS.toString()).produtos.length);
+
+    // produto com sabores: pega o primeiro sabor com estoque e usa os botões da tela de estoque
+    const alvo = await p.evaluate(() => { const S = (window as any).__painel.S; const x = S.produtos.find((q: any) => q.v && q.v.some((v: any) => v[1] > 0)); const i = x.v.findIndex((v: any) => v[1] > 0); return { sku: x.sku, i, st: x.v[i][1], rot: x.v[i][0] }; });
+    await p.evaluate(() => (window as any).__painel.go("produtos", ""));
+    // clica pelo próprio atributo da prévia (data-inc="sku|i|delta"), como faria o dedo na tela de estoque
+    const clicar = (d: number) => p.evaluate(([s, i, d]: any) => { const b = document.createElement("button"); b.dataset.inc = `${s}|${i}|${d}`; document.body.appendChild(b); b.click(); b.remove(); }, [alvo.sku, alvo.i, d]);
+    await clicar(1); await clicar(1); await clicar(-1);
+    const banco = async () => (await env.DB.prepare("SELECT v.estoque FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE p.sku=? AND v.rotulo=?").bind(alvo.sku, alvo.rot).first()).estoque;
+    const movs = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM movimentos_estoque").first()).n;
+    await expect.poll(movs, { timeout: 15000 }).toBe(3); // os 3 toques entram um de cada vez, na ordem
+    expect(await banco()).toBe(alvo.st + 1);
+    await expect.poll(() => p.evaluate(([s, i]: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).v[i][1], [alvo.sku, alvo.i])).toBe(alvo.st + 1);
+
+    // agora pelo botão de verdade na aba Estoque
+    await p.evaluate(() => (window as any).__painel.go("produtos", ""));
+    await p.click('[data-pview="estoque"]');
+    const bt = p.locator('[data-inc$="|1"]').first();
+    const inc = await bt.getAttribute("data-inc");
+    const [s2, i2] = inc!.split("|");
+    const ler = () => p.evaluate(([s, i]: any) => { const x = (window as any).__painel.S.produtos.find((q: any) => q.sku === s); return x.v ? x.v[+i][1] : x.st; }, [s2, i2]);
+    const antes2 = await ler();
+    await bt.click();
+    await expect.poll(movs, { timeout: 15000 }).toBe(4);
+    await expect.poll(ler, { timeout: 15000 }).toBe(antes2 + 1);
+    await p.screenshot({ path: "/tmp/painel-real-estoque.png" });
+        // recarregar mantém a sessão e o número
+    await p.reload(); await p.waitForSelector("#rl-faixa");
+    expect(await p.evaluate(([s, i]: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).v[i][1], [alvo.sku, alvo.i])).toBe(alvo.st + 1);
+    // sair volta para a tela de login
+    await p.click("#rl-sair"); await p.waitForSelector("#rl-login");
+    expect(erros).toEqual([]);
+  }, 90_000);
+});

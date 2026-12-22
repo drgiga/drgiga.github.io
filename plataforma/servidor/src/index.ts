@@ -28,6 +28,26 @@ async function gravarConfig(env: Env, k: string, v: unknown, por: string) {
   await auditar(env, por, "config", k, "alterar", antes, v);
 }
 
+/** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
+async function produtosCompletos(env: Env) {
+  const [ps, vs, cs] = await Promise.all([
+    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra FROM produtos ORDER BY ordem").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
+    env.DB.prepare("SELECT chave, nome, pai FROM categorias").all<Raw>(),
+  ]);
+  const pai: Record<string, string> = {};
+  for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
+  const porProduto: Record<number, Raw[]> = {};
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo });
+  const itens = ps.results.map((p) => {
+    let x: Raw = {};
+    try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
+    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
+      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [] };
+  });
+  return { itens, categorias: cs.results };
+}
+
 async function publicas(c: Ctx): Promise<Response | null> {
   const { env, req, url } = c;
   if (rota("GET", "/instalar")(c)) return new Response(PAGINA_INSTALAR, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
@@ -96,6 +116,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   if (rota("GET", "/api/admin/produtos")(c)) {
     const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
+    if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env));
     const rows = (await env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo FROM produtos WHERE nome LIKE ?1 OR sku LIKE ?1 ORDER BY ordem LIMIT 500").bind(q).all()).results;
     return json({ itens: rows });
   }
@@ -198,9 +219,9 @@ export default {
       if (url.pathname.startsWith("/api/admin/")) {
         c.admin = await adminDaSessao(env, req);
         if (!c.admin) return json({ erro: "Entre no painel de novo." }, 401, h);
-        // contra CSRF: escrita só vinda do próprio painel
+        // contra CSRF: escrita só vinda do próprio painel (servido pelo próprio servidor em /painel/, ou de uma origem liberada)
         const origem = req.headers.get("Origin");
-        if (req.method !== "GET" && origem && !env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).includes(origem)) return json({ erro: "Origem não permitida." }, 403, h);
+        if (req.method !== "GET" && origem && origem !== url.origin && !env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).includes(origem)) return json({ erro: "Origem não permitida." }, 403, h);
         const r = await painel(c);
         if (r) { for (const [k, v] of Object.entries(h)) r.headers.set(k, v); return r; }
       }
