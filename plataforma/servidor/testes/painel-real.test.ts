@@ -455,10 +455,11 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.click("#pubDis");
     await expect.poll(() => p.evaluate((k: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === k).pr, pa.sku), { timeout: 15000 }).toBe(pa.pr);
     // 2c) e-mail no checkout obrigatório: vira config.checkoutEmail; mensagem final (não vai) avisa
-    await publicar("S.ped.emailObr=true;S.ped.msg='Outra mensagem'");
+    await publicar("S.ped.emailObr=true;S.ped.item=false;S.ped.msg='Outra mensagem'");
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(4);
     expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true });
-    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail)");
+    expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false }); // desconto do cupom em cada item
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail e o desconto por item)");
     // 2d) editor da loja: abre com os banners, benefícios, parcerias e objetivos do site; muda texto e publica só isso
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400);
     const lj0 = await p.evaluate(() => { const S = (window as any).__painel.S, h = (t: string) => S.lj.home.find((x: any) => x.tipo === t).cfg; return { b: h("banners").itens.map((x: any) => x.t), pag: h("beneficios").pag, parc: h("parcerias").itens.map((x: any) => x.btn), obj: h("objetivos").itens.map((x: any) => x.l), msgs: S.letreiro.msgs.map((m: any) => m.t ?? m) }; });

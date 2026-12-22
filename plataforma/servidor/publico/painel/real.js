@@ -513,7 +513,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const VEL = { Devagar: 35, Normal: 55, "Rápido": 80 };
   const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
   const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
-  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr], cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
+  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr], item: S.ped?.item, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
     letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo } });
   function aplicarConfig(c) {
     CFG = c;
@@ -523,14 +523,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
     if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
     if (c.letreiroTopo) S.letreiro = { on: c.letreiroTopo.visivel !== false, vel: velLabel(c.letreiroTopo.velocidadePxPorSegundo || 55), msgs: [...(c.letreiroTopo.mensagens || [])] };
-    S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio }; // sem a chave no site = ligado e opcional
+    S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, item: c.pagamento?.descontoPorItem !== false }; // sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
-  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail)", msgE: "mensagens de entrega" };
-  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0 } : S[k] ?? null)));
+  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail e o desconto por item)", msgE: "mensagens de entrega" };
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, item: 0 } : S[k] ?? null)));
   let baseOutros = "";
   async function carregarConfig() {
     const r = await API("/api/admin/config");
@@ -576,7 +576,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         if (S.loja.end !== b.loja.end || S.loja.cep !== b.loja.cep) out.loja.enderecoRetirada = `${S.loja.end}, CEP ${S.loja.cep}`;
       }
     }
-    if (mudou("pag") || mudou("pix") || mudou("parc")) out.pagamento = { ...c.pagamento, metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
+    if (mudou("pag") || mudou("pix") || mudou("parc") || S.ped?.item !== b.item) out.pagamento = { ...c.pagamento, ...(S.ped?.item !== b.item ? { descontoPorItem: !!S.ped.item } : {}), metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
     if (mudou("letreiro")) out.letreiroTopo = { ...c.letreiroTopo, visivel: !!S.letreiro.on, mensagens: S.letreiro.msgs.map((m) => (typeof m === "string" ? m : m.t)), velocidadePxPorSegundo: S.letreiro.vel === b.letreiro.vel ? c.letreiroTopo.velocidadePxPorSegundo : VEL[S.letreiro.vel] };
     if (JSON.stringify([S.ped?.email, S.ped?.emailObr]) !== JSON.stringify(b.email)) out.checkoutEmail = { ...(c.checkoutEmail || {}), ativo: !!S.ped.email, obrigatorio: !!S.ped.email && !!S.ped.emailObr };
     if (mudou("cores")) out.aparencia = { ...c.aparencia, corDestaque: S.cores.destaque, corBotaoComprar: S.cores.comprar, corFundoTopo: S.cores.topo };
