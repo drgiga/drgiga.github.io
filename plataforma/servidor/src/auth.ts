@@ -93,6 +93,6 @@ export async function redefinirSenhaDono(env: Env, setupToken: string, email: st
   await env.DB.batch([
     env.DB.prepare("UPDATE admins SET senha_hash=? WHERE id=?").bind(await hashSenha(senha), a.id),
     env.DB.prepare("DELETE FROM sessoes WHERE admin_id=?").bind(a.id),
-    env.DB.prepare("DELETE FROM tentativas_login WHERE chave IN (?,?)").bind(`email:${email}`, `setup:${ip}`),
+    env.DB.prepare("DELETE FROM tentativas_login WHERE chave IN (?,?,?)").bind(`email:${email}`, `setup:${ip}`, `ip:${ip}`), // senha nova libera também o bloqueio do aparelho
   ]);
 }
