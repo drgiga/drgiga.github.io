@@ -307,6 +307,15 @@ describe.skipIf(!pronto)("painel real", () => {
         await p.evaluate(() => (window as any).__painel.closeSheet()); await p.waitForTimeout(100);
       }
     }
+    // código repetido em 2 sabores no Olist: destaca os dois e avisa
+    await p.evaluate(([s, c]: any) => { const x = (window as any).__painel.S.produtos.find((q: any) => q.sku === s); x.ean[0] = c; }, [alvo.sku, cod]);
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "estoque"; P.go("produtos", ""); }); await p.waitForTimeout(150);
+    await p.fill("[data-estq]", cod); await p.press("[data-estq]", "Enter");
+    await p.waitForSelector(".achado");
+    expect(await p.locator(".achado").count()).toBe(2);
+    expect(await p.textContent("body")).toContain("repetido em 2 sabores");
+    await p.evaluate(([s]: any) => { const x = (window as any).__painel.S.produtos.find((q: any) => q.sku === s); x.ean[0] = ""; }, [alvo.sku]);
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.waitForTimeout(100);
     // a janela da câmera abre (sem câmera no teste, avisa e deixa digitar) e não mostra o botão de simular da prévia
     await p.click('[data-act="scanBusca"]');
     await p.waitForSelector("#camIn");
