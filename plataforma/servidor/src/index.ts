@@ -24,7 +24,7 @@ import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
 import { publicar } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
-import { salvarVariacoes, fotoVariacao } from "./variacoes";
+import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
 import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
@@ -240,6 +240,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/parceiros")(c)) return json({ itens: await listarParceiros(env), padroes: await padroesParceiro(env) });
   const mpad = url.pathname.match(/^\/api\/admin\/parceiros\/padrao\/([a-z]+)$/);
   if (mpad && req.method === "PUT") return json(await salvarPadrao(env, mpad[1], await lerJson(req), por));
+  if (rota("POST", "/api/admin/parceiros/foto")(c)) return json({ foto: await guardarFoto(env, (await lerJson(req, 450_000)).foto, "parceiros/", 300_000) });
   if (rota("POST", "/api/admin/parceiros")(c)) return json(await criarParceiro(env, await lerJson(req), por));
   const mpar = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)(?:\/usos(?:\/(\d+)\/desfazer)?)?$/);
   if (mpar) {

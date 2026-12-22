@@ -25,6 +25,7 @@ const pedir = async (extra: any = {}) => {
   expect(r.status).toBe(200); return ((await r.json()) as any).id as string;
 };
 const situacao = (id: string, s: string) => env.DB.prepare("UPDATE pedidos SET situacao=? WHERE id=?").bind(s, id).run();
+const SUBIU: Record<string, Buffer> = {};
 const parceiro = async () => (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "SAMUELNUTRI");
 
 beforeAll(async () => {
@@ -35,6 +36,9 @@ beforeAll(async () => {
       if (init?.method === "PUT") NO_SITE = Buffer.from(JSON.parse(init.body).content, "base64").toString();
       return new Response(JSON.stringify({ sha: "s", content: Buffer.from(NO_SITE).toString("base64") }));
     }
+    // fotos: guarda o que subiu para o site
+    const ft = String(url).match(/\/contents\/(parceiros\/[^?]+)/);
+    if (ft) { if (init?.method === "PUT") { SUBIU[ft[1]] = Buffer.from(JSON.parse(init.body).content, "base64"); return new Response("{}", { status: 201 }); } return new Response("{}", { status: SUBIU[ft[1]] ? 200 : 404 }); }
     return antes(url, init);
   });
   await importar(env, dados, "teste");
@@ -219,6 +223,38 @@ describe("parceiros", () => {
     expect((await api("PATCH", `/api/admin/parceiros/${id}`, { nome: "Clientes antigos", tipo: "nutri", pct: 8 })).st).toBe(400);
     expect((await api("PATCH", `/api/admin/parceiros/${(await parceiro()).id}`, { nome: "Samuel Nutri", tipo: "cli" })).st).toBe(400);
     expect(erros).toEqual([]);
+  }, 90000);
+
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("figurinha do parceiro: escolhe, recorta, sobe junto com o cupom, continua ao editar e dá para tirar", async () => {
+    const { p, erros } = await abrirPainel(), foto = async (n: string) => { if (process.env.FOTOS) { await p.waitForTimeout(4500); await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); } };
+    // imagem alta de teste: metade de cima vermelha, metade de baixo azul
+    const png = await p.evaluate(() => { const c = document.createElement("canvas"); c.width = 600; c.height = 1200; const x = c.getContext("2d")!; x.fillStyle = "#d00"; x.fillRect(0, 0, 600, 600); x.fillStyle = "#00d"; x.fillRect(0, 600, 600, 600); return c.toDataURL("image/png").split(",")[1]; });
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", "")); await p.waitForSelector("[data-rpnovo]");
+    await p.click("[data-rpnovo]"); await p.fill("#rpN", "Joana Nutri"); await p.fill("#rpC", "JOANANUTRI"); expect(await p.textContent("#rpF")).toContain("Sem foto");
+    const arq = process.env.FOTO_TESTE ? process.env.FOTO_TESTE : { name: "foto.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") };
+    await p.setInputFiles("#rpFi", arq as any); await p.waitForSelector("#rpFz");
+    const cor = (y: number) => p.evaluate((y: number) => [...(document.getElementById("rpFc") as HTMLCanvasElement).getContext("2d")!.getImageData(160, y, 1, 1).data].slice(0, 3), y);
+    await p.locator("#rpF").scrollIntoViewIfNeeded(); await foto("f1-foto");
+    if (!process.env.FOTO_TESTE) {
+      expect(await cor(20)).toEqual([221, 0, 0]); expect(await cor(300)).toEqual([0, 0, 221]);
+      const q = (await p.locator("#rpFc").boundingBox())!; await p.mouse.move(q.x + 50, q.y + 30); await p.mouse.down(); await p.mouse.move(q.x + 50, q.y + 100, { steps: 4 }); await p.mouse.up(); // arrasta para baixo: só a parte de cima
+      expect(await cor(300)).toEqual([221, 0, 0]);
+      await p.locator("#rpFz").fill("2"); expect(await cor(300)).toEqual([221, 0, 0]);
+    }
+    await p.selectOption("#rpT", "pers"); expect(await p.locator("#rpFz").count()).toBe(1); await p.selectOption("#rpT", "nutri"); // trocar o tipo não perde a foto
+    await p.click('[data-rpok="0"]'); await p.waitForSelector("[data-rpzap]");
+    const c = await noSite("JOANANUTRI"); expect(c.pagina.foto).toMatch(/^parceiros\/[0-9a-f]{12}\.(webp|jpg)$/);
+    expect(Object.keys(SUBIU)).toEqual([c.pagina.foto]); expect(SUBIU[c.pagina.foto].length).toBeGreaterThan(200); expect(NO_SITE).not.toContain(c.pagina.foto);
+    expect((await env.KV.list({ prefix: "arquivo:parceiros" })).keys.length).toBe(0);
+    // editar outra coisa mantém a foto; tirar volta ao desenho
+    await p.click("[data-rpedit]"); expect(await p.textContent("#rpF")).toContain("Trocar"); await p.fill("#rpD", "12"); await p.click("[data-rpok]:not([data-rpok='0'])"); await p.waitForSelector("[data-rpzap]");
+    expect(await noSite("JOANANUTRI")).toMatchObject({ valor: 12, pagina: { foto: c.pagina.foto } });
+    await p.click("[data-rpedit]"); await p.click("[data-rpfotox]"); await p.click("[data-rpok]:not([data-rpok='0'])"); await p.waitForSelector("[data-rpzap]"); expect((await noSite("JOANANUTRI")).pagina.foto).toBeUndefined();
+    expect((await api("POST", "/api/admin/parceiros/foto", { foto: "data:image/svg+xml;base64,AAAA" })).st).toBe(400);
+    expect((await api("POST", "/api/admin/parceiros/foto", { foto: "data:image/png;base64," + "A".repeat(410_000) })).st).toBe(400);
+    expect((await worker.fetch(new Request(BASE + "/api/admin/parceiros/foto", { method: "POST", body: "{}" }), env)).status).toBe(401);
+    expect(erros).toEqual([]);
+    await api("DELETE", "/api/admin/parceiros/" + (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "JOANANUTRI").id);
   }, 90000);
 
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
