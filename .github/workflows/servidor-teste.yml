@@ -39,7 +39,7 @@ jobs:
       - name: Montar o painel (prévia + camada real)
         run: ./montar-painel.sh
       - name: Testes (não sobe se algum falhar)
-        run: npx playwright install --with-deps chromium && npm test
+        run: npx playwright install --with-deps chromium && npx vitest run --no-file-parallelism
       - name: Banco D1 e KV (cria se não existir) e preenche os ids
         run: |
           set -euo pipefail
