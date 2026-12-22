@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Painel Dr. Giga (prévia)</title>
 <meta name="claude:search" content="Prévia clicável de um painel administrativo de loja virtual de suplementos, no estilo dos painéis de grandes plataformas como Shopify e Nuvemshop. Telas de início com indicadores, pedidos, produtos com estoque por sabor, relatórios, vitrine, marketing com cupons e ofertas, frete, pagamento e ajustes da loja. Funciona no celular e no computador.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,600..900&family=Inter:wght@400;500;600;700&display=swap">
@@ -1142,6 +1142,9 @@ p.tiny{line-height:1.45}
 @media(max-width:370px){.ptiles.ptm.p5 .ptile{font-size:9.8px}}
 @media(max-width:860px){.ptiles.ptm.p5{gap:5px}.ptiles.ptm.p5 .ptile{font-size:10.5px;letter-spacing:-.02em;padding-left:0;padding-right:0;white-space:nowrap}}
 .ptiles.pg2{grid-template-columns:repeat(2,minmax(0,1fr))}.ptiles.pg3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* iPhone: sem zoom de toque duplo (toques rápidos no − / +), 22/12 */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 </style>
 </head>
 <body>
