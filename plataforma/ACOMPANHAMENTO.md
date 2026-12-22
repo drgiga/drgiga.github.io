@@ -19,6 +19,9 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 | Telas do painel ligadas ao servidor | Aguardando | Hoje a prévia é só modelo; ligar tela por tela após o deploy |
 
 ## Concluído e validado
+- 22/12: teste final de pagamento no servidor (POST /api/pedido/teste; Pix pela InfinitePay em src/infinitepay.ts, pago só após /payment_check; cartão do teste sempre no sandbox do Asaas). Falta o Fernando salvar INFINITEPAY_API_KEY e INFINITEPAY_HANDLE nos segredos do GitHub. Commit e2a3fd7.
+- 22/12: com PAGAMENTO_ONLINE ligado, cartão só online (sem maquininha, nem na retirada). Commit 8c36cc0.
+- 22/12: revisão do painel (2ª rodada): motivo da entrada/saída/balanço vai ao histórico; descrição mudada avisa que não vai ao site (publicar descrição = pendente); aba Lucro e estoque com aviso até o custo real; Início sem avaliação falsa e sem "Exemplo"; Venda no balcão (PDV) guardada até criar pedido junto com a baixa.
 - [x] 20/12 Auditoria (16 problemas, matriz Olist, plano 5 etapas, revisão dos 16 módulos) — doc acima.
 - [x] 20/12 Prévia: 8 bugs corrigidos (QA-01 a QA-08) e bateria de 12 testes x 2 telas (24/24). Ver painel-previa/qa/registro-qa.md.
 - [x] 20/12 Servidor (`plataforma/servidor`), 20/20 testes:

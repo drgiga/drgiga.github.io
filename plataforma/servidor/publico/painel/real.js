@@ -328,7 +328,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
     fotoEst = mapaEstoque(); fotoProdEx = JSON.stringify(mapaProdEx());
-    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat }]));
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat, desc: p.desc || "" }]));
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
     return r.itens.length;
@@ -470,14 +470,23 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const ns = JSON.stringify(nt);
     if (ns !== fotoNotas) { await API("/api/admin/estado/pedNotas", { method: "PUT", body: JSON.stringify({ valor: nt }) }); fotoNotas = ns; notasPed = nt; }
   }
+  // motivo escolhido em "Chegou mercadoria", "Saída ou perda" e "Balanço": guardado ao confirmar e enviado com a mudança
+  const motivoPend = {};
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest?.("[data-qmok]")) return;
+    const Q = S._qm; if (!Q?.ch) return;
+    const p = (S.produtos || []).find((x) => x.sku === Q.sku); if (!p) return;
+    const txt = (Q.mot || "") + (Q.obs ? " · " + Q.obs : "");
+    for (const [i] of Q.ch) motivoPend[Q.sku + "|" + (p.v ? p.v[i][0] : "")] = txt.slice(0, 120);
+  }, true);
   async function gravarEstoqueDaTela() {
     const agora = mapaEstoque(); let erro = null;
     for (const [k, x] of Object.entries(agora)) {
       const antes = fotoEst[k]; if (!antes || antes.st === x.st) continue;
       const delta = x.st - antes.st;
       try {
-        await API("/api/admin/estoque", { method: "POST", body: JSON.stringify({ produtoId: real[x.sku].id, rotulo: x.rotulo, modo: delta > 0 ? "E" : "S", quantidade: Math.abs(delta), antes: antes.st, motivo: "Painel" }) });
-        fotoEst[k] = { ...antes, st: x.st };
+        await API("/api/admin/estoque", { method: "POST", body: JSON.stringify({ produtoId: real[x.sku].id, rotulo: x.rotulo, modo: delta > 0 ? "E" : "S", quantidade: Math.abs(delta), antes: antes.st, motivo: motivoPend[k] || "Painel" }) });
+        fotoEst[k] = { ...antes, st: x.st }; delete motivoPend[k];
       } catch (e) { if (e.status === 401) throw e; erro = e; }
     }
     if (erro) { toast("Não salvou o estoque: " + erro.message); await carregar().catch(() => {}); }
@@ -530,6 +539,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (promo(p.pp, p.pr) !== promo(b.pp, b.pr)) x.preco_promo = promo(p.pp, b.pr);
       if (p.pr !== b.pr) naoVao.add("preço (vem do Olist)");
       if (b.cat !== undefined && p.cat !== b.cat) naoVao.add("categoria (a da loja não muda pelo painel)");
+      if (b.desc !== undefined && (p.desc || "") !== b.desc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
       if (Object.keys(x).length > 1) out.push(x);
     }
     return { produtos: out, naoVao: [...naoVao] };
@@ -813,6 +823,19 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (V.avaliacoes) V.avaliacoes = () => breve("Avaliações", "As avaliações de clientes entram quando o site passar a recebê-las. Até lá não há o que aprovar.");
     if (V.historico) V.historico = () => breve("Histórico de alterações", "O histórico real (quem mudou o quê) está sendo ligado. Os exemplos foram tirados para não confundir.");
     if (V.lucro) V.lucro = () => breve("Lucro e estoque", "O custo de cada produto está chegando do Olist agora. Quando terminar, esta tela mostra o lucro e o valor do estoque com os números reais.");
+    // Financeiro > aba "Lucro e estoque" (a tela de Contas a receber é real; a aba de lucro ainda é exemplo)
+    const rec = V.receber;
+    if (rec) V.receber = (...a) => {
+      const h = rec(...a);
+      if (P.S.finAba !== "lucro") return h;
+      const topo = (h.match(/^[\s\S]*?<div class="fnsub"[\s\S]*?<\/button><\/div>/) || [""])[0].replace(/<button class="btn t ic" data-exp1="dre"[\s\S]*?<\/button>/, "");
+      return topo + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">O custo de cada produto está chegando do Olist. Quando terminar, esta aba mostra o lucro e o valor do estoque com os números reais.</p></div>`);
+    };
+    // Venda no balcão (PDV): baixa o estoque mas ainda não cria o pedido, o que deixaria caixa e relatórios errados. Fica guardada.
+    if (V.pdv) V.pdv = () => breve("Venda no balcão", "A venda no balcão volta quando passar a registrar o pedido junto com a baixa do estoque. Até lá, lance a venda no Olist.");
+    { const st = document.createElement("style"); st.textContent = '[data-go="pdv"]{display:none!important}'; document.head.append(st); }
+    // Início: avaliações ainda não existem no site, então não há nada aguardando
+    P.S.aval = [];
     const prod = V.produtos;
     V.produtos = (...a) => (P.S.pview === "interessados" ? breve("Avise-me", "A lista de quem pediu aviso de volta ao estoque entra quando o site passar a mandar esses pedidos ao painel.") : prod(...a));
   }

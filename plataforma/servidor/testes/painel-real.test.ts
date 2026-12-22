@@ -252,6 +252,31 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(promo).toBe(noBanco);
     // telas com dados de exemplo ficam com aviso; Mensagens automáticas abre; busca e "Sem foto" filtram
     for (const t of ["parceiros", "lucro", "avaliacoes", "historico"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); expect(await p.textContent("#main")).toContain("Ainda não ligado"); }
+    // Financeiro > aba Lucro e estoque, venda no balcão escondida, Início sem avaliação e sem "Exemplo" nos mais vendidos
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.finAba = "lucro"; P.S.lcModo = ""; P.go("receber", ""); }); await p.waitForTimeout(150);
+    expect(await p.textContent("#main")).toContain("Ainda não ligado"); expect(await p.locator("#main [data-finaba]").count()).toBe(2);
+    expect(await p.textContent("#main")).not.toContain("57.656");
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.finAba = "rec"; P.go("receber", ""); }); await p.waitForTimeout(150);
+    expect(await p.textContent("#main")).not.toContain("Ainda não ligado");
+    await p.evaluate(() => (window as any).__painel.go("pdv", "")); await p.waitForTimeout(150);
+    expect(await p.textContent("#main")).toContain("Ainda não ligado");
+    await p.evaluate(() => (window as any).__painel.go("pedidos", "")); await p.waitForTimeout(150);
+    expect(await p.locator('[data-go="pdv"]').evaluateAll((l) => l.filter((e) => (e as HTMLElement).offsetParent).length)).toBe(0);
+    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.waitForTimeout(150);
+    expect(await p.textContent("#main")).not.toContain("avaliação aguardando");
+    expect(await p.textContent("#main")).not.toContain("Exemplo");
+    // motivo de "Chegou mercadoria" chega ao histórico (antes gravava só "Painel")
+    const ps = await p.evaluate(() => (window as any).__painel.S.produtos.find((q: any) => q.real && !q.v && !q.noctl).sku);
+    await p.evaluate(() => (window as any).__painel.go("produtos", ""));
+    await p.evaluate((s: any) => { const b = document.createElement("button"); b.dataset.qm = `add|${s}`; document.body.appendChild(b); b.click(); b.remove(); }, ps);
+    await p.fill('[data-qmi="0"]', "3"); await p.selectOption("#qmMot", "Devolução de cliente"); await p.fill("#qmObs", "NF 77");
+    await p.click("[data-qmgo]"); await p.click("[data-qmok]");
+    await expect.poll(async () => (await env.DB.prepare("SELECT m.motivo FROM movimentos_estoque m JOIN produtos x ON x.id=m.produto_id WHERE x.sku=? ORDER BY m.id DESC LIMIT 1").bind(ps).first())?.motivo, { timeout: 15000 }).toBe("Devolução de cliente · NF 77");
+    // descrição mudada no painel: avisa que não vai para o site (antes dizia "Nada para publicar")
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.produtos.find((q: any) => q.real).desc = "Texto novo"; });
+    let alerta = ""; p.once("dialog", (d) => { alerta = d.message(); d.dismiss(); });
+    await p.evaluate(() => { const b = document.createElement("button"); b.id = "pubGo"; document.body.appendChild(b); b.click(); b.remove(); });
+    await expect.poll(() => alerta).toContain("descrição");
     await p.evaluate(() => (window as any).__painel.go("automaticas", "")); await p.waitForTimeout(150);
     expect(await p.textContent("#main")).toContain("Carrinho abandonado");
     await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "produtos"; P.go("produtos", ""); }); await p.waitForTimeout(150);
