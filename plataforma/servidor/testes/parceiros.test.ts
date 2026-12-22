@@ -110,7 +110,7 @@ describe("parceiros", () => {
     await p.waitForSelector("[data-rpdesf]"); expect(await parceiro()).toMatchObject({ usado: 500, saldo: 172 });
     await p.click("[data-rpdesf]"); await expect.poll(async () => (await parceiro()).saldo).toBe(672);
     // cupom só na linha: escolhe a marca, tira um produto e ganha a página com link
-    expect(await p.textContent(".rl-pg")).toContain("vale na loja toda");
+    expect(await p.textContent(".rl-pg")).toContain("Vale na loja toda");
     const linha = dados.produtos.filter((x: any) => x.b === "Byopure");
     await p.click("[data-rpedit]"); await p.selectOption("#rpO1", "linha"); await p.selectOption("#rpM", "Byopure");
     expect(await p.textContent("#rpQt")).toBe(`${linha.length} de ${linha.length} no cupom`);
@@ -140,7 +140,7 @@ describe("parceiros", () => {
     await pedir({ items: [item(fora, 5000)], subtotalCents: 5000, discountCents: 0, couponCode: "", pixDiscountCents: 250, totalCents: 5750 });
     expect((await parceiro()).vendas.length).toBe(antes + 1); // sem produto do cupom não é venda do parceiro
     // volta para a loja toda: a lista e a página saem do site
-    await p.click("[data-rpedit]"); await p.selectOption("#rpO1", "loja"); await p.click("[data-rpok]"); await p.waitForSelector("text=vale na loja toda");
+    await p.click("[data-rpedit]"); await p.selectOption("#rpO1", "loja"); await p.click("[data-rpok]"); await p.waitForSelector("text=Vale na loja toda");
     const c3 = (await noSite("SAMUELNUTRI")); expect([c3.skus, c3.pagina]).toEqual([undefined, undefined]);
     expect(erros).toEqual([]);
   }, 60000);
@@ -167,7 +167,7 @@ describe("parceiros", () => {
     expect(await p.isChecked('[data-rpsku="BYO20"]')).toBe(false); expect(await p.textContent("#rpQt")).toBe(`${linha.length - 1} de ${linha.length} no cupom`);
     // outro tipo não herda o padrão do nutricionista, e o que já foi digitado fica
     await p.fill("#rpN", "Maria Nutri"); await p.fill("#rpC", "marianutri"); await p.selectOption("#rpT", "acad");
-    expect([await p.inputValue("#rpD"), await p.inputValue("#rpO1"), await p.inputValue("#rpN"), await p.inputValue("#rpC")]).toEqual(["", "loja", "Maria Nutri", "MARIANUTRI"]);
+    expect([await p.inputValue("#rpD"), await p.inputValue("#rpO1"), await p.inputValue("#rpN"), await p.inputValue("#rpC")]).toEqual(["5", "loja", "Maria Nutri", "MARIANUTRI"]);
     await p.selectOption("#rpT", "nutri"); expect(await campos()).toEqual(["20", "8", "linha", "Byopure", "Indicação do nutricionista"]); await foto("p2-novo");
     await p.click('[data-rpok="0"]'); await p.waitForSelector("[data-rpzap]"); await foto("p3-ficha");
     const maria = await noSite("MARIANUTRI");

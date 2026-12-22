@@ -63,9 +63,9 @@ describe("painel do parceiro", () => {
     const { j, t } = await conta(tk(A.link), e.ck);
     for (const s of [...SEGREDOS, "81911112222"]) expect(t, s).not.toContain(s);
     // campos permitidos, um por um: campo novo precisa passar por aqui
-    expect(Object.keys(j).sort()).toEqual(["aLiberar", "foto", "indicar", "loja", "meses", "nome", "pct", "primeiro", "produtos", "saldo", "tipo", "usado", "usos", "vendas"]);
+    expect(Object.keys(j).sort()).toEqual(["aLiberar", "foto", "indicar", "loja", "meses", "nome", "pct", "primeiro", "produtos", "recebe", "saldo", "tipo", "usado", "usos", "vendas"]);
     for (const v of j.vendas) expect(Object.keys(v).sort()).toEqual(["compra", "credito", "dia", "liberado"]);
-    for (const u of j.usos) expect(Object.keys(u).sort()).toEqual(["dia", "valor"]);
+    for (const u of j.usos) expect(Object.keys(u).sort()).toEqual(["dia", "forma", "valor"]);
     for (const p of j.produtos) expect(Object.keys(p).sort()).toEqual(["foto", "nome", "preco"]);
     // cancelado e teste não contam
     expect(j.vendas.length).toBe(3); const c = (x: number) => Math.round(x * 0.08);

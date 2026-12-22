@@ -1,5 +1,6 @@
 // Parceiros da loja (22/12): cada venda feita com o cupom do parceiro vira CRÉDITO NA LOJA para ele, contado em reais.
-// Base do crédito = produtos pagos que o cupom cobre (pedidos.base_cupom: já sem cupom e Pix), sem frete. Libera quando o pedido é entregue ou retirado.
+// Quem indica a loja (influenciador, academia, personal) recebe a comissão em PIX (parceiros.recebe); a conta é a mesma e o painel só registra o que foi pago.
+// Base do crédito e da comissão = produtos pagos que o cupom cobre (pedidos.base_cupom: já sem cupom e Pix), sem frete. Libera quando o pedido é entregue ou retirado.
 // Nada é gravado por venda: o crédito é calculado dos pedidos, então cancelar um pedido tira o crédito sozinho.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, soDigitos } from "./util";
@@ -9,12 +10,14 @@ import { Est } from "./estado-sync";
 export const TIPOS_PARCEIRO = ["nutri", "infl", "acad", "pers"];
 /** Link único para clientes antigos (Fernando, 22/12): mesma página e desconto, sem crédito para ninguém. Fica sem linha em parceiro_taxas. */
 export const CLIENTES = "cli";
+/** Quem indica a loja: comissão em Pix e um padrão só para os três (Fernando, 22/12). */
+export const INDICAM = ["infl", "acad", "pers"];
 const LIBERADO = ["entregue", "retirado"];
 const NAO_CONTA = ["cancelado", "expirado", "aguardando_pagamento"];
 
 const validarPct = (v: unknown) => {
   const n = Number(v);
-  if (!(n > 0 && n <= 40)) throw new ErroUsuario("O crédito precisa ser um percentual maior que 0 e até 40.", 400, "pct");
+  if (!(n > 0 && n <= 40)) throw new ErroUsuario("O ganho do parceiro precisa ser um percentual maior que 0 e até 40.", 400, "pct");
   return n;
 };
 function validarDados(b: Raw) {
@@ -24,6 +27,13 @@ function validarDados(b: Raw) {
   const telefone = soDigitos(b.telefone);
   if (telefone && (telefone.length < 10 || telefone.length > 13)) throw new ErroUsuario("Coloque o WhatsApp com DDD.", 400, "telefone");
   return { nome, tipo: b.tipo as string, telefone: telefone || null };
+}
+/** Como o parceiro recebe e a chave Pix dele. Campo que não veio continua como estava; cadastro novo segue o tipo. */
+function validarRecebe(b: Raw, tipo: string, antes?: Raw) {
+  const recebe = tipo === CLIENTES ? "credito" : b.recebe ?? antes?.recebe ?? (INDICAM.includes(tipo) ? "pix" : "credito");
+  if (!["credito", "pix"].includes(recebe)) throw new ErroUsuario("Escolha como o parceiro recebe.", 400, "recebe");
+  const chave = b.chavePix === undefined ? antes?.chave_pix ?? null : String(b.chavePix ?? "").trim().slice(0, 100) || null;
+  return { recebe: recebe as "credito" | "pix", chave };
 }
 async function buscar(env: Env, id: number) {
   const p = await env.DB.prepare("SELECT * FROM parceiros WHERE id=?").bind(id).first<Raw>();
@@ -57,10 +67,10 @@ export async function listarParceiros(env: Env, so?: number) {
       const base = v.base_cupom ?? Math.max(0, v.subtotal - v.desconto - v.desconto_pix), pct = taxaEm(taxas, v.criado_em);
       return { id: v.id, numero: v.numero, situacao: v.situacao, cliente: v.cliente, em: v.criado_em, base, pct, credito: Math.round((base * pct) / 100), liberado: LIBERADO.includes(v.situacao) };
     });
-    const usos = us.results.filter((u) => u.parceiro_id === p.id).map((u) => ({ id: u.id, valor: u.valor, nota: u.nota, por: u.por, em: u.em, desfeito: !!u.desfeito_em }));
+    const usos = us.results.filter((u) => u.parceiro_id === p.id).map((u) => ({ id: u.id, valor: u.valor, forma: u.forma ?? "credito", nota: u.nota, por: u.por, em: u.em, desfeito: !!u.desfeito_em }));
     const soma = (l: number[]) => l.reduce((a, x) => a + x, 0);
     const liberado = soma(vendas.filter((v) => v.liberado).map((v) => v.credito)), usado = soma(usos.filter((u) => !u.desfeito).map((u) => u.valor));
-    return { id: p.id, nome: p.nome, tipo: p.tipo, telefone: p.telefone, cupom: p.cupom, temPedido: comPedido.has(p.id), criado_em: p.criado_em, pct: taxas[taxas.length - 1]?.pct ?? 0,
+    return { id: p.id, nome: p.nome, tipo: p.tipo, telefone: p.telefone, recebe: (p.recebe ?? "credito") as "credito" | "pix", chavePix: (p.chave_pix ?? null) as string | null, cupom: p.cupom, temPedido: comPedido.has(p.id), criado_em: p.criado_em, pct: taxas[taxas.length - 1]?.pct ?? 0,
       vendido: soma(vendas.map((v) => v.base)), aLiberar: soma(vendas.filter((v) => !v.liberado).map((v) => v.credito)), liberado, usado, saldo: liberado - usado, vendas, usos };
   });
 }
@@ -75,16 +85,16 @@ async function conferirNovo(env: Env, b: Raw) {
   const d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct);
   const cupom = codigoValido(b.cupom);
   if (await env.DB.prepare("SELECT 1 FROM parceiros WHERE cupom=?").bind(cupom).first()) throw new ErroUsuario("Já existe um parceiro com esse cupom.", 409, "cupom");
-  return { d, pct, cupom };
+  return { d, pct, cupom, rec: validarRecebe(b, d.tipo) };
 }
 export async function criarParceiro(env: Env, b: Raw, por: string) {
-  const { d, pct, cupom } = await conferirNovo(env, b), t = agora();
+  const { d, pct, cupom, rec } = await conferirNovo(env, b), t = agora();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO parceiros (nome, tipo, telefone, cupom, criado_em) VALUES (?,?,?,?,?)").bind(d.nome, d.tipo, d.telefone, cupom, t),
+    env.DB.prepare("INSERT INTO parceiros (nome, tipo, telefone, cupom, criado_em, recebe, chave_pix) VALUES (?,?,?,?,?,?,?)").bind(d.nome, d.tipo, d.telefone, cupom, t, rec.recebe, rec.chave),
     ...(pct == null ? [] : [env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) SELECT id, ?, ? FROM parceiros WHERE cupom=?").bind(pct, t, cupom)]),
   ]);
   const p = (await env.DB.prepare("SELECT id FROM parceiros WHERE cupom=?").bind(cupom).first<{ id: number }>())!;
-  await auditar(env, por, "parceiro", String(p.id), "criar", null, { ...d, cupom, pct });
+  await auditar(env, por, "parceiro", String(p.id), "criar", null, { ...d, cupom, pct, recebe: rec.recebe });
   return { ok: true, id: p.id };
 }
 
@@ -98,15 +108,15 @@ async function conferirMudanca(env: Env, id: number, b: Raw) {
     if (await env.DB.prepare("SELECT 1 FROM pedidos WHERE cupom=? OR cupom_digitado=? LIMIT 1").bind(antes.cupom, antes.cupom).first()) throw new ErroUsuario("Esse cupom já tem pedidos, então o código não muda mais.", 409, "cupom");
     if (await env.DB.prepare("SELECT 1 FROM parceiros WHERE cupom=?").bind(cupom).first()) throw new ErroUsuario("Já existe um parceiro com esse cupom.", 409, "cupom");
   }
-  return { antes, d, pct, cupom };
+  return { antes, d, pct, cupom, rec: validarRecebe(b, d.tipo, antes) };
 }
 export async function alterarParceiro(env: Env, id: number, b: Raw, por: string) {
-  const { antes, d, pct, cupom } = await conferirMudanca(env, id, b);
+  const { antes, d, pct, cupom, rec } = await conferirMudanca(env, id, b);
   const atual = await env.DB.prepare("SELECT pct FROM parceiro_taxas WHERE parceiro_id=? ORDER BY desde DESC LIMIT 1").bind(id).first<{ pct: number }>();
-  const st = [env.DB.prepare("UPDATE parceiros SET nome=?, tipo=?, telefone=?, cupom=? WHERE id=?").bind(d.nome, d.tipo, d.telefone, cupom, id)];
+  const st = [env.DB.prepare("UPDATE parceiros SET nome=?, tipo=?, telefone=?, cupom=?, recebe=?, chave_pix=? WHERE id=?").bind(d.nome, d.tipo, d.telefone, cupom, rec.recebe, rec.chave, id)];
   if (pct != null && atual?.pct !== pct) st.push(env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) VALUES (?,?,?)").bind(id, pct, agora()));
   await env.DB.batch(st);
-  await auditar(env, por, "parceiro", String(id), "alterar", { nome: antes.nome, tipo: antes.tipo, telefone: antes.telefone, cupom: antes.cupom, pct: atual?.pct }, { ...d, cupom, pct });
+  await auditar(env, por, "parceiro", String(id), "alterar", { nome: antes.nome, tipo: antes.tipo, telefone: antes.telefone, cupom: antes.cupom, pct: atual?.pct, recebe: antes.recebe }, { ...d, cupom, pct, recebe: rec.recebe, ...(rec.chave !== antes.chave_pix ? { chavePix: "alterada" } : {}) }); // a chave em si não vai para o histórico
   return { ok: true };
 }
 
@@ -139,16 +149,17 @@ export async function padroesParceiro(env: Env): Promise<Raw> {
   return Object.fromEntries(r.results.map((x) => [x.tipo, JSON.parse(x.valor)]));
 }
 export async function salvarPadrao(env: Env, tipo: string, b: Raw, por: string) {
-  if (!TIPOS_PARCEIRO.includes(tipo)) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
+  const tipos = tipo === "indica" ? INDICAM : [tipo]; // "indica" = o padrão único de quem indica a loja
+  if (!tipos.every((t) => TIPOS_PARCEIRO.includes(t))) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
   const desconto = Number(b.desconto), credito = validarPct(b.credito), marca = String(b.marca ?? "").trim().slice(0, 80);
   if (!(desconto > 0 && desconto <= 90)) throw new ErroUsuario("O desconto do cliente precisa ser maior que 0 e até 90.", 400, "desconto");
   const skus = marca ? b.skus : [];
   if (!Array.isArray(skus) || skus.length > 500 || !skus.every((s: unknown) => typeof s === "string" && !!s)) throw new ErroUsuario("Lista de produtos inválida.", 400, "skus");
   if (marca && !skus.length) throw new ErroUsuario("Marque pelo menos um produto para o cupom.", 400, "skus");
   const pcts = limparPcts(b.pcts ?? {}, skus, desconto, "Padrão");
-  const v = { desconto, credito, marca, titulo: String(b.titulo ?? "").trim().slice(0, 40), skus, ...(Object.keys(pcts).length ? { pcts } : {}) }, antes = (await padroesParceiro(env))[tipo] ?? null;
-  await env.DB.prepare("INSERT INTO parceiro_padrao (tipo, valor, atualizado_em, por) VALUES (?,?,?,?) ON CONFLICT(tipo) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, por=excluded.por")
-    .bind(tipo, JSON.stringify(v), agora(), por).run();
+  const v = { desconto, credito, marca, titulo: String(b.titulo ?? "").trim().slice(0, 40), skus, ...(Object.keys(pcts).length ? { pcts } : {}) }, antes = (await padroesParceiro(env))[tipos[0]] ?? null;
+  await env.DB.batch(tipos.map((t) => env.DB.prepare("INSERT INTO parceiro_padrao (tipo, valor, atualizado_em, por) VALUES (?,?,?,?) ON CONFLICT(tipo) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, por=excluded.por")
+    .bind(t, JSON.stringify(v), agora(), por)));
   await auditar(env, por, "parceiro", "padrão " + tipo, "alterar padrão", antes, v);
   return { ok: true };
 }
@@ -165,7 +176,7 @@ export async function ligarLink(env: Env, id: number, ligar: boolean, cupons: Ra
  *  senão o desconto continuaria valendo para quem tem o link. Cupom comum da loja (sem página) fica. */
 export async function excluirParceiro(env: Env, id: number, por: string, cupons: Raw[], trocar: (novos: Raw[]) => Promise<void>) {
   const p = await buscar(env, id), [r] = await listarParceiros(env, id);
-  if (r.vendas.length || r.usos.length) throw new ErroUsuario("Esse parceiro já tem vendas ou crédito usado, então não dá para excluir. Para parar, toque em Desligar link.", 409);
+  if (r.vendas.length || r.usos.length) throw new ErroUsuario("Esse parceiro já tem vendas ou pagamento registrado, então não dá para excluir. Para parar, desligue o cupom dele.", 409);
   const resto = cupons.filter((c) => !(c.pagina && String(c.codigo).toUpperCase() === p.cupom));
   if (resto.length !== cupons.length) await trocar(resto);
   await env.DB.batch([env.DB.prepare("DELETE FROM parceiro_taxas WHERE parceiro_id=?").bind(id), env.DB.prepare("DELETE FROM parceiros WHERE id=?").bind(id)]);
@@ -174,24 +185,23 @@ export async function excluirParceiro(env: Env, id: number, por: string, cupons:
 }
 
 export async function usarCredito(env: Env, id: number, b: Raw, por: string) {
-  await buscar(env, id);
-  const valor = Number(b.valor);
-  if (!Number.isInteger(valor) || valor <= 0) throw new ErroUsuario("Digite o valor do crédito usado.", 400, "valor");
+  const pix = (await buscar(env, id)).recebe === "pix", valor = Number(b.valor);
+  if (!Number.isInteger(valor) || valor <= 0) throw new ErroUsuario(pix ? "Digite o valor do Pix que você pagou." : "Digite o valor do crédito usado.", 400, "valor");
   const [p] = await listarParceiros(env, id);
-  if (valor > p.saldo) throw new ErroUsuario(`O crédito disponível é R$ ${(Math.max(0, p.saldo) / 100).toFixed(2).replace(".", ",")}.`, 409, "valor");
+  if (valor > p.saldo) throw new ErroUsuario(`${pix ? "A comissão a pagar" : "O crédito disponível"} é R$ ${(Math.max(0, p.saldo) / 100).toFixed(2).replace(".", ",")}.`, 409, "valor");
   // o total usado que esta conta viu precisa continuar igual: dois toques ao mesmo tempo não gastam o crédito duas vezes
-  const r = await env.DB.prepare(`INSERT INTO parceiro_usos (parceiro_id, valor, nota, por, em) SELECT ?,?,?,?,?
+  const r = await env.DB.prepare(`INSERT INTO parceiro_usos (parceiro_id, valor, nota, por, em, forma) SELECT ?,?,?,?,?,?
     WHERE (SELECT COALESCE(SUM(valor),0) FROM parceiro_usos WHERE parceiro_id=? AND desfeito_em IS NULL)=?`)
-    .bind(id, valor, String(b.nota ?? "").trim().slice(0, 120) || null, por, agora(), id, p.usado).run();
-  if (!r.meta.changes) throw new ErroUsuario("O crédito mudou agora há pouco. Confira o saldo e tente de novo.", 409);
-  await auditar(env, por, "parceiro", String(id), "crédito usado", { saldo: p.saldo }, { valor, saldo: p.saldo - valor });
+    .bind(id, valor, String(b.nota ?? "").trim().slice(0, 120) || null, por, agora(), pix ? "pix" : "credito", id, p.usado).run();
+  if (!r.meta.changes) throw new ErroUsuario("O saldo mudou agora há pouco. Confira o saldo e tente de novo.", 409);
+  await auditar(env, por, "parceiro", String(id), pix ? "comissão paga em Pix" : "crédito usado", { saldo: p.saldo }, { valor, saldo: p.saldo - valor });
   return { ok: true };
 }
 
 export async function desfazerUso(env: Env, id: number, uso: number, por: string) {
   const r = await env.DB.prepare("UPDATE parceiro_usos SET desfeito_em=? WHERE id=? AND parceiro_id=? AND desfeito_em IS NULL").bind(agora(), uso, id).run();
-  if (!r.meta.changes) throw new ErroUsuario("Esse uso já foi desfeito.", 409);
-  await auditar(env, por, "parceiro", String(id), "desfazer crédito usado", { uso }, null);
+  if (!r.meta.changes) throw new ErroUsuario("Esse registro já foi desfeito.", 409);
+  await auditar(env, por, "parceiro", String(id), "desfazer pagamento ou crédito usado", { uso }, null);
   return { ok: true };
 }
 

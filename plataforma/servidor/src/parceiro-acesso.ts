@@ -1,6 +1,6 @@
 // Painel do parceiro (22/12): link particular + PIN, só leitura. Fernando: ver o necessário das vendas e do crédito, e nada além.
 // A resposta é montada campo a campo aqui (contaDoParceiro). Nunca repassar o objeto de listarParceiros: ele traz o nome do cliente,
-// a anotação do crédito usado e quem registrou. Também ficam de fora: itens comprados, número do pedido, custo e outros parceiros.
+// a chave Pix, a anotação do pagamento e quem registrou. Também ficam de fora: itens comprados, número do pedido, custo e outros parceiros.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, sha256Hex, tokenAleatorio } from "./util";
 import { hashSenha, conferirSenha } from "./auth";
@@ -33,7 +33,7 @@ export async function acessosParceiros(env: Env, origem: string): Promise<Record
 export async function mudarAcesso(env: Env, id: number, acao: string, por: string, origem: string) {
   const p = await env.DB.prepare("SELECT tipo FROM parceiros WHERE id=?").bind(id).first<{ tipo: string }>();
   if (!p) throw new ErroUsuario("Parceiro não encontrado.", 404);
-  if (p.tipo === CLIENTES) throw new ErroUsuario("O link dos clientes antigos não gera crédito, então não tem painel.", 400);
+  if (p.tipo === CLIENTES) throw new ErroUsuario("O link dos clientes antigos não gera ganho, então não tem painel.", 400);
   const a = await env.DB.prepare("SELECT token FROM parceiro_acesso WHERE parceiro_id=?").bind(id).first<{ token: string }>();
   const derrubar = env.DB.prepare("DELETE FROM parceiro_sessoes WHERE parceiro_id=?").bind(id);
   let pin: string | undefined, token = a?.token;
@@ -106,8 +106,8 @@ export async function contaDoParceiro(env: Env, req: Request, token: unknown) {
   if (!a) throw new ErroUsuario("Digite seu PIN.", 401);
   const [[p], loja] = await Promise.all([listarParceiros(env, a.id), lojaPublica(env)]);
   if (!p) throw semAcesso();
-  const c = await doCupom(env, p.cupom), pagina = c && c.ativo !== false ? c.pagina : null;
-  const pcts: number[] = c ? (Array.isArray(c.skus) ? c.skus.map((k: string) => c.pcts?.[k] ?? c.valor) : [c.valor]) : [];
+  const c = await doCupom(env, p.cupom), ligado = !!c && c.ativo !== false, pagina = ligado ? c!.pagina : null;
+  const pcts: number[] = c?.tipo === "percent" ? (Array.isArray(c.skus) ? c.skus.map((k: string) => c.pcts?.[k] ?? c.valor) : [c.valor]) : [];
   const meses: Record<string, Raw> = {};
   const vendas = p.vendas.map((v) => {
     const dia = diaLocal(v.em), m = (meses[dia.slice(0, 7)] ??= { mes: dia.slice(0, 7), vendas: 0, compras: 0, credito: 0 });
@@ -115,12 +115,14 @@ export async function contaDoParceiro(env: Env, req: Request, token: unknown) {
     return { dia, compra: v.base, credito: v.credito, liberado: v.liberado };
   });
   return {
-    nome: p.nome, primeiro: primeiro(p.nome), tipo: p.tipo, foto: fotoDe(env, c), loja,
+    nome: p.nome, primeiro: primeiro(p.nome), tipo: p.tipo, recebe: p.recebe, foto: fotoDe(env, c), loja,
     pct: p.pct, saldo: p.saldo, aLiberar: p.aLiberar, usado: p.usado,
     meses: Object.values(meses).sort((x, y) => (x.mes < y.mes ? -1 : 1)), vendas: vendas.slice(0, 500),
-    usos: p.usos.filter((u) => !u.desfeito).map((u) => ({ dia: diaLocal(u.em), valor: u.valor })),
-    indicar: pagina ? { cupom: p.cupom, link: `${env.SITE_URL}/?nutri=${encodeURIComponent(p.cupom)}`, marca: pagina.marca ?? "", desconto: Math.max(...pcts), ate: Math.min(...pcts) < Math.max(...pcts) } : null,
-    produtos: await cabemNoSaldo(env, p.saldo, c?.pagina?.marca),
+    usos: p.usos.filter((u) => !u.desfeito).map((u) => ({ dia: diaLocal(u.em), valor: u.valor, forma: u.forma })),
+    indicar: pagina ? { cupom: p.cupom, link: `${env.SITE_URL}/?nutri=${encodeURIComponent(p.cupom)}`, marca: pagina.marca ?? "", desconto: Math.max(...pcts), ate: Math.min(...pcts) < Math.max(...pcts), pagina: true }
+      // cupom da loja toda, sem página: o cliente digita o código no site
+      : ligado && pcts.length ? { cupom: p.cupom, link: `${env.SITE_URL}/`, marca: "", desconto: Math.max(...pcts), ate: Math.min(...pcts) < Math.max(...pcts), pagina: false } : null,
+    produtos: p.recebe === "pix" ? [] : await cabemNoSaldo(env, p.saldo, c?.pagina?.marca),
   };
 }
 /** "Seu crédito já paga": até 3 produtos à venda na loja, com foto e estoque, pelo preço que já é público. */
