@@ -5,13 +5,16 @@ const TK = process.env.OLIST_TOKEN; if (!TK) { console.log("sem OLIST_TOKEN"); p
 const v2 = async (m, p) => { const b = new URLSearchParams({ token: TK, formato: "json", ...p }); const r = await (await fetch(`https://api.tiny.com.br/api2/${m}.php`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: b })).json(); return r.retorno; };
 const itens = []; let pg = 1, total = 1;
 do {
-  const r = await v2("lista.atualizacoes.estoque", { dataAlteracao: "01/01/2010 00:00:00", pagina: pg });
+  const r = await v2("lista.atualizacoes.estoque", { dataAlteracao: process.env.DESDE || "22/12/2026 00:00:00", pagina: pg });
   if (r.status !== "OK") { console.log("Olist:", r.status, JSON.stringify(r.erros ?? r.codigo_erro ?? "").slice(0, 200)); break; }
   total = Number(r.numero_paginas ?? 1); for (const { produto } of r.produtos ?? []) itens.push(produto); pg++;
   await new Promise((s) => setTimeout(s, 2500));
 } while (pg <= total);
 console.log(`itens lidos: ${itens.length} (${total} páginas)`);
 if (itens[0]) console.log("campos de um item:", Object.keys(itens[0]).join(","), "| campos de um depósito:", Object.keys(itens.find((i) => i.depositos?.length)?.depositos?.[0]?.deposito ?? {}).join(","));
+const ob = await v2("produto.obter.estoque", { id: "924823748" });
+console.log("--- produto.obter.estoque DRG01:", ob.status, JSON.stringify(ob.produto ?? ob.erros ?? "").slice(0, 900));
+console.log("--- atualizações de hoje (código: saldo/reservado):", itens.map((i) => `${i.codigo}:${i.saldo}/${i.saldoReservado}@${i.data_alteracao ?? i.dataAlteracao ?? ""}`).join(" ").slice(0, 3000));
 const deps = new Map();
 for (const i of itens) for (const { deposito: d } of i.depositos ?? []) { const k = `${d.nome} | empresa=${d.empresa ?? "-"} | desconsiderar=${d.desconsiderar ?? "-"}`; const x = deps.get(k) ?? { itens: 0, comSaldo: 0, soma: 0 }; x.itens++; if (Number(d.saldo)) x.comSaldo++; x.soma += Number(d.saldo) || 0; deps.set(k, x); }
 console.log("--- depósitos"); for (const [k, x] of deps) console.log(`${k}: ${x.itens} itens, ${x.comSaldo} com saldo, soma ${x.soma}`);
