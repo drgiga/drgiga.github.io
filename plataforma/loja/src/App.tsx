@@ -10825,6 +10825,10 @@ function CartSheet({
   );
   const [formError, setFormError] = useState("");
   const [payBusy, setPayBusy] = useState(false);
+  // Fernando 22/12: com pagamento online, cartão presencial só na retirada (na entrega o cartão é online).
+  useEffect(() => {
+    if (PAG_ONLINE && delivery === "entrega" && payment === "cartao") setPayment("online");
+  }, [delivery, payment]);
   const [copyStatus, setCopyStatus] = useState<"" | "copiado" | "erro">("");
   const orderTextRef = useRef<HTMLTextAreaElement>(null);
   const [result, setResult] = useState<CheckoutResult | null>(null);
@@ -11819,7 +11823,12 @@ function CartSheet({
       icon: Banknote,
     },
   ] as { key: PaymentMethod; label: string; hint: string; icon: typeof QrCode }[]).filter(
-    (option) => (option.key === "online" ? PAG_ONLINE : settings.paymentMethods[option.key]),
+    (option) =>
+      option.key === "online"
+        ? PAG_ONLINE
+        : option.key === "cartao" && PAG_ONLINE && delivery === "entrega"
+          ? false
+          : settings.paymentMethods[option.key],
   );
 
   // Campo de cupom na revisão do pedido e no pagamento (mesmo estado):
