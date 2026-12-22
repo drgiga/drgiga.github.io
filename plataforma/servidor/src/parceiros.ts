@@ -4,6 +4,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, soDigitos } from "./util";
 import { limparPcts } from "./validar";
+import { Est } from "./estado-sync";
 
 export const TIPOS_PARCEIRO = ["nutri", "infl", "acad", "pers"];
 /** Link único para clientes antigos (Fernando, 22/12): mesma página e desconto, sem crédito para ninguém. Fica sem linha em parceiro_taxas. */
@@ -39,14 +40,16 @@ export function taxaEm(taxas: { pct: number; desde: string }[], data: string) {
 
 export async function listarParceiros(env: Env, so?: number) {
   const f = so ? "WHERE id=?" : "", fp = so ? "WHERE parceiro_id=?" : "", arg = so ? [so] : [];
-  const [ps, ts, us, vs] = await Promise.all([
+  const [ps, ts, us, vs, cs] = await Promise.all([
     env.DB.prepare(`SELECT * FROM parceiros ${f} ORDER BY nome`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_taxas ${fp} ORDER BY desde`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_usos ${fp} ORDER BY id DESC`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.base_cupom, p.criado_em, c.nome AS cliente
       FROM parceiros r JOIN pedidos p ON (p.cupom=r.cupom OR p.cupom_digitado=r.cupom) LEFT JOIN clientes c ON c.id=p.cliente_id
       WHERE p.teste=0 AND p.situacao NOT IN (${NAO_CONTA.map(() => "?").join(",")}) ${so ? "AND r.id=?" : ""} ORDER BY p.numero DESC`).bind(...NAO_CONTA, ...arg).all<Raw>(),
+    env.DB.prepare("SELECT r.id FROM parceiros r WHERE EXISTS (SELECT 1 FROM pedidos p WHERE p.cupom=r.cupom) OR EXISTS (SELECT 1 FROM pedidos p WHERE p.cupom_digitado=r.cupom)").all<{ id: number }>(),
   ]);
+  const comPedido = new Set(cs.results.map((x) => x.id)); // até pedido cancelado: ele pode voltar
   return ps.results.map((p) => {
     const taxas = ts.results.filter((t) => t.parceiro_id === p.id) as any[];
     const vendas = vs.results.filter((v) => v.parceiro_id === p.id && v.base_cupom !== 0).map((v) => {
@@ -57,16 +60,20 @@ export async function listarParceiros(env: Env, so?: number) {
     const usos = us.results.filter((u) => u.parceiro_id === p.id).map((u) => ({ id: u.id, valor: u.valor, nota: u.nota, por: u.por, em: u.em, desfeito: !!u.desfeito_em }));
     const soma = (l: number[]) => l.reduce((a, x) => a + x, 0);
     const liberado = soma(vendas.filter((v) => v.liberado).map((v) => v.credito)), usado = soma(usos.filter((u) => !u.desfeito).map((u) => u.valor));
-    return { id: p.id, nome: p.nome, tipo: p.tipo, telefone: p.telefone, cupom: p.cupom, criado_em: p.criado_em, pct: taxas[taxas.length - 1]?.pct ?? 0,
+    return { id: p.id, nome: p.nome, tipo: p.tipo, telefone: p.telefone, cupom: p.cupom, temPedido: comPedido.has(p.id), criado_em: p.criado_em, pct: taxas[taxas.length - 1]?.pct ?? 0,
       vendido: soma(vendas.map((v) => v.base)), aLiberar: soma(vendas.filter((v) => !v.liberado).map((v) => v.credito)), liberado, usado, saldo: liberado - usado, vendas, usos };
   });
 }
 
+function codigoValido(v: unknown) {
+  const cupom = String(v ?? "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{3,20}$/.test(cupom)) throw new ErroUsuario("O cupom precisa ter de 3 a 20 letras ou números, sem espaço nem acento.", 400, "cupom");
+  return cupom;
+}
 /** Tudo que pode dar errado no cadastro, conferido antes de mexer no site. */
 async function conferirNovo(env: Env, b: Raw) {
   const d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct);
-  const cupom = String(b.cupom ?? "").trim().toUpperCase();
-  if (!/^[A-Z0-9]{3,20}$/.test(cupom)) throw new ErroUsuario("O cupom precisa ter de 3 a 20 letras ou números, sem espaço nem acento.", 400, "cupom");
+  const cupom = codigoValido(b.cupom);
   if (await env.DB.prepare("SELECT 1 FROM parceiros WHERE cupom=?").bind(cupom).first()) throw new ErroUsuario("Já existe um parceiro com esse cupom.", 409, "cupom");
   return { d, pct, cupom };
 }
@@ -85,15 +92,21 @@ async function conferirMudanca(env: Env, id: number, b: Raw) {
   const antes = await buscar(env, id), d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct);
   // com crédito e sem crédito não se misturam: mudar o tipo apagaria ou criaria crédito das vendas que já aconteceram
   if ((antes.tipo === CLIENTES) !== (d.tipo === CLIENTES)) throw new ErroUsuario("O link dos clientes antigos não vira parceiro, nem o contrário. Crie um cadastro novo.", 400, "tipo");
-  return { antes, d, pct };
+  // o código só muda enquanto nenhum pedido o usou: as vendas e o crédito do parceiro são achados por ele
+  const cupom: string = b.cupom == null ? antes.cupom : codigoValido(b.cupom);
+  if (cupom !== antes.cupom) {
+    if (await env.DB.prepare("SELECT 1 FROM pedidos WHERE cupom=? OR cupom_digitado=? LIMIT 1").bind(antes.cupom, antes.cupom).first()) throw new ErroUsuario("Esse cupom já tem pedidos, então o código não muda mais.", 409, "cupom");
+    if (await env.DB.prepare("SELECT 1 FROM parceiros WHERE cupom=?").bind(cupom).first()) throw new ErroUsuario("Já existe um parceiro com esse cupom.", 409, "cupom");
+  }
+  return { antes, d, pct, cupom };
 }
 export async function alterarParceiro(env: Env, id: number, b: Raw, por: string) {
-  const { antes, d, pct } = await conferirMudanca(env, id, b);
+  const { antes, d, pct, cupom } = await conferirMudanca(env, id, b);
   const atual = await env.DB.prepare("SELECT pct FROM parceiro_taxas WHERE parceiro_id=? ORDER BY desde DESC LIMIT 1").bind(id).first<{ pct: number }>();
-  const st = [env.DB.prepare("UPDATE parceiros SET nome=?, tipo=?, telefone=? WHERE id=?").bind(d.nome, d.tipo, d.telefone, id)];
+  const st = [env.DB.prepare("UPDATE parceiros SET nome=?, tipo=?, telefone=?, cupom=? WHERE id=?").bind(d.nome, d.tipo, d.telefone, cupom, id)];
   if (pct != null && atual?.pct !== pct) st.push(env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) VALUES (?,?,?)").bind(id, pct, agora()));
   await env.DB.batch(st);
-  await auditar(env, por, "parceiro", String(id), "alterar", { nome: antes.nome, tipo: antes.tipo, telefone: antes.telefone, pct: atual?.pct }, { ...d, pct });
+  await auditar(env, por, "parceiro", String(id), "alterar", { nome: antes.nome, tipo: antes.tipo, telefone: antes.telefone, cupom: antes.cupom, pct: atual?.pct }, { ...d, cupom, pct });
   return { ok: true };
 }
 
@@ -101,15 +114,18 @@ export async function alterarParceiro(env: Env, id: number, b: Raw, por: string)
  *  nada fica salvo pela metade. Mexe só no cupom deste parceiro: os outros são os que estão no banco agora.
  *  cupomSite = { valor, skus?, pcts?, pagina?, substituir? }; sem ele, muda só o cadastro. trocar grava e publica os cupons. */
 export async function salvarParceiro(env: Env, id: number | null, b: Raw, por: string, cupons: Raw[], trocar: (novos: Raw[]) => Promise<void>, fotoExiste: (f: string) => Promise<boolean>) {
-  const codigo = id ? (await conferirMudanca(env, id, b)).antes.cupom : (await conferirNovo(env, b)).cupom, s = b.cupomSite;
+  const mudanca = id ? await conferirMudanca(env, id, b) : null, codigo = mudanca?.cupom ?? (await conferirNovo(env, b)).cupom, s = b.cupomSite;
+  const acharCupom = (k: string) => cupons.find((c) => String(c.codigo).toUpperCase() === k), velho: string = mudanca?.antes.cupom ?? codigo;
+  if (codigo !== velho && acharCupom(codigo)) throw new ErroUsuario(`O cupom ${codigo} já existe na loja. Escolha outro código.`, 409, "cupom");
+  if (codigo !== velho && !s && acharCupom(velho)) throw new ErroUsuario("Para mudar o código, o desconto precisa ir junto.", 400, "cupom");
   let publicado = false;
   if (s) {
-    const atual = cupons.find((c) => String(c.codigo).toUpperCase() === codigo);
+    const atual = acharCupom(velho);
     if (atual && atual.tipo !== "percent") throw new ErroUsuario(`O cupom ${codigo} dá desconto em reais. Mude em Cadastrar > Cupons.`, 409, "cupom");
     if (!id && atual && !s.substituir) throw new ErroUsuario(`O cupom ${codigo} já existe na loja. Escolha outro código.`, 409, "cupom_existe");
     if (s.pagina?.foto && s.pagina.foto !== atual?.pagina?.foto && !(await fotoExiste(s.pagina.foto))) throw new ErroUsuario("A foto não chegou. Escolha a foto de novo.", 400, "foto");
     const { skus, pcts, pagina, ...resto } = atual ?? { codigo, tipo: "percent", min: null, primeira: false, ativo: true };
-    const novo = { ...resto, valor: s.valor, ...(s.skus ? { skus: s.skus } : {}), ...(s.pcts ? { pcts: s.pcts } : {}), ...(s.pagina ? { pagina: s.pagina } : {}) };
+    const novo = { ...resto, codigo, valor: s.valor, ...(s.skus ? { skus: s.skus } : {}), ...(s.pcts ? { pcts: s.pcts } : {}), ...(s.pagina ? { pagina: s.pagina } : {}) };
     await trocar(atual ? cupons.map((c) => (c === atual ? novo : c)) : [...cupons, novo]);
     publicado = true;
   }
@@ -177,4 +193,26 @@ export async function desfazerUso(env: Env, id: number, uso: number, por: string
   if (!r.meta.changes) throw new ErroUsuario("Esse uso já foi desfeito.", 409);
   await auditar(env, por, "parceiro", String(id), "desfazer crédito usado", { uso }, null);
   return { ok: true };
+}
+
+const COMPLETAR = "parceiros:completar";
+/** Cadastro de nutricionista que ficou sem o cupom no site (22/12): a fila diz quais são ({ id, foto? }) e o servidor cria o cupom com o
+ *  padrão do tipo, pela mesma gravação do botão Salvar. Tenta até 5 vezes e guarda o motivo. Quem já tem cupom não é tocado. */
+export async function completarCadastros(env: Env, lerCupons: () => Promise<Raw[]>, trocar: (novos: Raw[]) => Promise<void>, fotoExiste: (f: string) => Promise<boolean>) {
+  const txt = await Est.get(env, COMPLETAR);
+  if (!txt) return 0;
+  const { itens, vez = 0 } = JSON.parse(txt) as { itens: { id: number; foto?: string }[]; vez?: number }, faltam: typeof itens = [];
+  let feitos = 0, erro = "";
+  if (vez >= 5) return 0;
+  for (const x of itens) {
+    try {
+      const [p] = await listarParceiros(env, x.id), cupons = await lerCupons(), pad = p && (await padroesParceiro(env))[p.tipo];
+      if (!p || !pad?.marca || cupons.some((c) => String(c.codigo).toUpperCase() === p.cupom)) continue;
+      await salvarParceiro(env, p.id, { nome: p.nome, tipo: p.tipo, telefone: p.telefone, pct: p.pct || pad.credito,
+        cupomSite: { valor: pad.desconto, skus: pad.skus, pcts: pad.pcts, pagina: { nome: p.nome, titulo: pad.titulo, marca: pad.marca, ...(x.foto ? { foto: x.foto } : {}) } } }, "sistema (cadastro que ficou sem cupom)", cupons, trocar, fotoExiste);
+      feitos++;
+    } catch (e: any) { faltam.push(x); erro = String(e?.message ?? e).slice(0, 300); }
+  }
+  if (faltam.length) await Est.put(env, COMPLETAR, JSON.stringify({ itens: faltam, vez: vez + 1, erro })); else await Est.delete(env, COMPLETAR);
+  return feitos;
 }

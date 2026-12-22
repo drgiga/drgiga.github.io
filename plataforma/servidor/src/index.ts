@@ -11,7 +11,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
-import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
+import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
@@ -46,8 +46,12 @@ async function trocarCupons(env: Env, lista: Raw[], por: string) {
   if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
   const antes = await configChave(env, "cupons");
   await gravarConfig(env, "cupons", validarCupons(lista), por);
-  try { recusarConflito(await publicar(env, "aplicar", por)); }
-  catch (e) { await gravarConfig(env, "cupons", antes, por + " (desfeito: não publicou)"); throw e; }
+  try { recusarConflito(await publicar(env, "aplicar", por, true)); }
+  catch (e: any) {
+    await gravarConfig(env, "cupons", antes, por + " (desfeito: não publicou)");
+    await auditar(env, por, "site", "dados.json", "não publicou", null, { motivo: String(e?.message ?? e).slice(0, 500) }); // sem isso não dava para saber por quê
+    throw e;
+  }
 }
 function recusarConflito(r: { conflitos?: string[] }) {
   if (r.conflitos?.length) throw new ErroUsuario(`O site mudou por fora nestas partes: ${r.conflitos.slice(0, 5).join(", ")}. Atualize o painel e tente de novo.`, 409);
@@ -463,6 +467,9 @@ export default {
     ctx.waitUntil((async () => {
       const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();
       if (ev.cron !== "* * * * *" || minuto % 5 === 0) { try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); } }
+      try { const n = await completarCadastros(env, async () => (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, "sistema (cadastro que ficou sem cupom)"), (f) => fotoExiste(env, f));
+        // aproveita e anota se alguma outra parte da loja está em conflito e travaria o botão Publicar
+        if (n) await Est.put(env, "publicar:conflitos", JSON.stringify((await publicar(env, "simular", "sistema")).conflitos)); } catch (e) { console.log("completar parceiros", e); }
       // Olist pelo token, só leitura (22/12). Até 15 consultas por minuto no total (o plano do Olist limita 20 a 120/min;
       // sobra para o aviso em tempo real e o botão do painel): estoque primeiro, clientes e pedidos com o que sobrar.
       // metade do limite do plano (o Olist informa: 20 a 120 por minuto); sem saber ainda, 10

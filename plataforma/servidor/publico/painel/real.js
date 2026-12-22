@@ -1083,7 +1083,7 @@ ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
       P.sheet(cli ? (id ? "Editar link dos clientes" : "Link para clientes antigos") : id ? "Editar parceiro" : "Novo parceiro", `<div class="sbody" id="rpForm" data-chave="${chave}">${R ? '<div class="rl-av"><span>Voltou como você deixou.</span><button type="button" data-rpzero>Começar do zero</button></div>' : ""}${(S.pend || []).length ? '<div class="rl-av"><span>Há mudanças da loja esperando publicação. Publique ou descarte antes de salvar aqui.</span></div>' : ""}
 ${caixa("clientes", cli ? "Clientes antigos" : "Quem é", cli ? "Esse link não gera crédito para ninguém." : "", `<label class="f">Nome<input class="in" id="rpN" maxlength="60" autocomplete="off" value="${esc(p.nome)}"></label>
 <div class="g2"${cli ? ' style="display:none"' : ""}><label class="f">Tipo<select class="in" id="rpT">${Object.entries(TIPOS).filter(([k]) => (k === "cli") === cli).map(([k, l]) => `<option value="${k}"${p.tipo === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label class="f">WhatsApp (opcional)<input class="in" id="rpW" inputmode="tel" maxlength="20" autocomplete="off" placeholder="(81) 99999-9999" value="${esc(foneBonito(p.telefone))}"></label></div>`)}
-${caixa("gift", "Cupom e desconto", "", `<label class="f">Cupom<input class="in" id="rpC" maxlength="30" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" value="${esc(p.cupom)}"${id ? " disabled" : ' placeholder="Ex.: SAMUELNUTRI"'}></label>
+${caixa("gift", "Cupom e desconto", "", `<label class="f">Cupom<input class="in" id="rpC" maxlength="30" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" value="${esc(p.cupom)}"${id && p.temPedido ? " disabled" : ' placeholder="Ex.: SAMUELNUTRI"'}></label>${id && p.temPedido ? '<p class="tiny">O código não muda mais porque já tem pedido com ele. O desconto e os produtos você muda quando quiser.</p>' : ""}
 <div class="g2"><label class="f">Desconto do cliente (%)<input class="in" id="rpD" inputmode="decimal" maxlength="6" value="${fixo ? "" : String(cp ? cp.valor : pad?.desconto ?? "").replace(".", ",")}" placeholder="Ex.: 5"${fixo ? " disabled" : ""}></label>${cli ? "" : `<label class="f">Crédito do parceiro (%)<input class="in" id="rpP" inputmode="decimal" maxlength="6" value="${String(p.pct || (pad?.credito ?? 8)).replace(".", ",")}"></label>`}</div>${fixo ? '<p class="tiny">Esse cupom dá desconto em reais: o valor muda em Cadastrar > Cupons.</p>' : ""}`)}
 ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina?.titulo || pad?.titulo || TITULO[p.tipo] || "", cp?.pagina?.nome || (cli ? padroes.cli?.nome || "Cliente Parceiro" : p.nome))}
 <p class="tiny">O cupom soma com o desconto do Pix e não soma com outro cupom.${cli ? "" : " Mudar o crédito vale para as próximas vendas; as anteriores não mudam."}</p></div>`,
@@ -1163,28 +1163,31 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     let salvando = false;
     async function salvar(id) {
       if (salvando) return;
-      const g = (s) => document.getElementById(s), codigo = id ? achar(id).cupom : limpaCodigo(g("rpC").value), cli = g("rpD").disabled ? null : nPct(g("rpD").value), par = g("rpP") ? nPct(g("rpP").value) : null;
+      const g = (s) => document.getElementById(s), velho = id ? achar(id).cupom : "", codigo = g("rpC").disabled ? velho : limpaCodigo(g("rpC").value), cli = g("rpD").disabled ? null : nPct(g("rpD").value), par = g("rpP") ? nPct(g("rpP").value) : null;
       const nome = g("rpN").value.trim(), tel = fone(g("rpW").value);
       if (nome.length < 3) return erro("rpN", "Escreva o nome, com pelo menos 3 letras.");
       if (g("rpW").value.trim() && tel.length !== 10 && tel.length !== 11) return erro("rpW", "Coloque o DDD e o número, ou deixe em branco.");
       if (codigo.length < 3) return erro("rpC", "O cupom precisa de 3 a 20 letras ou números.");
-      const dono = !id && (lista || []).find((x) => x.cupom === codigo);
+      const dono = (lista || []).find((x) => x.cupom === codigo && x.id !== Number(id));
+      if (dono && !id && confirm(`${dono.nome} já está cadastrado com o cupom ${codigo}. Abrir o cadastro dele para editar?`)) { esquecer(g("rpForm").dataset.chave); return formulario(dono.id); }
       if (dono) return erro("rpC", `Esse cupom já é de ${dono.nome}. Escolha outro.`);
+      if (id && codigo !== velho && cupomDe(codigo)) return erro("rpC", "Esse cupom já existe na loja. Escolha outro.");
       if (cli !== null && !(cli > 0 && cli <= 90)) return erro("rpD", "Use um número maior que 0 e até 90.");
       if (par !== null && !(par > 0 && par <= 40)) return erro("rpP", "Use um número maior que 0 e até 40.");
       let escopo = null;
       const l = lerLinha();
       if (l === false) return;
       if (l) escopo = { skus: l.skus, ...(Object.keys(l.pcts).length ? { pcts: l.pcts } : {}), pagina: { nome: g("rpPn").value.trim() || nome, titulo: l.titulo, marca: l.marca, ...(g("rpT").value === "nutri" ? {} : { tipo: g("rpT").value }) } };
-      const cp = cupomDe(codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, Object.entries(c?.pcts || {}).sort(), c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca, c.pagina.tipo || "nutri", c.pagina.foto || ""] : null]);
+      const cp = cupomDe(velho || codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, Object.entries(c?.pcts || {}).sort(), c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca, c.pagina.tipo || "nutri", c.pagina.foto || ""] : null]);
       if (escopo && cp && (cp.min != null || cp.somaComPix === false)) return erro("rpC", `O cupom ${codigo} tem ${cp.min != null ? "pedido mínimo" : "a opção de não somar com o Pix"}. Tire isso em Cadastrar > Cupons antes de criar a página.`);
       const fotoNova = !!(escopo && F.img);
       if (escopo && F.atual) escopo.pagina.foto = F.atual;
-      const mudaCupom = cli !== null && (!cp || cp.valor !== cli || fotoNova || igual(cp) !== igual(escopo));
+      const mudaCupom = cli !== null && (!cp || (id && codigo !== velho) || cp.valor !== cli || fotoNova || igual(cp) !== igual(escopo));
       if (mudaCupom && !CFG) return toast("As configurações da loja não carregaram. Atualize a página e tente de novo.");
       if (mudaCupom && !podePublicar) return toast("Para publicar o cupom no site falta a chave do GitHub.");
       if (mudaCupom && (S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes de mudar o cupom.");
       if (!id && cp && !confirm(`O cupom ${codigo} já existe na loja${cp.tipo === "percent" ? ` com ${pct(cp.valor)}${onde(cp)}` : ""}. Usar para este parceiro e mudar para ${pct(cli)}${escopo ? onde(escopo) : ", na loja toda"}?`)) return erro("rpC", "Esse cupom já existe na loja. Escolha outro.");
+      if (id && cp && codigo !== velho && !confirm(`Trocar o cupom ${velho} por ${codigo}? O link muda junto, e o link antigo para de dar desconto.`)) return;
       const chave = g("rpForm").dataset.chave, bt = document.querySelector("[data-rpok]");
       guardarRascunho(); salvando = true; document.body.classList.add("rl-salva"); bt.textContent = "Salvando...";
       let r;
