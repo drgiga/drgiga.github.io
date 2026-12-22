@@ -11,7 +11,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
-import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
+import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
@@ -22,6 +22,7 @@ import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOli
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
+import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
@@ -45,8 +46,12 @@ async function trocarCupons(env: Env, lista: Raw[], por: string) {
   if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
   const antes = await configChave(env, "cupons");
   await gravarConfig(env, "cupons", validarCupons(lista), por);
-  try { recusarConflito(await publicar(env, "aplicar", por)); }
-  catch (e) { await gravarConfig(env, "cupons", antes, por + " (desfeito: não publicou)"); throw e; }
+  try { recusarConflito(await publicar(env, "aplicar", por, true)); }
+  catch (e: any) {
+    await gravarConfig(env, "cupons", antes, por + " (desfeito: não publicou)");
+    await auditar(env, por, "site", "dados.json", "não publicou", null, { motivo: String(e?.message ?? e).slice(0, 500) }); // sem isso não dava para saber por quê
+    throw e;
+  }
 }
 function recusarConflito(r: { conflitos?: string[] }) {
   if (r.conflitos?.length) throw new ErroUsuario(`O site mudou por fora nestas partes: ${r.conflitos.slice(0, 5).join(", ")}. Atualize o painel e tente de novo.`, 409);
@@ -256,11 +261,12 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/parceiros/no-ar")(c)) { const cod = (url.searchParams.get("cupom") ?? "").toUpperCase(); return json({ noAr: await cupomNoAr(env, ((await configChave(env, "cupons")) ?? []).find((x: Raw) => x.codigo === cod)) }); }
   const comCupom = async (id: number | null) => json(await salvarParceiro(env, id, await lerJson(req), por, (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por), (f) => fotoExiste(env, f)));
   if (rota("POST", "/api/admin/parceiros")(c)) return comCupom(null);
-  const mpar = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)(?:\/usos(?:\/(\d+)\/desfazer)?)?$/);
+  const mpar = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)(?:\/link|\/usos(?:\/(\d+)\/desfazer)?)?$/);
   if (mpar) {
     const id = Number(mpar[1]), usos = url.pathname.includes("/usos");
     if (!usos && req.method === "PATCH") return comCupom(id);
-    if (!usos && req.method === "DELETE") return json(await excluirParceiro(env, id, por));
+    if (url.pathname.endsWith("/link") && req.method === "POST") return json(await ligarLink(env, id, (await lerJson(req)).ligar === true, (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por)));
+    if (!usos && req.method === "DELETE") return json(await excluirParceiro(env, id, por, (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por)));
     if (usos && req.method === "POST") return json(mpar[2] ? await desfazerUso(env, id, Number(mpar[2]), por) : await usarCredito(env, id, await lerJson(req), por));
   }
   if (rota("GET", "/api/admin/cupons")(c)) return json({ itens: (await configChave(env, "cupons")) ?? [] });
@@ -287,6 +293,14 @@ async function painel(c: Ctx): Promise<Response | null> {
     }
     if (!novos.length && !prods.length) return json({ publicado: false, muda: false });
     const antes = await Promise.all(novos.map(([k]) => configChave(env, k)));
+    // painel aberto em dois aparelhos (22/12): a tela manda a lista inteira de cupons. cuponsVistos = a lista que ela conhecia;
+    // cupom criado ou mudado em outro lugar nesse meio tempo não é apagado.
+    const kc = novos.findIndex(([k]) => k === "cupons");
+    if (kc >= 0 && Array.isArray(b.cuponsVistos)) {
+      const conf: string[] = [];
+      novos[kc][1] = validarCupons(mesclarCupons(b.cuponsVistos, antes[kc] ?? [], novos[kc][1], conf) as Raw[]);
+      if (conf.length) throw new ErroUsuario(`Outra tela do painel mudou isto há pouco: ${conf.join(", ")}. Atualize e tente de novo.`, 409);
+    }
     for (const [k, v] of novos) await gravarConfig(env, k, v, por);
     for (const x of prods) {
       if ("ativo" in x) { await env.DB.prepare("UPDATE produtos SET ativo=?, atualizado_em=? WHERE id=?").bind(x.ativo ? 1 : 0, agora(), Number(x.id)).run(); await auditar(env, por, "produto", String(x.id), x.ativo ? "mostrar no site" : "esconder do site", null, null); }
@@ -453,6 +467,9 @@ export default {
     ctx.waitUntil((async () => {
       const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();
       if (ev.cron !== "* * * * *" || minuto % 5 === 0) { try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); } }
+      try { const n = await completarCadastros(env, async () => (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, "sistema (cadastro que ficou sem cupom)"), (f) => fotoExiste(env, f));
+        // aproveita e anota se alguma outra parte da loja está em conflito e travaria o botão Publicar
+        if (n) await Est.put(env, "publicar:conflitos", JSON.stringify((await publicar(env, "simular", "sistema")).conflitos)); } catch (e) { console.log("completar parceiros", e); }
       // Olist pelo token, só leitura (22/12). Até 15 consultas por minuto no total (o plano do Olist limita 20 a 120/min;
       // sobra para o aviso em tempo real e o botão do painel): estoque primeiro, clientes e pedidos com o que sobrar.
       // metade do limite do plano (o Olist informa: 20 a 120 por minuto); sem saber ainda, 10

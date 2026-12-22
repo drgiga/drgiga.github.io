@@ -286,7 +286,7 @@ describe("parceiros", () => {
     await ruim("rpN", /nome/);
     await p.locator("#rpN").pressSequentially("Ana Lúcia Nutri"); expect(await val("rpC")).toBe("ANALUCIA"); expect(await p.locator(".rl-er").count()).toBe(0); // o cupom se escreve sozinho, sem acento
     await p.fill("#rpW", "99999"); await ruim("rpW", /DDD/); await p.fill("#rpW", "+55 (081) 99999-0000".replace("(0", "(")); await p.locator("#rpW").blur(); expect(await val("rpW")).toBe("(81) 99999-0000");
-    await p.fill("#rpC", "a"); await ruim("rpC", /3 a 20/); await p.fill("#rpC", "rui nutri"); expect(await val("rpC")).toBe("RUINUTRI"); await ruim("rpC", /já é de Rui/); await p.fill("#rpC", "ana lúcia-"); expect(await val("rpC")).toBe("ANALUCIA");
+    await p.fill("#rpC", "a"); await ruim("rpC", /3 a 20/); await p.fill("#rpC", "rui nutri"); expect(await val("rpC")).toBe("RUINUTRI"); await p.evaluate(() => { const c = window.confirm; window.confirm = () => { window.confirm = c; return false; }; }); await ruim("rpC", /já é de Rui/); await p.fill("#rpC", "ana lúcia-"); expect(await val("rpC")).toBe("ANALUCIA");
     for (const v of ["", "0", "91", "-5", "abc", "1,234"]) { await p.fill("#rpD", v); await ruim("rpD", /até 90/); } await p.fill("#rpD", " 20 %");
     for (const v of ["0", "41"]) { await p.fill("#rpP", v); await ruim("rpP", /até 40/); } await p.fill("#rpP", "8,5");
     await p.selectOption("#rpM", ""); await ruim("rpM", /marca/); await p.selectOption("#rpM", "Byopure");
@@ -329,7 +329,9 @@ describe("parceiros", () => {
     const cupons = JSON.stringify((await exportar(env)).config.cupons), site = NO_SITE;
     const nada = async () => { expect(await existe("BIANUTRI")).toBe(false); expect(JSON.stringify((await exportar(env)).config.cupons)).toBe(cupons); expect(NO_SITE).toBe(site); };
     // GitHub fora do ar
-    GRAVAR = () => new Response("{}", { status: 500 }); expect((await api("POST", "/api/admin/parceiros", novo("BIANUTRI"))).st).toBe(500); await nada(); GRAVAR = null;
+    GRAVAR = () => new Response("{}", { status: 500 }); expect((await api("POST", "/api/admin/parceiros", novo("BIANUTRI"))).st).toBe(502); await nada();
+    // chave sem permissão: a tela diz o motivo, em vez de "Erro inesperado"
+    GRAVAR = () => new Response("{}", { status: 403 }); expect((await api("POST", "/api/admin/parceiros", novo("BIANUTRI"))).j.erro).toMatch(/GitHub recusou.*403.*chave/); await nada(); GRAVAR = null;
     // dados errados: não chega nem a publicar
     for (const x of [{ nome: "B" }, { telefone: "123" }, { pct: 41 }, { cupom: "bia nutri" }, { cupom: "BÍA" }, { tipo: "x" }, { cupomSite: { valor: 0, skus: ["BYO024"] } }, { cupomSite: { valor: 20, skus: [] } }, { cupomSite: { valor: 20, skus: ["BYO024"], pagina: { nome: "Bia", titulo: "", marca: "Byopure", foto: "parceiros/0123456789ab.webp" } } }])
       expect((await api("POST", "/api/admin/parceiros", novo("BIANUTRI", x))).st, JSON.stringify(x)).toBe(400);
@@ -352,6 +354,64 @@ describe("parceiros", () => {
     // só o nome muda: o cupom não é mexido
     expect((await api("PATCH", "/api/admin/parceiros/" + ok.j.id, { nome: "Bia Souza", tipo: "nutri", pct: 8 })).j.publicado).toBe(false);
     await api("DELETE", "/api/admin/parceiros/" + ok.j.id); NO_SITE = site; await env.DB.prepare("UPDATE config SET valor=? WHERE chave='cupons'").bind(cupons).run(); await env.DB.prepare("DELETE FROM estado_sync WHERE chave='publicado:base:qual'").run(); await env.KV.put("publicado:base", site);
+  });
+
+  // Samuel, 22/12: ficou cadastrado sem cupom; cadastrar de novo não passava, o código não deixava editar e outra mudança parada na loja travava tudo
+  it("cadastro que ficou sem cupom: recupera pelo Novo parceiro, muda o código e não depende do resto da loja", async () => {
+    const id = (await api("POST", "/api/admin/parceiros", { nome: "Teo Nutri", tipo: "nutri", pct: 8, cupom: "TEONUTRI" })).j.id, eu = async () => (await api("GET", "/api/admin/parceiros")).j.itens.filter((x: any) => x.nome === "Teo Nutri");
+    // o mesmo produto mudou no site e no banco (conflito): a publicação completa para, o cupom não
+    const alvo = prod.id, precoBanco = (await env.DB.prepare("SELECT preco FROM produtos WHERE id=?").bind(alvo).first()).preco, site = JSON.parse(NO_SITE), noArq = site.produtos.find((x: any) => x.id === alvo), precoSite = noArq.pr;
+    noArq.pr = precoSite + 700; NO_SITE = JSON.stringify(site); await env.DB.prepare("UPDATE produtos SET preco=? WHERE id=?").bind(precoBanco + 300, alvo).run();
+    await env.KV.put("arquivo:p/outra-mudanca.webp", "YQ=="); // foto de outra mudança ainda não publicada
+    expect((await publicar(env, "simular", "teste")).conflitos.length).toBe(1);
+    const { p, erros } = await abrirPainel(); await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
+    await p.click("[data-rpnovo]"); await p.fill("#rpN", "Teo Nutri"); expect(await p.inputValue("#rpC")).toBe("TEONUTRI"); await p.click('[data-rpok="0"]'); await p.waitForSelector(`[data-rpok="${id}"]`); // abre o cadastro que já existe
+    expect([await p.isDisabled("#rpC"), await p.inputValue("#rpD")]).toEqual([false, "20"]);
+    await p.click(`[data-rpok="${id}"]`); await p.waitForSelector("[data-rpzap]"); expect(await noSite("TEONUTRI")).toMatchObject({ valor: 20, ativo: true, pcts: { BYO74: 15 } }); expect((await eu()).length).toBe(1);
+    expect(JSON.parse(NO_SITE).produtos.find((x: any) => x.id === alvo).pr).toBe(precoSite + 700); expect(await env.KV.get("arquivo:p/outra-mudanca.webp")).toBe("YQ==");
+    // muda o código: o link novo entra e o antigo sai
+    await p.click("[data-rpedit]"); await p.fill("#rpC", "TEO20"); await p.click(`[data-rpok="${id}"]`); await expect.poll(async () => (await eu())[0].cupom).toBe("TEO20"); expect([await noSite("TEONUTRI"), (await noSite("TEO20")).valor]).toEqual([undefined, 20]);
+    const muda = (cupom: string) => api("PATCH", "/api/admin/parceiros/" + id, { nome: "Teo Nutri", tipo: "nutri", pct: 8, cupom, cupomSite: { valor: 20, skus: ["BYO024"] } });
+    expect([(await muda("PRIMEIRA10")).st, (await muda("a b")).st]).toEqual([409, 400]);
+    await pedir({ couponCode: "TEO20", typedCoupon: "TEO20" }); const x = await muda("TEO30"); expect([x.st, x.j.erro]).toEqual([409, "Esse cupom já tem pedidos, então o código não muda mais."]);
+    await p.reload(); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", "")); await p.click(`[data-rpver="${id}"]`); await p.click("[data-rpedit]"); expect(await p.isDisabled("#rpC")).toBe(true); expect(await p.isDisabled("#rpD")).toBe(false);
+    expect(erros).toEqual([]);
+    await env.DB.prepare("DELETE FROM pedidos WHERE cupom='TEO20'").run(); expect((await api("DELETE", "/api/admin/parceiros/" + id)).st).toBe(200);
+    await env.DB.prepare("UPDATE produtos SET preco=? WHERE id=?").bind(precoBanco, alvo).run(); const fimS = JSON.parse(NO_SITE); fimS.produtos.find((y: any) => y.id === alvo).pr = precoSite; NO_SITE = JSON.stringify(fimS); await env.KV.delete("arquivo:p/outra-mudanca.webp");
+  }, 60000);
+
+  it("fila que completa cadastro sem cupom: cria com o padrão, guarda o motivo se falhar e não toca em quem já tem", async () => {
+    const id = (await api("POST", "/api/admin/parceiros", { nome: "Iva Nutri", tipo: "nutri", pct: 8, cupom: "IVANUTRI" })).j.id, fila = async () => { const r = await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='parceiros:completar'").first(); return r.valor.startsWith("{") ? JSON.parse(r.valor) : null; };
+    const por = async (itens: any[]) => env.DB.prepare("INSERT OR REPLACE INTO estado_sync (chave, valor, em) VALUES ('parceiros:completar', ?, 'x')").bind(JSON.stringify({ itens })).run();
+    const roda = async () => { const esp: Promise<any>[] = []; await worker.scheduled({ cron: "* * * * *", scheduledTime: Date.UTC(2026, 11, 22, 21, 1) } as any, env, { waitUntil: (x: any) => esp.push(x) } as any); await Promise.all(esp); };
+    // a migração 0024 põe na fila quem é nutricionista, com a foto só no do Samuel
+    const sql = readFileSync(resolve(__dirname, "../migrations/0024_completar_cadastro_nutricionista.sql"), "utf8").replace(/^--.*$/gm, ""), sam = (await api("POST", "/api/admin/parceiros", { nome: "Samuel Nutri", tipo: "nutri", pct: 8, cupom: "SAMTESTE" })).j.id;
+    await env.DB.prepare(sql).run(); expect((await fila()).itens).toEqual(expect.arrayContaining([{ id }, { id: sam, foto: "parceiros/03e649133e6f.webp" }])); await api("DELETE", "/api/admin/parceiros/" + sam);
+    await por([{ id }, { id: 99999 }]); GRAVAR = () => new Response("{}", { status: 403 }); await roda(); expect(await noSite("IVANUTRI")).toBeUndefined(); expect(await fila()).toMatchObject({ itens: [{ id }], vez: 1, erro: expect.stringContaining("403") }); expect((await env.DB.prepare("SELECT depois FROM auditoria WHERE acao='não publicou' ORDER BY id DESC LIMIT 1").first()).depois).toContain("403"); GRAVAR = null;
+    await roda(); expect(await noSite("IVANUTRI")).toMatchObject({ valor: 20, ativo: true, pcts: { BYO74: 15 }, pagina: { nome: "Iva Nutri", marca: "Byopure" } }); expect((await noSite("IVANUTRI")).skus).not.toContain("BYO20"); expect((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='publicar:conflitos'").first()).valor).toBe("[]"); expect(await fila()).toBeNull();
+    const antes = NO_SITE; await por([{ id }]); await roda(); expect(NO_SITE).toBe(antes); expect(await fila()).toBeNull();
+    expect((await api("DELETE", "/api/admin/parceiros/" + id)).st).toBe(200);
+  });
+
+  // check-up de 22/12: uma tela aberta antes apagava o cupom criado em outro aparelho; excluir deixava o desconto valendo no site
+  it("dois aparelhos, desligar link e excluir: o cupom certo muda e os outros ficam", async () => {
+    const lista = async () => (await exportar(env)).config.cupons as any[], tem = async (c: string) => (await lista()).find((x) => x.codigo === c);
+    const vistos = await lista(), pub = (cupons: any[], v = vistos) => api("POST", "/api/admin/config/publicar", { config: { cupons }, cuponsVistos: v });
+    const novo = (await api("POST", "/api/admin/parceiros", { nome: "Lia Nutri", tipo: "nutri", pct: 8, cupom: "LIANUTRI", cupomSite: { valor: 20, skus: ["BYO024"], pcts: {}, pagina: { nome: "Lia", titulo: "", marca: "Byopure" } } })).j.id;
+    // a outra tela, que não viu a Lia, desliga o PRIMEIRA10 e cria um cupom
+    expect((await pub([...vistos.map((c) => (c.codigo === "PRIMEIRA10" ? { ...c, ativo: false } : c)), { codigo: "NATAL", tipo: "percent", valor: 5, ativo: true }])).st).toBe(200);
+    expect([(await tem("PRIMEIRA10")).ativo, !!(await tem("NATAL")), (await tem("LIANUTRI"))?.valor]).toEqual([false, true, 20]); expect(await noSite("LIANUTRI")).toBeTruthy();
+    // as duas mexeram no MESMO cupom: avisa em vez de escolher
+    const r = await pub(vistos.map((c) => (c.codigo === "PRIMEIRA10" ? { ...c, valor: 7 } : c))); expect(r.st).toBe(409); expect(r.j.erro).toContain("PRIMEIRA10");
+    // desligar e ligar o link
+    const link = (ligar: boolean, id = novo) => api("POST", `/api/admin/parceiros/${id}/link`, { ligar });
+    expect((await link(false)).j.ligado).toBe(false); expect(await noSite("LIANUTRI")).toMatchObject({ ativo: false, valor: 20, skus: ["BYO024"] }); await link(true); expect((await noSite("LIANUTRI")).ativo).toBe(true);
+    expect((await link(false, 99999)).st).toBe(404); expect((await worker.fetch(new Request(`${BASE}/api/admin/parceiros/${novo}/link`, { method: "POST", body: "{}" }), env)).status).toBe(401);
+    // excluir: se o site não aceita, o parceiro fica; aceitando, sai com o cupom, e cupom comum da loja não sai
+    GRAVAR = () => new Response("{}", { status: 500 }); expect((await api("DELETE", "/api/admin/parceiros/" + novo)).st).toBe(502); GRAVAR = null; expect(!!(await tem("LIANUTRI"))).toBe(true);
+    expect((await api("DELETE", "/api/admin/parceiros/" + novo)).st).toBe(200); expect(await tem("LIANUTRI")).toBeUndefined(); expect(await noSite("LIANUTRI")).toBeUndefined();
+    const comum = (await api("POST", "/api/admin/parceiros", { nome: "Natal", tipo: "infl", pct: 5, cupom: "NATAL" })).j.id; await api("DELETE", "/api/admin/parceiros/" + comum); expect(!!(await tem("NATAL"))).toBe(true);
+    expect((await pub(vistos, await lista())).st).toBe(200); expect((await lista()).map((c) => c.codigo)).toEqual(vistos.map((c) => c.codigo));
   });
 
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
