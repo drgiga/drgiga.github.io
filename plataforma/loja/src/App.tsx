@@ -11368,6 +11368,21 @@ function CartSheet({
     couponWins && couponCovers(product) ? effectivePrice(product, flavor) : cartUnitPrice(product, flavor, cart);
   const subtotalCents = couponWins ? coveredPlainCents + outsideCents : totalCents;
   const discountCents = couponWins ? couponOnPlainCents : 0;
+  // Desconto do cupom em cada item do resumo (Fernando 22/12). Os centavos que sobram do arredondamento entram nas
+  // linhas com maior fração, para a soma dos itens dar exatamente o desconto do pedido.
+  const couponLineOff = new Map<string, { pct: number; cents: number }>();
+  if (settings.couponPerItem && couponWins && appliedCoupon?.skus && appliedCoupon.discountType === "percent") {
+    const parts = items
+      .filter((i) => couponCovers(i.product))
+      .map((i) => {
+        const pct = couponPctOf(i.product, appliedCoupon.discountValue, appliedCoupon.pcts);
+        const exact = (effectivePrice(i.product, i.line.flavor) * i.line.qty * pct) / 100;
+        return { key: i.line.key, pct, cents: Math.floor(exact), rest: exact - Math.floor(exact) };
+      });
+    let left = discountCents - parts.reduce((n, x) => n + x.cents, 0);
+    for (const x of [...parts].sort((m, n) => n.rest - m.rest)) if (left > 0) { x.cents++; left--; }
+    for (const x of parts) couponLineOff.set(x.key, { pct: x.pct, cents: x.cents });
+  }
   // Linha "Desconto leve 2: -R$ X" nos totais (nenhuma regra escondida).
   const qtyShownCents = couponWins ? Math.max(0, plainTotalCents - coveredPlainCents - outsideCents) : qtySavingCents;
   const qtyDiscountLabel = (() => {
@@ -12281,6 +12296,7 @@ function CartSheet({
       <ul className="mt-3 flex flex-col gap-3">
         {items.map(({ line, product }) => {
           const image = flavorImage(product, line.flavor);
+          const lineCents = linePrice(product, line.flavor) * line.qty, off = couponLineOff.get(line.key);
           return (
             <li key={line.key} className="flex items-center gap-3">
               <span className="relative h-12 w-12 shrink-0 rounded-lg border border-[var(--border)] bg-white">
@@ -12298,8 +12314,20 @@ function CartSheet({
                 {line.flavor ? (
                   <span className="block text-xs text-[var(--dim)]">Sabor {line.flavor}</span>
                 ) : null}
+                {off && off.cents > 0 ? (
+                  <span className="mt-1 flex items-center gap-1 text-[12px] font-bold text-[#128c4b]">
+                    <TicketPercent size={14} aria-hidden /> {pctLabel(off.pct)} do cupom
+                  </span>
+                ) : null}
               </span>
-              <span className="shrink-0 font-medium">{brl(linePrice(product, line.flavor) * line.qty)}</span>
+              {off && off.cents > 0 ? (
+                <span className="shrink-0 text-right leading-tight">
+                  <span className="block text-xs text-[var(--dim)] line-through">{brl(lineCents)}</span>
+                  <span className="block font-bold text-[#128c4b]">{brl(lineCents - off.cents)}</span>
+                </span>
+              ) : (
+                <span className="shrink-0 font-medium">{brl(lineCents)}</span>
+              )}
             </li>
           );
         })}
@@ -12318,7 +12346,7 @@ function CartSheet({
         {appliedCoupon && discountCents > 0 && (
           <p className="flex justify-between font-semibold text-[#128c4b]">
             <span>Desconto (cupom {appliedCoupon.code})</span>
-            <span>-{brl(discountCents)}</span>
+            <span className="shrink-0 whitespace-nowrap">-{brl(discountCents)}</span>
           </p>
         )}
         {hasCashDiscount(payment) && pixDiscountCents > 0 && (
