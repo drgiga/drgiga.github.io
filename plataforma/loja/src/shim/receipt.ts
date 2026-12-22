@@ -39,7 +39,7 @@ export type ReceiptData = {
   freightCents: number; // só quando há taxa
   freightToConfirm: boolean;
   totalCents: number;
-  payment: string; // "PIX", "CARTÃO NA ENTREGA 3x de R$ 20,00"...
+  payment: string; // "PIX", "CARTÃO DE CRÉDITO 3x de R$ 20,00"...
   paymentNote: string; // "a loja envia a chave", "troco p/ R$ 100,00"
   notes: string;
   // Retirada (Fernando, 19/12/2026): endereço, horário e mapa da loja vão junto.
