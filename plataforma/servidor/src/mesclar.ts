@@ -19,6 +19,38 @@ function escolher(caminho: string, base: unknown, atual: unknown, nosso: unknown
   return atual;
 }
 
+const obj = (x: unknown): x is Raw => !!x && typeof x === "object" && !Array.isArray(x);
+const unir = (...l: string[][]) => [...new Set(l.flat())];
+
+/** Produto campo a campo (22/12): o site mudou o preço por fora e o banco ganhou o SKU dos sabores; antes isso travava o
+ *  produto inteiro como conflito. Agora só é conflito o MESMO campo mudado dos dois lados de jeitos diferentes. */
+function mesclarProduto(cam: string, base: unknown, atual: unknown, nosso: unknown, conflitos: string[]): unknown {
+  if (igual(atual, nosso) || igual(base, atual) || igual(base, nosso) || !obj(atual) || !obj(nosso)) return escolher(cam, base, atual, nosso, conflitos);
+  const B: Raw = obj(base) ? base : {}, out: Raw = {};
+  for (const k of unir(Object.keys(atual), Object.keys(nosso))) {
+    const v = k === "v" && Array.isArray(atual.v) && Array.isArray(nosso.v)
+      ? mesclarSabores(`${cam} sabores`, B.v, atual.v, nosso.v, conflitos)
+      : escolher(`${cam} (${k})`, B[k], atual[k], nosso[k], conflitos);
+    if (v !== undefined || k in atual) out[k] = v; // chave sem valor fica no lugar (o estoque entra depois na mesma posição)
+  }
+  return out;
+}
+/** Sabores pelo nome (l), cada um campo a campo; a ordem é a do site, com os novos do painel no fim. */
+function mesclarSabores(cam: string, base: unknown, atual: Raw[], nosso: Raw[], conflitos: string[]) {
+  if (igual(atual, nosso) || igual(base, atual) || igual(base, nosso)) return escolher(cam, base, atual, nosso, conflitos);
+  const m = (l: unknown) => new Map((Array.isArray(l) ? l : []).map((v: Raw) => [String(v?.l), v] as [string, Raw]));
+  const B = m(base), A = m(atual), N = m(nosso), out: Raw[] = [];
+  for (const k of unir([...A.keys()], [...N.keys()])) {
+    const b = B.get(k), a = A.get(k), n = N.get(k);
+    if (!a && b && igual(b, n)) continue; // tirado no site, o painel não mexeu
+    if (!n && b && igual(b, a)) continue; // tirado no painel, o site não mexeu
+    if ((!a || !n) && b) { conflitos.push(`${cam} (${k})`); if (a) out.push(a); continue; }
+    const v = a && n ? mesclarProduto(`${cam} (${k})`, b, a, n, conflitos) : (a ?? n);
+    if (v) out.push(v as Raw);
+  }
+  return out;
+}
+
 /** Cupons: compara um por um (pelo código, ou pelo selo do que vai cifrado). Excluir um cupom por fora e criar outro no painel não é conflito. */
 export function mesclarCupons(base: unknown, atual: unknown, nosso: unknown, conflitos: string[]) {
   const lista = (l: unknown): Raw[] => (Array.isArray(l) ? l : []);
@@ -45,8 +77,8 @@ export function mesclar(base: Raw, atual: Raw, nosso: Raw, opcoes: { estoqueDoOu
     if (!a && !n) continue;
     if (!a && b) { if (!igual(semEstoque(b), semEstoque(n))) conflitos.push(`produto ${id} (removido fora do painel e alterado no painel)`); continue; } // removido lá fora
     if (!n && b) { if (!igual(semEstoque(b), semEstoque(a))) conflitos.push(`produto ${id} (removido no painel e alterado fora)`); continue; } // removido no painel
-    const escolhido = escolher(`produto ${id}`, semEstoque(b), semEstoque(a), semEstoque(n), conflitos);
-    const p: Raw = structuredClone(a && igual(escolhido, semEstoque(a)) ? a : n);
+    const escolhido = mesclarProduto(`produto ${id}`, semEstoque(b), semEstoque(a), semEstoque(n), conflitos);
+    const p: Raw = structuredClone(a && igual(escolhido, semEstoque(a)) ? a : n && igual(escolhido, semEstoque(n)) ? n : escolhido);
     const fonte = (opcoes.estoqueDoOutro ? a : n) ?? a ?? n; // de onde vem o estoque
     p.st = fonte.st;
     if (Array.isArray(p.v)) p.v = p.v.map((v: Raw) => ({ ...v, st: (fonte.v ?? []).find((x: Raw) => x.l === v.l)?.st ?? v.st }));

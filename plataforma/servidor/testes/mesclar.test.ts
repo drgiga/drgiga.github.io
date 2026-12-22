@@ -42,4 +42,21 @@ describe("mescla de 3 vias do dados.json", () => {
     expect(m([P10], [{ ...P10, valor: 12 }], [{ ...P10, valor: 15 }]).conflitos).toEqual(["cupom PRIMEIRA10"]); // o MESMO cupom mudou dos dois lados
     expect(m([P10], [{ valor: 10, codigo: "PRIMEIRA10" }], [P10]).conflitos).toEqual([]); // só a ordem das chaves
   });
+  // 22/12: 16 produtos Byopure travavam o Publicar: o preço mudou no site (por fora) e o banco ganhou o SKU dos sabores
+  it("produto campo a campo: preço mudado no site e SKU do sabor no banco não é conflito; o mesmo campo dos dois lados é", () => {
+    const base = D([P(2, { pr: 19987, pp: 17990, v: [{ l: "A", pr: null, st: 2 }, { l: "B", pr: null, st: 1 }] })]);
+    const atual = D([P(2, { pr: 29990, pp: null, st: 4, v: [{ l: "A", pr: null, st: 3 }, { l: "B", pr: null, st: 0 }] })]);
+    const nosso = D([P(2, { pr: 29990, pp: null, v: [{ l: "A", pr: null, st: 2, sku: "X-1" }, { l: "B", pr: null, st: 1, sku: "X-2" }] })]);
+    const r = mesclar(base, atual, nosso, { estoqueDoOutro: true });
+    expect(r.conflitos).toEqual([]);
+    expect(r.dados.produtos[0]).toMatchObject({ pr: 29990, pp: null, st: 4, v: [{ l: "A", st: 3, sku: "X-1" }, { l: "B", st: 0, sku: "X-2" }] });
+    expect(Object.keys(r.dados.produtos[0])).toEqual(Object.keys(atual.produtos[0])); // mesma ordem de campos do site
+    // o MESMO campo mudado dos dois lados, de jeitos diferentes: conflito só nele
+    const r2 = mesclar(base, atual, D([P(2, { pr: 25000, pp: null, v: base.produtos[0].v })]), { estoqueDoOutro: true });
+    expect(r2.conflitos).toEqual(["produto 2 (pr)"]);
+    // sabor novo no painel entra no fim; sabor tirado no site e intocado no painel continua fora
+    const r3 = mesclar(base, D([P(2, { ...atual.produtos[0], v: [{ l: "A", pr: null, st: 3 }] })]), D([P(2, { ...base.produtos[0], v: [...base.produtos[0].v, { l: "C", pr: 5000, st: 1 }] })]), { estoqueDoOutro: true });
+    expect(r3.conflitos).toEqual([]);
+    expect(r3.dados.produtos[0].v.map((v: any) => v.l)).toEqual(["A", "C"]);
+  });
 });
