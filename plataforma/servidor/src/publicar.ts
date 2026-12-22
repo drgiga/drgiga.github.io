@@ -4,6 +4,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, sha256Hex, auditar } from "./util";
 import { exportar } from "./catalogo";
 import { mesclar } from "./mesclar";
+import { selarCupons } from "./selo";
 import { arquivosPendentes } from "./variacoes";
 
 const gh = (env: Env, caminho: string, init: RequestInit = {}) =>
@@ -32,6 +33,7 @@ export async function publicar(env: Env, modo: "simular" | "aplicar", por: strin
   const baseTxt = await env.KV.get("publicado:base");
   const base = baseTxt ? JSON.parse(baseTxt) : atual;
   const nosso = await exportar(env);
+  if (Array.isArray(nosso.config?.cupons)) nosso.config.cupons = await selarCupons(nosso.config.cupons); // o de parceiro não fica legível no site
   const estoqueDoOutro = (await env.KV.get("dono:estoque")) !== "plataforma";
   const { dados, conflitos } = mesclar(base, atual, nosso, { estoqueDoOutro });
   const novoTxt = JSON.stringify(dados);

@@ -1,7 +1,7 @@
 // Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, auditar } from "./util";
-import { calcularPedido, type PedidoEntrada, type Contexto } from "./preco";
+import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
 import { exportar } from "./catalogo";
 
 /** Situações e para onde cada uma pode ir. "sistema" = só o servidor muda (pagamento, prazo, rastreio). */
@@ -120,9 +120,13 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   // Número sequencial vem de um contador atômico (auditoria 21/12: antes era MAX+1 e dois pedidos simultâneos
   // pegavam o mesmo número; o cliente via "acabou o último item"). Se o número já existir (pedido inserido à mão),
   // o UNIQUE do banco barra e tenta o próximo.
+  const digitado = cupomDigitado(inp.typedCoupon || inp.couponCode);
+  const skusDe = (id: number) => { const p = dados.produtos.find((x: Raw) => x.id === id); return [p?.sku, ...(p?.v ?? []).map((v: Raw) => v.sku)]; };
+  const baseCupom = digitado ? baseDoCupom(cupomDe(dados.config.cupons, digitado), calc.linhas.map((l) => ({ skus: skusDe(l.productId), total: l.unit * l.qty })),
+    { desconto: calc.discountCents, pix: calc.pixDiscountCents, aplicado: calc.couponCode === digitado }) : null;
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env);
-    try { return await gravarPedido(env, { num, cli: cli!.id, online, inp, calc, expira, t, chave, teste: !!opc.teste }); }
+    try { return await gravarPedido(env, { num, cli: cli!.id, online, inp, calc, expira, t, chave, baseCupom, teste: !!opc.teste }); }
     catch (e: any) {
       const msg = String(e?.message ?? e);
       // mesma chave chegando duas vezes ao mesmo tempo: só uma grava; a outra é avisada (repetição depois disso devolve a 1ª resposta)
@@ -134,13 +138,13 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   }
 }
 
-async function gravarPedido(env: Env, a: { num: number; cli: number; online: boolean; inp: EntradaPedido; calc: Awaited<ReturnType<typeof calcularPedido>>; expira: string; t: string; chave: string | null; teste?: boolean }) {
+async function gravarPedido(env: Env, a: { num: number; cli: number; online: boolean; inp: EntradaPedido; calc: Awaited<ReturnType<typeof calcularPedido>>; expira: string; t: string; chave: string | null; baseCupom: number | null; teste?: boolean }) {
   const { num, online, inp, calc, expira, t } = a;
   const id = `DG${num}`;
   const st: D1PreparedStatement[] = [
-    env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, desconto_pix, frete, total, observacao, reserva_expira_em, criado_em, atualizado_em)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, a.cli, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
-      inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, cupomDigitado(inp.typedCoupon || inp.couponCode), calc.pixDiscountCents,
+    env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, base_cupom, desconto_pix, frete, total, observacao, reserva_expira_em, criado_em, atualizado_em)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, a.cli, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
+      inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, cupomDigitado(inp.typedCoupon || inp.couponCode), a.baseCupom, calc.pixDiscountCents,
       calc.shippingFeeCents, calc.totalCents, String(inp.note ?? "").slice(0, 500) || null, expira, t, t),
     env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, online ? "aguardando_pagamento" : "novo", online ? "Pedido com pagamento online" : "Pedido pelo WhatsApp", "cliente", t),
   ];
@@ -262,6 +266,11 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const ids = [...new Set(itens.map((i: Raw) => i.produto_id))];
   const cat = ids.length ? (await env.DB.prepare(`SELECT id, nome, sku FROM produtos WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<Raw>()).results : [];
   for (const i of itens) { const c = cat.find((x) => x.id === i.produto_id); if (c) { i.nome = c.nome; i.sku = i.sku ?? c.sku; } if (!i.nome) i.nome = "Produto " + i.produto_id; }
+  const digitado = cupomDigitado(b.typedCoupon || b.couponCode);
+  const cfgCupons = digitado ? await env.DB.prepare("SELECT valor FROM config WHERE chave='cupons'").first<{ valor: string }>() : null;
+  const baseCupom = digitado ? baseDoCupom(cupomDe(cfgCupons ? JSON.parse(cfgCupons.valor) : [], digitado),
+    itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })),
+    { desconto: valores.desconto, pix: valores.pix, aplicado: cupomDigitado(b.couponCode) === digitado }) : null;
   const t = agora();
   const email = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(String(b.email ?? "").trim()) ? String(b.email).trim().toLowerCase() : null;
   await env.DB.prepare("INSERT INTO clientes (telefone, nome, email, criado_em, primeira_compra_em) VALUES (?,?,?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome, email=COALESCE(excluded.email, clientes.email)").bind(tel, nome, email, t, t).run();
@@ -271,9 +280,9 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {
       await env.DB.batch([
-        env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, desconto_pix, frete, total, observacao,
-          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?)`)
-          .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, cupomDigitado(b.typedCoupon || b.couponCode),
+        env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, base_cupom, desconto_pix, frete, total, observacao,
+          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?)`)
+          .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, digitado, baseCupom,
             valores.pix, valores.frete, valores.total, String(b.notes ?? "").slice(0, 500) || null, ref, t, t),
         ...itens.map((i: Raw, k: number) => env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)")
           .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),

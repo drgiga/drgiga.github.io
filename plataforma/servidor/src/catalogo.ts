@@ -3,6 +3,7 @@
 // percebe diferença, então a aparência da loja não muda por causa do banco.
 import type { Env, Raw } from "./tipos";
 import { agora } from "./util";
+import { abrirComBanco, selado } from "./selo";
 
 const CHUNK = 80;
 async function emLotes(env: Env, stmts: D1PreparedStatement[]) {
@@ -15,7 +16,11 @@ export async function importar(env: Env, dados: Raw, por: string) {
     env.DB.prepare("DELETE FROM variacoes"), env.DB.prepare("DELETE FROM produtos"),
     env.DB.prepare("DELETE FROM categorias"), env.DB.prepare("DELETE FROM config"),
   ];
-  const cfg = dados.config ?? {};
+  const cfg = { ...(dados.config ?? {}) };
+  if (cfg.cupons?.some?.(selado)) {
+    const r = await env.DB.prepare("SELECT valor FROM config WHERE chave='cupons'").first<{ valor: string }>();
+    cfg.cupons = await abrirComBanco(cfg.cupons, r ? JSON.parse(r.valor) : []);
+  }
   st.push(env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em, atualizado_por) VALUES (?,?,?,?)").bind("__ordem", JSON.stringify(Object.keys(cfg)), t, por));
   for (const [k, v] of Object.entries(cfg)) {
     if (k === "categorias") continue; // vai para a tabela categorias

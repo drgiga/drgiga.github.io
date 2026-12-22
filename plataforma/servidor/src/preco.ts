@@ -47,8 +47,24 @@ export function cotarFrete(frete: Raw, bairro: string, distKm: number | null, va
   return { status: "to-confirm" as const, feeCents: null, distanciaKm: km };
 }
 
+/** Cupom com lista de produtos (Fernando 22/12, nutricionistas): só desconta neles. Sem a lista, vale na loja toda. */
+export const cupomPorLista = (c: Raw | null | undefined) => Array.isArray(c?.skus);
+export const cupomCobre = (c: Raw | null | undefined, ...skus: (string | null | undefined)[]) => !cupomPorLista(c) || skus.some((s) => !!s && c!.skus.includes(s));
+/** Desconto próprio do produto dentro do cupom (`pcts`, por SKU; Fernando 22/12). Sem ele vale a porcentagem geral. */
+export const cupomPct = (c: Raw, ...skus: (string | null | undefined)[]): number => { for (const s of skus) if (s && c.pcts?.[s] != null) return c.pcts[s]; return c.valor; };
+export const cupomDe = (lista: Raw[] | null | undefined, codigo: string) => (lista ?? []).find((x) => String(x.codigo).toUpperCase() === codigo) ?? null;
+/** Quanto o cliente pagou nos produtos que o cupom cobre (já sem cupom e sem a parte deles no desconto do Pix, sem frete).
+ *  É a base do crédito do parceiro; fica gravada no pedido, então mudar a lista depois não muda o que já foi vendido. */
+export function baseDoCupom(cupom: Raw | null, linhas: { skus: (string | null | undefined)[]; total: number }[], v: { desconto: number; pix: number; aplicado: boolean }): number | null {
+  if (!cupomPorLista(cupom)) return null; // vale na loja toda: conta o pedido inteiro (parceiros.ts)
+  const tudo = linhas.reduce((a, l) => a + l.total, 0) - v.desconto;
+  const parte = linhas.reduce((a, l) => a + (cupomCobre(cupom, ...l.skus) ? l.total : 0), 0) - (v.aplicado ? v.desconto : 0);
+  if (tudo <= 0 || parte <= 0) return 0;
+  return Math.max(0, parte - Math.round((v.pix * parte) / tudo));
+}
+
 export const CUPOM_SEM_REGRA = "Esse cupom ainda não vale no site. Fecha o pedido sem ele e fala com a loja no WhatsApp.";
-export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: number, telefone: string, ctx: Contexto) {
+export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: number, telefone: string, ctx: Contexto, grupos?: Map<number, number>) {
   const code = String(codigoBruto ?? "").trim().toUpperCase().replace(/\s+/g, "");
   if (!code) throw new ErroUsuario("Digite o código do cupom.");
   const c = (dados.config.cupons ?? []).find((x: Raw) => String(x.codigo).toUpperCase() === code);
@@ -59,9 +75,13 @@ export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: nu
   // Só "percent" e "fixed" têm regra de cálculo definida. O painel deixa cadastrar "frete" (frete grátis), mas a regra
   // ainda não foi definida pelo Fernando: recusar em vez de dar NaN ou um desconto inventado (auditoria 21/12, F-017).
   if (c.tipo !== "percent" && c.tipo !== "fixed") throw new ErroUsuario(CUPOM_SEM_REGRA);
+  if (cupomPorLista(c) && subtotal <= 0) return { cupom: c, code: String(c.codigo).toUpperCase(), discountCents: 0, somaComPix: c.somaComPix !== false };
   if (c.min != null && subtotal < c.min) throw new ErroUsuario(`Esse cupom vale em compras a partir de ${brl(c.min)}. Faltam ${brl(c.min - subtotal)} no seu pedido.`);
-  const bruto = c.tipo === "percent" ? Math.round((subtotal * c.valor) / 100) : c.valor;
-  return { code: String(c.codigo).toUpperCase(), discountCents: Math.max(0, Math.min(bruto, subtotal)), somaComPix: c.somaComPix !== false };
+  // porcentagens diferentes: uma conta para cada grupo de produtos (grupos = valor coberto em cada porcentagem)
+  const bruto = c.tipo !== "percent" ? c.valor
+    : c.pcts && grupos ? [...grupos].reduce((n, [pct, v]) => n + Math.round((v * pct) / 100), 0)
+    : Math.round((subtotal * c.valor) / 100);
+  return { cupom: c, code: String(c.codigo).toUpperCase(), discountCents: Math.max(0, Math.min(bruto, subtotal)), somaComPix: c.somaComPix !== false };
 }
 
 export interface Linha { productId: number; flavor: string | null; sku: string | null; nome: string; qty: number; unit: number }
@@ -78,7 +98,7 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
   if (!Array.isArray(args.items) || args.items.length === 0) throw new ErroUsuario("O carrinho está vazio.");
   if (args.items.length > 60) throw new ErroUsuario("Itens demais no pedido.");
 
-  let subtotal = 0, cheio = 0;
+  let subtotal = 0;
   const qd = c.descontoQuantidade;
   const unidades: Record<number, number> = {};
   for (const it of args.items) {
@@ -96,6 +116,10 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
     for (const t of qd.faixas) if (t.min >= 2 && u >= t.min && t.pct > pct) pct = t.pct;
     return pct;
   };
+  const cupom = cupomDe(c.cupons, String(args.couponCode ?? "").trim().toUpperCase().replace(/\s+/g, ""));
+  const cobre = (p: Raw) => cupomCobre(cupom, p.sku, ...(p.v ?? []).map((x: Raw) => x.sku));
+  let cheioCupom = 0, subtotalCupom = 0; // só os produtos que o cupom cobre (sem lista = todos)
+  const grupos = new Map<number, number>();
   const linhas: Linha[] = [];
   for (const it of args.items) {
     const p = (dados.produtos as Raw[]).find((x) => x.id === it.productId);
@@ -110,7 +134,10 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
     const pct = pctQtd(p, v, unidades[it.productId] ?? it.qty);
     const u = pct > 0 ? Math.round(unit * (1 - pct / 100)) : unit;
     subtotal += u * it.qty;
-    cheio += unit * it.qty;
+    if (cobre(p)) {
+      cheioCupom += unit * it.qty; subtotalCupom += u * it.qty;
+      if (cupom) { const k = cupomPct(cupom, p.sku, ...(p.v ?? []).map((x: Raw) => x.sku)); grupos.set(k, (grupos.get(k) ?? 0) + unit * it.qty); }
+    }
     linhas.push({ productId: p.id, flavor: v ? v.l : null, sku: v?.sku ?? p.sku ?? null, nome: p.n, qty: it.qty, unit: u });
   }
   const cond = { visivel: pag.condicoes?.visivel !== false, pix: pag.condicoes?.descontoPixPercentual ?? 5, parcelas: pag.condicoes?.parcelasSemJurosMaximas ?? 3 };
@@ -118,16 +145,19 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
   const descontoAVista = (v: number) => (method === "pix" || method === "dinheiro") && cond.visivel ? Math.max(0, Math.min(Math.round((v * cond.pix) / 100), v)) : 0;
   let discountCents = 0, couponCode = "", pixBloqueado = false;
   if (String(args.couponCode ?? "").trim()) {
-    // Cupom não soma com o leve mais, pague menos: vale o maior.
-    const ck = await validarCupom(dados, args.couponCode!, cheio, args.phone, ctx);
+    // Cupom não soma com o leve mais, pague menos: vale o maior. Com lista de produtos, a comparação é só entre eles;
+    // os outros produtos do carrinho seguem como se não houvesse cupom.
+    const ck = await validarCupom(dados, args.couponCode!, cheioCupom, args.phone, ctx, grupos);
     // Cupom com somaComPix=false (Fernando 22/12) também não soma com o Pix/dinheiro: vale o que deixar os produtos mais
     // baratos, o cupom sozinho ou o resto sem ele (empate = cupom).
     const naoSoma = !ck.somaComPix && descontoAVista(subtotal) > 0;
-    if (ck.discountCents >= cheio - subtotal && (!naoSoma || cheio - ck.discountCents <= subtotal - descontoAVista(subtotal))) {
+    const fora = subtotal - subtotalCupom;
+    if ((!cupomPorLista(ck.cupom) || cheioCupom > 0) && ck.discountCents >= cheioCupom - subtotalCupom && (!naoSoma || cheioCupom + fora - ck.discountCents <= subtotal - descontoAVista(subtotal))) {
       pixBloqueado = naoSoma;
-      subtotal = cheio;
+      subtotal = cheioCupom + fora;
       for (const l of linhas) {
         const p = (dados.produtos as Raw[]).find((x) => x.id === l.productId);
+        if (!cobre(p)) continue;
         const v = (p.v ?? []).find((x: Raw) => x.l === l.flavor);
         l.unit = v?.pp ?? v?.pr ?? p.pp ?? p.pr;
       }

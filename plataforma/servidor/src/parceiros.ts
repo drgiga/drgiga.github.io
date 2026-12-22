@@ -1,10 +1,13 @@
 // Parceiros da loja (22/12): cada venda feita com o cupom do parceiro vira CRÉDITO NA LOJA para ele, contado em reais.
-// Base do crédito = produtos pagos (subtotal − cupom − desconto do Pix), sem frete. Libera quando o pedido é entregue ou retirado.
+// Base do crédito = produtos pagos que o cupom cobre (pedidos.base_cupom: já sem cupom e Pix), sem frete. Libera quando o pedido é entregue ou retirado.
 // Nada é gravado por venda: o crédito é calculado dos pedidos, então cancelar um pedido tira o crédito sozinho.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, soDigitos } from "./util";
+import { limparPcts } from "./validar";
 
 export const TIPOS_PARCEIRO = ["nutri", "infl", "acad", "pers"];
+/** Link único para clientes antigos (Fernando, 22/12): mesma página e desconto, sem crédito para ninguém. Fica sem linha em parceiro_taxas. */
+export const CLIENTES = "cli";
 const LIBERADO = ["entregue", "retirado"];
 const NAO_CONTA = ["cancelado", "expirado", "aguardando_pagamento"];
 
@@ -16,7 +19,7 @@ const validarPct = (v: unknown) => {
 function validarDados(b: Raw) {
   const nome = String(b.nome ?? "").trim().slice(0, 60);
   if (nome.length < 3) throw new ErroUsuario("Escreva o nome do parceiro.", 400, "nome");
-  if (!TIPOS_PARCEIRO.includes(b.tipo)) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
+  if (b.tipo !== CLIENTES && !TIPOS_PARCEIRO.includes(b.tipo)) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
   const telefone = soDigitos(b.telefone);
   if (telefone && (telefone.length < 10 || telefone.length > 13)) throw new ErroUsuario("Coloque o WhatsApp com DDD.", 400, "telefone");
   return { nome, tipo: b.tipo as string, telefone: telefone || null };
@@ -40,14 +43,15 @@ export async function listarParceiros(env: Env, so?: number) {
     env.DB.prepare(`SELECT * FROM parceiros ${f} ORDER BY nome`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_taxas ${fp} ORDER BY desde`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_usos ${fp} ORDER BY id DESC`).bind(...arg).all<Raw>(),
-    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.criado_em, c.nome AS cliente
+    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.base_cupom, p.criado_em, c.nome AS cliente
       FROM parceiros r JOIN pedidos p ON (p.cupom=r.cupom OR p.cupom_digitado=r.cupom) LEFT JOIN clientes c ON c.id=p.cliente_id
       WHERE p.teste=0 AND p.situacao NOT IN (${NAO_CONTA.map(() => "?").join(",")}) ${so ? "AND r.id=?" : ""} ORDER BY p.numero DESC`).bind(...NAO_CONTA, ...arg).all<Raw>(),
   ]);
   return ps.results.map((p) => {
     const taxas = ts.results.filter((t) => t.parceiro_id === p.id) as any[];
-    const vendas = vs.results.filter((v) => v.parceiro_id === p.id).map((v) => {
-      const base = Math.max(0, v.subtotal - v.desconto - v.desconto_pix), pct = taxaEm(taxas, v.criado_em);
+    const vendas = vs.results.filter((v) => v.parceiro_id === p.id && v.base_cupom !== 0).map((v) => {
+      // pedido anterior à lista de produtos no cupom (base_cupom nulo): conta o pedido inteiro, como antes
+      const base = v.base_cupom ?? Math.max(0, v.subtotal - v.desconto - v.desconto_pix), pct = taxaEm(taxas, v.criado_em);
       return { id: v.id, numero: v.numero, situacao: v.situacao, cliente: v.cliente, em: v.criado_em, base, pct, credito: Math.round((base * pct) / 100), liberado: LIBERADO.includes(v.situacao) };
     });
     const usos = us.results.filter((u) => u.parceiro_id === p.id).map((u) => ({ id: u.id, valor: u.valor, nota: u.nota, por: u.por, em: u.em, desfeito: !!u.desfeito_em }));
@@ -59,13 +63,13 @@ export async function listarParceiros(env: Env, so?: number) {
 }
 
 export async function criarParceiro(env: Env, b: Raw, por: string) {
-  const d = validarDados(b), pct = validarPct(b.pct), t = agora();
+  const d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct), t = agora();
   const cupom = String(b.cupom ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9]{3,20}$/.test(cupom)) throw new ErroUsuario("O cupom precisa ter de 3 a 20 letras ou números, sem espaço nem acento.", 400, "cupom");
   if (await env.DB.prepare("SELECT 1 FROM parceiros WHERE cupom=?").bind(cupom).first()) throw new ErroUsuario("Já existe um parceiro com esse cupom.", 409, "cupom");
   await env.DB.batch([
     env.DB.prepare("INSERT INTO parceiros (nome, tipo, telefone, cupom, criado_em) VALUES (?,?,?,?,?)").bind(d.nome, d.tipo, d.telefone, cupom, t),
-    env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) SELECT id, ?, ? FROM parceiros WHERE cupom=?").bind(pct, t, cupom),
+    ...(pct == null ? [] : [env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) SELECT id, ?, ? FROM parceiros WHERE cupom=?").bind(pct, t, cupom)]),
   ]);
   const p = (await env.DB.prepare("SELECT id FROM parceiros WHERE cupom=?").bind(cupom).first<{ id: number }>())!;
   await auditar(env, por, "parceiro", String(p.id), "criar", null, { ...d, cupom, pct });
@@ -73,12 +77,34 @@ export async function criarParceiro(env: Env, b: Raw, por: string) {
 }
 
 export async function alterarParceiro(env: Env, id: number, b: Raw, por: string) {
-  const antes = await buscar(env, id), d = validarDados(b), pct = validarPct(b.pct);
+  const antes = await buscar(env, id), d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct);
+  // com crédito e sem crédito não se misturam: mudar o tipo apagaria ou criaria crédito das vendas que já aconteceram
+  if ((antes.tipo === CLIENTES) !== (d.tipo === CLIENTES)) throw new ErroUsuario("O link dos clientes antigos não vira parceiro, nem o contrário. Crie um cadastro novo.", 400, "tipo");
   const atual = await env.DB.prepare("SELECT pct FROM parceiro_taxas WHERE parceiro_id=? ORDER BY desde DESC LIMIT 1").bind(id).first<{ pct: number }>();
   const st = [env.DB.prepare("UPDATE parceiros SET nome=?, tipo=?, telefone=? WHERE id=?").bind(d.nome, d.tipo, d.telefone, id)];
-  if (atual?.pct !== pct) st.push(env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) VALUES (?,?,?)").bind(id, pct, agora()));
+  if (pct != null && atual?.pct !== pct) st.push(env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) VALUES (?,?,?)").bind(id, pct, agora()));
   await env.DB.batch(st);
   await auditar(env, por, "parceiro", String(id), "alterar", { nome: antes.nome, tipo: antes.tipo, telefone: antes.telefone, pct: atual?.pct }, { ...d, pct });
+  return { ok: true };
+}
+
+/** Padrão por tipo: só preenche o cadastro novo (o que já existe não muda). */
+export async function padroesParceiro(env: Env): Promise<Raw> {
+  const r = await env.DB.prepare("SELECT tipo, valor FROM parceiro_padrao").all<{ tipo: string; valor: string }>();
+  return Object.fromEntries(r.results.map((x) => [x.tipo, JSON.parse(x.valor)]));
+}
+export async function salvarPadrao(env: Env, tipo: string, b: Raw, por: string) {
+  if (!TIPOS_PARCEIRO.includes(tipo)) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
+  const desconto = Number(b.desconto), credito = validarPct(b.credito), marca = String(b.marca ?? "").trim().slice(0, 80);
+  if (!(desconto > 0 && desconto <= 90)) throw new ErroUsuario("O desconto do cliente precisa ser maior que 0 e até 90.", 400, "desconto");
+  const skus = marca ? b.skus : [];
+  if (!Array.isArray(skus) || skus.length > 500 || !skus.every((s: unknown) => typeof s === "string" && !!s)) throw new ErroUsuario("Lista de produtos inválida.", 400, "skus");
+  if (marca && !skus.length) throw new ErroUsuario("Marque pelo menos um produto para o cupom.", 400, "skus");
+  const pcts = limparPcts(b.pcts ?? {}, skus, desconto, "Padrão");
+  const v = { desconto, credito, marca, titulo: String(b.titulo ?? "").trim().slice(0, 40), skus, ...(Object.keys(pcts).length ? { pcts } : {}) }, antes = (await padroesParceiro(env))[tipo] ?? null;
+  await env.DB.prepare("INSERT INTO parceiro_padrao (tipo, valor, atualizado_em, por) VALUES (?,?,?,?) ON CONFLICT(tipo) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, por=excluded.por")
+    .bind(tipo, JSON.stringify(v), agora(), por).run();
+  await auditar(env, por, "parceiro", "padrão " + tipo, "alterar padrão", antes, v);
   return { ok: true };
 }
 
