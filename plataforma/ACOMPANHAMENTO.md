@@ -57,7 +57,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - 44817b0 (22/12): painel real (login, produtos, estoque, pedidos) + pedido do site no painel; servidor 77/77. Loja no Pages 986ded6 (?v=1264).
 
 ## Em andamento
-- Nada parado no meio.
+- (22/12, decidido pelo Fernando) Estoque: Olist → PAINEL → site. Passo 1 no ar (3be4d5f): painel copia o dados.json do site a cada 10 min (src/espelho-site.ts; só quando muda; + / − do painel recusa com aviso enquanto a cópia está ativa). Passo 2: Fernando cria o app no Olist e salva OLIST_CLIENT_ID/OLIST_CLIENT_SECRET nos segredos do GitHub (o workflow sobe); botão "Conectar Olist" na faixa do painel (3013a54). Passo 3: segredo LOJA_GITHUB_TOKEN → painel publica estoque no site, KV dono:estoque=plataforma, e o outro projeto PARA de gravar estoque (Fernando confirmou "Sim").
 
 ## Pendente (ordem de execução)
 1. Deploy na Cloudflare (depende da conta) → importar catálogo → criar login do dono.
