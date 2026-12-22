@@ -108,7 +108,12 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/asaas/webhook")(c)) return webhookAsaas(env, req);
   const w = url.pathname.match(/^\/api\/olist\/webhook\/([\w-]+)$/);
   if (req.method === "POST" && w) return webhookOlist(env, req, w[1]);
-  if (rota("GET", "/api/olist/retorno")(c)) { await retornoOAuth(env, url); return new Response("Olist conectado. Pode fechar esta aba e voltar ao painel.", { headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
+  if (rota("GET", "/api/olist/retorno")(c)) {
+    // volta direto para o painel, que mostra o resultado (22/12)
+    let destino = "/painel/?olist=ok";
+    try { await retornoOAuth(env, url); } catch (e: any) { console.log("olist retorno", e?.message); destino = "/painel/?olist=erro&m=" + encodeURIComponent(String(e?.message ?? "erro").slice(0, 160)); }
+    return new Response(null, { status: 302, headers: { Location: new URL(destino, url.origin).toString(), "Cache-Control": "no-store" } });
+  }
   if (rota("POST", "/api/admin/instalar")(c)) { const b = await lerJson(req); await criarDono(env, b.setup, b.email, b.nome, b.senha, c.ip); return json({ ok: true }); }
   if (rota("POST", "/api/admin/redefinir-senha")(c)) { const b = await lerJson(req); await redefinirSenhaDono(env, b.setup, b.email, b.senha, c.ip); await auditar(env, String(b.email ?? "").trim().toLowerCase(), "admin", "senha", "redefinir", null, { ip: c.ip }); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
   if (rota("POST", "/api/admin/entrar")(c)) { const b = await lerJson(req); const t = await entrar(env, b.email, b.senha, c.ip); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao(t) }); }

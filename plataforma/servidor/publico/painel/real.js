@@ -47,6 +47,18 @@
     f.innerHTML = `<span><b>Real:</b> Produtos, Pedidos e Estoque (copiado do site a cada 10 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
 <span style="flex:1"></span>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button>`;
     document.body.prepend(f);
+    // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
+    API("/api/admin/integracoes").then((i) => {
+      if (!i?.olist?.app || i.olist.conectado) return;
+      const b = document.createElement("button"); b.id = "rl-olist"; b.textContent = "Conectar Olist";
+      f.querySelector("#rl-sair").before(b);
+      b.onclick = async () => { b.disabled = true; b.textContent = "Abrindo o Olist..."; try { location.href = (await API("/api/admin/olist/conectar")).url; } catch (x) { alert(x.message); b.disabled = false; b.textContent = "Conectar Olist"; } };
+    }).catch(() => {});
+    const q = new URLSearchParams(location.search);
+    if (q.get("olist")) {
+      setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
+      history.replaceState(null, "", location.pathname);
+    }
     f.querySelector("#rl-sair").onclick = async () => { try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
     f.querySelector("#rl-imp").onclick = async (e) => {
       if (!vazio && !confirm("Trazer de novo o catálogo da loja (dados.json publicado)? Os produtos do painel ficam iguais aos da loja agora.")) return;
