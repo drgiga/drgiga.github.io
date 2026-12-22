@@ -212,6 +212,7 @@ function toSettings(c: Raw) {
         melhorEnvio: { enabled: false, hasToken: false },
       },
     },
+    partnerCoupons: (c.cupons ?? []).filter((x: Raw) => x.ativo && x.parceiro && x.marcas),
     categoryImages,
     categoryImageChoices: {},
   };
@@ -260,6 +261,8 @@ async function checkCoupon(rawCode: string, subtotalCents: number) {
       minSubtotalCents: c.min ?? null,
       firstPurchaseOnly: !!c.primeira,
       stacksWithPix: c.somaComPix !== false,
+      brands: c.marcas ?? null,
+      partner: c.parceiro ?? null,
     },
     discountCents: Math.max(0, Math.min(raw, subtotalCents)),
   };
