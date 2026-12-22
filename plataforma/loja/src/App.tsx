@@ -11699,7 +11699,7 @@ function CartSheet({
           ? `Pix (com ${settings.paymentConditions.pixDiscountPercent}% de desconto)`
           : "Pix"
         : payment === "cartao"
-          ? `${delivery === "entrega" ? "Cartão na entrega" : "Cartão na retirada"}${
+          ? `Cartão de crédito${
               chosenInstallments > 1
                 ? ` em ${chosenInstallments}x de ${brl(installmentValueCents)} sem juros`
                 : ""
@@ -11807,7 +11807,7 @@ function CartSheet({
         payment === "pix"
           ? "Pix"
           : payment === "cartao"
-            ? `Cartão ${delivery === "entrega" ? "na entrega" : "na retirada"}${
+            ? `Cartão de crédito${
                 chosenInstallments > 1 ? ` em ${chosenInstallments}x de ${brl(installmentValueCents)}` : ""
               }`
             : payment === "dinheiro"
@@ -12073,11 +12073,11 @@ function CartSheet({
     },
     {
       key: "cartao",
-      label: delivery === "entrega" ? "Cartão na entrega" : "Cartão na retirada",
+      label: "Cartão de crédito", // sem "na entrega"/"maquininha" (Fernando, 22/12)
       hint:
         maxInstallments > 1
-          ? `Até ${maxInstallments}x sem juros na maquininha`
-          : "Maquininha com o entregador ou na loja",
+          ? `Até ${maxInstallments}x sem juros`
+          : "À vista",
       icon: CreditCard,
     },
     {
@@ -16155,8 +16155,8 @@ function OrderCard({ order }: { order: Order }) {
                   : "Pix"
                 : order.paymentMethod === "cartao"
                   ? order.installments > 1
-                    ? `Cartão na entrega/retirada em ${order.installments}x de ${brl(order.installmentCents)} sem juros`
-                    : "Cartão na entrega/retirada"
+                    ? `Cartão de crédito em ${order.installments}x de ${brl(order.installmentCents)} sem juros`
+                    : "Cartão de crédito"
                   : order.paymentMethod === "dinheiro"
                     ? `Dinheiro${order.pixDiscountCents > 0 ? ` (com ${order.pixDiscountPercent}% de desconto: -${brl(order.pixDiscountCents)})` : ""}${order.changeForCents ? ` (troco para ${brl(order.changeForCents)})` : ""}`
                     : "Pagar online (Asaas)"}
@@ -17391,7 +17391,7 @@ function SettingsForm({
 
   const paymentToggles: { key: PaymentMethod; label: string }[] = [
     { key: "pix", label: "Pix" },
-    { key: "cartao", label: "Cartão na entrega/retirada" },
+    { key: "cartao", label: "Cartão de crédito" },
     { key: "dinheiro", label: "Dinheiro (com troco)" },
     { key: "online", label: "Pagar online (Asaas)" },
   ];
