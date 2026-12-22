@@ -147,6 +147,15 @@ describe("configurações do painel", () => {
     expect((await chamar("GET", "/api/admin/cupons")).corpo.itens.map((c: any) => c.codigo)).toEqual(["PRIMEIRA10", "VOLTA15"]);
     expect((await chamar("GET", "/api/admin/auditoria")).corpo.itens.some((x: any) => x.entidade === "config" && x.chave === "cupons")).toBe(true);
   });
+  it("cupom: somaComPix só fica gravado quando é não; campos extras (parceiro) são preservados", async () => {
+    const it0 = { tipo: "percent", valor: 10 };
+    expect((await chamar("PUT", "/api/admin/cupons", { itens: [{ codigo: "AAA", ...it0, somaComPix: "nao" }] })).status).toBe(400);
+    const itens = [{ codigo: "AAA", ...it0, somaComPix: false, parceiro: "samuel-nutri" }, { codigo: "BBB", ...it0, somaComPix: true }, { codigo: "CCC", ...it0 }];
+    expect((await chamar("PUT", "/api/admin/cupons", { itens })).status).toBe(200);
+    const g = (await chamar("GET", "/api/admin/cupons")).corpo.itens;
+    expect(g[0]).toMatchObject({ somaComPix: false, parceiro: "samuel-nutri" });
+    expect("somaComPix" in g[1] || "somaComPix" in g[2]).toBe(false);
+  });
   it("produto: promoção acima do preço é barrada; ocultar grava", async () => {
     expect((await chamar("PATCH", `/api/admin/produtos/${comSabor.id}`, { preco_promo: comSabor.pr + 1 })).status).toBe(400);
     expect((await chamar("PATCH", `/api/admin/produtos/${comSabor.id}`, { regras: { min: 3, max: 1 } })).corpo.erro).toMatch(/mínimo/);

@@ -259,6 +259,7 @@ async function checkCoupon(rawCode: string, subtotalCents: number) {
       discountValue: c.valor,
       minSubtotalCents: c.min ?? null,
       firstPurchaseOnly: !!c.primeira,
+      stacksWithPix: c.somaComPix !== false,
     },
     discountCents: Math.max(0, Math.min(raw, subtotalCents)),
   };
@@ -588,21 +589,28 @@ const actions: Record<string, (args: any) => Promise<any>> = {
       subtotalCents += (pct > 0 ? Math.round(unit * (1 - pct / 100)) : unit) * item.qty;
       plainSubtotalCents += unit * item.qty;
     }
+    const cond = settings.paymentConditions;
+    // Desconto do Pix/dinheiro sobre um valor (0% = desligado).
+    const cashDiscount = (v: number) => (method === "pix" || method === "dinheiro") && cond.visible ? Math.max(0, Math.min(Math.round((v * cond.pixDiscountPercent) / 100), v)) : 0;
     let discountCents = 0;
     let couponCode = "";
+    let pixBlocked = false;
     if (String(args.couponCode ?? "").trim()) {
       // Cupom não soma com o leve mais, pague menos: vale o maior.
       const check = await checkCoupon(args.couponCode, plainSubtotalCents);
       if (!check.valid) throw new Error(check.message);
-      if (check.discountCents >= plainSubtotalCents - subtotalCents) {
+      // Cupom com somaComPix=false (Fernando 22/12) também não soma com o Pix/dinheiro: vale o que deixar os
+      // produtos mais baratos, o cupom sozinho ou o resto sem ele (empate = cupom). Igual ao servidor (preco.ts).
+      const noStack = !check.coupon.stacksWithPix && cashDiscount(subtotalCents) > 0;
+      if (check.discountCents >= plainSubtotalCents - subtotalCents && (!noStack || plainSubtotalCents - check.discountCents <= subtotalCents - cashDiscount(subtotalCents))) {
+        pixBlocked = noStack;
         subtotalCents = plainSubtotalCents;
         discountCents = check.discountCents;
         couponCode = check.coupon.code;
       }
     }
     const after = Math.max(0, subtotalCents - discountCents);
-    const cond = settings.paymentConditions;
-    const pixDiscountCents = (method === "pix" || method === "dinheiro") && cond.visible ? Math.max(0, Math.min(Math.round((after * cond.pixDiscountPercent) / 100), after)) : 0;
+    const pixDiscountCents = pixBlocked ? 0 : cashDiscount(after);
     const installments = method === "cartao" ? Math.min(Math.max(1, args.installments ?? 1), cond.visible ? cond.maxInstallments : 1) : 1;
     let totalCents = after - pixDiscountCents;
     const isDelivery = args.delivery === "entrega";

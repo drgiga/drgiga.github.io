@@ -61,7 +61,7 @@ export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: nu
   if (c.tipo !== "percent" && c.tipo !== "fixed") throw new ErroUsuario(CUPOM_SEM_REGRA);
   if (c.min != null && subtotal < c.min) throw new ErroUsuario(`Esse cupom vale em compras a partir de ${brl(c.min)}. Faltam ${brl(c.min - subtotal)} no seu pedido.`);
   const bruto = c.tipo === "percent" ? Math.round((subtotal * c.valor) / 100) : c.valor;
-  return { code: String(c.codigo).toUpperCase(), discountCents: Math.max(0, Math.min(bruto, subtotal)) };
+  return { code: String(c.codigo).toUpperCase(), discountCents: Math.max(0, Math.min(bruto, subtotal)), somaComPix: c.somaComPix !== false };
 }
 
 export interface Linha { productId: number; flavor: string | null; sku: string | null; nome: string; qty: number; unit: number }
@@ -113,11 +113,18 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
     cheio += unit * it.qty;
     linhas.push({ productId: p.id, flavor: v ? v.l : null, sku: v?.sku ?? p.sku ?? null, nome: p.n, qty: it.qty, unit: u });
   }
-  let discountCents = 0, couponCode = "";
+  const cond = { visivel: pag.condicoes?.visivel !== false, pix: pag.condicoes?.descontoPixPercentual ?? 5, parcelas: pag.condicoes?.parcelasSemJurosMaximas ?? 3 };
+  // Desconto do Pix/dinheiro sobre um valor (0% = desligado).
+  const descontoAVista = (v: number) => (method === "pix" || method === "dinheiro") && cond.visivel ? Math.max(0, Math.min(Math.round((v * cond.pix) / 100), v)) : 0;
+  let discountCents = 0, couponCode = "", pixBloqueado = false;
   if (String(args.couponCode ?? "").trim()) {
     // Cupom não soma com o leve mais, pague menos: vale o maior.
     const ck = await validarCupom(dados, args.couponCode!, cheio, args.phone, ctx);
-    if (ck.discountCents >= cheio - subtotal) {
+    // Cupom com somaComPix=false (Fernando 22/12) também não soma com o Pix/dinheiro: vale o que deixar os produtos mais
+    // baratos, o cupom sozinho ou o resto sem ele (empate = cupom).
+    const naoSoma = !ck.somaComPix && descontoAVista(subtotal) > 0;
+    if (ck.discountCents >= cheio - subtotal && (!naoSoma || cheio - ck.discountCents <= subtotal - descontoAVista(subtotal))) {
+      pixBloqueado = naoSoma;
       subtotal = cheio;
       for (const l of linhas) {
         const p = (dados.produtos as Raw[]).find((x) => x.id === l.productId);
@@ -129,8 +136,7 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
     }
   }
   const after = Math.max(0, subtotal - discountCents);
-  const cond = { visivel: pag.condicoes?.visivel !== false, pix: pag.condicoes?.descontoPixPercentual ?? 5, parcelas: pag.condicoes?.parcelasSemJurosMaximas ?? 3 };
-  const pixDiscountCents = (method === "pix" || method === "dinheiro") && cond.visivel ? Math.max(0, Math.min(Math.round((after * cond.pix) / 100), after)) : 0;
+  const pixDiscountCents = pixBloqueado ? 0 : descontoAVista(after);
   const installments = method === "cartao" ? Math.min(Math.max(1, Math.floor(args.installments ?? 1)), cond.visivel ? cond.parcelas : 1) : 1;
   let total = after - pixDiscountCents;
   let frete = { status: "pickup" as string, feeCents: 0 as number | null, distanciaKm: null as number | null };

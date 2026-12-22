@@ -397,6 +397,26 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(PUTS[1].config.cupons.at(-1)).toEqual({ codigo: "TESTE15", tipo: "percent", valor: 15, min: 20000, primeira: false, ativo: true, validade: "2027-01-31" });
     expect(PUTS[1].config.frete.faixasKm[0].taxaCentavos).toBe(600);
     expect(PUTS[1].produtos).toEqual(orig.produtos); // estoque e produtos intactos
+    // 2a) pela tela (22/12): 0% no Pix desliga o desconto; cupom deixa de somar com o Pix; ligar/desligar o cupom funciona de verdade
+    await expect.poll(() => p.evaluate(() => document.getElementById("pubGo")!.textContent), { timeout: 15000 }).not.toContain("Publicando");
+    const nPut = PUTS.length, antes2a = JSON.parse(JSON.stringify(PUTS[nPut - 1]));
+    await p.evaluate(() => (window as any).__painel.go("mais", "pagamento")); await p.waitForTimeout(200);
+    await p.fill('[data-num="pix"]', ""); await p.press('[data-num="pix"]', "Tab");
+    expect(await p.evaluate(() => (window as any).__painel.S.pix)).toBe(orig.config.pagamento.condicoes.descontoPixPercentual); // vazio não vira 0
+    await p.fill('[data-num="pix"]', "0"); await p.press('[data-num="pix"]', "Tab");
+    await p.evaluate(() => (window as any).__painel.go("cadastrar", "")); await p.click('[data-cad="cupons"]');
+    await p.click('[data-cppx="0"]'); await p.click('[data-cppxok="0|0"]');
+    await p.locator('[data-sw="cp1"]').evaluate((e: any) => e.click());
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.click("#pubGo");
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + 1);
+    const e2a = JSON.parse(JSON.stringify(antes2a)); e2a.config.pagamento.condicoes.descontoPixPercentual = 0;
+    e2a.config.cupons[0].somaComPix = false; e2a.config.cupons[1].ativo = !antes2a.config.cupons[1].ativo;
+    expect(PUTS[nPut]).toEqual(e2a);
+    // volta como estava (o campo some quando volta a somar)
+    await publicar("S.pix=a[0];S.cupons[0].px=true;S.cupons[1].on=a[1]", [orig.config.pagamento.condicoes.descontoPixPercentual, antes2a.config.cupons[1].ativo]);
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + 2);
+    expect(PUTS[nPut + 1]).toEqual(antes2a);
+    PUTS.splice(nPut, 2); // o resto do teste conta as publicações a partir daqui
     // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); mudar preço não vai (vem do Olist)
     const [pa, pb] = orig.produtos.filter((x: any) => x.at !== false && !(x.pp > 0 && x.pp < x.pr) && x.pr > 1000).slice(0, 2);
     await publicar("const A=S.produtos.find(x=>x.sku===a[0]),B=S.produtos.find(x=>x.sku===a[1]);A.site=false;B.pp=B.pr-500", [pa.sku, pb.sku]);
