@@ -11,7 +11,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
-import { listarParceiros, criarParceiro, alterarParceiro, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
+import { listarParceiros, padroesParceiro, salvarPadrao, criarParceiro, alterarParceiro, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
@@ -237,7 +237,9 @@ async function painel(c: Ctx): Promise<Response | null> {
   const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
   if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
   // parceiros: vendas pelo cupom e crédito na loja (22/12)
-  if (rota("GET", "/api/admin/parceiros")(c)) return json({ itens: await listarParceiros(env) });
+  if (rota("GET", "/api/admin/parceiros")(c)) return json({ itens: await listarParceiros(env), padroes: await padroesParceiro(env) });
+  const mpad = url.pathname.match(/^\/api\/admin\/parceiros\/padrao\/([a-z]+)$/);
+  if (mpad && req.method === "PUT") return json(await salvarPadrao(env, mpad[1], await lerJson(req), por));
   if (rota("POST", "/api/admin/parceiros")(c)) return json(await criarParceiro(env, await lerJson(req), por));
   const mpar = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)(?:\/usos(?:\/(\d+)\/desfazer)?)?$/);
   if (mpar) {

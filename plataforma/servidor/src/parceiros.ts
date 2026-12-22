@@ -83,6 +83,25 @@ export async function alterarParceiro(env: Env, id: number, b: Raw, por: string)
   return { ok: true };
 }
 
+/** Padrão por tipo: só preenche o cadastro novo (o que já existe não muda). */
+export async function padroesParceiro(env: Env): Promise<Raw> {
+  const r = await env.DB.prepare("SELECT tipo, valor FROM parceiro_padrao").all<{ tipo: string; valor: string }>();
+  return Object.fromEntries(r.results.map((x) => [x.tipo, JSON.parse(x.valor)]));
+}
+export async function salvarPadrao(env: Env, tipo: string, b: Raw, por: string) {
+  if (!TIPOS_PARCEIRO.includes(tipo)) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
+  const desconto = Number(b.desconto), credito = validarPct(b.credito), marca = String(b.marca ?? "").trim().slice(0, 80);
+  if (!(desconto > 0 && desconto <= 90)) throw new ErroUsuario("O desconto do cliente precisa ser maior que 0 e até 90.", 400, "desconto");
+  const skus = marca ? b.skus : [];
+  if (!Array.isArray(skus) || skus.length > 500 || !skus.every((s: unknown) => typeof s === "string" && !!s)) throw new ErroUsuario("Lista de produtos inválida.", 400, "skus");
+  if (marca && !skus.length) throw new ErroUsuario("Marque pelo menos um produto para o cupom.", 400, "skus");
+  const v = { desconto, credito, marca, titulo: String(b.titulo ?? "").trim().slice(0, 40), skus }, antes = (await padroesParceiro(env))[tipo] ?? null;
+  await env.DB.prepare("INSERT INTO parceiro_padrao (tipo, valor, atualizado_em, por) VALUES (?,?,?,?) ON CONFLICT(tipo) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, por=excluded.por")
+    .bind(tipo, JSON.stringify(v), agora(), por).run();
+  await auditar(env, por, "parceiro", "padrão " + tipo, "alterar padrão", antes, v);
+  return { ok: true };
+}
+
 /** Só para cadastro feito errado: com venda ou crédito usado, o histórico fica. */
 export async function excluirParceiro(env: Env, id: number, por: string) {
   const p = await buscar(env, id), [r] = await listarParceiros(env, id);

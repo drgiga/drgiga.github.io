@@ -46,6 +46,20 @@ beforeAll(async () => {
 });
 afterAll(async () => { await nav?.close(); await fim?.(); });
 
+const abrirPainel = async () => {
+  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), p = await ctx.newPage(); p.setDefaultTimeout(8000);
+  const erros: string[] = []; p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { if (d.type() === "alert") erros.push(d.message()); d.accept(); });
+  await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: BASE }]);
+  await p.route("**/*", async (rt: any) => {
+    const q = rt.request(), u = new URL(q.url());
+    if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+    if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" }); }
+    const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
+    await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+  });
+  return { p, erros };
+};
+
 describe("parceiros", () => {
   it("sem login não mostra nem cadastra", async () => {
     const r = await worker.fetch(new Request(BASE + "/api/admin/parceiros"), env);
@@ -54,16 +68,7 @@ describe("parceiros", () => {
 
   it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("no painel: cadastra, cria o cupom no site, muda os percentuais, conta a venda e usa o crédito", async () => {
     const antigo = await pedir(); // venda feita antes do cadastro também conta
-    const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), p = await ctx.newPage(); p.setDefaultTimeout(8000);
-    const erros: string[] = []; p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { if (d.type() === "alert") erros.push(d.message()); d.accept(); });
-    await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: BASE }]);
-    await p.route("**/*", async (rt: any) => {
-      const q = rt.request(), u = new URL(q.url());
-      if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
-      if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" }); }
-      const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
-      await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
-    });
+    const { p, erros } = await abrirPainel();
     const foto = async (n: string) => { if (process.env.FOTOS) await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); };
     await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa");
     await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
@@ -129,6 +134,47 @@ describe("parceiros", () => {
     await p.click("[data-rpedit]"); await p.selectOption("#rpO1", "loja"); await p.click("[data-rpok]"); await p.waitForSelector("text=vale na loja toda");
     const c3 = (await noSite("SAMUELNUTRI")); expect([c3.skus, c3.pagina]).toEqual([undefined, undefined]);
     expect(erros).toEqual([]);
+  }, 60000);
+
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("padrão dos nutricionistas: preenche os próximos cadastros, muda em um lugar só e não mexe em quem já existe", async () => {
+    // a migração 0020 monta o padrão com os produtos que estão no banco (linha Byopure menos o Byohydro 907g)
+    const sql = readFileSync(resolve(__dirname, "../migrations/0020_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";")[1];
+    await env.DB.prepare(sql).run();
+    const linha = dados.produtos.filter((x: any) => x.b === "Byopure"), padrao = async () => (await api("GET", "/api/admin/parceiros")).j.padroes.nutri;
+    const d0 = await padrao();
+    expect(d0).toMatchObject({ desconto: 20, credito: 8, marca: "Byopure", titulo: "Indicação do nutricionista" });
+    expect([...d0.skus].sort()).toEqual(linha.map((x: any) => x.sku).filter((x: string) => x !== "BYO20").sort());
+    expect((await api("PUT", "/api/admin/parceiros/padrao/nutri", { ...d0, skus: [] })).st).toBe(400);
+    expect((await api("PUT", "/api/admin/parceiros/padrao/outro", d0)).st).toBe(400);
+    expect((await worker.fetch(new Request(BASE + "/api/admin/parceiros/padrao/nutri", { method: "PUT", body: JSON.stringify(d0) }), env)).status).toBe(401);
+
+    const { p, erros } = await abrirPainel(), foto = async (n: string) => { if (process.env.FOTOS) { await p.waitForTimeout(500); await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); } };
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
+    await p.waitForSelector("[data-rppad]"); expect(await p.textContent("[data-rppad]")).toContain(`20% para o cliente, em ${linha.length - 1} dos ${linha.length} produtos da linha Byopure · 8% de crédito`); await foto("p1-lista");
+    // cadastro novo: só nome e cupom, o resto já vem do padrão
+    await p.click("[data-rpnovo]");
+    const campos = () => p.evaluate(() => ["rpD", "rpP", "rpO1", "rpM", "rpPt"].map((i) => (document.getElementById(i) as any).value));
+    expect(await campos()).toEqual(["20", "8", "linha", "Byopure", "Indicação do nutricionista"]);
+    expect(await p.isChecked('[data-rpsku="BYO20"]')).toBe(false); expect(await p.textContent("#rpQt")).toBe(`${linha.length - 1} de ${linha.length} no cupom`);
+    // outro tipo não herda o padrão do nutricionista, e o que já foi digitado fica
+    await p.fill("#rpN", "Maria Nutri"); await p.fill("#rpC", "marianutri"); await p.selectOption("#rpT", "acad");
+    expect([await p.inputValue("#rpD"), await p.inputValue("#rpO1"), await p.inputValue("#rpN"), await p.inputValue("#rpC")]).toEqual(["", "loja", "Maria Nutri", "MARIANUTRI"]);
+    await p.selectOption("#rpT", "nutri"); expect(await campos()).toEqual(["20", "8", "linha", "Byopure", "Indicação do nutricionista"]); await foto("p2-novo");
+    await p.click('[data-rpok="0"]'); await p.waitForSelector("[data-rpzap]"); await foto("p3-ficha");
+    const maria = await noSite("MARIANUTRI");
+    expect(maria).toMatchObject({ valor: 20, tipo: "percent", ativo: true, pagina: { nome: "Maria Nutri", titulo: "Indicação do nutricionista", marca: "Byopure" } });
+    expect(maria.somaComPix).toBeUndefined(); expect(maria.skus.includes("BYO20")).toBe(false); expect(maria.skus.length).toBe(linha.length - 1);
+    expect(JSON.stringify(JSON.parse(NO_SITE).config.cupons)).not.toMatch(/maria/i);
+    await p.click("[data-close]");
+    // muda o padrão: vale para o próximo, não para a Maria
+    await p.click("[data-rppad]"); await p.fill("#rpD", "15"); await p.fill("#rpP", "7"); await p.click(`[data-rpsku="${linha[0].sku}"]`); await foto("p4-padrao"); await p.click("[data-rppadok]");
+    await expect.poll(async () => (await padrao()).desconto).toBe(15); expect((await padrao()).skus.length).toBe(linha.length - 2);
+    await expect.poll(() => p.textContent("[data-rppad]")).toContain("15% para o cliente");
+    expect((await noSite("MARIANUTRI")).valor).toBe(20); expect((await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "MARIANUTRI").pct).toBe(8);
+    await p.click("[data-rpnovo]"); expect((await campos()).slice(0, 2)).toEqual(["15", "7"]); expect(await p.isChecked(`[data-rpsku="${linha[0].sku}"]`)).toBe(false);
+    await p.click("[data-close]");
+    expect(erros).toEqual([]);
+    const id = (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "MARIANUTRI").id; await api("DELETE", "/api/admin/parceiros/" + id);
   }, 60000);
 
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
