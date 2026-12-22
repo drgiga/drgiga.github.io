@@ -10826,8 +10826,9 @@ function CartSheet({
   const [formError, setFormError] = useState("");
   const [payBusy, setPayBusy] = useState(false);
   // Fernando 22/12: com pagamento online, cartão presencial só na retirada (na entrega o cartão é online).
+  // Depois (22/12 04h19): só "Cartão de crédito" (online), sem cartão presencial em nenhuma modalidade.
   useEffect(() => {
-    if (PAG_ONLINE && delivery === "entrega" && payment === "cartao") setPayment("online");
+    if (PAG_ONLINE && payment === "cartao") setPayment("online");
   }, [delivery, payment]);
   const [copyStatus, setCopyStatus] = useState<"" | "copiado" | "erro">("");
   const orderTextRef = useRef<HTMLTextAreaElement>(null);
@@ -11826,7 +11827,7 @@ function CartSheet({
     (option) =>
       option.key === "online"
         ? PAG_ONLINE
-        : option.key === "cartao" && PAG_ONLINE && delivery === "entrega"
+        : option.key === "cartao" && PAG_ONLINE
           ? false
           : settings.paymentMethods[option.key],
   );
