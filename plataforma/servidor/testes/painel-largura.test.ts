@@ -56,7 +56,7 @@ describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
     const { p } = await abrir();
     await p.waitForSelector("#rl-login");
     await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
-    await p.waitForSelector("#rl-faixa"); await p.click("#rl-imp");
+    await p.waitForSelector("#rl-faixa"); await p.click("#rl-mais"); await p.click("#rl-imp");
     await p.waitForTimeout(4000);
     const telas = ["inicio","pedidos","financeiro","clientes","relatorios","vitrine","cadastrar","produtos","estoque","configurar","compartilhar","parceiros"];
     for (const t of telas) {

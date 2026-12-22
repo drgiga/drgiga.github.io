@@ -64,6 +64,8 @@ const abrirPainel = async () => {
     const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
     await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
   });
+  // a lista de produtos vem recolhida: o teste abre antes de mexer
+  await p.addInitScript(() => new MutationObserver(() => document.querySelectorAll(".rl-dt:not([data-t])").forEach((d: any) => { d.dataset.t = "1"; d.open = true; })).observe(document, { subtree: true, childList: true }));
   return { p, erros };
 };
 
@@ -102,7 +104,7 @@ describe("parceiros", () => {
     await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
     await p.waitForSelector("[data-rpver]"); await expect.poll(() => p.textContent(".pxbig")).toContain("6,72");
     expect(await parceiro()).toMatchObject({ saldo: 672, aLiberar: Math.round(20973 * 0.06) });
-    expect(await p.textContent(".rl-pcred")).toContain("crédito na loja, não é dinheiro"); await foto("2-parceiros");
+    expect(await p.textContent(".pxhero")).toContain("Crédito na loja, não é dinheiro"); await foto("2-parceiros");
     await p.click("[data-rpver]"); await p.waitForTimeout(400); await foto("3-ficha");
     await p.click("[data-rpuso]"); await p.fill("#rpV", "5,00"); await p.fill("#rpO", "1 barra"); await p.click("[data-rpusook]");
     await p.waitForSelector("[data-rpdesf]"); expect(await parceiro()).toMatchObject({ usado: 500, saldo: 172 });
@@ -157,7 +159,7 @@ describe("parceiros", () => {
 
     const { p, erros } = await abrirPainel(), foto = async (n: string) => { if (process.env.FOTOS) { await p.waitForTimeout(500); await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); } };
     await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
-    await p.waitForSelector("[data-rppad]"); expect(await p.textContent("[data-rppad]")).toContain(`20% para o cliente, em ${linha.length - 1} dos ${linha.length} produtos da linha Byopure, 6 com desconto próprio · 8% de crédito`); await foto("p1-lista");
+    await p.waitForSelector("[data-rppad]"); expect(await p.textContent("[data-rppad]")).toContain("20% para o cliente · 8% de crédito"); await foto("p1-lista");
     // cadastro novo: só nome e cupom, o resto já vem do padrão
     await p.click("[data-rpnovo]");
     const campos = () => p.evaluate(() => ["rpD", "rpP", "rpO1", "rpM", "rpPt"].map((i) => (document.getElementById(i) as any).value));
@@ -272,6 +274,53 @@ describe("parceiros", () => {
     expect(await noSite("LEONUTRI")).toMatchObject({ valor: 20, pagina: { marca: "Byopure" } }); expect(erros).toEqual([]);
     await api("DELETE", "/api/admin/parceiros/" + j.id);
   }, 60000);
+
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("cadastro à prova de erro: campo errado, página atualizada no meio, toque duplo, internet caindo e sessão vencida", async () => {
+    const { p, erros } = await abrirPainel(), quem = async (c: string) => (await api("GET", "/api/admin/parceiros")).j.itens.filter((x: any) => x.cupom === c);
+    const ir = async () => { await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", "")); await p.waitForSelector("[data-rpnovo]"); };
+    const val = (i: string) => p.inputValue("#" + i), ruim = async (i: string, msg: RegExp) => { await p.click("[data-rpok]"); expect(await p.textContent(`label.f:has(#${i}) .rl-er`)).toMatch(msg); expect(await p.evaluate((i: string) => document.activeElement?.id === i, i)).toBe(true); expect((await quem("ANALUCIA")).length).toBe(0); };
+    const rui = (await api("POST", "/api/admin/parceiros", { nome: "Rui Nutri", tipo: "nutri", cupom: "RUINUTRI", pct: 8 })).j.id;
+    await env.DB.prepare("DELETE FROM parceiro_padrao").run(); for (const q of readFileSync(resolve(__dirname, "../migrations/0022_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";").slice(1, 3)) await env.DB.prepare(q).run();
+    await p.goto(BASE + "/painel/"); await ir(); await p.click("[data-rpnovo]");
+    // cada erro aparece no próprio campo e some ao corrigir
+    await ruim("rpN", /nome/);
+    await p.locator("#rpN").pressSequentially("Ana Lúcia Nutri"); expect(await val("rpC")).toBe("ANALUCIA"); expect(await p.locator(".rl-er").count()).toBe(0); // o cupom se escreve sozinho, sem acento
+    await p.fill("#rpW", "99999"); await ruim("rpW", /DDD/); await p.fill("#rpW", "+55 (081) 99999-0000".replace("(0", "(")); await p.locator("#rpW").blur(); expect(await val("rpW")).toBe("(81) 99999-0000");
+    await p.fill("#rpC", "a"); await ruim("rpC", /3 a 20/); await p.fill("#rpC", "rui nutri"); expect(await val("rpC")).toBe("RUINUTRI"); await ruim("rpC", /já é de Rui/); await p.fill("#rpC", "ana lúcia-"); expect(await val("rpC")).toBe("ANALUCIA");
+    for (const v of ["", "0", "91", "-5", "abc", "1,234"]) { await p.fill("#rpD", v); await ruim("rpD", /até 90/); } await p.fill("#rpD", " 20 %");
+    for (const v of ["0", "41"]) { await p.fill("#rpP", v); await ruim("rpP", /até 40/); } await p.fill("#rpP", "8,5");
+    await p.selectOption("#rpM", ""); await ruim("rpM", /marca/); await p.selectOption("#rpM", "Byopure");
+    await p.click("[data-rptodos]"); if (await p.isChecked('[data-rpsku="BYO10"]')) await p.click("[data-rptodos]"); await p.click("[data-rpok]"); await p.waitForSelector("text=Marque pelo menos um produto"); expect((await quem("ANALUCIA")).length).toBe(0); await p.click('[data-rpsku="BYO10"]');
+    await p.fill('[data-rppct="BYO10"]', "12,5"); await p.fill("#rpPt", "Indicação da Ana");
+    // arquivo que não é foto: avisa e deixa escolher de novo; foto boa entra
+    await p.setInputFiles("#rpFi", { name: "x.heic", mimeType: "image/heic", buffer: Buffer.from("nada") }); await p.waitForSelector("text=Não consegui abrir essa foto"); expect(await p.locator("#rpFz").count()).toBe(0);
+    const png = await p.evaluate(() => { const c = document.createElement("canvas"); c.width = 3000; c.height = 2000; const x = c.getContext("2d")!; x.fillStyle = "#0a0"; x.fillRect(0, 0, 3000, 2000); return c.toDataURL("image/png").split(",")[1]; });
+    await p.setInputFiles("#rpFi", { name: "f.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") }); await p.waitForSelector("#rpFz");
+    // atualiza a página no meio: tudo volta, com a foto
+    const antes = await p.evaluate(() => [...document.querySelectorAll("#rpForm input:not([type=file]):not([type=range]), #rpForm select")].map((e: any) => (e.type === "checkbox" ? e.checked : e.value)));
+    await p.reload(); await ir(); expect(await p.textContent("[data-rpnovo]")).toContain("Continuar cadastroAna Lúcia Nutri"); await p.click("[data-rpnovo]"); await p.waitForSelector("#rpFz");
+    expect(await p.evaluate(() => [...document.querySelectorAll("#rpForm input:not([type=file]):not([type=range]), #rpForm select")].map((e: any) => (e.type === "checkbox" ? e.checked : e.value)))).toEqual(antes);
+    // fechar no X também guarda; Cancelar joga fora
+    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.render()); expect(await p.textContent("[data-rpnovo]")).toContain("Continuar"); await p.click("[data-rpnovo]"); await p.waitForSelector("#rpFz");
+    // GitHub recusou: nada salvo, tela continua preenchida
+    GRAVAR = () => new Response("{}", { status: 500 }); const avisos = erros.length; await p.click("[data-rpok]"); await expect.poll(() => erros.length).toBe(avisos + 1); expect(erros.pop()).toMatch(/^Nada foi salvo/); GRAVAR = null; expect(await val("rpN")).toBe("Ana Lúcia Nutri"); expect((await quem("ANALUCIA")).length).toBe(0);
+    // internet caiu antes de chegar: avisa e deixa tentar de novo
+    const rota = (u: URL) => u.pathname === "/api/admin/parceiros"; await p.route(rota, (r: any) => r.abort()); await p.click("[data-rpok]"); await expect.poll(() => erros.length).toBe(avisos + 1); expect(erros.pop()).toMatch(/Sem internet/); await p.unroute(rota); expect((await quem("ANALUCIA")).length).toBe(0);
+    // sessão vencida: avisa, recarrega e o cadastro continua lá
+    await p.route(rota, (r: any) => r.fulfill({ status: 401, body: "{}" })); await p.click("[data-rpok]"); await expect.poll(() => erros.length).toBe(avisos + 1); expect(erros.pop()).toMatch(/entrada venceu/); await p.unroute(rota);
+    await ir(); await p.waitForSelector("text=Continuar cadastro"); await p.click("[data-rpnovo]"); await p.waitForSelector("#rpFz");
+    // o servidor salvou mas a resposta se perdeu, com toque duplo: um cadastro só, e a tela entende que deu certo
+    let postou = 0; await p.route(rota, async (r: any) => { if (r.request().method() !== "POST") return r.fallback(); postou++; await worker.fetch(new Request(r.request().url(), { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: r.request().postData() }), env); await r.abort(); });
+    await p.evaluate(() => { const b = document.querySelector("[data-rpok]") as HTMLElement; b.click(); b.click(); }); await p.waitForSelector("[data-rpzap]"); await p.unroute(rota);
+    expect(postou).toBe(1); const [ana, ...mais] = await quem("ANALUCIA"); expect(mais).toEqual([]); expect(ana).toMatchObject({ nome: "Ana Lúcia Nutri", telefone: "81999990000", pct: 8.5 });
+    const c = await noSite("ANALUCIA"); expect(c).toMatchObject({ valor: 20, pcts: { BYO10: 12.5 }, pagina: { titulo: "Indicação da Ana", nome: "Ana Lúcia Nutri" } }); expect(SUBIU[c.pagina.foto]).toBeTruthy();
+    await p.waitForSelector("text=No ar. O link já pode ser enviado."); expect(await p.evaluate(() => localStorage.getItem("rl-rascunho-parceiro"))).toBeNull();
+    // editar: rascunho separado, e Começar do zero volta ao que está salvo
+    await p.click("[data-rpedit]"); await p.fill("#rpD", "33"); await p.waitForTimeout(400); await p.reload(); await ir(); await p.click(`[data-rpver="${ana.id}"]`); await p.click("[data-rpedit]"); expect(await val("rpD")).toBe("33"); await p.click("[data-rpzero]"); expect(await val("rpD")).toBe("20"); await p.waitForTimeout(400);
+    await p.fill("#rpD", "18"); await p.click("[data-rpcanc]"); await p.click(`[data-rpver="${ana.id}"]`); await p.click("[data-rpedit]"); expect(await val("rpD")).toBe("20");
+    await p.fill("#rpD", "18"); await p.click(`[data-rpok="${ana.id}"]`); await expect.poll(async () => (await noSite("ANALUCIA")).valor).toBe(18); expect((await noSite("ANALUCIA")).pagina.foto).toBe(c.pagina.foto);
+    expect(erros).toEqual([]); for (const x of [ana.id, rui]) await api("DELETE", "/api/admin/parceiros/" + x);
+  }, 90000);
 
   it("cadastro e cupom são uma coisa só: ou os dois ficam salvos, ou nenhum", async () => {
     const existe = async (c: string) => !!(await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === c);

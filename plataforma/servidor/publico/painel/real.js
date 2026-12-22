@@ -5,13 +5,17 @@
   "use strict";
   const { S, render, IMG, toast, closeSheet, pedSheet, FLOW, stOf } = window.__painel;
   const API = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } })
-    .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; throw e; } return j; });
+    .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const LOJA = "https://drgiga.github.io/";
   const css = document.createElement("style");
-  css.textContent = `#rl-faixa{position:sticky;top:0;z-index:9999;background:#111;color:#fff;font:12px/1.3 Inter,system-ui,sans-serif;padding:6px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  css.textContent = `#rl-faixa{position:sticky;top:0;z-index:9999;background:#111;color:#fff;font:12px/1.3 Inter,system-ui,sans-serif;padding:5px 10px;display:flex;gap:8px;align-items:center}
 body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa cobria o título e o X (22/12) */
-#rl-faixa b{color:#7ee2a1}#rl-faixa button{font:600 12px Inter,system-ui,sans-serif;border:1px solid #555;background:#222;color:#fff;border-radius:8px;padding:4px 9px}
+#rl-faixa button{font:600 12px Inter,system-ui,sans-serif;border:0;background:#ffffff1a;color:#fff;border-radius:99px;padding:7px 13px;cursor:pointer;white-space:nowrap}#rl-faixa button:active{background:#ffffff33}
+#rl-faixa:has(#rl-nova,#rl-ol2-alerta){flex-wrap:wrap}#rl-faixa:has(#rl-nova,#rl-ol2-alerta) .st{display:none!important}
+#rl-faixa .st{display:flex;align-items:center;gap:7px;color:#ffffffc8;white-space:nowrap}#rl-faixa .st i{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px #22c55e33}
+#rl-faixa .mn{position:absolute;right:10px;top:calc(100% + 6px);width:min(290px,calc(100vw - 20px));background:#fff;color:#17171a;border-radius:16px;padding:8px;box-shadow:0 18px 44px -10px #0007,0 0 0 1px #0000000f}#rl-faixa .mn[hidden]{display:none}
+#rl-faixa .mn p{margin:4px 0 0;padding:10px 12px 6px;border-top:1px solid #eee;font-size:12px;line-height:1.4;color:#5f5f66}#rl-faixa .mn button{display:block;width:100%;text-align:left;background:none;color:#17171a;border-radius:10px;padding:12px;font-size:14px;white-space:normal}#rl-faixa .mn button:hover{background:#f5f5f6}#rl-faixa .mn #rl-sair{color:#b42324}
 #rl-login{position:fixed;inset:0;z-index:10000;background:#f4f4f2;display:flex;align-items:center;justify-content:center;font:16px/1.45 Inter,system-ui,sans-serif}
 #rl-login form{width:min(380px,92vw);background:#fff;border-radius:16px;padding:26px 22px;box-shadow:0 10px 40px rgba(0,0,0,.08)}
 #rl-login h1{font-size:21px;margin:0 0 4px}#rl-login p{color:#666;margin:0 0 16px;font-size:14px}#rl-login label{display:block;font-weight:600;margin:12px 0 6px;font-size:14px}
@@ -66,8 +70,14 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
 
   function faixa(eu, vazio) {
     const f = document.createElement("div"); f.id = "rl-faixa";
-    f.innerHTML = `<span><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Relatórios e Estoque (copiado do site a cada 5 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
-<span style="flex:1"></span>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button>`;
+    // faixa fina (Fernando, 22/12: painel mais organizado): na barra só o Atualizar; o resto fica no Mais
+    f.innerHTML = `<span class="st"><i></i>Ligado à loja</span><span style="flex:1"></span><button id="rl-atualizar">↻ Atualizar</button><button id="rl-mais" aria-expanded="false">⋯ Mais</button>
+<div class="mn" hidden>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button><p><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Relatórios e Estoque (copiado do site a cada 5 min; ajuste no Olist). As outras telas ainda usam dados de exemplo e não salvam.</p></div>`;
+    f.querySelector("#rl-atualizar").onclick = () => atualizarPainel();
+    { const mn = f.querySelector(".mn"), mais = f.querySelector("#rl-mais"), abrir = (v) => { mn.hidden = !v; mais.setAttribute("aria-expanded", v); };
+      mais.onclick = () => abrir(mn.hidden);
+      document.addEventListener("click", (e) => { if (!mn.hidden && !mais.contains(e.target) && !mn.contains(e.target)) abrir(false); }, true);
+      mn.addEventListener("click", (e) => { if (e.target.closest("button")) abrir(false); }); }
     document.body.prepend(f);
     // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
     API("/api/admin/integracoes").then((i) => {
@@ -88,21 +98,20 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
         const velho = x.lidoEm && Date.now() - Date.parse(x.lidoEm) > 10 * 60_000;
         let a = f.querySelector("#rl-ol2-alerta");
         if (!x.erro && !velho) { a?.remove(); b.style.borderColor = ""; return; }
-        if (!a) { a = document.createElement("span"); a.id = "rl-ol2-alerta"; a.style.cssText = "background:#8a0018;color:#fff;border-radius:8px;padding:3px 8px;font-weight:600"; b.before(a); }
+        if (!a) { a = document.createElement("span"); a.id = "rl-ol2-alerta"; a.style.cssText = "background:#8a0018;color:#fff;border-radius:8px;padding:3px 8px;font-weight:600"; f.querySelector("#rl-atualizar").before(a); }
         a.textContent = `Olist sem atualizar desde ${hora(x.lidoEm)}${x.erro ? ": " + x.erro : ""}`;
         b.style.borderColor = "#e01837";
       };
       alerta(o);
       setInterval(() => API("/api/admin/olist2").then(alerta).catch(() => {}), 120_000);
-      if (o.donoEstoque === "plataforma" && o.auto) f.querySelector("span b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (vem do Olist na hora; ajuste no Olist). ";
+      if (o.donoEstoque === "plataforma" && o.auto) f.querySelector(".mn p b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Relatórios e Estoque (vem do Olist na hora; ajuste no Olist). As outras telas ainda usam dados de exemplo e não salvam.";
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
     if (q.get("olist")) {
       setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
       history.replaceState(null, "", location.pathname);
     }
-    { const bt = document.createElement("button"); bt.id = "rl-atualizar"; bt.textContent = "↻ Atualizar"; f.querySelector("#rl-imp").before(bt); bt.onclick = () => atualizarPainel(); }
-    f.querySelector("#rl-sair").onclick = async () => { try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
+    f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
     f.querySelector("#rl-imp").onclick = async (e) => {
       if (!vazio && !confirm("Trazer de novo o catálogo da loja (dados.json publicado)? Os produtos do painel ficam iguais aos da loja agora.")) return;
       const b = e.target; b.disabled = true; b.textContent = "Importando...";
@@ -847,7 +856,19 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const TIPOS = { nutri: "Nutricionista", infl: "Influenciador", acad: "Academia", pers: "Personal", cli: "Clientes antigos" };
     let lista = null, padroes = {}, falha = "", ocupado = false;
     const pct = (n) => String(n).replace(".", ",") + "%";
-    const nPct = (v) => { const x = String(v || "").trim().replace("%", "").replace(",", "."); return /^\d+(\.\d{1,2})?$/.test(x) ? +x : NaN; };
+    const nPct = (v) => { const x = String(v || "").replace(/[%\s]/g, "").replace(",", "."); return /^\d+(\.\d{1,2})?$/.test(x) ? +x : NaN; };
+    const I = P.I || (() => ""), semSinal = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""), limpaCodigo = (t) => semSinal(t).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+    const fone = (v) => { const d = String(v || "").replace(/\D/g, "").replace(/^0+/, ""); return d.length > 11 && d.startsWith("55") ? d.slice(2) : d; };
+    const foneBonito = (v) => { const d = fone(v); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(v || ""); };
+    // erro no próprio campo, com a frase embaixo, até ele ser corrigido
+    function erro(campo, msg) {
+      const e = typeof campo === "string" ? document.getElementById(campo) : campo; toast(msg); if (!e) return false;
+      const d = e.closest("details"); if (d) d.open = true;
+      e.classList.add("err"); const cx = e.closest("label.f") || e.parentElement; cx.querySelector(".rl-er")?.remove(); cx.insertAdjacentHTML("beforeend", `<small class="rl-er">${esc(msg)}</small>`);
+      e.scrollIntoView({ block: "center" }); e.focus({ preventScroll: true });
+      const tirar = () => { e.classList.remove("err"); cx.querySelector(".rl-er")?.remove(); }; for (const n of ["input", "change"]) e.addEventListener(n, tirar, { once: true });
+      return false;
+    }
     const iniciais = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
     const cupomDe = (c) => (CFG?.cupons || []).find((x) => String(x.codigo).toUpperCase() === c);
     // Onde o cupom desconta (22/12): "skus" = só nesses produtos; "pagina" = página que o link do parceiro abre, com a linha da marca.
@@ -874,48 +895,83 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 .rl-pn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}.rl-pn div{background:#fff;border-radius:12px;padding:10px 12px}.rl-pn b{display:block;font-size:17px}.rl-pn small{color:#55555c;font-size:12px}
 .rl-pt{display:block;margin:14px 0 4px;font-size:14px}
 .rl-pg{background:#fff;border-radius:16px;padding:16px;margin:0 0 12px}.rl-pg h3{margin:0;font-size:16px}.rl-pg p{margin:3px 0 12px;font-size:13px;color:#55555c;line-height:1.4}.rl-pg .lk{background:#f4f4f5;border-radius:10px;padding:11px 12px;font-size:13px;font-weight:600;margin-bottom:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:all;-webkit-user-select:all}
-.rl-pg .bt{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rl-pg .bt .btn{justify-content:center;width:100%}.rl-pg .wa{grid-column:1/-1;background:#128c4b;border-color:#128c4b;color:#fff}
+
 .rl-pl{background:#fff;border-radius:12px;padding:4px 12px;margin:0 0 12px;max-height:340px;overflow:auto;-webkit-overflow-scrolling:touch}.rl-pi{display:flex;align-items:center;gap:10px;border-bottom:1px solid #f0f0f1}.rl-pi:last-child{border:0}.rl-pi label{display:flex;align-items:center;gap:10px;min-height:52px;padding:7px 0;flex:1;min-width:0;font-size:14px;line-height:1.3;cursor:pointer}.rl-pi label input{width:20px;height:20px;flex:none;accent-color:#128c4b}.rl-pi label span{flex:1;min-width:0}.rl-pi small{display:block;color:#6b6b72;font-size:12.5px;margin-top:2px}.rl-pq{display:flex;align-items:center;gap:4px;flex:none;font-size:14px;color:#6b6b72}.rl-pq .in{width:56px;min-height:40px;margin:0;padding:6px;text-align:center}.rl-pq .in:disabled{opacity:.35}.rl-pq .in.own{border-color:#128c4b;font-weight:700}
 .rl-pf{display:flex;align-items:center;gap:14px;margin:0 0 14px}.rl-pf canvas,.rl-pf .sem{width:112px;height:112px;border-radius:50%;flex:none;background:#fff;border:4px solid #fff;box-shadow:0 0 0 1px #dcdce0,0 6px 16px -6px rgba(0,0,0,.35)}.rl-pf canvas{touch-action:none;cursor:grab}.rl-pf .sem{display:grid;place-items:center;color:#8a8a92;font-size:12.5px}.rl-pf .cx{flex:1;min-width:0}.rl-pf .cx b{display:block;font-size:14px}.rl-pf .cx small{display:block;color:#6b6b72;font-size:12.5px;line-height:1.35;margin:2px 0 8px}.rl-pf .cx .bt{display:flex;flex-wrap:wrap;gap:8px}.rl-pf input[type=range]{width:100%;margin:0 0 8px;accent-color:#128c4b}
+.rl-er{display:block;color:#b42318;font-weight:600;font-size:12.5px;line-height:1.35;margin-top:5px}
+#rpForm .in:focus:not(.err){border-color:#1d4ed8;box-shadow:0 0 0 3px #1d4ed822}
+.rl-bx{background:#fff;border-radius:16px;padding:15px 15px 3px;margin:0 0 12px;box-shadow:0 0 0 1px var(--line) inset}.rl-bx>h3{display:flex;align-items:center;gap:10px;margin:0 0 13px;font:700 15px Inter,sans-serif}.rl-bx>h3 i{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:#eaf0ff;color:#1d4ed8;flex:none}.rl-bx>h3 i .i{width:17px;height:17px}.rl-bx>h3 small{display:block;font:400 12.5px/1.35 Inter,sans-serif;color:var(--ink2);margin-top:1px}
+.rl-bx .rl-pl{padding:0;margin:0 0 10px;border-radius:0}.rl-dt{margin:0 0 13px;border:1px solid var(--line);border-radius:12px;padding:0 12px}.rl-dt summary{display:flex;align-items:center;gap:10px;min-height:54px;cursor:pointer;list-style:none;font-size:14px}.rl-dt summary::-webkit-details-marker{display:none}.rl-dt summary span{flex:1}.rl-dt summary b{display:block}.rl-dt summary small{color:var(--ink2);font-size:12.5px}.rl-dt summary>.i{width:16px;height:16px;color:var(--ink3);transition:transform .15s;transform:rotate(90deg)}.rl-dt[open] summary>.i{transform:rotate(-90deg)}
+.rl-av{display:flex;align-items:center;gap:10px;background:#fff7e6;color:#7a4a00;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.4}.rl-av span{flex:1}.rl-av button{border:0;background:none;color:inherit;font:700 13px Inter,sans-serif;text-decoration:underline;padding:8px 0;cursor:pointer;white-space:nowrap}
+.rl-go{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.rl-go .clgo.az{grid-column:auto}@media(max-width:860px){.rl-go{grid-template-columns:1fr 1fr;gap:8px}.rl-go .clgo.az{grid-column:1/-1}.rl-go .clgo:nth-child(2):last-child{grid-column:1/-1;flex-direction:row;align-items:center}}
+.rl-ls{display:grid;gap:8px;margin:0 0 14px}@media(min-width:861px){.rl-ls{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}}.rl-ls .clgo{flex-direction:row;align-items:center;width:100%;padding:12px 14px}.rl-ls .clgo>.i:last-child{display:block}.rl-ls .clgo small{overflow:hidden;text-overflow:ellipsis}.rl-ls .num{text-align:right;flex:none}.rl-ls .num b{font-variant-numeric:tabular-nums}
+.rl-ft{position:relative;width:46px;height:46px;flex:none;border-radius:50%;background:#eef2ff;color:#3446b5;display:grid;place-items:center;font:700 15px Inter,sans-serif;overflow:hidden}.rl-ft img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}.rl-ft .i{width:21px;height:21px}.rl-ft.g{width:62px;height:62px;font-size:20px}
+.rl-cb{display:flex;align-items:center;gap:13px;margin:0 0 13px}.rl-cb>div{flex:1;min-width:0}.rl-cb b{display:block;font:750 17px/1.25 Archivo,Inter,sans-serif}.rl-cb small{display:block;color:var(--ink2);font-size:13px;margin-top:2px}
+.rl-ac{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.rl-ac button{display:flex;flex-direction:column;align-items:center;gap:7px;border:0;background:#f7f7f8;border-radius:14px;padding:12px 2px 10px;font:600 12.5px Inter,sans-serif;color:var(--ink);cursor:pointer;transition:transform .1s}.rl-ac button:active{transform:scale(.96)}.rl-ac i{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#fff;box-shadow:0 0 0 1px var(--line) inset}.rl-ac i .i{width:20px;height:20px}.rl-ac .wa i{background:#128c4b;color:#fff;box-shadow:none}
+.rl-pn div{box-shadow:0 0 0 1px var(--line) inset}.rl-st{display:flex;align-items:flex-start;gap:8px;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.4;background:#f4f4f5;color:#55555c}.rl-st:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none;margin-top:5px}.rl-st.ok{background:#e7f6ed;color:#146c37}.rl-st.wa{background:#fff3d6;color:#8a5a00}
+.rl-salva #layer .sheet{pointer-events:none}.rl-salva #layer .sbody{opacity:.55}
 .rl-pc{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:13px}`; document.head.append(st); }
     async function carregarParceiros() {
       try { const r = await API("/api/admin/parceiros"); lista = r.itens; padroes = r.padroes || {}; falha = ""; } catch (e) { if (e.status === 401) return location.reload(); falha = e.message; }
       if (location.hash === "#parceiros") render();
     }
     const vazio = (t) => P.card("", `<p class="sub" style="padding:18px 16px;margin:0">${t}</p>`);
+    const foto = (p, g) => { const c = cupomDe(p.cupom), f = c?.pagina?.foto; return `<span class="rl-ft${g ? " g" : ""}">${p.tipo === "cli" ? I("clientes") : esc(iniciais(p.nome))}${f ? `<img alt="" src="${esc(enviadas[f]?.toDataURL() || LOJA + f)}">` : ""}</span>`; };
+    // foto que ainda não chegou ao site: some a imagem e ficam as iniciais
+    document.addEventListener("error", (e) => { if (e.target.parentElement?.classList?.contains("rl-ft")) e.target.remove(); }, true);
+    const selo = (c) => (!c ? '<span class="bd er">Falta o cupom no site</span>' : c.ativo === false ? '<span class="bd">Desligado</span>' : "");
+    const vendasTxt = (n) => `${n} venda${n === 1 ? "" : "s"}`;
     V.parceiros = () => {
-      const topo = P.ph("Parceiros", '<button class="btn p" data-rpnovo>Novo parceiro</button>') + P.pseg("parceiros");
-      if (falha) return topo + vazio("Não consegui carregar: " + esc(falha));
+      const topo = P.ph("Parceiros") + P.pseg("parceiros");
+      if (falha) return topo + vazio("Não consegui carregar: " + esc(falha) + ' <button class="btn s" data-rprec style="margin-top:10px">Tentar de novo</button>');
       if (!lista) { if (!ocupado) { ocupado = true; carregarParceiros().finally(() => { ocupado = false; }); } return topo + vazio("Carregando..."); }
-      const parc = lista.filter((p) => p.tipo !== "cli"), clis = lista.filter((p) => p.tipo === "cli");
-      const s = (k) => parc.reduce((a, p) => a + p[k], 0), n = parc.reduce((a, p) => a + p.vendas.length, 0);
-      return topo + `<section class="pxhero"><div class="pxtop"><span class="pxk">Crédito na loja disponível</span></div><div class="pxbig"><b>${reais(s("saldo"))}</b></div><div class="pxmeta"><span><b>${reais(s("vendido"))}</b> vendidos</span><span><b>${n}</b> pedido${n === 1 ? "" : "s"}</span><span><b>${reais(s("aLiberar"))}</b> a liberar</span></div></section>` + quadro
-        + (parc.length ? `<section class="card pclist">${parc.map((p) => `<button class="pcrow" data-rpver="${p.id}"><span class="clav">${esc(iniciais(p.nome))}</span><span class="t"><b>${esc(p.nome)}</b><small>${TIPOS[p.tipo] || ""} · ${esc(p.cupom)} · ${p.vendas.length} venda${p.vendas.length === 1 ? "" : "s"}</small></span><span class="num"><b>${reais(p.saldo)}</b><small>de crédito</small></span></button>`).join("")}</section>`
-          : vazio("Nenhum parceiro ainda. Toque em Novo parceiro para cadastrar o primeiro."))
-        + `<section class="card pclist"><button class="pcrow" data-rppad="nutri"><span class="t"><b>Padrão dos nutricionistas</b><small>${esc(txtPadrao(padroes.nutri))}</small></span><span class="btn s">Mudar</span></button></section>`
-        + `<b class="rl-pt">Clientes antigos</b><section class="card pclist">${clis.map((p) => `<button class="pcrow" data-rpver="${p.id}"><span class="t"><b>${esc(p.nome)}</b><small>${esc(p.cupom)} · ${p.vendas.length} venda${p.vendas.length === 1 ? "" : "s"}</small></span><span class="num"><b>${reais(p.vendido)}</b><small>vendidos</small></span></button>`).join("")
-          + (clis.some((p) => cupomDe(p.cupom)?.ativo !== false) ? "" : '<button class="pcrow" data-rpcli><span class="t"><b>Link com desconto para clientes antigos</b><small>Um link só, que você manda para todos. Mesma página e desconto, sem gerar crédito.</small></span><span class="btn s">Criar</span></button>')}</section>`;
+      const parc = lista.filter((p) => p.tipo !== "cli"), clis = lista.filter((p) => p.tipo === "cli"), semLink = !clis.some((p) => cupomDe(p.cupom)?.ativo !== false);
+      const s = (k) => parc.reduce((a, p) => a + p[k], 0), n = parc.reduce((a, p) => a + p.vendas.length, 0), R = lerRascunho("novo"), Rc = lerRascunho("cli");
+      const go = (d, cor, ic, t, sub) => `<button class="clgo ${cor}" ${d}><span class="pxi">${I(ic)}</span><span class="t"><b>${t}</b><small>${sub}</small></span>${I("chev")}</button>`;
+      const linha = (p, val, leg) => `<button class="clgo" data-rpver="${p.id}">${foto(p)}<span class="t"><b>${esc(p.nome)}</b><small>${p.tipo === "cli" ? esc(p.cupom) : TIPOS[p.tipo] || ""} · ${vendasTxt(p.vendas.length)}</small>${selo(cupomDe(p.cupom))}</span><span class="num"><b>${reais(val)}</b><small>${leg}</small></span>${I("chev")}</button>`;
+      return topo + `<section class="pxhero"><div class="pxtop"><span class="pxk">Crédito na loja, não é dinheiro</span></div><div class="pxbig"><b>${reais(s("saldo"))}</b></div><div class="pxmeta"><span><b>${reais(s("vendido"))}</b> vendidos</span><span><b>${n}</b> pedido${n === 1 ? "" : "s"}</span><span><b>${reais(s("aLiberar"))}</b> a liberar</span></div></section>`
+        + `<div class="rl-go">${R ? go("data-rpnovo", "az", "edit", "Continuar cadastro", esc(R.c.rpN || "Você tinha começado um")) : go("data-rpnovo", "az", "plus", "Novo parceiro", "Cupom, página e link prontos")}`
+        + (semLink ? go("data-rpcli", "ok", "compartilhar", Rc ? "Continuar link dos clientes" : "Link para clientes antigos", "Um link só, sem gerar crédito") : "")
+        + go('data-rppad="nutri"', "inf", "filtro", "Padrão dos nutricionistas", esc(txtPadrao(padroes.nutri))) + "</div>"
+        + '<b class="rl-pt">Parceiros</b>' + (parc.length ? `<div class="rl-ls">${parc.map((p) => linha(p, p.saldo, "de crédito")).join("")}</div>` : vazio("Nenhum parceiro ainda. Toque em Novo parceiro para cadastrar o primeiro."))
+        + (clis.length ? `<b class="rl-pt">Clientes antigos</b><div class="rl-ls">${clis.map((p) => linha(p, p.vendido, "vendidos")).join("")}</div>` : "");
     };
-    const txtPadrao = (d) => (!d ? "Ainda não definido. Preenche sozinho os próximos cadastros." : `${pct(d.desconto)} para o cliente${d.marca ? onde({ skus: d.skus, pcts: d.pcts, pagina: { marca: d.marca } }) : ", na loja toda"} · ${pct(d.credito)} de crédito`);
+    const txtPadrao = (d) => (!d ? "Ainda não definido. Preenche sozinho os próximos cadastros." : `${pct(d.desconto)} para o cliente${d.marca ? "" : ", na loja toda"} · ${pct(d.credito)} de crédito`);
     const achar = (id) => (lista || []).find((p) => p.id === Number(id));
     function ficha(id) {
       const p = achar(id); if (!p) return;
       const cp = cupomDe(p.cupom), dia = (iso) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
       const pg = cp?.ativo !== false && cp?.pagina, prim = p.nome.split(/\s+/)[0], cli = p.tipo === "cli";
-      const pagina = pg ? `<section class="rl-pg"><h3>${cli ? "Página dos clientes" : p.tipo === "nutri" ? "Página dos pacientes" : "Página do parceiro"}</h3><p>Abre com a linha ${esc(pg.marca)} e o cupom já aplicado. ${cli ? "Mande o mesmo link para todos." : `Você e ${esc(prim)} mandam o mesmo link.`}</p><div class="lk">${esc(linkDe(p.cupom).replace(/^https:\/\//, ""))}</div><div class="bt"><button class="btn wa" data-rpzap="${p.id}">Enviar no WhatsApp</button><button class="btn s" data-rpcop="${p.id}">Copiar link</button><button class="btn s" data-rppag="${p.id}">Ver página</button></div></section>`
-        : `<section class="rl-pg"><h3>Página com link</h3><p style="margin-bottom:0">${!cp ? "O cupom ainda não está no site. Toque em Editar e salve o desconto do cliente." : cp.ativo === false ? "O cupom está desligado, então o link não abre a página. Ligue em Cadastrar > Cupons." : "Esse cupom vale na loja toda. Para ter a página com link, toque em Editar e escolha uma linha de produtos."}</p></section>`;
-      if (cli) return P.sheet(p.nome, `<div class="sbody">${pagina}
+      const ac = (d, ic, t, cl = "") => `<button ${d} class="${cl}"><i>${I(ic)}</i>${t}</button>`;
+      const pagina = `<section class="rl-pg"><div class="rl-cb">${foto(p, 1)}<div><b>${esc(p.nome)}</b><small>${cli ? "Cupom" : (TIPOS[p.tipo] || "") + " · cupom"} ${esc(p.cupom)}</small></div></div>
+${pg ? `<div class="rl-st" id="rpNoAr" data-cupom="${esc(p.cupom)}">Conferindo se já está no site...</div><div class="lk">${esc(linkDe(p.cupom).replace(/^https:\/\//, ""))}</div>`
+        : `<div class="rl-st wa">${!cp ? "O cupom ainda não está no site, então o link não funciona. Toque em Editar e depois em Salvar." : cp.ativo === false ? "O cupom está desligado, então o link não abre a página. Ligue em Cadastrar > Cupons." : "Esse cupom vale na loja toda. Para ter a página com link, toque em Editar e escolha uma linha de produtos."}</div>`}
+<div class="rl-ac"${pg ? "" : ' style="grid-template-columns:1fr"'}>${pg ? ac(`data-rpzap="${p.id}"`, "zap", "WhatsApp", "wa") + ac(`data-rpcop="${p.id}"`, "copy", "Copiar link") + ac(`data-rppag="${p.id}"`, "eye", "Ver página") : ""}${ac(`data-rpedit="${p.id}"`, "edit", "Editar")}</div>
+${pg ? `<p style="margin:12px 0 0">${cli ? "Mande o mesmo link para todos." : `Você e ${esc(prim)} mandam o mesmo link.`} Ele abre a linha ${esc(pg.marca)} com o cupom já aplicado.</p>` : ""}</section>`;
+      const item = (t, sub, num = "") => `<div class="r"><div class="t"><b>${t}</b><small>${sub}</small></div>${num}</div>`;
+      const vendas = (f) => `<b class="rl-pt">Vendas</b>${p.vendas.length ? `<div class="rows">${p.vendas.slice(0, 50).map(f).join("")}</div>${p.vendas.length > 50 ? '<p class="tiny">Mostrando as 50 mais recentes. Os totais contam todas.</p>' : ""}` : '<p class="sub">Nenhuma venda com esse cupom ainda.</p>'}`;
+      const pe = `<span style="flex:1"></span>${!cli && p.saldo > 0 ? `<button class="btn p" data-rpuso="${p.id}">Registrar crédito usado</button>` : '<button class="btn s" data-close>Fechar</button>'}`;
+      if (cli) P.sheet("Link dos clientes", `<div class="sbody">${pagina}
 <div class="rl-pn"><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${p.vendas.length}</b><small>pedido${p.vendas.length === 1 ? "" : "s"}</small></div></div>
-<div class="rows"><div class="r"><div class="t"><b>Cupom ${esc(p.cupom)}</b><small>${esc(txtCupom(cp))}</small></div></div></div>
+<div class="rows">${item("Desconto do cliente", esc(txtCupom(cp)))}</div>
 <p class="tiny">Quem recebe o link pode repassar. Se ele se espalhar, desligue o cupom em Cadastrar > Cupons e crie outro.</p>
-<b class="rl-pt">Vendas</b>${p.vendas.length ? `<div class="rows">${p.vendas.slice(0, 50).map((v) => `<div class="r"><div class="t"><b>#${v.numero} · ${esc(v.cliente || "Cliente")}</b><small>${dia(v.em)}</small></div><b class="num">${reais(v.base)}</b></div>`).join("")}</div>${p.vendas.length > 50 ? '<p class="tiny">Mostrando as 50 mais recentes. Os totais contam todas.</p>' : ""}` : '<p class="sub">Nenhuma venda com esse cupom ainda.</p>'}</div>`,
-        `<button class="btn s" data-rpedit="${p.id}">Editar</button><span style="flex:1"></span><button class="btn s" data-close>Fechar</button>`);
-      P.sheet(p.nome, `<div class="sbody">${pagina}${quadro}
-<div class="rl-pn"><div><b>${reais(p.saldo)}</b><small>crédito disponível</small></div><div><b>${reais(p.aLiberar)}</b><small>a liberar na entrega</small></div><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${reais(p.usado)}</b><small>crédito já usado</small></div></div>
-<div class="rows"><div class="r"><div class="t"><b>Cupom ${esc(p.cupom)}</b><small>${esc(txtCupom(cp))}</small></div></div><div class="r"><div class="t"><b>O parceiro ganha ${pct(p.pct)}</b><small>em crédito na loja, sobre os produtos${Array.isArray(cp?.skus) ? " do cupom" : ""} pagos, sem frete</small></div></div></div>
-<b class="rl-pt">Vendas</b>${p.vendas.length ? `<div class="rows">${p.vendas.slice(0, 50).map((v) => `<div class="r"><div class="t"><b>#${v.numero} · ${esc(v.cliente || "Cliente")}</b><small>${dia(v.em)} · ${reais(v.base)} · ${pct(v.pct)} · ${v.liberado ? "liberado" : "libera na entrega"}</small></div><b class="num">${reais(v.credito)}</b></div>`).join("")}</div>${p.vendas.length > 50 ? '<p class="tiny">Mostrando as 50 mais recentes. Os totais contam todas.</p>' : ""}` : '<p class="sub">Nenhuma venda com esse cupom ainda.</p>'}
-${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos.map((u) => `<div class="r"><div class="t"><b>${reais(u.valor)}${u.desfeito ? " (desfeito)" : ""}</b><small>${dia(u.em)}${u.nota ? " · " + esc(u.nota) : ""}</small></div>${u.desfeito ? "" : `<button class="btn s" data-rpdesf="${p.id}/${u.id}">Desfazer</button>`}</div>`).join("")}</div>` : ""}</div>`,
-        `<button class="btn s" data-rpedit="${p.id}">Editar</button><span style="flex:1"></span>${p.saldo > 0 ? `<button class="btn p" data-rpuso="${p.id}">Crédito usado</button>` : `<button class="btn s" data-close>Fechar</button>`}`);
+${vendas((v) => item(`#${v.numero} · ${esc(v.cliente || "Cliente")}`, dia(v.em), `<b class="num">${reais(v.base)}</b>`))}</div>`, pe);
+      else P.sheet("Parceiro", `<div class="sbody">${pagina}
+<div class="rl-pn"><div><b>${reais(p.saldo)}</b><small>crédito disponível</small></div><div><b>${reais(p.aLiberar)}</b><small>a liberar na entrega</small></div><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${reais(p.usado)}</b><small>crédito já usado</small></div></div>${quadro}
+<div class="rows">${item("Desconto do cliente", esc(txtCupom(cp)))}${item(`O parceiro ganha ${pct(p.pct)}`, `em crédito na loja, sobre os produtos${Array.isArray(cp?.skus) ? " do cupom" : ""} pagos, sem frete`)}</div>
+${vendas((v) => item(`#${v.numero} · ${esc(v.cliente || "Cliente")}`, `${dia(v.em)} · ${reais(v.base)} · ${pct(v.pct)} · ${v.liberado ? "liberado" : "libera na entrega"}`, `<b class="num">${reais(v.credito)}</b>`))}
+${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos.map((u) => item(reais(u.valor) + (u.desfeito ? " (desfeito)" : ""), `${dia(u.em)}${u.nota ? " · " + esc(u.nota) : ""}`, u.desfeito ? "" : `<button class="btn s" data-rpdesf="${p.id}/${u.id}">Desfazer</button>`)).join("")}</div>` : ""}</div>`, pe);
+      if (pg) verNoAr();
+    }
+    // o site leva alguns minutos para receber o cupom: a ficha confere e avisa quando o link já funciona
+    let relogio = 0;
+    async function verNoAr() {
+      clearTimeout(relogio); const el = document.getElementById("rpNoAr"); if (!el) return;
+      const r = await API("/api/admin/parceiros/no-ar?cupom=" + encodeURIComponent(el.dataset.cupom)).catch(() => ({ noAr: null }));
+      if (!el.isConnected) return;
+      el.className = "rl-st " + (r.noAr ? "ok" : r.noAr === false ? "wa" : "");
+      el.textContent = r.noAr ? "No ar. O link já pode ser enviado." : r.noAr === false ? "Chegando ao site, leva até 10 minutos. Espere ficar verde para mandar o link." : "Não consegui conferir se o site já recebeu. Abra em Ver página antes de mandar.";
+      if (!r.noAr) relogio = setTimeout(verNoAr, 20_000);
     }
     // Figurinha do parceiro (Fernando, 22/12): recorte redondo, arrasta para posicionar e aproxima; sem foto fica o desenho.
     // F = { atual: caminho no site | null, img: foto escolhida agora, x, y, z } ; vai para o servidor só ao salvar.
@@ -941,11 +997,17 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
       if (!arq) return;
       const url = URL.createObjectURL(arq);
       try {
-        const im = new Image(); im.src = url; await im.decode();
+        const orig = new Image(), dono = F; orig.src = url; await orig.decode();
+        if (!orig.width || !orig.height) throw 0;
+        if (F !== dono || !document.getElementById("rpF")) return; // fechou a janela enquanto a foto abria
+        // foto de celular tem até 48 megapixels: trabalha com uma cópia menor para não travar ao arrastar
+        const im = document.createElement("canvas"), k = Math.min(1, 1000 / Math.min(orig.width, orig.height)); im.width = Math.max(1, Math.round(orig.width * k)); im.height = Math.max(1, Math.round(orig.height * k));
+        const x2 = im.getContext("2d"); x2.fillStyle = "#fff"; x2.fillRect(0, 0, im.width, im.height); x2.drawImage(orig, 0, 0, im.width, im.height);
         const e = 320 / Math.min(im.width, im.height);
-        Object.assign(F, { img: im, z: 1, x: (320 - im.width * e) / 2, y: im.height > im.width ? (320 - im.height * e) / 4 : 0 }); // retrato: o rosto costuma estar mais em cima
-        redesenharBloco();
-      } catch { toast("Não consegui abrir essa foto. Tente outra, em JPG ou PNG."); }
+        Object.assign(F, { img: im, txt: null, z: 1, x: (320 - im.width * e) / 2, y: im.height > im.width ? (320 - im.height * e) / 4 : 0 }); // retrato: o rosto costuma estar mais em cima
+        redesenharBloco(); guardarRascunho();
+      } catch { const i = document.getElementById("rpFi"); if (i) i.value = ""; toast("Não consegui abrir essa foto. Tente outra, em JPG ou PNG."); }
+      finally { URL.revokeObjectURL(url); }
     }
     // caminho da foto para o cupom: envia a nova, mantém a atual ou null
     async function enviarFoto() {
@@ -954,7 +1016,6 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
       if (!d.startsWith("data:image/webp")) d = c.toDataURL("image/jpeg", 0.9); // iPhone não grava webp
       const { foto } = await API("/api/admin/parceiros/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
       enviadas[foto] = c;
-      Object.assign(F, { atual: foto, site: c, img: null }); // se o resto falhar, salvar de novo não reenvia
       return foto;
     }
     {
@@ -965,22 +1026,23 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
       document.addEventListener("input", (ev) => { if (ev.target.id !== "rpFz") return; const z = +ev.target.value, r = z / F.z; F.x = 160 - (160 - F.x) * r; F.y = 160 - (160 - F.y) * r; F.z = z; desenharFoto(); });
     }
     // onde o cupom vale + produtos + frase da página: o mesmo bloco no cadastro e no padrão
-    const blocoLinha = (linha, marca, base, titulo, nome) => `<label class="f">Onde o cupom vale<select class="in" id="rpO1"><option value="linha"${linha ? " selected" : ""}>Só em uma linha de produtos, com página e link</option><option value="loja"${linha ? "" : " selected"}>Na loja toda, sem página</option></select></label>
-<div id="rpLinha"${linha ? "" : " hidden"}><label class="f">Marca<select class="in" id="rpM"><option value="">Escolha a marca</option>${marcas().map((m) => `<option${m === marca ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
-<div id="rpProds">${marca ? listaProds(marca, base) : ""}</div>
-${nome === null ? "" : blocoFoto()}<div class="${nome === null ? "" : "g2"}"><label class="f">Frase em cima do nome<input class="in" id="rpPt" maxlength="40" value="${esc(titulo)}"></label>${nome === null ? "" : `<label class="f">Nome na página<input class="in" id="rpPn" maxlength="40" value="${esc(nome)}" placeholder="Igual ao nome"></label>`}</div></div>`;
+    const caixa = (ic, t, sub, corpo, id = "") => `<section class="rl-bx"${id}><h3><i>${I(ic)}</i><span>${t}${sub ? `<small>${sub}</small>` : ""}</span></h3>${corpo}</section>`;
+    const blocoLinha = (linha, marca, base, titulo, nome) => caixa("produtos", "Onde o cupom vale", "", `<label class="f"><select class="in" id="rpO1" aria-label="Onde o cupom vale"><option value="linha"${linha ? " selected" : ""}>Só em uma linha, com página e link</option><option value="loja"${linha ? "" : " selected"}>Na loja toda, sem página</option></select></label>
+<div data-rplinha${linha ? "" : " hidden"}><label class="f">Marca<select class="in" id="rpM"><option value="">Escolha a marca</option>${marcas().map((m) => `<option${m === marca ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+<div id="rpProds">${marca ? listaProds(marca, base) : ""}</div></div>`)
+      + caixa("photo", "Página do link", "", `${nome === null ? "" : blocoFoto()}<div><label class="f">Frase em cima do nome<input class="in" id="rpPt" maxlength="40" value="${esc(titulo)}"></label>${nome === null ? "" : `<label class="f">Nome na página<input class="in" id="rpPn" maxlength="40" value="${esc(nome)}" placeholder="Igual ao nome"></label>`}</div>`, ` data-rplinha${linha ? "" : " hidden"}`);
     // lê o bloco acima; false = falta algo (já avisou)
     function lerLinha() {
       const g = (s) => document.getElementById(s);
       if (g("rpO1")?.value !== "linha") return null;
       const marca = g("rpM").value, skus = [...document.querySelectorAll("[data-rpsku]")].filter((x) => x.checked).map((x) => x.dataset.rpsku);
-      if (!marca) { toast("Escolha a marca da linha em que o cupom vale."); return false; }
-      if (!skus.length) { toast("Marque pelo menos um produto para o cupom."); return false; }
+      if (!marca) return erro("rpM", "Escolha a marca da linha em que o cupom vale.");
+      if (!skus.length) return erro(document.querySelector("[data-rpsku]") || "rpM", "Marque pelo menos um produto para o cupom.");
       const pcts = {};
       for (const x of document.querySelectorAll("[data-rppct]")) {
         if (x.disabled || !x.value.trim()) continue;
         const v = nPct(x.value);
-        if (!(v > 0 && v <= 90)) { toast("Desconto do produto: use um número maior que 0 e até 90, ou deixe em branco."); x.focus(); return false; }
+        if (!(v > 0 && v <= 90)) return erro(x, "Use um número maior que 0 e até 90, ou deixe em branco.");
         if (v !== nPct(g("rpD").value)) pcts[x.dataset.rppct] = v;
       }
       return { skus, pcts, marca, titulo: g("rpPt").value.trim() };
@@ -989,20 +1051,21 @@ ${nome === null ? "" : blocoFoto()}<div class="${nome === null ? "" : "g2"}"><la
     // Padrão do tipo: preenche o cadastro novo; quem já está cadastrado não muda
     function formPadrao(tipo) {
       const d = padroes[tipo] || { desconto: "", credito: 8, marca: "", titulo: TITULO[tipo] || "" };
-      P.sheet("Padrão dos nutricionistas", `<div class="sbody"><p class="sub">Todo nutricionista novo já vem preenchido assim, e você ainda pode mudar em cada um. Quem já está cadastrado não muda.</p>
-<div class="g2"><label class="f">Desconto do cliente (%)<input class="in" id="rpD" inputmode="decimal" value="${String(d.desconto).replace(".", ",")}" placeholder="Ex.: 5"></label><label class="f">Crédito do parceiro (%)<input class="in" id="rpP" inputmode="decimal" value="${String(d.credito).replace(".", ",")}"></label></div>
+      P.sheet("Padrão dos nutricionistas", `<div class="sbody" id="rpForm"><p class="sub">Todo nutricionista novo já vem preenchido assim, e você ainda pode mudar em cada um. Quem já está cadastrado não muda.</p>
+${caixa("pct", "Desconto e crédito", "", `<div class="g2"><label class="f">Desconto do cliente (%)<input class="in" id="rpD" inputmode="decimal" maxlength="6" value="${String(d.desconto).replace(".", ",")}" placeholder="Ex.: 5"></label><label class="f">Crédito do parceiro (%)<input class="in" id="rpP" inputmode="decimal" maxlength="6" value="${String(d.credito).replace(".", ",")}"></label></div>`)}
 ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
 <p class="tiny">O cupom do parceiro soma com o desconto do Pix e não soma com outro cupom nem com o "leve mais, pague menos".</p></div>`,
         `<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rppadok="${tipo}">Salvar padrão</button>`);
       contar();
     }
     async function salvarPadraoTipo(tipo) {
-      const g = (s) => document.getElementById(s), desconto = nPct(g("rpD").value), credito = nPct(g("rpP").value), l = lerLinha();
-      if (!(desconto > 0 && desconto <= 90)) return toast("Desconto do cliente: use um número maior que 0 e até 90.");
-      if (!(credito > 0 && credito <= 40)) return toast("Crédito do parceiro: use um número maior que 0 e até 40.");
+      const g = (s) => document.getElementById(s), desconto = nPct(g("rpD").value), credito = nPct(g("rpP").value);
+      if (!(desconto > 0 && desconto <= 90)) return erro("rpD", "Use um número maior que 0 e até 90.");
+      if (!(credito > 0 && credito <= 40)) return erro("rpP", "Use um número maior que 0 e até 40.");
+      const l = lerLinha();
       if (l === false) return;
       await API("/api/admin/parceiros/padrao/" + tipo, { method: "PUT", body: JSON.stringify({ desconto, credito, ...(l || { marca: "", titulo: "", skus: [], pcts: {} }) }) });
-      closeSheet(); await carregarParceiros(); toast("Padrão salvo. Vale para os próximos cadastros.");
+      closeSheet(true); await carregarParceiros(); toast("Padrão salvo. Vale para os próximos cadastros.");
     }
     // novo = o que já foi digitado, quando o tipo muda no meio do cadastro
     function formulario(id, novo) {
@@ -1014,23 +1077,65 @@ ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
       const fixo = cp && cp.tipo !== "percent";
       // parceiro novo: vem com o padrão do tipo (Fernando, 22/12); nutricionista sem padrão começa em "uma linha", sem marca
       const linha = cp ? Array.isArray(cp.skus) : pad ? !!pad.marca : semCupom && p.tipo === "nutri", marca = cp ? cp.pagina?.marca || "" : pad?.marca || "";
+      if (id && !CFG) return toast("As configurações da loja não carregaram. Atualize a página e tente de novo.");
       if (!novo?.manter) abrirFoto(cp?.pagina?.foto);
-      P.sheet(cli ? (id ? "Editar link dos clientes" : "Link para clientes antigos") : id ? "Editar parceiro" : "Novo parceiro", `<div class="sbody"><label class="f">Nome<input class="in" id="rpN" maxlength="60" value="${esc(p.nome)}"></label>
-<div class="g2"${cli ? ' style="display:none"' : ""}><label class="f">Tipo<select class="in" id="rpT">${Object.entries(TIPOS).filter(([k]) => (k === "cli") === cli).map(([k, l]) => `<option value="${k}"${p.tipo === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label class="f">WhatsApp (opcional)<input class="in" id="rpW" inputmode="tel" value="${esc(p.telefone || "")}"></label></div>
-<label class="f">Cupom<input class="in" id="rpC" maxlength="20" style="text-transform:uppercase" value="${esc(p.cupom)}"${id ? " disabled" : ' placeholder="Ex.: SAMUELNUTRI"'}></label>
-<div class="g2"><label class="f">Desconto do cliente (%)<input class="in" id="rpD" inputmode="decimal" value="${fixo ? "" : String(cp ? cp.valor : pad?.desconto ?? "").replace(".", ",")}" placeholder="Ex.: 5"${fixo ? " disabled" : ""}></label>${cli ? "" : `<label class="f">Crédito do parceiro (%)<input class="in" id="rpP" inputmode="decimal" value="${String(p.pct).replace(".", ",")}"></label>`}</div>
+      const chave = id ? "e" + id : cli ? "cli" : "novo", R = novo?.manter ? null : lerRascunho(chave);
+      P.sheet(cli ? (id ? "Editar link dos clientes" : "Link para clientes antigos") : id ? "Editar parceiro" : "Novo parceiro", `<div class="sbody" id="rpForm" data-chave="${chave}">${R ? '<div class="rl-av"><span>Voltou como você deixou.</span><button type="button" data-rpzero>Começar do zero</button></div>' : ""}${(S.pend || []).length ? '<div class="rl-av"><span>Há mudanças da loja esperando publicação. Publique ou descarte antes de salvar aqui.</span></div>' : ""}
+${caixa("clientes", cli ? "Clientes antigos" : "Quem é", cli ? "Esse link não gera crédito para ninguém." : "", `<label class="f">Nome<input class="in" id="rpN" maxlength="60" autocomplete="off" value="${esc(p.nome)}"></label>
+<div class="g2"${cli ? ' style="display:none"' : ""}><label class="f">Tipo<select class="in" id="rpT">${Object.entries(TIPOS).filter(([k]) => (k === "cli") === cli).map(([k, l]) => `<option value="${k}"${p.tipo === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label class="f">WhatsApp (opcional)<input class="in" id="rpW" inputmode="tel" maxlength="20" autocomplete="off" placeholder="(81) 99999-9999" value="${esc(foneBonito(p.telefone))}"></label></div>`)}
+${caixa("gift", "Cupom e desconto", "", `<label class="f">Cupom<input class="in" id="rpC" maxlength="30" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" value="${esc(p.cupom)}"${id ? " disabled" : ' placeholder="Ex.: SAMUELNUTRI"'}></label>
+<div class="g2"><label class="f">Desconto do cliente (%)<input class="in" id="rpD" inputmode="decimal" maxlength="6" value="${fixo ? "" : String(cp ? cp.valor : pad?.desconto ?? "").replace(".", ",")}" placeholder="Ex.: 5"${fixo ? " disabled" : ""}></label>${cli ? "" : `<label class="f">Crédito do parceiro (%)<input class="in" id="rpP" inputmode="decimal" maxlength="6" value="${String(p.pct || (pad?.credito ?? 8)).replace(".", ",")}"></label>`}</div>${fixo ? '<p class="tiny">Esse cupom dá desconto em reais: o valor muda em Cadastrar > Cupons.</p>' : ""}`)}
 ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina?.titulo || pad?.titulo || TITULO[p.tipo] || "", cp?.pagina?.nome || (cli ? padroes.cli?.nome || "Cliente Parceiro" : p.nome))}
-<p class="tiny">${fixo ? "Esse cupom dá desconto em reais, então o desconto do cliente não muda aqui. " : "O desconto do cliente vai para o site ao salvar. "}${cli ? "Esse link não gera crédito para ninguém. O cupom soma com o desconto do Pix e não soma com outro cupom." : "Mudar o crédito vale para as próximas vendas; as anteriores não mudam."}</p></div>`,
-        `${id && !p.vendas.length && !p.usos.length ? `<button class="btn t" style="color:#b42324" data-rpexc="${id}">Excluir</button>` : ""}<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rpok="${id || 0}">Salvar</button>`);
+<p class="tiny">O cupom soma com o desconto do Pix e não soma com outro cupom.${cli ? "" : " Mudar o crédito vale para as próximas vendas; as anteriores não mudam."}</p></div>`,
+        `${id && !p.vendas.length && !p.usos.length ? `<button class="btn t" style="color:#b42324" data-rpexc="${id}">Excluir</button>` : ""}<span style="flex:1"></span><button class="btn s" data-rpcanc>Cancelar</button><button class="btn p" data-rpok="${id || 0}">Salvar</button>`);
+      mexeu = !!novo?.mexeu; codigoAuto = !id && !cli && !p.cupom;
+      if (R) porRascunho(R);
       contar(); desenharFoto();
     }
+    // Rascunho (Fernando, 22/12: "erros quando atualizar a página"): o que foi preenchido fica guardado neste aparelho até salvar
+    // ou cancelar. Atualizar a página, cair a internet ou a sessão vencer não perde o cadastro. Vale por 3 dias.
+    const RASC = "rl-rascunho-parceiro", CAMPOS = ["rpN", "rpT", "rpW", "rpC", "rpD", "rpP", "rpO1", "rpM", "rpPt", "rpPn"];
+    let mexeu = false, codigoAuto = false, esperaR = 0;
+    const rascunhos = () => { try { const r = JSON.parse(localStorage.getItem(RASC)) || {}; for (const k in r) if (!(Date.now() - r[k].em < 3 * 864e5)) delete r[k]; return r; } catch { return {}; } };
+    const lerRascunho = (k) => rascunhos()[k];
+    function gravarRascunhos(r) { try { Object.keys(r).length ? localStorage.setItem(RASC, JSON.stringify(r)) : localStorage.removeItem(RASC); return true; } catch { return false; } }
+    function esquecer(k) { clearTimeout(esperaR); const r = rascunhos(); delete r[k]; gravarRascunhos(r); }
+    function guardarRascunho() {
+      clearTimeout(esperaR); const f = document.getElementById("rpForm"), k = f?.dataset.chave; if (!k) return;
+      const d = { em: Date.now(), c: {}, skus: [...f.querySelectorAll("[data-rpsku]")].filter((x) => x.checked).map((x) => x.dataset.rpsku), pcts: {}, foto: { atual: F?.atual || null } };
+      for (const i of CAMPOS) { const e = document.getElementById(i); if (e && !e.disabled) d.c[i] = e.value; }
+      for (const x of f.querySelectorAll("[data-rppct]")) if (x.value.trim()) d.pcts[x.dataset.rppct] = x.value;
+      if (F?.img) { F.txt ||= F.img.toDataURL("image/jpeg", 0.85); Object.assign(d.foto, { txt: F.txt, x: F.x, y: F.y, z: F.z }); }
+      const r = { ...rascunhos(), [k]: d };
+      if (!gravarRascunhos(r)) { delete d.foto.txt; gravarRascunhos(r); } // sem espaço no aparelho: guarda ao menos os textos
+    }
+    function porRascunho(R) {
+      const g = (i) => document.getElementById(i);
+      const marca = R.c.rpM; if (marca != null && g("rpM") && [...g("rpM").options].some((o) => o.value === marca)) { g("rpM").value = marca; g("rpProds").innerHTML = marca ? listaProds(marca, { skus: R.skus, pcts: {}, pagina: { marca } }) : ""; }
+      for (const i of CAMPOS) if (i !== "rpM" && R.c[i] != null && g(i) && !g(i).disabled) g(i).value = R.c[i];
+      for (const x of document.querySelectorAll("[data-rppct]")) x.value = R.pcts[x.dataset.rppct] || "";
+      if (g("rpO1")) for (const x of document.querySelectorAll("[data-rplinha]")) x.hidden = g("rpO1").value !== "linha";
+      mexeu = true; codigoAuto = codigoAuto && !R.c.rpC;
+      if (R.foto.txt) { const im = new Image(), f = F; im.onload = () => { if (F !== f || F.img) return; Object.assign(F, { img: im, txt: R.foto.txt, x: R.foto.x, y: R.foto.y, z: R.foto.z }); if (g("rpF")) redesenharBloco(); }; im.src = R.foto.txt; }
+      else if (!R.foto.atual && F.atual) { Object.assign(F, { atual: null, site: null }); if (g("rpF")) redesenharBloco(); }
+    }
+    for (const n of ["input", "change"]) document.addEventListener(n, (ev) => {
+      const t = ev.target; if (!t.closest?.("#rpForm[data-chave]")) return;
+      if (t.id === "rpC") { codigoAuto = !t.value; const v = limpaCodigo(t.value); if (v !== t.value) { const fim = t.value.length - (t.selectionStart ?? t.value.length); t.value = v; t.setSelectionRange?.(v.length - fim, v.length - fim); } }
+      else if (t.id === "rpN" && codigoAuto) { const c = document.getElementById("rpC"); if (c && !c.disabled) c.value = limpaCodigo(t.value.trim().split(/\s+/).slice(0, 2).join("")); }
+      else if (["rpD", "rpO1", "rpM"].includes(t.id) || t.dataset.rpsku !== undefined || t.dataset.rppct !== undefined) mexeu = true;
+      if (t.id === "rpW" && n === "change") t.value = foneBonito(t.value);
+      clearTimeout(esperaR); esperaR = setTimeout(guardarRascunho, 250);
+    });
+    addEventListener("pagehide", guardarSeMexeu); document.addEventListener("visibilitychange", () => { if (document.hidden) guardarSeMexeu(); });
+    function guardarSeMexeu() { if (esperaR) guardarRascunho(); }
     // produtos da marca, marcados os que entram no cupom (sem escolha anterior = todos)
     function listaProds(m, c) {
       const ps = daMarca(m), dentro = c?.skus && c.pagina?.marca === m ? new Set(cobertos(c, m)) : new Set(ps);
-      return `<div class="rl-pc"><b id="rpQt">${dentro.size} de ${ps.length} no cupom</b><button type="button" class="btn s" data-rptodos="1">Marcar ou desmarcar todos</button></div><div class="rl-pl">${ps.map((p) => {
+      return `<details class="rl-dt"><summary><span><b id="rpQt">${dentro.size} de ${ps.length} no cupom</b><small>Toque para ver e mudar produto por produto</small></span>${I("chev")}</summary><div class="rl-pc"><span></span><button type="button" class="btn s" data-rptodos="1">Marcar ou desmarcar todos</button></div><div class="rl-pl">${ps.map((p) => {
         const v = dentro.has(p) && c?.pcts ? [p.sku, ...(p.vsku || [])].map((k) => c.pcts[k]).find((x) => x != null) : null;
         return `<div class="rl-pi"><label><input type="checkbox" data-rpsku="${esc(p.sku)}"${dentro.has(p) ? " checked" : ""}><span>${esc(p.n)}<small data-preco="${p.pp || p.pr}"></small></span></label><span class="rl-pq"><input class="in" data-rppct="${esc(p.sku)}" inputmode="decimal" maxlength="5" aria-label="Desconto de ${esc(p.n)} em %" value="${v == null ? "" : String(v).replace(".", ",")}">%</span></div>`;
-      }).join("")}</div><p class="tiny" style="margin:-4px 0 12px">O campo % é o desconto só daquele produto. Em branco, vale o desconto do cliente lá de cima. Os desmarcados continuam na página, com o preço normal e o aviso "Não entra no cupom". Produto novo da marca começa fora do cupom.</p>`;
+      }).join("")}</div><p class="tiny" style="margin:0 0 12px">O campo % é o desconto só daquele produto. Em branco, vale o desconto do cliente lá de cima. Os desmarcados continuam na página, com o preço normal e o aviso "Não entra no cupom". Produto novo da marca começa fora do cupom.</p></details>`;
     }
     // contagem, desconto que vale em cada produto e preço com o cupom, conforme digita
     const contar = () => {
@@ -1047,54 +1152,71 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     document.addEventListener("input", (ev) => { if (ev.target.id === "rpD" || ev.target.dataset?.rppct !== undefined) contar(); });
     document.addEventListener("change", (ev) => {
       const t = ev.target, g = (s) => document.getElementById(s);
-      if (t.id === "rpO1") g("rpLinha").hidden = t.value !== "linha";
+      if (t.id === "rpO1") for (const x of document.querySelectorAll("[data-rplinha]")) x.hidden = t.value !== "linha";
       else if (t.id === "rpFi") lerFoto(t.files[0]);
       else if (t.id === "rpM") g("rpProds").innerHTML = t.value ? listaProds(t.value, doPadrao(padroes[g("rpT")?.value || "nutri"])) : "", contar();
-      else if (t.id === "rpT" && document.querySelector('[data-rpok="0"]')) formulario(0, { manter: true, tipo: t.value, nome: g("rpN").value, telefone: g("rpW").value, cupom: g("rpC").value.toUpperCase() });
+      else if (t.id === "rpT" && !mexeu && document.querySelector('[data-rpok="0"]')) formulario(0, { manter: true, tipo: t.value, nome: g("rpN").value, telefone: g("rpW").value, cupom: codigoAuto ? "" : g("rpC").value }), codigoAuto && g("rpN").dispatchEvent(new Event("input", { bubbles: true }));
       else if (t.id === "rpT" && g("rpPt") && (!g("rpPt").value || Object.values(TITULO).includes(g("rpPt").value))) g("rpPt").value = TITULO[t.value] || "";
       else if (t.dataset?.rpsku !== undefined) contar();
     });
-    // cria o cupom ou muda o percentual dele e publica no site; o resto do cupom fica como está
-    async function publicarCupom(codigo, valor, escopo) {
-      const cs = CFG?.cupons || [], c = cupomDe(codigo);
-      const com = (x) => { const { skus, pcts, pagina, ...resto } = x; return { ...resto, valor, ...(escopo || {}) }; };
-      const cupons = c ? cs.map((x) => (x === c ? com(x) : x)) : [...cs, com({ codigo, tipo: "percent", min: null, primeira: false, ativo: true })];
-      await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config: { cupons } }) });
-      await carregarConfig();
-      return true;
-    }
+    // Salvar: o servidor confere tudo, publica o cupom e grava o parceiro de uma vez. Se algo falha, nada fica pela metade e a tela continua preenchida.
+    let salvando = false;
     async function salvar(id) {
-      const g = (s) => document.getElementById(s), codigo = g("rpC").value.trim().toUpperCase(), cli = g("rpD").disabled ? null : nPct(g("rpD").value), par = g("rpP") ? nPct(g("rpP").value) : null;
-      if (cli !== null && !(cli > 0 && cli <= 90)) return toast("Desconto do cliente: use um número maior que 0 e até 90.");
-      if (par !== null && !(par > 0 && par <= 40)) return toast("Crédito do parceiro: use um número maior que 0 e até 40.");
+      if (salvando) return;
+      const g = (s) => document.getElementById(s), codigo = id ? achar(id).cupom : limpaCodigo(g("rpC").value), cli = g("rpD").disabled ? null : nPct(g("rpD").value), par = g("rpP") ? nPct(g("rpP").value) : null;
+      const nome = g("rpN").value.trim(), tel = fone(g("rpW").value);
+      if (nome.length < 3) return erro("rpN", "Escreva o nome, com pelo menos 3 letras.");
+      if (g("rpW").value.trim() && tel.length !== 10 && tel.length !== 11) return erro("rpW", "Coloque o DDD e o número, ou deixe em branco.");
+      if (codigo.length < 3) return erro("rpC", "O cupom precisa de 3 a 20 letras ou números.");
+      const dono = !id && (lista || []).find((x) => x.cupom === codigo);
+      if (dono) return erro("rpC", `Esse cupom já é de ${dono.nome}. Escolha outro.`);
+      if (cli !== null && !(cli > 0 && cli <= 90)) return erro("rpD", "Use um número maior que 0 e até 90.");
+      if (par !== null && !(par > 0 && par <= 40)) return erro("rpP", "Use um número maior que 0 e até 40.");
       let escopo = null;
       const l = lerLinha();
       if (l === false) return;
-      if (l) {
-        escopo = { skus: l.skus, ...(Object.keys(l.pcts).length ? { pcts: l.pcts } : {}), pagina: { nome: g("rpPn").value.trim() || g("rpN").value.trim(), titulo: l.titulo, marca: l.marca, ...(g("rpT").value === "nutri" ? {} : { tipo: g("rpT").value }) } };
-        if (!escopo.pagina.nome) return toast("Preencha o nome do parceiro.");
-      }
+      if (l) escopo = { skus: l.skus, ...(Object.keys(l.pcts).length ? { pcts: l.pcts } : {}), pagina: { nome: g("rpPn").value.trim() || nome, titulo: l.titulo, marca: l.marca, ...(g("rpT").value === "nutri" ? {} : { tipo: g("rpT").value }) } };
       const cp = cupomDe(codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, Object.entries(c?.pcts || {}).sort(), c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca, c.pagina.tipo || "nutri", c.pagina.foto || ""] : null]);
-      if (escopo && cp && (cp.min != null || cp.somaComPix === false)) return toast(`O cupom ${codigo} tem ${cp.min != null ? "pedido mínimo" : "a opção de não somar com o Pix"}. Tire isso em Cadastrar > Cupons antes de criar a página.`);
+      if (escopo && cp && (cp.min != null || cp.somaComPix === false)) return erro("rpC", `O cupom ${codigo} tem ${cp.min != null ? "pedido mínimo" : "a opção de não somar com o Pix"}. Tire isso em Cadastrar > Cupons antes de criar a página.`);
       const fotoNova = !!(escopo && F.img);
       if (escopo && F.atual) escopo.pagina.foto = F.atual;
-      const mudaCupom = cli !== null && (!cp || (cp.tipo === "percent" && (cp.valor !== cli || fotoNova || igual(cp) !== igual(escopo))));
+      const mudaCupom = cli !== null && (!cp || cp.valor !== cli || fotoNova || igual(cp) !== igual(escopo));
       if (mudaCupom && !CFG) return toast("As configurações da loja não carregaram. Atualize a página e tente de novo.");
       if (mudaCupom && !podePublicar) return toast("Para publicar o cupom no site falta a chave do GitHub.");
       if (mudaCupom && (S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes de mudar o cupom.");
-      if (!id && cp && mudaCupom && !confirm(`O cupom ${codigo} já existe com ${pct(cp.valor)}${onde(cp)}. Mudar para ${pct(cli)}${escopo ? onde(escopo) : ", na loja toda"}?`)) return;
-      if (fotoNova) escopo.pagina.foto = await enviarFoto();
-      const corpo = { nome: g("rpN").value, tipo: g("rpT").value, telefone: g("rpW").value, cupom: codigo, pct: par };
-      const r = await API("/api/admin/parceiros" + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", body: JSON.stringify(corpo) });
-      let aviso = "";
-      if (mudaCupom) try { await publicarCupom(codigo, cli, escopo); } catch (e) { if (e.status === 401) throw e; aviso = "O parceiro foi salvo, mas o cupom não foi para o site: " + e.message + " Abra Editar e salve de novo."; }
-      closeSheet(); await carregarParceiros(); render(); ficha(id || r.id);
-      if (aviso) alert(aviso); else toast(mudaCupom ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
+      if (!id && cp && !confirm(`O cupom ${codigo} já existe na loja${cp.tipo === "percent" ? ` com ${pct(cp.valor)}${onde(cp)}` : ""}. Usar para este parceiro e mudar para ${pct(cli)}${escopo ? onde(escopo) : ", na loja toda"}?`)) return erro("rpC", "Esse cupom já existe na loja. Escolha outro.");
+      const chave = g("rpForm").dataset.chave, bt = document.querySelector("[data-rpok]");
+      guardarRascunho(); salvando = true; document.body.classList.add("rl-salva"); bt.textContent = "Salvando...";
+      let r;
+      try {
+        if (fotoNova) escopo.pagina.foto = await enviarFoto();
+        const corpo = { nome, tipo: g("rpT").value, telefone: tel, cupom: codigo, pct: par, ...(mudaCupom ? { cupomSite: { valor: cli, ...(escopo || {}), substituir: !!cp } } : {}) };
+        try { r = await API("/api/admin/parceiros" + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", body: JSON.stringify(corpo), signal: AbortSignal.timeout(60_000) }); }
+        catch (e) {
+          if (e.status) throw e;
+          // a internet caiu no meio: pode ter salvado mesmo assim. Confere antes de dizer que falhou, para não cadastrar duas vezes
+          const l2 = await API("/api/admin/parceiros").catch(() => null), ja = !id && l2?.itens.find((x) => x.cupom === codigo);
+          if (!ja) throw new Error(l2 && !id ? "A internet falhou e o cadastro não foi salvo. Toque em Salvar de novo." : "Sem internet. O que você preencheu está guardado: toque em Salvar de novo quando voltar.");
+          r = { id: ja.id, publicado: mudaCupom };
+        }
+      } catch (e) {
+        if (e.status === 401) { alert("Sua entrada venceu. Entre de novo: o que você preencheu está guardado."); return location.reload(); }
+        const campo = { nome: "rpN", telefone: "rpW", cupom: "rpC", cupom_existe: "rpC", pct: "rpP", valor: "rpD", skus: "rpM" }[e.campo];
+        const msg = e.name === "TypeError" ? "Sem internet. O que você preencheu está guardado: toque em Salvar de novo quando voltar." : e.message;
+        if (campo && g(campo)) erro(campo, msg); else alert("Nada foi salvo: " + msg);
+        return;
+      } finally { salvando = false; document.body.classList.remove("rl-salva"); if (bt.isConnected) bt.textContent = "Salvar"; }
+      esquecer(chave); closeSheet(true);
+      if (r.publicado) await carregarConfig().catch(() => {});
+      await carregarParceiros(); render(); ficha(id || r.id); toast(r.publicado ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
     }
     const AC = {
       rppad: (v) => formPadrao(v), rppadok: (v) => salvarPadraoTipo(v),
-      rptodos: () => { const cx = [...document.querySelectorAll("[data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; contar(); },
-      rpfoto: () => document.getElementById("rpFi").click(), rpfotox: () => { Object.assign(F, { atual: null, img: null, site: null }); redesenharBloco(); },
+      rprec: () => { lista = null; falha = ""; render(); },
+      rpcanc: () => { esquecer(document.getElementById("rpForm").dataset.chave); closeSheet(true); if (location.hash === "#parceiros") render(); },
+      rpzero: () => { const k = document.getElementById("rpForm").dataset.chave; esquecer(k); if (k[0] === "e") formulario(Number(k.slice(1))); else AC[k === "cli" ? "rpcli" : "rpnovo"](); },
+      rptodos: () => { const cx = [...document.querySelectorAll("[data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; mexeu = true; contar(); guardarRascunho(); },
+      rpfoto: () => document.getElementById("rpFi").click(), rpfotox: () => { Object.assign(F, { atual: null, img: null, site: null, txt: null }); redesenharBloco(); guardarRascunho(); },
       rpzap: (v) => { const p = achar(v), c = cupomDe(p.cupom); location.href = "https://wa.me/?text=" + encodeURIComponent(`Oi! Esta é a página da linha ${c.pagina.marca} com o seu desconto de ${maiorPct(c)} já aplicado: ${linkDe(p.cupom)}`); },
       rpcop: async (v) => { const l = linkDe(achar(v).cupom); try { await navigator.clipboard.writeText(l); toast("Link copiado."); } catch { prompt("Copie o link:", l); } },
       rppag: (v) => { location.href = linkDe(achar(v).cupom); },
@@ -1110,7 +1232,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       rpexc: async (v) => { const p = achar(v); if (!confirm(`Excluir ${p.nome}? O cupom continua no site; para parar, desligue em Cadastrar > Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); closeSheet(); await carregarParceiros(); },
     };
     document.addEventListener("click", async (ev) => {
-      const b = ev.target.closest?.("[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
+      const b = ev.target.closest?.("[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
       if (!b) {
         // ao voltar para a aba, busca de novo: a situação dos pedidos pode ter mudado o crédito
         if (ev.target.closest?.('[data-go="parceiros"],[data-tab="parceiros"]')) lista = null;

@@ -58,8 +58,8 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     await p.goto(BASE + "/painel/");
     await p.waitForSelector("#rl-login");
     await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
-    await p.waitForSelector("#rl-ol2");
-    await p.click("#rl-ol2");
+    await p.waitForSelector("#rl-ol2", { state: "attached" });
+    await p.click("#rl-mais"); await p.click("#rl-ol2");
     await p.waitForSelector("#rl-ol2-ler");
     expect(await p.textContent("#rl-ol2-c")).toContain("Nada muda na loja");
     await p.click("#rl-ol2-ler");
@@ -89,7 +89,7 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     await p.screenshot({ path: "/tmp/olist2-aplicado.png" });
     // pedido de teste pela faixa
     await p.click("#rl-ol2-x");
-    await p.click("#rl-teste");
+    await p.click("#rl-mais"); await p.click("#rl-teste");
     await p.click("#rl-t-novo");
     await p.waitForSelector("[data-tdel]", { timeout: 10000 });
     await p.screenshot({ path: "/tmp/pedido-teste.png" });
