@@ -239,7 +239,8 @@
   const VEL = { Devagar: 35, Normal: 55, "Rápido": 80 };
   const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
   const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
-  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr], cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores });
+  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr], cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
+    letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo } });
   function aplicarConfig(c) {
     CFG = c;
     if (c.cupons) S.cupons = c.cupons.map((x) => ({ c: x.codigo, tipo: x.tipo === "percent" ? String(x.valor).replace(".", ",") + "% de desconto" : x.tipo === "fixed" ? reais(x.valor) + " de desconto" : "Frete grátis",
@@ -250,10 +251,11 @@
     if (c.letreiroTopo) S.letreiro = { on: c.letreiroTopo.visivel !== false, vel: velLabel(c.letreiroTopo.velocidadePxPorSegundo || 55), msgs: [...(c.letreiroTopo.mensagens || [])] };
     S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio }; // sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
+    S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
-  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", lj: "editor da loja", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail)", msgE: "mensagens de entrega" };
+  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail)", msgE: "mensagens de entrega" };
   const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0 } : S[k] ?? null)));
   let baseOutros = "";
   async function carregarConfig() {
@@ -276,10 +278,10 @@
     }
     return { produtos: out, naoVao: [...naoVao] };
   }
-  function montarConfig() {
+  function montarConfig(naoVao = []) {
     const c = CFG, out = {}, erro = (m) => { throw Object.assign(new Error(m), { usuario: true }); };
-    const b = JSON.parse(baseCfg);
-    const mudou = (k) => JSON.stringify(S[k]) !== JSON.stringify(b[k]);
+    const b = JSON.parse(baseCfg), agora = JSON.parse(fatias());
+    const mudou = (k) => JSON.stringify(agora[k]) !== JSON.stringify(b[k]);
     if (mudou("cupons")) out.cupons = S.cupons.map((x) => {
       if (x._cfg) return { ...x._cfg, ativo: !!x.on };
       const r = x._raw || erro(`Cupom ${x.c}: crie de novo pelo botão Novo cupom.`);
@@ -298,9 +300,10 @@
       }
     }
     if (mudou("pag") || mudou("pix") || mudou("parc")) out.pagamento = { ...c.pagamento, metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
-    if (mudou("letreiro")) out.letreiroTopo = { ...c.letreiroTopo, visivel: !!S.letreiro.on, mensagens: [...S.letreiro.msgs], velocidadePxPorSegundo: S.letreiro.vel === b.letreiro.vel ? c.letreiroTopo.velocidadePxPorSegundo : VEL[S.letreiro.vel] };
+    if (mudou("letreiro")) out.letreiroTopo = { ...c.letreiroTopo, visivel: !!S.letreiro.on, mensagens: S.letreiro.msgs.map((m) => (typeof m === "string" ? m : m.t)), velocidadePxPorSegundo: S.letreiro.vel === b.letreiro.vel ? c.letreiroTopo.velocidadePxPorSegundo : VEL[S.letreiro.vel] };
     if (JSON.stringify([S.ped?.email, S.ped?.emailObr]) !== JSON.stringify(b.email)) out.checkoutEmail = { ...(c.checkoutEmail || {}), ativo: !!S.ped.email, obrigatorio: !!S.ped.email && !!S.ped.emailObr };
     if (mudou("cores")) out.aparencia = { ...c.aparencia, corDestaque: S.cores.destaque, corBotaoComprar: S.cores.comprar, corFundoTopo: S.cores.topo };
+    montarLoja(out, naoVao, erro);
     return out;
   }
   let publicando = false;
@@ -316,7 +319,7 @@
     ev.preventDefault(); ev.stopImmediatePropagation();
     const atuais = JSON.parse(outros()), naoVao = Object.keys(OUTROS).filter((k, i) => JSON.stringify(atuais[i]) !== JSON.stringify(JSON.parse(baseOutros)[i])).map((k) => OUTROS[k]);
     let config;
-    try { config = montarConfig(); } catch (e) { return alert(e.message); }
+    try { config = montarConfig(naoVao); } catch (e) { return alert(e.message); }
     const mp = montarProdutos(); naoVao.push(...mp.naoVao);
     if (!Object.keys(config).length && !mp.produtos.length) {
       return alert(naoVao.length ? `Estas mudanças ainda não vão para o site pelo painel: ${naoVao.join(", ")}. Use Descartar para voltar.` : "Nada para publicar.");
@@ -326,7 +329,7 @@
     try {
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos: mp.produtos }) });
       await carregarConfig(); await carregar(); S.pend = [];
-      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
+      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", bannersCampanha: "banners", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
       render();
       toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
       if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.join(", ")}.`);
@@ -335,6 +338,64 @@
       alert("Não publicou: " + e.message);
     } finally { publicando = false; bt.disabled = false; bt.textContent = txt; }
   }, true);
+
+  // ===== Editor da loja (22/12): banners, faixa de benefícios, parcerias e objetivos vêm do site e publicam =====
+  // O resto do editor (tema, efeitos, seções, rodapé, páginas) ainda é prévia: o painel avisa se mudar.
+  const idDeSku = (sku) => real[sku]?.id;
+  const skuDeId = (id) => (S.produtos || []).find((p) => real[p.sku]?.id === Number(id))?.sku || "";
+  const MAPA_LJ = (lj) => {
+    const sec = (t) => lj.home.find((x) => x.tipo === t);
+    return JSON.stringify({ b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, on, ini, fim, img, imgCel }))],
+      f: sec("beneficios") && [sec("beneficios").on, sec("beneficios").cfg.ent, sec("beneficios").cfg.pag, sec("beneficios").cfg.ret],
+      p: sec("parcerias")?.cfg.itens.map(({ id, eb, tit, btn, msg, on, img }) => ({ id, eb, tit, btn, msg, on, img })),
+      o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })) });
+  };
+  // o resto do editor, sem as partes que publicam (para saber se mudou algo que ainda não vai)
+  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; return JSON.stringify(c); };
+  let baseLj = "", baseLjResto = "";
+  window.__ljReal = (lj) => {
+    if (!CFG) return;
+    const sec = (t) => lj.home.find((x) => x.tipo === t);
+    const bc = CFG.bannersCampanha, fb = CFG.faixaBeneficios, bp = CFG.bannersParceria, ob = CFG.objetivos;
+    if (bc && sec("banners")) {
+      sec("banners").cfg.rot = bc.rotacaoSegundos || 5;
+      sec("banners").cfg.itens = bc.banners.map((b) => ({ id: b.id, t: b.title || "", sub: b.subtitle || "", btn: b.buttonText || "", txt: !!b.showText, dt: b.destinationType || "ofertas",
+        dv: b.destinationType === "produto" ? skuDeId(b.destinationValue) : b.destinationValue || "", ini: "", fim: "", on: b.visible !== false, img: "", imgCel: "", _cfg: b }));
+    }
+    if (fb && sec("beneficios")) { const s = sec("beneficios"); s.on = fb.visivel !== false; Object.assign(s.cfg, { ent: fb.textoEntrega || "", pag: fb.textoPagamento || "", ret: fb.textoRetirada || "" }); }
+    if (bp && sec("parcerias")) sec("parcerias").cfg.itens = bp.map((x) => ({ id: x.id, eb: x.eyebrow || "", tit: x.titulo || "", btn: x.botao || "", msg: x.mensagemWhatsapp || "", img: "", on: x.visivel !== false, _cfg: x }));
+    if (ob && sec("objetivos")) sec("objetivos").cfg.itens = ob.map((x) => ({ l: x.rotulo, d: x.descricao || "", img: "", on: true, _cfg: x }));
+    baseLj = MAPA_LJ(lj); baseLjResto = RESTO_LJ(lj);
+  };
+  function montarLoja(out, naoVao, erro) {
+    const lj = S.lj; if (!lj || !baseLj) return;
+    if (RESTO_LJ(lj) !== baseLjResto) naoVao.push("outras partes do editor da loja (tema, seções, rodapé, páginas)");
+    const atual = JSON.parse(MAPA_LJ(lj)), base = JSON.parse(baseLj), sec = (t) => lj.home.find((x) => x.tipo === t);
+    if (JSON.stringify(atual.b) !== JSON.stringify(base.b)) {
+      const s = sec("banners");
+      out.bannersCampanha = { ...CFG.bannersCampanha, rotacaoSegundos: +s.cfg.rot, banners: s.cfg.itens.map((b) => {
+        if (!b._cfg) erro(`Banner "${b.t}": banner novo precisa da arte (imagem), que o painel ainda não envia. Tire esse banner para publicar.`);
+        if (b.img || b.imgCel) erro(`Banner "${b.t}": trocar a imagem pelo painel ainda não está ligado. Desfaça a troca para publicar.`);
+        if (b.ini || b.fim) erro(`Banner "${b.t}": o site ainda não agenda banner por data. Tire as datas para publicar.`);
+        if (!["produto", "categoria", "ofertas", "objetivo", "objetivos"].includes(b.dt)) erro(`Banner "${b.t}": esse destino ainda não existe no site. Escolha produto, categoria ou ofertas.`);
+        const dv = b.dt === "produto" ? String(idDeSku(b.dv) ?? "") : b.dv || "";
+        if (b.dt === "produto" && !dv) erro(`Banner "${b.t}": escolha o produto.`);
+        return { ...b._cfg, visible: !!b.on, title: b.t, subtitle: b.sub, buttonText: b.btn, showText: !!b.txt, destinationType: b.dt, destinationValue: dv };
+      }) };
+    }
+    if (JSON.stringify(atual.f) !== JSON.stringify(base.f)) { const s = sec("beneficios"); out.faixaBeneficios = { ...CFG.faixaBeneficios, visivel: !!s.on, textoEntrega: s.cfg.ent, textoPagamento: s.cfg.pag, textoRetirada: s.cfg.ret }; }
+    if (JSON.stringify(atual.p) !== JSON.stringify(base.p)) out.bannersParceria = sec("parcerias").cfg.itens.map((x) => {
+      if (!x._cfg) erro(`Parceria "${x.tit}": parceria nova precisa de foto, que o painel ainda não envia.`);
+      if (x.img) erro(`Parceria "${x.tit}": trocar a foto pelo painel ainda não está ligado.`);
+      return { ...x._cfg, visivel: !!x.on, eyebrow: x.eb, titulo: x.tit, botao: x.btn, mensagemWhatsapp: x.msg };
+    });
+    if (JSON.stringify(atual.o) !== JSON.stringify(base.o)) out.objetivos = sec("objetivos").cfg.itens.map((x) => {
+      if (!x._cfg) erro(`Objetivo "${x.l}": objetivo novo ainda não pode ser criado pelo painel.`);
+      if (!x.on) erro(`Objetivo "${x.l}": o site ainda não esconde objetivo. Deixe ligado para publicar.`);
+      if (x.img) erro(`Objetivo "${x.l}": trocar a foto pelo painel ainda não está ligado.`);
+      return { ...x._cfg, rotulo: x.l, descricao: x.d };
+    });
+  }
 
   // ===== Início e Relatórios (22/12): números dos pedidos reais (cancelados não entram; visitas ainda não são medidas) =====
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];

@@ -2459,7 +2459,7 @@ function ljNovo(tipo){if(LJT[tipo].uni&&S._ljDef&&S._ljDef[tipo]){const d=JSON.p
  faq:{tit:'Perguntas frequentes',itens:[{q:'Vocês entregam no meu bairro?',a:'Entregamos por distância a partir da loja em Candeias. Coloque seu CEP no carrinho para ver o valor.'},{q:'Tem desconto no Pix?',a:'Sim, 5% no Pix e no dinheiro.'},{q:'Posso retirar na loja?',a:'Pode. Escolha Retirada no pedido.'}]}}[tipo]||{};
  return {id,tipo,on:true,cfg:JSON.parse(JSON.stringify(c))}}
 function ljInit(){if(S.lj)return;
- const L=S.letreiro;L.msgs=['PRIMEIRA COMPRA? USE O CUPOM PRIMEIRA10 E GANHE 10% OFF','LEVE MAIS, PAGUE MENOS: ATÉ 8% OFF EM PRODUTOS SELECIONADOS','CONFIRA OS NOVOS SABORES DO WHEY DA VINDIX: SORVETE DE BANANA E SORVETE DE MARACUJÁ'];const msgs=L.msgs.map(t=>typeof t=='string'?{t,dt:'nada',dv:''}:t);
+ const L=S.letreiro;if(!S.relReal)L.msgs=['PRIMEIRA COMPRA? USE O CUPOM PRIMEIRA10 E GANHE 10% OFF','LEVE MAIS, PAGUE MENOS: ATÉ 8% OFF EM PRODUTOS SELECIONADOS','CONFIRA OS NOVOS SABORES DO WHEY DA VINDIX: SORVETE DE BANANA E SORVETE DE MARACUJÁ'];/* painel real: mensagens já vêm do site */const msgs=L.msgs.map(t=>typeof t=='string'?{t,dt:'nada',dv:''}:t);
  Object.assign(S.cores,{preco:S.cores.destaque,fundo:'#ffffff',texto:'#111111'});
  const DV={bn0:['produto','BYO10','Concentrado e isolado 907g, com enzima lactase.','Ver whey protein',false],bn1:['produto','BYO81','Ideal para temperos, molhos e patês.','Ver whey salgado',false],bn2:['ofertas','','Candeias, Piedade, Boa Viagem e região · Frete grátis a partir de {valor} até {raio} da loja','Ver ofertas',true],bn3:['produto','UND124','Novos sabores: muito mais sabor para o seu dia a dia','Ver sabores',false]};
  const bns=S.banners.map(b=>({id:b.id,t:b.t,sub:(DV[b.id]||[])[2]||'',btn:(DV[b.id]||[])[3]||'',txt:!!(DV[b.id]||[])[4],dt:(DV[b.id]||['ofertas'])[0],dv:(DV[b.id]||['',''])[1],ini:'',fim:'',on:b.on,img:'',imgCel:''}));
@@ -2487,6 +2487,7 @@ function ljInit(){if(S.lj)return;
   produto:{fotos:{mini:true,zoom:true},sabores:{forma:'Botões',ultN:3,avise:true,esgFim:true},preco:{parc:true,pixDest:true,selo:true},desc:{aberta:'Fechada',tabela:true}},
   categoria:{banner:true,filtros:{marca:true,preco:true,estoque:true},ordem:'Mais vendidos',esgFim:true,colCel:'2 por linha'},
   carrinho:{barra:true,barraTxt:'Falta {valor} para o frete grátis',desfazer:3,lista:true,listaTxt:'Enviar pra um amigo'}};
+ if(window.__ljReal)window.__ljReal(S.lj);/* painel real: banners, benefícios, parcerias e objetivos vêm do site */
  S._ljPub=JSON.stringify(S.lj);S._ljDef={};S.lj.home.forEach(s=>{if(LJT[s.tipo].uni)S._ljDef[s.tipo]=JSON.stringify(s)});S.ljU=[];S.ljR=[];S.ljSel='';S.ljBlk=-1;ljBind()}
 function ljBind(){S.cores=S.lj.tema.cores;S.letreiro=S.lj.cab.letreiro;const b=S.lj.home.find(s=>s.tipo=='banners');if(b)S.banners=b.cfg.itens}
 const ljSnap=()=>JSON.stringify(S.lj);
