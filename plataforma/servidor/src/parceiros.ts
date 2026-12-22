@@ -3,6 +3,7 @@
 // Nada é gravado por venda: o crédito é calculado dos pedidos, então cancelar um pedido tira o crédito sozinho.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, soDigitos } from "./util";
+import { limparPcts } from "./validar";
 
 export const TIPOS_PARCEIRO = ["nutri", "infl", "acad", "pers"];
 const LIBERADO = ["entregue", "retirado"];
@@ -95,7 +96,8 @@ export async function salvarPadrao(env: Env, tipo: string, b: Raw, por: string) 
   const skus = marca ? b.skus : [];
   if (!Array.isArray(skus) || skus.length > 500 || !skus.every((s: unknown) => typeof s === "string" && !!s)) throw new ErroUsuario("Lista de produtos inválida.", 400, "skus");
   if (marca && !skus.length) throw new ErroUsuario("Marque pelo menos um produto para o cupom.", 400, "skus");
-  const v = { desconto, credito, marca, titulo: String(b.titulo ?? "").trim().slice(0, 40), skus }, antes = (await padroesParceiro(env))[tipo] ?? null;
+  const pcts = limparPcts(b.pcts ?? {}, skus, desconto, "Padrão");
+  const v = { desconto, credito, marca, titulo: String(b.titulo ?? "").trim().slice(0, 40), skus, ...(Object.keys(pcts).length ? { pcts } : {}) }, antes = (await padroesParceiro(env))[tipo] ?? null;
   await env.DB.prepare("INSERT INTO parceiro_padrao (tipo, valor, atualizado_em, por) VALUES (?,?,?,?) ON CONFLICT(tipo) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, por=excluded.por")
     .bind(tipo, JSON.stringify(v), agora(), por).run();
   await auditar(env, por, "parceiro", "padrão " + tipo, "alterar padrão", antes, v);

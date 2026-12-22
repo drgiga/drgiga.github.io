@@ -119,6 +119,21 @@ describe("cupom com lista de produtos", () => {
     r = iguais(await brutoCom({ pct: 5, cupons: cup([a.sku], { min: 100 }) }, ped([item(b)])));
     expect([r.couponCode, r.discountCents, r.totalCents]).toEqual(["", 0, B]);
   });
+  it("desconto próprio por produto: cada um com o seu, em branco usa o geral, e o painel limpa o que não vale", async () => {
+    const [a, b, f] = ok().filter((x: any) => !noLeve(x)), A = val(a), B = val(b) * 2, F = val(f), cupons = cup([a.sku, b.sku], { valor: 20, pcts: { [b.sku]: 7.5 } }), d = Math.round(A * 0.2) + Math.round(B * 0.075);
+    const its = [item(a), item(b, 2), item(f)], r = iguais(await brutoCom({ pct: 5, cupons }, ped(its, "pix")));
+    expect([r.discountCents, r.totalCents]).toEqual([d, A + B + F - d - Math.round((A + B + F - d) * 0.05)]);
+    const antes = JSON.stringify(dados.config); dados.config.cupons = cupons;
+    try {
+      const v = await site.validateCoupon({ code: "NUTRI", subtotalCents: 0, items: [{ productId: a.id, cents: A }, { productId: b.id, cents: B }, { productId: f.id, cents: F }] });
+      expect([v.discountCents, v.pcts]).toEqual([d, { [b.sku]: 7.5 }]);
+    } finally { dados.config = JSON.parse(antes); }
+    const c = { codigo: "NUTRI", tipo: "percent", valor: 20, skus: ["A", "B"] };
+    expect(validarCupons([{ ...c, pcts: { A: 10, B: 20, FORA: 5 } }])[0].pcts).toEqual({ A: 10 });
+    expect(validarCupons([{ ...c, pcts: { B: 20 } }])[0]).not.toHaveProperty("pcts");
+    for (const v of [0, -1, 91, "10"]) expect(() => validarCupons([{ ...c, pcts: { A: v } }])).toThrow(/desconto de cada produto/);
+    expect(() => validarCupons([{ ...c, skus: undefined, pcts: { A: 10 } }])).toThrow(/lista de produtos/);
+  });
   it("produto fora da lista continua com o leve mais dele", async () => {
     const a = ok().find((x: any) => !noLeve(x)), l = ok().find(noLeve);
     const sem = iguais(await brutoCom({ pct: 5, cupons: [] }, ped([item(l, 3)], "cartao", "")));
@@ -134,6 +149,8 @@ describe("cupom com lista de produtos", () => {
       const ps = [...new Set([pick(r() < 0.6 ? leve : todos), pick(todos), pick(r() < 0.3 ? leve : todos)])].slice(0, 1 + Math.floor(r() * 3)) as any[];
       const skus = [...ps.filter(() => r() < 0.5).map((x) => (x.v?.length && r() < 0.5 ? pick(x.v as any[]).sku : x.sku)).filter(Boolean), "OUTRO"];
       const cupons = cup(skus, { ...(r() < 0.7 ? { valor: 1 + Math.floor(r() * 25) } : { tipo: "fixed", valor: 500 + Math.floor(r() * 9000) }), ...(r() < 0.3 ? { somaComPix: false } : {}) });
+      // desconto próprio em parte dos produtos (pelo SKU do produto ou de um sabor)
+      if (cupons[0].tipo === "percent" && r() < 0.6) (cupons[0] as any).pcts = Object.fromEntries(skus.filter(() => r() < 0.6).map((k) => [k, 1 + Math.floor(r() * 60) / 2]));
       const args = ped(ps.map((x) => item(x, 1 + Math.floor(r() * 3))), pick(["pix", "dinheiro", "cartao"])), pct = pick([0, 5, 10]);
       const c = iguais(await brutoCom({ pct, cupons }, args), { args, cupons }), s = iguais(await brutoCom({ pct, cupons }, { ...args, couponCode: "" }));
       expect(c.totalCents).toBeLessThanOrEqual(s.totalCents + 1); // 1 centavo: arredondamento do Pix

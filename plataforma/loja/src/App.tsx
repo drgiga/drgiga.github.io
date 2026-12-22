@@ -1084,7 +1084,7 @@ let QTY_DISCOUNT: { tiers: QtyTier[]; onPromo: boolean; skus: Set<string> } | nu
 // Página do parceiro (Fernando aprovou 22/12): o link /?nutri=CUPOM abre só a linha do cupom, com ele já aplicado.
 // O cupom (config.cupons) traz "skus" (onde desconta) e "pagina" {nome, titulo, marca}. A indicação fica guardada no
 // aparelho por 30 dias, e os preços da visita já aparecem com o desconto. Outro cupom digitado tira este (não somam).
-type PartnerLink = { code: string; pct: number; skus: string[]; name: string; title: string; brand: string };
+type PartnerLink = { code: string; pct: number; skus: string[]; pcts?: Record<string, number> | null; name: string; title: string; brand: string };
 const PARTNER_KEY = "drgiga-indicacao";
 const PARTNER_VIEW_KEY = "drgiga-indicacao-pagina";
 let PARTNER: PartnerLink | null = null;
@@ -1133,8 +1133,31 @@ function skuCovered(p: Product, skus: string[] | null | undefined): boolean {
   if (!skus) return true;
   return (!!p.sku && skus.includes(p.sku)) || p.variants.some((v) => !!(v as { sku?: string | null }).sku && skus.includes((v as { sku?: string }).sku!));
 }
+// Desconto próprio do produto dentro do cupom (Fernando 22/12); sem ele vale a porcentagem geral. Igual a preco.ts.
+function couponPctOf(p: Product, general: number, pcts: Record<string, number> | null | undefined): number {
+  if (!pcts) return general;
+  for (const sku of [p.sku, ...p.variants.map((v) => (v as { sku?: string | null }).sku)]) if (sku && pcts[sku] != null) return pcts[sku];
+  return general;
+}
+// Desconto de um cupom sobre os itens que ele cobre. Porcentagens diferentes somam por grupo, uma conta para cada.
+function couponOffFor(
+  c: { discountType: string; discountValue: number; pcts?: Record<string, number> | null },
+  covered: { product: Product; cents: number }[],
+): number {
+  const total = covered.reduce((n, i) => n + i.cents, 0);
+  if (c.discountType !== "percent") return Math.max(0, Math.min(c.discountValue, total));
+  const groups = new Map<number, number>();
+  for (const i of covered) {
+    const pct = couponPctOf(i.product, c.discountValue, c.pcts);
+    groups.set(pct, (groups.get(pct) ?? 0) + i.cents);
+  }
+  let off = 0;
+  for (const [pct, cents] of groups) off += Math.round((cents * pct) / 100);
+  return Math.max(0, Math.min(off, total));
+}
+const pctLabel = (n: number) => `${String(n).replace(".", ",")}%`;
 function partnerPctFor(p: Product): number {
-  return PARTNER && PARTNER_ON && skuCovered(p, PARTNER.skus) ? PARTNER.pct : 0;
+  return PARTNER && PARTNER_ON && skuCovered(p, PARTNER.skus) ? couponPctOf(p, PARTNER.pct, PARTNER.pcts) : 0;
 }
 // Preço mostrado na visita: com o cupom do parceiro quando o produto entra nele.
 function visitPrice(p: Product, flavor = ""): number {
@@ -1446,6 +1469,8 @@ function useSavedCep(): SavedCep | null {
 const COUPON_INFO_KEY = "drgiga-cupom-info";
 type SavedCouponInfo = {
   skus?: string[] | null;
+  // porcentagem própria de alguns produtos; os outros usam discountValue
+  pcts?: Record<string, number> | null;
   discountType: "percent" | "fixed";
   discountValue: number;
   minSubtotalCents: number | null;
@@ -1468,6 +1493,7 @@ function writeCouponInfo(info: SavedCouponInfo | null) {
           discountValue: info.discountValue,
           minSubtotalCents: info.minSubtotalCents,
           ...(info.skus ? { skus: info.skus } : {}),
+          ...(info.pcts ? { pcts: info.pcts } : {}),
         })
       : null;
     if (next === window.localStorage.getItem(COUPON_INFO_KEY)) return;
@@ -3538,7 +3564,10 @@ function PartnerPage({
   const current = PARTNER_GOALS.find((g) => g.key === goal)!;
   const shown = line.filter(current.test);
   const whole = line.every((p) => skuCovered(p, link.skus));
-  const pctText = `${String(link.pct).replace(".", ",")}%`;
+  // produtos com porcentagens diferentes: o destaque diz "até" a maior, para não prometer a mesma em tudo
+  const pcts = [...new Set(line.filter((p) => skuCovered(p, link.skus)).map((p) => couponPctOf(p, link.pct, link.pcts)))];
+  const mixed = pcts.length > 1;
+  const pctText = pctLabel(pcts.length > 0 ? Math.max(...pcts) : link.pct);
   return (
     <main className="pn-pagina mx-auto max-w-5xl">
       <style>{PARTNER_CSS}</style>
@@ -3564,6 +3593,7 @@ function PartnerPage({
           </div>
           <div className="mt-5 flex items-center gap-3.5 rounded-2xl bg-white p-3.5 pn-cupom" style={{ boxShadow: "0 1px 0 #eadfcd" }}>
             <span className="pn-pct font-display font-black leading-none text-[var(--accent)]">
+              {mixed && <span className="mb-0.5 block text-[13px] font-extrabold">ATÉ</span>}
               {pctText}
               <span className="mt-0.5 block text-[13px] font-extrabold">OFF</span>
             </span>
@@ -3624,7 +3654,7 @@ function PartnerPage({
         >
           Ver a loja completa <ArrowRight size={16} aria-hidden />
         </button>
-        <p className="mt-2 text-[13px] text-[var(--dim)]">{whole ? `Seu desconto continua valendo nos produtos ${link.brand}.` : `Seu desconto continua valendo nos produtos com o selo -${pctText}.`}</p>
+        <p className="mt-2 text-[13px] text-[var(--dim)]">{whole ? `Seu desconto continua valendo nos produtos ${link.brand}.` : mixed ? "Seu desconto continua valendo nos produtos com o selo de desconto." : `Seu desconto continua valendo nos produtos com o selo -${pctText}.`}</p>
       </div>
     </main>
   );
@@ -4144,18 +4174,20 @@ export function App() {
   const partnerInfo = PARTNER && PARTNER_ON ? PARTNER : null;
   const shippingBaseCents = useMemo(() => {
     const c: SavedCouponInfo | null =
-      savedCouponInfo ?? (partnerInfo ? { discountType: "percent", discountValue: partnerInfo.pct, minSubtotalCents: null, skus: partnerInfo.skus } : null);
+      savedCouponInfo ?? (partnerInfo ? { discountType: "percent", discountValue: partnerInfo.pct, minSubtotalCents: null, skus: partnerInfo.skus, pcts: partnerInfo.pcts } : null);
     if (c?.skus) {
+      const covered: { product: Product; cents: number }[] = [];
       let plain = 0;
       let sub = 0;
       for (const l of cart) {
         const p = products.find((x) => x.id === l.productId);
         if (!p || !skuCovered(p, c.skus)) continue;
+        covered.push({ product: p, cents: effectivePrice(p, l.flavor) * l.qty });
         plain += effectivePrice(p, l.flavor) * l.qty;
         sub += cartUnitPrice(p, l.flavor, cart) * l.qty;
       }
       if (c.minSubtotalCents != null && plain < c.minSubtotalCents) return cartTotal;
-      const off = Math.min(plain, c.discountType === "percent" ? Math.round((plain * c.discountValue) / 100) : c.discountValue);
+      const off = couponOffFor(c, covered);
       return off > 0 && off >= plain - sub ? cartTotal - sub + plain - off : cartTotal;
     }
     if (!c || cartTotal <= 0) return cartTotal;
@@ -10890,17 +10922,9 @@ type AppliedCoupon = {
   stacksWithPix?: boolean;
   // Lista de produtos onde o cupom desconta. Sem a lista = loja toda.
   skus?: string[] | null;
+  // porcentagem própria de alguns produtos; os outros usam discountValue
+  pcts?: Record<string, number> | null;
 };
-
-// Mesma conta do servidor (prévia): desconto sobre o subtotal, nunca
-// maior que ele. O servidor revalida no fechamento do pedido.
-function couponDiscount(coupon: AppliedCoupon, subtotalCents: number): number {
-  const raw =
-    coupon.discountType === "percent"
-      ? Math.round((subtotalCents * coupon.discountValue) / 100)
-      : coupon.discountValue;
-  return Math.max(0, Math.min(raw, subtotalCents));
-}
 
 // Deslizar o item do carrinho pro lado pra tirar (prévia 19/12/2026).
 // Fundo vermelho "Remover" aparece atrás; passou de ~35% da largura,
@@ -11312,7 +11336,9 @@ function CartSheet({
       ? appliedCoupon.minSubtotalCents - coveredPlainCents
       : 0;
   const couponOnPlainCents =
-    appliedCoupon && couponMinMissing === 0 ? couponDiscount(appliedCoupon, coveredPlainCents) : 0;
+    appliedCoupon && couponMinMissing === 0
+      ? couponOffFor(appliedCoupon, items.filter((i) => couponCovers(i.product)).map((i) => ({ product: i.product, cents: effectivePrice(i.product, i.line.flavor) * i.line.qty })))
+      : 0;
   const withCouponCents = Math.max(0, coveredPlainCents - couponOnPlainCents) + outsideCents;
   // Cupom que não soma com o Pix/dinheiro (painel, Fernando 22/12): à vista vale o que deixar os produtos mais
   // baratos, o cupom sozinho ou o resto sem ele (empate = cupom). No cartão nada muda. Mesma conta de preco.ts.
@@ -11402,6 +11428,7 @@ function CartSheet({
           firstPurchaseOnly: data.firstPurchaseOnly,
           stacksWithPix: data.stacksWithPix,
           skus: data.skus ?? null,
+          pcts: data.pcts ?? null,
         });
         setCouponInput(data.code);
         setCouponMessage({ kind: "ok", text: data.message });
@@ -12826,7 +12853,7 @@ function CartSheet({
                             {couponCovers(product) ? (
                               <>
                                 <TicketPercent size={14} aria-hidden />{" "}
-                                {appliedCoupon.discountType === "percent" ? `${String(appliedCoupon.discountValue).replace(".", ",")}% do cupom` : "Entra no cupom"}
+                                {appliedCoupon.discountType === "percent" ? `${pctLabel(couponPctOf(product, appliedCoupon.discountValue, appliedCoupon.pcts))} do cupom` : "Entra no cupom"}
                               </>
                             ) : (
                               "Fora do cupom, preço normal"
@@ -12848,7 +12875,7 @@ function CartSheet({
                               const baseCents = linePrice(product, line.flavor) * line.qty;
                               const lineCents =
                                 appliedCoupon?.skus && appliedCoupon.discountType === "percent" && couponWins && couponCovers(product)
-                                  ? baseCents - Math.round((baseCents * appliedCoupon.discountValue) / 100)
+                                  ? baseCents - Math.round((baseCents * couponPctOf(product, appliedCoupon.discountValue, appliedCoupon.pcts)) / 100)
                                   : baseCents;
                               const plainCents = effectivePrice(product, line.flavor) * line.qty;
                               const linePixCents = couponBlocksPix ? lineCents : lineCents - pixDiscountFor(lineCents, settings);

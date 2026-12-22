@@ -220,7 +220,7 @@ function toSettings(c: Raw) {
     // Páginas de parceiro: cupons ativos com página, já no formato da loja (só o que ela precisa).
     partnerCoupons: (c.cupons ?? [])
       .filter((x: Raw) => x.ativo && x.tipo === "percent" && Array.isArray(x.skus) && x.pagina?.nome && x.pagina?.marca && x.somaComPix !== false && x.min == null && !(x.validade && hojeRecife() > x.validade) && !(x.primeira && deviceHasOrder()))
-      .map((x: Raw) => ({ code: String(x.codigo).toUpperCase(), pct: x.valor, skus: x.skus, name: x.pagina.nome, title: x.pagina.titulo || "Indicação de", brand: x.pagina.marca })),
+      .map((x: Raw) => ({ code: String(x.codigo).toUpperCase(), pct: x.valor, skus: x.skus, pcts: x.pcts ?? null, name: x.pagina.nome, title: x.pagina.titulo || "Indicação de", brand: x.pagina.marca })),
     categoryImages,
     categoryImageChoices: {},
   };
@@ -241,7 +241,13 @@ const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/R
 // Cupom com lista de produtos (Fernando 22/12): só desconta neles. Sem a lista, vale na loja toda. Igual ao servidor (preco.ts).
 const cupomCobre = (c: Raw | null | undefined, p: Raw | null | undefined) =>
   !Array.isArray(c?.skus) || (!!p && [p.sku, ...(p.v ?? []).map((v: Raw) => v.sku)].some((s) => !!s && c!.skus.includes(s)));
-async function checkCoupon(rawCode: string, subtotalCents: number) {
+// Desconto próprio do produto dentro do cupom (painel, Fernando 22/12); sem ele vale c.valor. Igual ao servidor (preco.ts).
+const cupomPct = (c: Raw, p: Raw | null | undefined): number => {
+  for (const s of p ? [p.sku, ...(p.v ?? []).map((v: Raw) => v.sku)] : []) if (s && c.pcts?.[s] != null) return c.pcts[s];
+  return c.valor;
+};
+// grupos = valor dos produtos cobertos em cada porcentagem (só importa quando há porcentagens diferentes)
+async function checkCoupon(rawCode: string, subtotalCents: number, grupos?: Map<number, number>) {
   const code = rawCode.trim().toUpperCase().replace(/\s+/g, "");
   if (!code) return { valid: false as const, message: "Digite o código do cupom." };
   const d = await loadData();
@@ -264,7 +270,10 @@ async function checkCoupon(rawCode: string, subtotalCents: number) {
       valid: false as const,
       message: `Esse cupom vale em compras a partir de ${brl(c.min)}. Faltam ${brl(c.min - subtotalCents)} no seu pedido.`,
     };
-  const raw = c.tipo === "percent" ? Math.round((subtotalCents * c.valor) / 100) : c.valor;
+  const raw =
+    c.tipo !== "percent" ? c.valor
+    : c.pcts && grupos ? [...grupos].reduce((n, [pct, cents]) => n + Math.round((cents * pct) / 100), 0)
+    : Math.round((subtotalCents * c.valor) / 100);
   return {
     valid: true as const,
     coupon: {
@@ -275,6 +284,7 @@ async function checkCoupon(rawCode: string, subtotalCents: number) {
       firstPurchaseOnly: !!c.primeira,
       stacksWithPix: c.somaComPix !== false,
       skus: Array.isArray(c.skus) ? (c.skus as string[]) : null,
+      pcts: (c.pcts ?? null) as Record<string, number> | null,
     },
     discountCents: Math.max(0, Math.min(raw, subtotalCents)),
   };
@@ -547,11 +557,18 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     const cupons = (await loadData()).config.cupons ?? [];
     await abrirCupomReservado(cupons, String(code));
     const cup = cupons.find((x: Raw) => String(x.codigo).toUpperCase() === String(code).trim().toUpperCase().replace(/\s+/g, ""));
+    const grupos = new Map<number, number>();
     if (Array.isArray(cup?.skus)) {
       const prods = (await loadData()).produtos;
-      subtotalCents = (items ?? []).reduce((n: number, i: Raw) => n + (cupomCobre(cup, prods.find((p: Raw) => p.id === i.productId)) ? i.cents : 0), 0);
+      subtotalCents = 0;
+      for (const i of items ?? []) {
+        const p = prods.find((x: Raw) => x.id === i.productId);
+        if (!cupomCobre(cup, p)) continue;
+        subtotalCents += i.cents;
+        grupos.set(cupomPct(cup, p), (grupos.get(cupomPct(cup, p)) ?? 0) + i.cents);
+      }
     }
-    const check = await checkCoupon(code, subtotalCents);
+    const check = await checkCoupon(code, subtotalCents, grupos);
     if (!check.valid)
       return { valid: false, message: check.message, code: code.trim().toUpperCase(), discountType: null, discountValue: null, discountCents: 0, minSubtotalCents: null, firstPurchaseOnly: false };
     return {
@@ -588,6 +605,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     let subtotalCents = 0;
     let coveredPlainCents = 0; // só os produtos que o cupom cobre (sem lista = todos)
     let coveredCents = 0;
+    const grupos = new Map<number, number>();
     await abrirCupomReservado(d.config.cupons, String(args.couponCode ?? ""));
     const cup = (d.config.cupons ?? []).find((x: Raw) => String(x.codigo).toUpperCase() === String(args.couponCode ?? "").trim().toUpperCase().replace(/\s+/g, ""));
     // Leve mais, pague menos: unidades do mesmo produto (somando sabores).
@@ -617,6 +635,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
       subtotalCents += lineCents;
       if (cupomCobre(cup, p)) {
         coveredPlainCents += unit * item.qty;
+        if (cup) grupos.set(cupomPct(cup, p), (grupos.get(cupomPct(cup, p)) ?? 0) + unit * item.qty);
         coveredCents += lineCents;
       }
     }
@@ -628,7 +647,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     let pixBlocked = false;
     if (String(args.couponCode ?? "").trim()) {
       // Cupom não soma com o leve mais, pague menos: vale o maior (com lista de produtos, só entre eles).
-      const check = await checkCoupon(args.couponCode, coveredPlainCents);
+      const check = await checkCoupon(args.couponCode, coveredPlainCents, grupos);
       if (!check.valid) throw new Error(check.message);
       // Cupom com somaComPix=false (Fernando 22/12) também não soma com o Pix/dinheiro: vale o que deixar os
       // produtos mais baratos, o cupom sozinho ou o resto sem ele (empate = cupom). Igual ao servidor (preco.ts).

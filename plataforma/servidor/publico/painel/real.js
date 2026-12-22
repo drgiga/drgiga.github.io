@@ -857,9 +857,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const cobertos = (c, m) => { const ks = new Set(c.skus); return daMarca(m).filter((p) => ks.has(p.sku) || (p.vsku || []).some((k) => ks.has(k))); };
     const onde = (c) => {
       if (!Array.isArray(c.skus)) return ", na loja toda";
-      const m = c.pagina?.marca; if (!m) return `, só em ${c.skus.length} produtos`;
+      const px = Object.keys(c.pcts || {}).length, prop = px ? `, ${px} com desconto próprio` : "";
+      const m = c.pagina?.marca; if (!m) return `, só em ${c.skus.length} produtos${prop}`;
       const n = cobertos(c, m).length, t = daMarca(m).length;
-      return n === t ? `, só na linha ${m}` : `, em ${n} dos ${t} produtos da linha ${m}`;
+      return (n === t ? `, só na linha ${m}` : `, em ${n} dos ${t} produtos da linha ${m}`) + prop;
     };
     const linkDe = (cod) => LOJA + "?nutri=" + encodeURIComponent(cod);
     const TITULO = { nutri: "Indicação do nutricionista", infl: "Indicação de", acad: "Indicação da academia", pers: "Indicação do personal" };
@@ -870,7 +871,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 .rl-pt{display:block;margin:14px 0 4px;font-size:14px}
 .rl-pg{background:#fff;border-radius:16px;padding:16px;margin:0 0 12px}.rl-pg h3{margin:0;font-size:16px}.rl-pg p{margin:3px 0 12px;font-size:13px;color:#55555c;line-height:1.4}.rl-pg .lk{background:#f4f4f5;border-radius:10px;padding:11px 12px;font-size:13px;font-weight:600;margin-bottom:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:all;-webkit-user-select:all}
 .rl-pg .bt{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rl-pg .bt .btn{justify-content:center;width:100%}.rl-pg .wa{grid-column:1/-1;background:#128c4b;border-color:#128c4b;color:#fff}
-.rl-pl{background:#fff;border-radius:12px;padding:4px 12px;margin:0 0 12px;max-height:300px;overflow:auto;-webkit-overflow-scrolling:touch}.rl-pl label{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;border-bottom:1px solid #f0f0f1;font-size:14px;line-height:1.3;cursor:pointer}.rl-pl label:last-child{border:0}.rl-pl input{width:20px;height:20px;flex:none;accent-color:#128c4b}.rl-pl span{flex:1;min-width:0}.rl-pl small{color:#55555c;white-space:nowrap}
+.rl-pl{background:#fff;border-radius:12px;padding:4px 12px;margin:0 0 12px;max-height:340px;overflow:auto;-webkit-overflow-scrolling:touch}.rl-pi{display:flex;align-items:center;gap:10px;border-bottom:1px solid #f0f0f1}.rl-pi:last-child{border:0}.rl-pi label{display:flex;align-items:center;gap:10px;min-height:52px;padding:7px 0;flex:1;min-width:0;font-size:14px;line-height:1.3;cursor:pointer}.rl-pi label input{width:20px;height:20px;flex:none;accent-color:#128c4b}.rl-pi label span{flex:1;min-width:0}.rl-pi small{display:block;color:#6b6b72;font-size:12.5px;margin-top:2px}.rl-pq{display:flex;align-items:center;gap:4px;flex:none;font-size:14px;color:#6b6b72}.rl-pq .in{width:56px;min-height:40px;margin:0;padding:6px;text-align:center}.rl-pq .in:disabled{opacity:.35}.rl-pq .in.own{border-color:#128c4b;font-weight:700}
 .rl-pc{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:13px}`; document.head.append(st); }
     async function carregarParceiros() {
       try { const r = await API("/api/admin/parceiros"); lista = r.itens; padroes = r.padroes || {}; falha = ""; } catch (e) { if (e.status === 401) return location.reload(); falha = e.message; }
@@ -887,7 +888,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           : vazio("Nenhum parceiro ainda. Toque em Novo parceiro para cadastrar o primeiro."))
         + `<section class="card pclist"><button class="pcrow" data-rppad="nutri"><span class="t"><b>Padrão dos nutricionistas</b><small>${esc(txtPadrao(padroes.nutri))}</small></span><span class="btn s">Mudar</span></button></section>`;
     };
-    const txtPadrao = (d) => (!d ? "Ainda não definido. Preenche sozinho os próximos cadastros." : `${pct(d.desconto)} para o cliente${d.marca ? onde({ skus: d.skus, pagina: { marca: d.marca } }) : ", na loja toda"} · ${pct(d.credito)} de crédito`);
+    const txtPadrao = (d) => (!d ? "Ainda não definido. Preenche sozinho os próximos cadastros." : `${pct(d.desconto)} para o cliente${d.marca ? onde({ skus: d.skus, pcts: d.pcts, pagina: { marca: d.marca } }) : ", na loja toda"} · ${pct(d.credito)} de crédito`);
     const achar = (id) => (lista || []).find((p) => p.id === Number(id));
     function ficha(id) {
       const p = achar(id); if (!p) return;
@@ -914,9 +915,16 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
       const marca = g("rpM").value, skus = [...document.querySelectorAll("[data-rpsku]")].filter((x) => x.checked).map((x) => x.dataset.rpsku);
       if (!marca) { toast("Escolha a marca da linha em que o cupom vale."); return false; }
       if (!skus.length) { toast("Marque pelo menos um produto para o cupom."); return false; }
-      return { skus, marca, titulo: g("rpPt").value.trim() };
+      const pcts = {};
+      for (const x of document.querySelectorAll("[data-rppct]")) {
+        if (x.disabled || !x.value.trim()) continue;
+        const v = nPct(x.value);
+        if (!(v > 0 && v <= 90)) { toast("Desconto do produto: use um número maior que 0 e até 90, ou deixe em branco."); x.focus(); return false; }
+        if (v !== nPct(g("rpD").value)) pcts[x.dataset.rppct] = v;
+      }
+      return { skus, pcts, marca, titulo: g("rpPt").value.trim() };
     }
-    const doPadrao = (d) => (d?.marca ? { skus: d.skus, pagina: { marca: d.marca } } : null);
+    const doPadrao = (d) => (d?.marca ? { skus: d.skus, pcts: d.pcts, pagina: { marca: d.marca } } : null);
     // Padrão do tipo: preenche o cadastro novo; quem já está cadastrado não muda
     function formPadrao(tipo) {
       const d = padroes[tipo] || { desconto: "", credito: 8, marca: "", titulo: TITULO[tipo] || "" };
@@ -925,13 +933,14 @@ ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos
 ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
 <p class="tiny">O cupom do parceiro soma com o desconto do Pix e não soma com outro cupom nem com o "leve mais, pague menos".</p></div>`,
         `<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rppadok="${tipo}">Salvar padrão</button>`);
+      contar();
     }
     async function salvarPadraoTipo(tipo) {
       const g = (s) => document.getElementById(s), desconto = nPct(g("rpD").value), credito = nPct(g("rpP").value), l = lerLinha();
       if (!(desconto > 0 && desconto <= 90)) return toast("Desconto do cliente: use um número maior que 0 e até 90.");
       if (!(credito > 0 && credito <= 40)) return toast("Crédito do parceiro: use um número maior que 0 e até 40.");
       if (l === false) return;
-      await API("/api/admin/parceiros/padrao/" + tipo, { method: "PUT", body: JSON.stringify({ desconto, credito, ...(l || { marca: "", titulo: "", skus: [] }) }) });
+      await API("/api/admin/parceiros/padrao/" + tipo, { method: "PUT", body: JSON.stringify({ desconto, credito, ...(l || { marca: "", titulo: "", skus: [], pcts: {} }) }) });
       closeSheet(); await carregarParceiros(); toast("Padrão salvo. Vale para os próximos cadastros.");
     }
     // novo = o que já foi digitado, quando o tipo muda no meio do cadastro
@@ -948,17 +957,33 @@ ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
 ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina?.titulo || pad?.titulo || TITULO[p.tipo] || "", cp?.pagina?.nome || p.nome)}
 <p class="tiny">${fixo ? "Esse cupom dá desconto em reais, então o desconto do cliente não muda aqui. " : "O desconto do cliente vai para o site ao salvar. "}Mudar o crédito vale para as próximas vendas; as anteriores não mudam.</p></div>`,
         `${id && !p.vendas.length && !p.usos.length ? `<button class="btn t" style="color:#b42324" data-rpexc="${id}">Excluir</button>` : ""}<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rpok="${id || 0}">Salvar</button>`);
+      contar();
     }
     // produtos da marca, marcados os que entram no cupom (sem escolha anterior = todos)
     function listaProds(m, c) {
       const ps = daMarca(m), dentro = c?.skus && c.pagina?.marca === m ? new Set(cobertos(c, m)) : new Set(ps);
-      return `<div class="rl-pc"><b id="rpQt">${dentro.size} de ${ps.length} no cupom</b><button type="button" class="btn s" data-rptodos="1">Marcar ou desmarcar todos</button></div><div class="rl-pl">${ps.map((p) => `<label><input type="checkbox" data-rpsku="${esc(p.sku)}"${dentro.has(p) ? " checked" : ""}><span>${esc(p.n)}</span><small>${reais(p.pp || p.pr)}</small></label>`).join("")}</div><p class="tiny" style="margin:-4px 0 12px">Os desmarcados continuam na página, com o preço normal e o aviso "Não entra no cupom". Produto novo da marca começa fora do cupom.</p>`;
+      return `<div class="rl-pc"><b id="rpQt">${dentro.size} de ${ps.length} no cupom</b><button type="button" class="btn s" data-rptodos="1">Marcar ou desmarcar todos</button></div><div class="rl-pl">${ps.map((p) => {
+        const v = dentro.has(p) && c?.pcts ? [p.sku, ...(p.vsku || [])].map((k) => c.pcts[k]).find((x) => x != null) : null;
+        return `<div class="rl-pi"><label><input type="checkbox" data-rpsku="${esc(p.sku)}"${dentro.has(p) ? " checked" : ""}><span>${esc(p.n)}<small data-preco="${p.pp || p.pr}"></small></span></label><span class="rl-pq"><input class="in" data-rppct="${esc(p.sku)}" inputmode="decimal" maxlength="5" aria-label="Desconto de ${esc(p.n)} em %" value="${v == null ? "" : String(v).replace(".", ",")}">%</span></div>`;
+      }).join("")}</div><p class="tiny" style="margin:-4px 0 12px">O campo % é o desconto só daquele produto. Em branco, vale o desconto do cliente lá de cima. Os desmarcados continuam na página, com o preço normal e o aviso "Não entra no cupom". Produto novo da marca começa fora do cupom.</p>`;
     }
-    const contar = () => { const cx = [...document.querySelectorAll("[data-rpsku]")], q = document.getElementById("rpQt"); if (q) q.textContent = `${cx.filter((x) => x.checked).length} de ${cx.length} no cupom`; };
+    // contagem, desconto que vale em cada produto e preço com o cupom, conforme digita
+    const contar = () => {
+      const linhas = [...document.querySelectorAll(".rl-pi")], q = document.getElementById("rpQt"), geral = nPct(document.getElementById("rpD")?.value);
+      let n = 0;
+      for (const l of linhas) {
+        const on = l.querySelector("[data-rpsku]").checked, i = l.querySelector("[data-rppct]"), m = l.querySelector("[data-preco]"), preco = +m.dataset.preco, d = i.value.trim() ? nPct(i.value) : geral;
+        if (on) n++;
+        i.disabled = !on; i.placeholder = on && geral > 0 ? String(geral).replace(".", ",") : ""; i.classList.toggle("own", on && !!i.value.trim());
+        m.textContent = reais(preco) + (!on ? " · fora do cupom" : d > 0 && d <= 90 ? " · com o cupom " + reais(preco - Math.round((preco * d) / 100)) : "");
+      }
+      if (q) q.textContent = `${n} de ${linhas.length} no cupom`;
+    };
+    document.addEventListener("input", (ev) => { if (ev.target.id === "rpD" || ev.target.dataset?.rppct !== undefined) contar(); });
     document.addEventListener("change", (ev) => {
       const t = ev.target, g = (s) => document.getElementById(s);
       if (t.id === "rpO1") g("rpLinha").hidden = t.value !== "linha";
-      else if (t.id === "rpM") g("rpProds").innerHTML = t.value ? listaProds(t.value, doPadrao(padroes[g("rpT")?.value || "nutri"])) : "";
+      else if (t.id === "rpM") g("rpProds").innerHTML = t.value ? listaProds(t.value, doPadrao(padroes[g("rpT")?.value || "nutri"])) : "", contar();
       else if (t.id === "rpT" && document.querySelector('[data-rpok="0"]')) formulario(0, { tipo: t.value, nome: g("rpN").value, telefone: g("rpW").value, cupom: g("rpC").value.toUpperCase() });
       else if (t.id === "rpT" && g("rpPt") && (!g("rpPt").value || Object.values(TITULO).includes(g("rpPt").value))) g("rpPt").value = TITULO[t.value] || "";
       else if (t.dataset?.rpsku !== undefined) contar();
@@ -966,7 +991,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     // cria o cupom ou muda o percentual dele e publica no site; o resto do cupom fica como está
     async function publicarCupom(codigo, valor, escopo) {
       const cs = CFG?.cupons || [], c = cupomDe(codigo);
-      const com = (x) => { const { skus, pagina, ...resto } = x; return { ...resto, valor, ...(escopo || {}) }; };
+      const com = (x) => { const { skus, pcts, pagina, ...resto } = x; return { ...resto, valor, ...(escopo || {}) }; };
       const cupons = c ? cs.map((x) => (x === c ? com(x) : x)) : [...cs, com({ codigo, tipo: "percent", min: null, primeira: false, ativo: true })];
       await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config: { cupons } }) });
       await carregarConfig();
@@ -980,10 +1005,10 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       const l = lerLinha();
       if (l === false) return;
       if (l) {
-        escopo = { skus: l.skus, pagina: { nome: g("rpPn").value.trim() || g("rpN").value.trim(), titulo: l.titulo, marca: l.marca } };
+        escopo = { skus: l.skus, ...(Object.keys(l.pcts).length ? { pcts: l.pcts } : {}), pagina: { nome: g("rpPn").value.trim() || g("rpN").value.trim(), titulo: l.titulo, marca: l.marca } };
         if (!escopo.pagina.nome) return toast("Preencha o nome do parceiro.");
       }
-      const cp = cupomDe(codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca] : null]);
+      const cp = cupomDe(codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, Object.entries(c?.pcts || {}).sort(), c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca] : null]);
       if (escopo && cp && (cp.min != null || cp.somaComPix === false)) return toast(`O cupom ${codigo} tem ${cp.min != null ? "pedido mínimo" : "a opção de não somar com o Pix"}. Tire isso em Cadastrar > Cupons antes de criar a página.`);
       const mudaCupom = cli !== null && (!cp || (cp.tipo === "percent" && (cp.valor !== cli || igual(cp) !== igual(escopo))));
       if (mudaCupom && !CFG) return toast("As configurações da loja não carregaram. Atualize a página e tente de novo.");

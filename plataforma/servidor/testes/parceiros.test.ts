@@ -137,12 +137,12 @@ describe("parceiros", () => {
   }, 60000);
 
   it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("padrão dos nutricionistas: preenche os próximos cadastros, muda em um lugar só e não mexe em quem já existe", async () => {
-    // a migração 0020 monta o padrão com os produtos que estão no banco (linha Byopure menos o Byohydro 907g)
-    const sql = readFileSync(resolve(__dirname, "../migrations/0020_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";")[1];
+    // a migração 0022 monta o padrão com os produtos que estão no banco (linha Byopure menos o Byohydro 907g)
+    const sql = readFileSync(resolve(__dirname, "../migrations/0022_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";")[1];
     await env.DB.prepare(sql).run();
     const linha = dados.produtos.filter((x: any) => x.b === "Byopure"), padrao = async () => (await api("GET", "/api/admin/parceiros")).j.padroes.nutri;
     const d0 = await padrao();
-    expect(d0).toMatchObject({ desconto: 20, credito: 8, marca: "Byopure", titulo: "Indicação do nutricionista" });
+    expect(d0).toMatchObject({ desconto: 20, credito: 8, marca: "Byopure", titulo: "Indicação do nutricionista", pcts: { BYO74: 15, BYO28: 15, BYO08: 15, BYO55: 15, BYO91: 15, BYO37: 15 } });
     expect([...d0.skus].sort()).toEqual(linha.map((x: any) => x.sku).filter((x: string) => x !== "BYO20").sort());
     expect((await api("PUT", "/api/admin/parceiros/padrao/nutri", { ...d0, skus: [] })).st).toBe(400);
     expect((await api("PUT", "/api/admin/parceiros/padrao/outro", d0)).st).toBe(400);
@@ -150,7 +150,7 @@ describe("parceiros", () => {
 
     const { p, erros } = await abrirPainel(), foto = async (n: string) => { if (process.env.FOTOS) { await p.waitForTimeout(500); await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); } };
     await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
-    await p.waitForSelector("[data-rppad]"); expect(await p.textContent("[data-rppad]")).toContain(`20% para o cliente, em ${linha.length - 1} dos ${linha.length} produtos da linha Byopure · 8% de crédito`); await foto("p1-lista");
+    await p.waitForSelector("[data-rppad]"); expect(await p.textContent("[data-rppad]")).toContain(`20% para o cliente, em ${linha.length - 1} dos ${linha.length} produtos da linha Byopure, 6 com desconto próprio · 8% de crédito`); await foto("p1-lista");
     // cadastro novo: só nome e cupom, o resto já vem do padrão
     await p.click("[data-rpnovo]");
     const campos = () => p.evaluate(() => ["rpD", "rpP", "rpO1", "rpM", "rpPt"].map((i) => (document.getElementById(i) as any).value));
@@ -165,13 +165,23 @@ describe("parceiros", () => {
     expect(maria).toMatchObject({ valor: 20, tipo: "percent", ativo: true, pagina: { nome: "Maria Nutri", titulo: "Indicação do nutricionista", marca: "Byopure" } });
     expect(maria.somaComPix).toBeUndefined(); expect(maria.skus.includes("BYO20")).toBe(false); expect(maria.skus.length).toBe(linha.length - 1);
     expect(JSON.stringify(JSON.parse(NO_SITE).config.cupons)).not.toMatch(/maria/i);
+    // desconto próprio de um produto na ficha dela: vai para o cupom, volta preenchido e sai quando fica em branco
+    const alvo = linha.find((x: any) => x.sku === "BYO10"), px = `[data-rppct="${alvo.sku}"]`, precoDe = () => p.evaluate((s: string) => (document.querySelector(s) as any).closest(".rl-pi").querySelector("small").textContent.replace(/\u00a0/g, " "), px);
+    const rs = (v: number) => "R$ " + (v / 100).toFixed(2).replace(".", ","), cheio = alvo.pp ?? alvo.pr;
+    await p.click("[data-rpedit]"); expect(await p.isDisabled('[data-rppct="BYO20"]')).toBe(true); expect(await precoDe()).toBe(`${rs(cheio)} · com o cupom ${rs(cheio - Math.round(cheio * 0.2))}`);
+    await p.fill(px, "12,5"); expect(await precoDe()).toContain(rs(cheio - Math.round(cheio * 0.125))); await p.locator(px).scrollIntoViewIfNeeded(); await foto("p5-produto");
+    await p.fill(px, "95"); await p.click("[data-rpok]:not([data-rpok='0'])"); expect((await noSite("MARIANUTRI")).pcts).toEqual(d0.pcts); // recusado
+    await p.fill(px, "12,5"); await p.click("[data-rpok]:not([data-rpok='0'])"); await p.waitForSelector("[data-rpzap]");
+    expect(await noSite("MARIANUTRI")).toMatchObject({ valor: 20, pcts: { ...d0.pcts, BYO10: 12.5 } }); expect(await p.textContent(".sheet")).toContain("7 com desconto próprio");
+    await p.click("[data-rpedit]"); expect(await p.inputValue(px)).toBe("12,5"); await p.fill(px, ""); await p.click("[data-rpok]:not([data-rpok='0'])"); await p.waitForSelector("[data-rpzap]");
+    expect((await noSite("MARIANUTRI")).pcts).toEqual(d0.pcts);
     await p.click("[data-close]");
     // muda o padrão: vale para o próximo, não para a Maria
-    await p.click("[data-rppad]"); await p.fill("#rpD", "15"); await p.fill("#rpP", "7"); await p.click(`[data-rpsku="${linha[0].sku}"]`); await foto("p4-padrao"); await p.click("[data-rppadok]");
-    await expect.poll(async () => (await padrao()).desconto).toBe(15); expect((await padrao()).skus.length).toBe(linha.length - 2);
+    await p.click("[data-rppad]"); await p.fill("#rpD", "15"); await p.fill("#rpP", "7"); await p.click(`[data-rpsku="${linha[0].sku}"]`); await p.fill(px, "10"); await foto("p4-padrao"); await p.click("[data-rppadok]");
+    await expect.poll(async () => (await padrao()).desconto).toBe(15); expect((await padrao()).skus.length).toBe(linha.length - 2); expect((await padrao()).pcts).toEqual({ BYO10: 10 });
     await expect.poll(() => p.textContent("[data-rppad]")).toContain("15% para o cliente");
     expect((await noSite("MARIANUTRI")).valor).toBe(20); expect((await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "MARIANUTRI").pct).toBe(8);
-    await p.click("[data-rpnovo]"); expect((await campos()).slice(0, 2)).toEqual(["15", "7"]); expect(await p.isChecked(`[data-rpsku="${linha[0].sku}"]`)).toBe(false);
+    await p.click("[data-rpnovo]"); expect((await campos()).slice(0, 2)).toEqual(["15", "7"]); expect(await p.inputValue(px)).toBe("10"); expect(await p.isChecked(`[data-rpsku="${linha[0].sku}"]`)).toBe(false);
     await p.click("[data-close]");
     expect(erros).toEqual([]);
     const id = (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "MARIANUTRI").id; await api("DELETE", "/api/admin/parceiros/" + id);

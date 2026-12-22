@@ -6,8 +6,9 @@ CREATE TABLE parceiro_padrao (
   atualizado_em TEXT NOT NULL,
   por TEXT NOT NULL
 );
--- Começa com o que o Fernando definiu. Loja sem essa linha de produtos começa sem padrão.
+-- Começa com o que o Fernando definiu: 20% na linha, 15% em seis sachês (pcts = desconto próprio do produto). Loja sem essa linha de produtos começa sem padrão.
 INSERT INTO parceiro_padrao (tipo, valor, atualizado_em, por)
-SELECT 'nutri', json_object('desconto', 20, 'credito', 8, 'marca', 'Byopure', 'titulo', 'Indicação do nutricionista', 'skus', json_group_array(sku)), '2026-12-22T18:00:00.000Z', 'migração 0020'
+SELECT 'nutri', json_object('desconto', 20, 'credito', 8, 'marca', 'Byopure', 'titulo', 'Indicação do nutricionista', 'skus', json_group_array(sku),
+  'pcts', json((SELECT json_group_object(sku, 15) FROM produtos WHERE marca = 'Byopure' AND sku IN ('BYO74', 'BYO28', 'BYO08', 'BYO55', 'BYO91', 'BYO37')))), '2026-12-22T18:00:00.000Z', 'migração 0022'
 FROM produtos WHERE marca = 'Byopure' AND sku IS NOT NULL AND sku <> 'BYO20'
 HAVING COUNT(*) > 0;
