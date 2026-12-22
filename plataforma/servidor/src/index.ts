@@ -184,9 +184,22 @@ async function painel(c: Ctx): Promise<Response | null> {
     const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
-    if (!novos.length) return json({ publicado: false, muda: false });
+    // produtos: mostrar/esconder no site e promoção (preço e estoque não: vêm do Olist)
+    const prods: Raw[] = Array.isArray(b.produtos) ? b.produtos.slice(0, 400) : [];
+    const antesProd: Raw[] = [];
+    for (const x of prods) {
+      const a = await env.DB.prepare("SELECT id, nome, preco, preco_promo, ativo FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
+      if (!a) throw new ErroUsuario("Produto não encontrado: " + x.id, 404);
+      if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < a.preco)) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
+      antesProd.push(a);
+    }
+    if (!novos.length && !prods.length) return json({ publicado: false, muda: false });
     const antes = await Promise.all(novos.map(([k]) => configChave(env, k)));
     for (const [k, v] of novos) await gravarConfig(env, k, v, por);
+    for (const x of prods) {
+      if ("ativo" in x) { await env.DB.prepare("UPDATE produtos SET ativo=?, atualizado_em=? WHERE id=?").bind(x.ativo ? 1 : 0, agora(), Number(x.id)).run(); await auditar(env, por, "produto", String(x.id), x.ativo ? "mostrar no site" : "esconder do site", null, null); }
+      if ("preco_promo" in x) await mudarPromocao(env, Number(x.id), x.preco_promo ?? null, false, por);
+    }
     try {
       const r = await publicar(env, "aplicar", por);
       if (r.conflitos?.length) throw new ErroUsuario("O site mudou nas mesmas partes. Atualize o painel e tente de novo.", 409);
@@ -194,6 +207,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     } catch (e) {
       // não publicou: volta o banco como estava, para o painel não mostrar algo que o site não tem
       for (const [i, [k]] of novos.entries()) await gravarConfig(env, k, antes[i], por + " (desfeito: não publicou)");
+      for (const a of antesProd) await env.DB.prepare("UPDATE produtos SET ativo=?, preco_promo=? WHERE id=?").bind(a.ativo, a.preco_promo, a.id).run();
       throw e;
     }
   }

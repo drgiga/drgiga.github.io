@@ -246,10 +246,23 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(PUTS[1].config.cupons.at(-1)).toEqual({ codigo: "TESTE15", tipo: "percent", valor: 15, min: 20000, primeira: false, ativo: true, validade: "2027-01-31" });
     expect(PUTS[1].config.frete.faixasKm[0].taxaCentavos).toBe(600);
     expect(PUTS[1].produtos).toEqual(orig.produtos); // estoque e produtos intactos
+    // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); mudar preço não vai (vem do Olist)
+    const [pa, pb] = orig.produtos.filter((x: any) => x.at !== false && !(x.pp > 0 && x.pp < x.pr) && x.pr > 1000).slice(0, 2);
+    await publicar("const A=S.produtos.find(x=>x.sku===a[0]),B=S.produtos.find(x=>x.sku===a[1]);A.site=false;B.pp=B.pr-500", [pa.sku, pb.sku]);
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(3);
+    const depois = JSON.parse(JSON.stringify(PUTS[1]));
+    depois.produtos.find((x: any) => x.sku === pa.sku).at = false;
+    depois.produtos.find((x: any) => x.sku === pb.sku).pp = pb.pr - 500;
+    expect(PUTS[2]).toEqual(depois);
+    await publicar("S.produtos.find(x=>x.sku===a).pr=1", pa.sku);
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("preço (vem do Olist)");
+    expect(PUTS.length).toBe(3);
+    await p.click("#pubDis");
+    await expect.poll(() => p.evaluate((k: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === k).pr, pa.sku), { timeout: 15000 }).toBe(pa.pr);
     // 3) cupom de frete grátis (regra R1 não definida) não vai
     await publicar("S.cupons.push({c:'FRETEX',tipo:'Frete grátis',regra:'Todos os clientes',on:true,_raw:{t:'frete',v:0,r:'todos',mn:0,ate:'',lim:''}})");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("frete grátis ainda não existe no site");
-    expect(PUTS.length).toBe(2);
+    expect(PUTS.length).toBe(3);
     // 4) descartar volta ao que está no site
     await p.click("#pubDis");
     await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.some((c: any) => c.c === "FRETEX"))).toBe(false);
@@ -259,7 +272,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.reload(); await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(500);
     await publicar("S.pix=7");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("falta a chave do GitHub");
-    expect(PUTS.length).toBe(2);
+    expect(PUTS.length).toBe(3);
     expect(erros).toEqual([]);
   }, 120_000);
 });

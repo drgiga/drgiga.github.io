@@ -71,6 +71,7 @@
 
   // produto do servidor -> formato da prévia
   const real = {}; // sku -> { id, rotulos[] }
+  let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
     if (p.img && IMG) IMG[k] = LOJA + p.img;
@@ -89,6 +90,7 @@
   async function carregar() {
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr }]));
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
     return r.itens.length;
@@ -258,6 +260,21 @@
     podePublicar = r.publicar;
     aplicarConfig(r.config);
   }
+  // produtos: mostrar/esconder e promoção vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
+  function montarProdutos() {
+    const out = [], naoVao = new Set();
+    for (const p of S.produtos || []) {
+      const b = baseProd[p.sku], info = real[p.sku];
+      if (!b || !info) { naoVao.add("produto novo ou cópia"); continue; }
+      const x = { id: info.id };
+      if (p.site !== b.site) x.ativo = !!p.site;
+      const promo = (v, pr) => (v > 0 && v < pr ? v : null);
+      if (promo(p.pp, p.pr) !== promo(b.pp, b.pr)) x.preco_promo = promo(p.pp, b.pr);
+      if (p.pr !== b.pr) naoVao.add("preço (vem do Olist)");
+      if (Object.keys(x).length > 1) out.push(x);
+    }
+    return { produtos: out, naoVao: [...naoVao] };
+  }
   function montarConfig() {
     const c = CFG, out = {}, erro = (m) => { throw Object.assign(new Error(m), { usuario: true }); };
     const b = JSON.parse(baseCfg);
@@ -292,24 +309,25 @@
     if (!id || !CFG) return;
     if (id === "pubDis") { // descartar: volta ao que está no site (a prévia voltaria para os exemplos)
       ev.preventDefault(); ev.stopImmediatePropagation();
-      aplicarConfig(CFG); S.pend = []; render(); toast("Alterações descartadas"); return;
+      aplicarConfig(CFG); S.pend = []; await carregar().catch(() => {}); render(); toast("Alterações descartadas"); return;
     }
     ev.preventDefault(); ev.stopImmediatePropagation();
-    const naoVao = Object.keys(OUTROS).filter((k, i) => JSON.stringify(S[k] ?? null) !== JSON.stringify(JSON.parse(baseOutros)[i]));
+    const naoVao = Object.keys(OUTROS).filter((k, i) => JSON.stringify(S[k] ?? null) !== JSON.stringify(JSON.parse(baseOutros)[i])).map((k) => OUTROS[k]);
     let config;
     try { config = montarConfig(); } catch (e) { return alert(e.message); }
-    if (!Object.keys(config).length) {
-      return alert(naoVao.length ? `Estas mudanças ainda não vão para o site pelo painel: ${naoVao.map((k) => OUTROS[k]).join(", ")}. Use Descartar para voltar.` : "Nada para publicar.");
+    const mp = montarProdutos(); naoVao.push(...mp.naoVao);
+    if (!Object.keys(config).length && !mp.produtos.length) {
+      return alert(naoVao.length ? `Estas mudanças ainda não vão para o site pelo painel: ${naoVao.join(", ")}. Use Descartar para voltar.` : "Nada para publicar.");
     }
     if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
     const bt = document.getElementById("pubGo"); bt.disabled = true; const txt = bt.textContent; bt.textContent = "Publicando..."; publicando = true;
     try {
-      const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config }) });
-      await carregarConfig(); S.pend = [];
-      S.hist.unshift({ o: "Publicado no site: " + Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores" })[k]).join(", "), q: "agora", por: "Você" });
+      const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos: mp.produtos }) });
+      await carregarConfig(); await carregar(); S.pend = [];
+      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
       render();
       toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
-      if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.map((k) => OUTROS[k]).join(", ")}.`);
+      if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.join(", ")}.`);
     } catch (e) {
       if (e.status === 401) return location.reload();
       alert("Não publicou: " + e.message);
