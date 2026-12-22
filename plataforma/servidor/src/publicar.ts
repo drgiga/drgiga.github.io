@@ -75,6 +75,8 @@ const falhaGh = (st: number, acao: string) => new ErroUsuario(st === 401 || st =
   ? `O GitHub recusou ${acao} (código ${st}): a chave de publicação venceu ou está sem permissão de gravar. O que você preencheu está guardado.`
   : `O GitHub não respondeu ao ${acao} (código ${st}). Tente de novo em alguns minutos.`, 502);
 class SiteMudou extends ErroUsuario {}
+/** O repositório da loja é público: o e-mail do login não vai na mensagem do commit (fica só na auditoria do banco). */
+export const quem = (por: string) => por.replace(/[^\s()]+@[^\s()]+/g, "login do painel");
 
 async function publicarUmaVez(env: Env, modo: "simular" | "aplicar", por: string, soCupons: boolean) {
   if (!env.GITHUB_TOKEN) throw new ErroUsuario("Publicar na loja ainda não está ligado: falta o segredo GITHUB_TOKEN no servidor.", 503);
@@ -100,12 +102,12 @@ async function publicarUmaVez(env: Env, modo: "simular" | "aplicar", por: string
     if (!b64) continue;
     const ex = await gh(env, `${caminho}?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`);
     if (ex.status === 404) {
-      const up = await gh(env, caminho, { method: "PUT", body: JSON.stringify({ message: `Painel: foto ${caminho} (${por})`, content: b64, branch: env.GITHUB_BRANCH }) });
+      const up = await gh(env, caminho, { method: "PUT", body: JSON.stringify({ message: `Painel: foto ${caminho} (${quem(por)})`, content: b64, branch: env.GITHUB_BRANCH }) });
       if (!up.ok) throw falhaGh(up.status, `enviar ${caminho}`);
     } else if (!ex.ok) throw falhaGh(ex.status, `conferir ${caminho}`);
     await env.KV.delete(`arquivo:${caminho}`);
   }
-  const r = await gh(env, "dados.json", { method: "PUT", body: JSON.stringify({ message: `Painel: publica alterações (${por})`, content: b64utf8(novoTxt), sha, branch: env.GITHUB_BRANCH }) });
+  const r = await gh(env, "dados.json", { method: "PUT", body: JSON.stringify({ message: `Painel: publica alterações (${quem(por)})`, content: b64utf8(novoTxt), sha, branch: env.GITHUB_BRANCH }) });
   if (r.status === 409 || r.status === 422) throw new SiteMudou("O arquivo do site mudou enquanto você publicava. Tente de novo.", 409);
   if (!r.ok) throw falhaGh(r.status, `gravar dados.json`);
   // a base é o que o banco tinha, não o resultado: o que veio de fora e o banco ainda não tem continua valendo na próxima
