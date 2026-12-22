@@ -44,7 +44,7 @@
 
   function faixa(eu, vazio) {
     const f = document.createElement("div"); f.id = "rl-faixa";
-    f.innerHTML = `<span><b>Real:</b> Produtos, Pedidos e Estoque (copiado do site a cada 10 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
+    f.innerHTML = `<span><b>Real:</b> Produtos, Pedidos, Financeiro, Clientes e Estoque (copiado do site a cada 10 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
 <span style="flex:1"></span>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button>`;
     document.body.prepend(f);
     // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
@@ -125,13 +125,14 @@
     if (p.rastreio) o.rastreio = p.rastreio;
     if (p.cupom) o.cupom = p.cupom;
     if (p.observacao) o.obs = p.observacao;
+    if (p.vence_em) o.vence = p.vence_em;
     return o;
   }
   async function carregarPedidos() {
     const r = await API("/api/admin/pedidos?completo=1");
     const agoraMs = Date.parse(r.agora) || Date.now();
     S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
-    S.recs = []; // "a receber" de exemplo não vale no modo real
+    await carregarRecebimentos(); // o "a receber" de exemplo não vale no modo real
     render();
   }
   // número da prévia -> situação do servidor
@@ -156,7 +157,7 @@
     if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? "Situação atualizada." : `${ok} pedidos atualizados.`);
   }
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo]");
+    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync]");
     if (!t) return;
     const d = t.dataset;
     if (d.dost) {
@@ -172,6 +173,9 @@
       t.disabled = true;
       const daFicha = S._stFrom === "sheet";
       aplicar([[n, st, extra]], () => { closeSheet(); if (daFicha) pedSheet(n); });
+    } else if (d.clsync !== undefined && S.cl && S.cl.some((c) => c.real)) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      carregarClientes().then(() => { render(); toast("Clientes atualizados."); }).catch((x) => toast("Não atualizou: " + x.message));
     } else if (d.adv) {
       const n = +d.adv; if (!pedReal[n]) return;
       ev.preventDefault(); ev.stopImmediatePropagation();
@@ -221,6 +225,113 @@
   // não deixa fechar a página com alteração ainda não enviada
   addEventListener("beforeunload", (e) => { if (Object.keys(pend).length) { e.preventDefault(); e.returnValue = ""; } });
 
+
+  // ===== Financeiro e Clientes (22/12) =====
+  // A prévia continua cuidando das telas; aqui só trocamos os dados de exemplo pelos do servidor e, depois de cada toque,
+  // comparamos o que mudou (recebimentos, data combinada, listas e fichas de clientes) e gravamos no servidor.
+  const recSrv = new Set(); // ids de recebimentos que já estão no servidor
+  const numeroDe = {}; // id do pedido no servidor -> número no painel
+  async function carregarRecebimentos() {
+    for (const [n, id] of Object.entries(pedReal)) numeroDe[id] = +n;
+    const r = await API("/api/admin/recebimentos");
+    recSrv.clear();
+    S.recs = r.itens.filter((x) => numeroDe[x.pedido_id]).map((x) => {
+      recSrv.add(x.id);
+      return { id: x.id, n: numeroDe[x.pedido_id], v: x.valor, f: x.forma, parc: x.parcelas || undefined, em: String(x.recebido_em).slice(0, 16), por: x.por, obs: x.obs || "", conta: x.conta || undefined, liq: x.liquido ?? x.valor, desf: !!x.desfeito_em };
+    }).reverse();
+    S.rcTaxa = S.rcTaxa || { deb: 1.99, cred1: 3.49, credN: 4.99 }; // a prévia só põe isso quando monta os exemplos
+    fotoFin = fotoFinanceiro();
+  }
+  const fotoFinanceiro = () => JSON.stringify({ d: (S.recs || []).filter((r) => r.desf).map((r) => r.id), v: (S.pedidos || []).filter((p) => p.real).map((p) => [p.n, p.vence || null]) });
+  let fotoFin = "";
+  const fone = (t) => { const d = String(t || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
+  const EXTRA_CL = ["tipo", "doc", "ie", "rg", "fant", "fone", "nasc", "sexo", "obs", "vend", "sit", "limite", "marc", "optout", "email", "cep", "end", "num", "comp", "bairro", "cidade", "uf"];
+  let estado = {};
+  function converterCliente(c, agoraMs) {
+    const dias = (iso) => Math.max(0, Math.floor((agoraMs - Date.parse(iso)) / 86400000));
+    const e = c.endereco || {};
+    const ult = c.pedidos[c.pedidos.length - 1];
+    const o = {
+      id: c.id, nome: c.nome, fant: "", tipo: "Física", doc: "", ie: "", rg: "", cel: fone(c.telefone), fone: "", email: c.email || "",
+      cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: e.neighborhood || "", cidade: e.city || "", uf: e.state || "",
+      nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
+      ped: c.pedidos.length, dias: ult ? dias(ult.em) : null, tot: c.pedidos.reduce((a, p) => a + p.total, 0),
+      compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em) }))),
+      site: c.site, optout: false, env: null, orig: c.site ? "Site" : "WhatsApp", real: true,
+    };
+    Object.assign(o, (estado.clExtra || {})[c.id] || {}); // o que você editou na ficha fica por cima
+    return o;
+  }
+  const fotoClientes = () => JSON.stringify(Object.fromEntries((S.cl || []).filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
+  let baseCl = "", fotoCl = "", fotoListas = "";
+  async function carregarClientes() {
+    estado = await API("/api/admin/estado");
+    const r = await API("/api/admin/clientes");
+    const agoraMs = Date.parse(r.agora) || Date.now();
+    // sem fichas editadas, o "original" de cada cliente serve para guardar só o que mudou
+    const extra = estado.clExtra; estado.clExtra = {};
+    const orig = r.itens.map((c) => converterCliente(c, agoraMs));
+    baseCl = JSON.parse(JSON.stringify(Object.fromEntries(orig.map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))]))));
+    estado.clExtra = extra || {};
+    S.cl = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
+    S.clListas = Array.isArray(estado.clListas) ? estado.clListas : [];
+    S.clSync = { quando: quando(r.agora), n: S.cl.length, fonte: "Pedidos" }; // sem Olist: a base vem dos pedidos
+    S.carr = []; // carrinhos abandonados de exemplo: o site ainda não manda carrinho ao painel
+    if (estado.rcTaxa) S.rcTaxa = estado.rcTaxa;
+    if (estado.fnContas) S.fnContas = estado.fnContas;
+    fotoCl = fotoClientes(); fotoListas = JSON.stringify([S.clListas, S.rcTaxa || null, S.fnContas || null]);
+  }
+  let gravando = Promise.resolve();
+  function conferirMudancas() {
+    gravando = gravando.then(async () => {
+      try {
+        // recebimentos novos
+        for (const r of (S.recs || []).filter((r) => !recSrv.has(r.id) && pedReal[r.n])) {
+          const x = await API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ pedidoId: pedReal[r.n], valor: r.v, forma: r.f, parcelas: r.parc, conta: r.conta, em: r.em, obs: r.obs, liquido: r.liq }) });
+          recSrv.add(x.id); r.id = x.id;
+          if (r.desf) await API(`/api/admin/recebimentos/${x.id}/desfazer`, { method: "POST" });
+        }
+        const f = fotoFinanceiro();
+        if (f !== fotoFin) {
+          const antes = JSON.parse(fotoFin || '{"d":[],"v":[]}'), agora = JSON.parse(f);
+          for (const id of agora.d.filter((id) => !antes.d.includes(id) && recSrv.has(id))) await API(`/api/admin/recebimentos/${id}/desfazer`, { method: "POST" });
+          const va = Object.fromEntries(antes.v);
+          for (const [n, v] of agora.v) if ((va[n] ?? null) !== v && pedReal[n]) await API(`/api/admin/pedidos/${pedReal[n]}/vencimento`, { method: "POST", body: JSON.stringify({ vence: v }) });
+          fotoFin = f;
+        }
+        const c = fotoClientes();
+        if (c !== fotoCl) {
+          const atual = JSON.parse(c), mud = {};
+          for (const [id, campos] of Object.entries(atual)) {
+            const d = {}; for (const k of EXTRA_CL) if (JSON.stringify(campos[k]) !== JSON.stringify(baseCl[id]?.[k])) d[k] = campos[k];
+            if (Object.keys(d).length) mud[id] = d;
+          }
+          await API("/api/admin/estado/clExtra", { method: "PUT", body: JSON.stringify({ valor: mud }) });
+          fotoCl = c;
+        }
+        const l = JSON.stringify([S.clListas || [], S.rcTaxa || null, S.fnContas || null]);
+        if (l !== fotoListas) {
+          const [a, b, cc] = JSON.parse(l), [a0, b0, c0] = JSON.parse(fotoListas || "[[],null,null]");
+          if (JSON.stringify(a) !== JSON.stringify(a0)) await API("/api/admin/estado/clListas", { method: "PUT", body: JSON.stringify({ valor: a }) });
+          if (JSON.stringify(b) !== JSON.stringify(b0)) await API("/api/admin/estado/rcTaxa", { method: "PUT", body: JSON.stringify({ valor: b }) });
+          if (JSON.stringify(cc) !== JSON.stringify(c0)) await API("/api/admin/estado/fnContas", { method: "PUT", body: JSON.stringify({ valor: cc }) });
+          fotoListas = l;
+        }
+      } catch (e) {
+        if (e.status === 401) return location.reload();
+        toast("Não salvou: " + e.message);
+        try { await carregarPedidos(); await carregarClientes(); render(); } catch {}
+      }
+    });
+    return gravando;
+  }
+  // depois de cada toque ou digitação, a prévia já mudou a tela; conferimos o que mudou e gravamos
+  let tConf = 0;
+  const agendar = () => { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 400); };
+  document.addEventListener("click", agendar);
+  document.addEventListener("change", agendar);
+  window.__painelReal = { conferirMudancas, espera: () => gravando };
+
   (async () => {
     let eu;
     try { eu = await API("/api/admin/eu"); }
@@ -228,6 +339,7 @@
     let n = 0;
     try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
+    try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
     limparAvisos();
   })();

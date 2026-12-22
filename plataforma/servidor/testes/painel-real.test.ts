@@ -155,5 +155,51 @@ describe.skipIf(!pronto)("painel real", () => {
     for (const t of ["inicio", "pedidos", "produtos", "clientes", "mais", "relatorios"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); }
     expect(erros.filter((e) => !e.startsWith("alerta"))).toEqual([]);
   }, 120_000);
-});
 
+  it("financeiro e clientes reais: recebimento, desfazer, data combinada, ficha e listas gravam e voltam depois de recarregar", async () => {
+    const { p, erros } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.waitForSelector("#rl-faixa");
+    const prod = await env.DB.prepare("SELECT p.id, v.rotulo FROM produtos p JOIN variacoes v ON v.produto_id=p.id WHERE p.ativo=1 LIMIT 1").first();
+    const doSite = async (ref: string, nome: string, tel: string, total: number) => (await worker.fetch(new Request(BASE + "/api/pedido/site", { method: "POST", headers: { "Content-Type": "text/plain", "CF-Connecting-IP": "9.9.9." + ref.slice(-1) }, body: JSON.stringify({ ref, name: nome, phone: tel, email: "carla@exemplo.com", delivery: "entrega", address: { neighborhood: "Candeias", city: "Jaboatão dos Guararapes", state: "PE" }, paymentMethod: "pix", items: [{ productId: prod.id, flavor: prod.rotulo, qty: 1, unitCents: total }], subtotalCents: total, discountCents: 0, pixDiscountCents: 0, shippingFeeCents: 0, totalCents: total }) }), env)).json();
+    const c1: any = await doSite("100001", "Carla Teste", "81922220001", 10000), c2: any = await doSite("100002", "Carla Teste", "81922220001", 5000);
+    await doSite("100003", "Davi Teste", "81922220002", 7000);
+    await p.reload(); await p.waitForSelector("#rl-faixa");
+    const S = () => p.evaluate(() => { const S = (window as any).__painel.S; return { cl: S.cl, recs: S.recs, clListas: S.clListas, peds: S.pedidos.map((x: any) => ({ n: x.n, vence: x.vence, pg: x.pg })) }; });
+    await expect.poll(async () => (await S()).cl?.find((c: any) => c.nome === "Carla Teste")?.ped, { timeout: 15000 }).toBe(2);
+    const carla = (await S()).cl.find((c: any) => c.nome === "Carla Teste");
+    expect(carla).toMatchObject({ cel: "(81) 92222-0001", email: "carla@exemplo.com", bairro: "Candeias", tot: 15000, site: true, real: true });
+    for (const t of ["clientes", "receber", "lucro"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(200); }
+    // recebimento (como a tela "Registrar pagamento" faz: entra em S.recs) -> grava; pedido fica pago
+    await p.evaluate((n: any) => { const S = (window as any).__painel.S; S.recs.push({ id: Date.now(), n, v: 10000, f: "Pix", em: "2026-12-22T10:00", por: "Fernando", obs: "teste", liq: 10000 }); document.body.click(); }, c1.numero);
+    const pg = async () => (await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(c1.id).first()).pagamento_status;
+    await expect.poll(pg, { timeout: 15000 }).toBe("pago");
+    // desfazer -> volta a pendente
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.recs[S.recs.length - 1].desf = true; document.body.click(); });
+    await expect.poll(pg, { timeout: 15000 }).toBe("pendente");
+    // data combinada, ficha do cliente e lista
+    await p.evaluate((n: any) => { const S = (window as any).__painel.S; S.pedidos.find((x: any) => x.n === n).vence = "2026-12-30"; const c = S.cl.find((x: any) => x.nome === "Carla Teste"); c.marc = ["VIP"]; c.obs = "Gosta de chocolate"; S.clListas.push({ id: "l1", nome: "Teste", cor: "az", tipo: "manual", ids: [c.id], F: null }); document.body.click(); }, c2.numero);
+    await expect.poll(async () => (await env.DB.prepare("SELECT vence_em FROM pedidos WHERE id=?").bind(c2.id).first()).vence_em, { timeout: 15000 }).toBe("2026-12-30");
+    await expect.poll(async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM painel_estado").first()).n, { timeout: 15000 }).toBe(2);
+    // recarregou: tudo volta do servidor
+    await p.reload(); await p.waitForSelector("#rl-faixa");
+    await expect.poll(async () => (await S()).cl?.find((c: any) => c.nome === "Carla Teste")?.obs, { timeout: 15000 }).toBe("Gosta de chocolate");
+    const d = await S();
+    expect(d.cl.find((c: any) => c.nome === "Carla Teste").marc).toEqual(["VIP"]);
+    expect(d.clListas.map((l: any) => l.nome)).toEqual(["Teste"]);
+    expect(d.recs).toHaveLength(1); expect(d.recs[0]).toMatchObject({ v: 10000, f: "Pix", desf: true });
+    expect(d.peds.find((x: any) => x.n === c2.numero).vence).toBe("2026-12-30");
+    // nada foi gravado de novo só por recarregar
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM recebimentos").first()).n).toBe(1);
+    // botão "Pedidos · hora" de Clientes recarrega do servidor
+    await p.evaluate(() => (window as any).__painel.go("clientes", ""));
+    await p.click("[data-clsync]");
+    await expect.poll(() => p.textContent("body"), { timeout: 15000 }).toContain("Clientes atualizados");
+    expect(await p.textContent("[data-clsync]")).toContain("Pedidos");
+    for (const t of ["inicio", "clientes", "receber", "lucro", "relatorios"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(200); }
+    await p.evaluate(() => (window as any).__painel.go("clientes", "")); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-clientes.png" });
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.finAba = "receber"; (window as any).__painel.go("receber", ""); }); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-financeiro.png" });
+    expect(erros).toEqual([]);
+  }, 120_000);
+});

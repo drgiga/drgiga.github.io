@@ -256,7 +256,8 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const cat = ids.length ? (await env.DB.prepare(`SELECT id, nome, sku FROM produtos WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<Raw>()).results : [];
   for (const i of itens) { const c = cat.find((x) => x.id === i.produto_id); if (c) { i.nome = c.nome; i.sku = i.sku ?? c.sku; } if (!i.nome) i.nome = "Produto " + i.produto_id; }
   const t = agora();
-  await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES (?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome").bind(tel, nome, t).run();
+  const email = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(String(b.email ?? "").trim()) ? String(b.email).trim().toLowerCase() : null;
+  await env.DB.prepare("INSERT INTO clientes (telefone, nome, email, criado_em, primeira_compra_em) VALUES (?,?,?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome, email=COALESCE(excluded.email, clientes.email)").bind(tel, nome, email, t, t).run();
   const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
   const end = entrega === "entrega" && b.address && typeof b.address === "object" ? JSON.stringify(b.address).slice(0, 2000) : null;
   for (let tentativa = 1; ; tentativa++) {

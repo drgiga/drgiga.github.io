@@ -6,6 +6,7 @@ import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega,
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
+import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
@@ -52,7 +53,7 @@ async function produtosCompletos(env: Env) {
 async function pedidosCompletos(env: Env) {
   const [ps, its] = await Promise.all([
     env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.criado_em, p.atualizado_em, c.nome, c.telefone
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.criado_em, p.atualizado_em, c.nome, c.telefone
       FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
@@ -131,6 +132,16 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ produtos: r.produtos });
   }
   if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
+  if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
+  if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
+  if (rota("POST", "/api/admin/recebimentos")(c)) return json(await registrarRecebimento(env, await lerJson(req), por));
+  const mrd = url.pathname.match(/^\/api\/admin\/recebimentos\/(\d+)\/desfazer$/);
+  if (mrd && req.method === "POST") return json(await desfazerRecebimento(env, Number(mrd[1]), por));
+  const mvc = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/vencimento$/);
+  if (mvc && req.method === "POST") return json(await combinarVencimento(env, mvc[1], (await lerJson(req)).vence, por));
+  if (rota("GET", "/api/admin/estado")(c)) return json(await lerEstado(env));
+  const mes = url.pathname.match(/^\/api\/admin\/estado\/(\w+)$/);
+  if (mes && req.method === "PUT") return json(await gravarEstado(env, mes[1], (await lerJson(req, 210_000)).valor, por));
   if (rota("GET", "/api/admin/produtos")(c)) {
     const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
     if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env));
