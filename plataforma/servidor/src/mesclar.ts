@@ -20,7 +20,7 @@ function escolher(caminho: string, base: unknown, atual: unknown, nosso: unknown
 }
 
 /** Cupons: compara um por um (pelo código, ou pelo selo do que vai cifrado). Excluir um cupom por fora e criar outro no painel não é conflito. */
-function mesclarCupons(base: unknown, atual: unknown, nosso: unknown, conflitos: string[]) {
+export function mesclarCupons(base: unknown, atual: unknown, nosso: unknown, conflitos: string[]) {
   const lista = (l: unknown): Raw[] => (Array.isArray(l) ? l : []);
   if (igual(atual, nosso) || igual(base, atual) || igual(base, nosso) || !Array.isArray(nosso)) return escolher("config.cupons", base, atual, nosso, conflitos);
   const id = (c: Raw) => String(c?.codigo ?? c?.selo), mapa = (l: unknown) => new Map(lista(l).map((c) => [id(c), c] as [string, Raw]));

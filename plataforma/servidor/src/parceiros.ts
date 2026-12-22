@@ -137,10 +137,21 @@ export async function salvarPadrao(env: Env, tipo: string, b: Raw, por: string) 
   return { ok: true };
 }
 
-/** Só para cadastro feito errado: com venda ou crédito usado, o histórico fica. */
-export async function excluirParceiro(env: Env, id: number, por: string) {
+/** Liga ou desliga a página e o desconto do parceiro, sem mexer no resto do cupom. */
+export async function ligarLink(env: Env, id: number, ligar: boolean, cupons: Raw[], trocar: (novos: Raw[]) => Promise<void>) {
+  const p = await buscar(env, id), c = cupons.find((x) => String(x.codigo).toUpperCase() === p.cupom);
+  if (!c) throw new ErroUsuario("O cupom ainda não está no site. Toque em Editar e depois em Salvar.", 409);
+  if ((c.ativo !== false) !== ligar) await trocar(cupons.map((x) => (x === c ? { ...c, ativo: ligar } : x)));
+  return { ok: true, ligado: ligar };
+}
+
+/** Só para cadastro feito errado: com venda ou crédito usado, o histórico fica. A página e o cupom dela saem do site junto,
+ *  senão o desconto continuaria valendo para quem tem o link. Cupom comum da loja (sem página) fica. */
+export async function excluirParceiro(env: Env, id: number, por: string, cupons: Raw[], trocar: (novos: Raw[]) => Promise<void>) {
   const p = await buscar(env, id), [r] = await listarParceiros(env, id);
-  if (r.vendas.length || r.usos.length) throw new ErroUsuario("Esse parceiro já tem vendas ou crédito usado, então não dá para excluir. Para parar, desligue o cupom em Cadastrar > Cupons.", 409);
+  if (r.vendas.length || r.usos.length) throw new ErroUsuario("Esse parceiro já tem vendas ou crédito usado, então não dá para excluir. Para parar, toque em Desligar link.", 409);
+  const resto = cupons.filter((c) => !(c.pagina && String(c.codigo).toUpperCase() === p.cupom));
+  if (resto.length !== cupons.length) await trocar(resto);
   await env.DB.batch([env.DB.prepare("DELETE FROM parceiro_taxas WHERE parceiro_id=?").bind(id), env.DB.prepare("DELETE FROM parceiros WHERE id=?").bind(id)]);
   await auditar(env, por, "parceiro", String(id), "excluir", p, null);
   return { ok: true };

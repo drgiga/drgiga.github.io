@@ -354,6 +354,27 @@ describe("parceiros", () => {
     await api("DELETE", "/api/admin/parceiros/" + ok.j.id); NO_SITE = site; await env.DB.prepare("UPDATE config SET valor=? WHERE chave='cupons'").bind(cupons).run(); await env.DB.prepare("DELETE FROM estado_sync WHERE chave='publicado:base:qual'").run(); await env.KV.put("publicado:base", site);
   });
 
+  // check-up de 22/12: uma tela aberta antes apagava o cupom criado em outro aparelho; excluir deixava o desconto valendo no site
+  it("dois aparelhos, desligar link e excluir: o cupom certo muda e os outros ficam", async () => {
+    const lista = async () => (await exportar(env)).config.cupons as any[], tem = async (c: string) => (await lista()).find((x) => x.codigo === c);
+    const vistos = await lista(), pub = (cupons: any[], v = vistos) => api("POST", "/api/admin/config/publicar", { config: { cupons }, cuponsVistos: v });
+    const novo = (await api("POST", "/api/admin/parceiros", { nome: "Lia Nutri", tipo: "nutri", pct: 8, cupom: "LIANUTRI", cupomSite: { valor: 20, skus: ["BYO024"], pcts: {}, pagina: { nome: "Lia", titulo: "", marca: "Byopure" } } })).j.id;
+    // a outra tela, que não viu a Lia, desliga o PRIMEIRA10 e cria um cupom
+    expect((await pub([...vistos.map((c) => (c.codigo === "PRIMEIRA10" ? { ...c, ativo: false } : c)), { codigo: "NATAL", tipo: "percent", valor: 5, ativo: true }])).st).toBe(200);
+    expect([(await tem("PRIMEIRA10")).ativo, !!(await tem("NATAL")), (await tem("LIANUTRI"))?.valor]).toEqual([false, true, 20]); expect(await noSite("LIANUTRI")).toBeTruthy();
+    // as duas mexeram no MESMO cupom: avisa em vez de escolher
+    const r = await pub(vistos.map((c) => (c.codigo === "PRIMEIRA10" ? { ...c, valor: 7 } : c))); expect(r.st).toBe(409); expect(r.j.erro).toContain("PRIMEIRA10");
+    // desligar e ligar o link
+    const link = (ligar: boolean, id = novo) => api("POST", `/api/admin/parceiros/${id}/link`, { ligar });
+    expect((await link(false)).j.ligado).toBe(false); expect(await noSite("LIANUTRI")).toMatchObject({ ativo: false, valor: 20, skus: ["BYO024"] }); await link(true); expect((await noSite("LIANUTRI")).ativo).toBe(true);
+    expect((await link(false, 99999)).st).toBe(404); expect((await worker.fetch(new Request(`${BASE}/api/admin/parceiros/${novo}/link`, { method: "POST", body: "{}" }), env)).status).toBe(401);
+    // excluir: se o site não aceita, o parceiro fica; aceitando, sai com o cupom, e cupom comum da loja não sai
+    GRAVAR = () => new Response("{}", { status: 500 }); expect((await api("DELETE", "/api/admin/parceiros/" + novo)).st).toBe(500); GRAVAR = null; expect(!!(await tem("LIANUTRI"))).toBe(true);
+    expect((await api("DELETE", "/api/admin/parceiros/" + novo)).st).toBe(200); expect(await tem("LIANUTRI")).toBeUndefined(); expect(await noSite("LIANUTRI")).toBeUndefined();
+    const comum = (await api("POST", "/api/admin/parceiros", { nome: "Natal", tipo: "infl", pct: 5, cupom: "NATAL" })).j.id; await api("DELETE", "/api/admin/parceiros/" + comum); expect(!!(await tem("NATAL"))).toBe(true);
+    expect((await pub(vistos, await lista())).st).toBe(200); expect((await lista()).map((c) => c.codigo)).toEqual(vistos.map((c) => c.codigo));
+  });
+
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
     const livre = dados.produtos.find((p: any) => p.at !== false && !p.pc && !p.v?.length && (p.st == null || p.st > 0));
     const r = await api("POST", "/api/pedido", { name: "Cliente Online", phone: "81977776666", delivery: "retirada", paymentMethod: "pix", couponCode: "", typedCoupon: "SAMUELNUTRI", items: [{ productId: livre.id, qty: 1 }] });
