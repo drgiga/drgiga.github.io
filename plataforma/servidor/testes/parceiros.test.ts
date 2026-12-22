@@ -5,7 +5,10 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
-import { importar } from "../src/catalogo";
+import { importar, exportar } from "../src/catalogo";
+import { copiarDoSite } from "../src/espelho-site";
+import { publicar } from "../src/publicar";
+import { abrirCupomReservado } from "../../loja/src/shim/selo";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
@@ -13,6 +16,8 @@ const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"),
 let env: any, fim: any, nav: any, cookie = "", NO_SITE = JSON.stringify(dados);
 const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length);
 const api = async (m: string, c: string, b?: any) => { const r = await worker.fetch(new Request(BASE + c, { method: m, headers: { "Content-Type": "application/json", Cookie: cookie }, body: b ? JSON.stringify(b) : undefined }), env); return { st: r.status, j: (await r.json()) as any }; };
+// lê o cupom como a loja lê: o de parceiro está cifrado no arquivo e só abre com o código
+const noSite = async (codigo: string) => { const l = JSON.parse(NO_SITE).config.cupons; await abrirCupomReservado(l, codigo); return l.find((c: any) => c.codigo === codigo); };
 let ref = 1000;
 const pedir = async (extra: any = {}) => {
   const r = await worker.fetch(new Request(BASE + "/api/pedido/site", { method: "POST", body: JSON.stringify({ ref: String(++ref), name: "Cliente Parceiro", phone: "81988881234", delivery: "entrega", paymentMethod: "pix",
@@ -98,15 +103,21 @@ describe("parceiros", () => {
     await p.click(`[data-rpsku="${linha[0].sku}"]`); expect(await p.textContent("#rpQt")).toBe(`${linha.length - 1} de ${linha.length} no cupom`);
     await p.locator("#rpO1").scrollIntoViewIfNeeded(); await foto("4-linha");
     await p.click("[data-rpok]"); await p.waitForSelector("[data-rpzap]"); await p.waitForTimeout(400); await foto("5-ficha-link");
-    const c = JSON.parse(NO_SITE).config.cupons.find((x: any) => x.codigo === "SAMUELNUTRI");
+    const c = (await noSite("SAMUELNUTRI"));
     expect(c).toMatchObject({ valor: 7.5, ativo: true, pagina: { nome: "Samuel Nutri", titulo: "Indicação do nutricionista", marca: "Byopure" } });
     expect([...c.skus].sort()).toEqual(linha.slice(1).map((x: any) => x.sku).sort());
+    // no arquivo público não dá para ler código, nome do parceiro nem os produtos; código errado não abre
+    expect(JSON.stringify(JSON.parse(NO_SITE).config.cupons)).not.toMatch(/samuel|nutricionista|pagina|Byopure|BYO/i); expect(await noSite("OUTRO")).toBeUndefined();
+    // publicar de novo não muda nada, e copiar o site de volta para o painel não perde o cupom
+    expect(await publicar(env, "simular", "teste")).toMatchObject({ muda: false, conflitos: [] });
+    const antesCopia = (await exportar(env)).config.cupons; await copiarDoSite(env, "teste", true);
+    expect((await exportar(env)).config.cupons).toEqual(antesCopia);
     expect(await p.textContent(".rl-pg .lk")).toBe("drgiga.github.io/?nutri=SAMUELNUTRI");
     expect(await p.textContent(".sbody")).toContain(`em ${linha.length - 1} dos ${linha.length} produtos da linha Byopure`);
     // abrir e salvar sem mudar nada mantém a lista; mudar só o desconto também
     await p.click("[data-rpedit]"); expect(await p.isChecked(`[data-rpsku="${linha[0].sku}"]`)).toBe(false);
     await p.fill("#rpD", "8"); await p.click("[data-rpok]"); await p.waitForSelector("text=8% para o cliente");
-    const c2 = JSON.parse(NO_SITE).config.cupons.find((x: any) => x.codigo === "SAMUELNUTRI"); expect({ ...c2, valor: 7.5 }).toEqual(c);
+    const c2 = (await noSite("SAMUELNUTRI")); expect({ ...c2, valor: 7.5 }).toEqual(c);
     // o crédito passa a contar só os produtos do cupom
     const antes = (await parceiro()).vendas.length, b = linha[1], fora = linha[0];
     const item = (x: any, v: number) => ({ productId: x.id, flavor: x.v?.[0]?.l ?? null, qty: 1, unitCents: v, name: x.n, sku: x.v?.[0]?.sku ?? x.sku });
@@ -116,7 +127,7 @@ describe("parceiros", () => {
     expect((await parceiro()).vendas.length).toBe(antes + 1); // sem produto do cupom não é venda do parceiro
     // volta para a loja toda: a lista e a página saem do site
     await p.click("[data-rpedit]"); await p.selectOption("#rpO1", "loja"); await p.click("[data-rpok]"); await p.waitForSelector("text=vale na loja toda");
-    const c3 = JSON.parse(NO_SITE).config.cupons.find((x: any) => x.codigo === "SAMUELNUTRI"); expect([c3.skus, c3.pagina]).toEqual([undefined, undefined]);
+    const c3 = (await noSite("SAMUELNUTRI")); expect([c3.skus, c3.pagina]).toEqual([undefined, undefined]);
     expect(erros).toEqual([]);
   }, 60000);
 

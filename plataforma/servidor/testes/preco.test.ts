@@ -6,6 +6,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { calcularPedido, baseDoCupom, type Contexto } from "../src/preco";
 import { validarCupons } from "../src/validar";
+import { selarCupons } from "../src/selo";
 
 const RAIZ = resolve(__dirname, "../../..");
 const dados = JSON.parse(readFileSync(resolve(RAIZ, "dados.json"), "utf8"));
@@ -140,6 +141,18 @@ describe("cupom com lista de produtos", () => {
       c.couponCode ? com++ : sem++;
     }
     expect(com).toBeGreaterThan(150); expect(sem).toBeGreaterThan(50);
+  });
+  it("cupom cifrado no dados.json: a loja só aceita com o código certo e dá o mesmo valor do servidor", async () => {
+    const a = ok().find((x: any) => !noLeve(x)), c = cup([a.sku], { pagina: { nome: "Fulano", titulo: "", marca: "M" } }), antes = JSON.stringify(dados.config);
+    const serv = (await brutoCom({ pct: 5, cupons: c }, ped([item(a)], "pix"))).serv;
+    dados.config.cupons = await selarCupons(c);
+    expect(JSON.stringify(dados.config.cupons)).not.toMatch(/NUTRI|Fulano/);
+    try {
+      await expect(site.placeOrder(ped([item(a)], "pix", "NUTRO"))).rejects.toThrow(/não existe/);
+      expect((await site.validateCoupon({ code: "nutri", subtotalCents: 0, items: [{ productId: a.id, cents: val(a) }] })).discountCents).toBe(serv.discountCents);
+      dados.config.cupons = await selarCupons(c);
+      expect((await site.placeOrder(ped([item(a)], "pix"))).totalCents).toBe(serv.totalCents);
+    } finally { dados.config = JSON.parse(antes); }
   });
   it("base do crédito do parceiro: só os produtos do cupom, já sem cupom e sem a parte deles no Pix", () => {
     const c = { codigo: "N", skus: ["A"] }, l = [{ skus: ["A"], total: 10000 }, { skus: ["B", null], total: 5000 }];

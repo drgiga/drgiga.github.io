@@ -1,3 +1,4 @@
+import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 // "Servidor" do Muse rodando dentro do próprio site: lê dados.json e
 // descricoes.json (publicados junto do site) e refaz no navegador as
 // contas que o servidor fazia (cupom, Pix, frete por faixas, pedido).
@@ -49,6 +50,10 @@ function loadData(): Promise<Raw> {
       estoqueAoVivo(),
     ])
       .then(([d, vivo]) => aplicarEstoqueAoVivo(d, vivo))
+      .then(async (d) => {
+        for (const codigo of codigosDoAparelho()) await abrirCupomReservado(d.config?.cupons, codigo);
+        return d;
+      })
       .catch((e) => {
         dataPromise = null;
         throw e;
@@ -240,6 +245,7 @@ async function checkCoupon(rawCode: string, subtotalCents: number) {
   const code = rawCode.trim().toUpperCase().replace(/\s+/g, "");
   if (!code) return { valid: false as const, message: "Digite o código do cupom." };
   const d = await loadData();
+  await abrirCupomReservado(d.config.cupons, code);
   const c = (d.config.cupons ?? []).find((x: Raw) => String(x.codigo).toUpperCase() === code);
   if (!c || !c.ativo)
     return { valid: false as const, message: "Esse cupom não existe ou não está ativo. Confira o código e tente de novo." };
@@ -539,6 +545,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
   },
   async validateCoupon({ code, subtotalCents, items }) {
     const cupons = (await loadData()).config.cupons ?? [];
+    await abrirCupomReservado(cupons, String(code));
     const cup = cupons.find((x: Raw) => String(x.codigo).toUpperCase() === String(code).trim().toUpperCase().replace(/\s+/g, ""));
     if (Array.isArray(cup?.skus)) {
       const prods = (await loadData()).produtos;
@@ -581,6 +588,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     let subtotalCents = 0;
     let coveredPlainCents = 0; // só os produtos que o cupom cobre (sem lista = todos)
     let coveredCents = 0;
+    await abrirCupomReservado(d.config.cupons, String(args.couponCode ?? ""));
     const cup = (d.config.cupons ?? []).find((x: Raw) => String(x.codigo).toUpperCase() === String(args.couponCode ?? "").trim().toUpperCase().replace(/\s+/g, ""));
     // Leve mais, pague menos: unidades do mesmo produto (somando sabores).
     const qd = d.config.descontoQuantidade;
