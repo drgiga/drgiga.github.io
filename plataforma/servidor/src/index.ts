@@ -40,19 +40,19 @@ async function gravarConfig(env: Env, k: string, v: unknown, por: string) {
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
 async function produtosCompletos(env: Env) {
   const [ps, vs, cs] = await Promise.all([
-    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra FROM produtos ORDER BY ordem").all<Raw>(),
-    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
+    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
     env.DB.prepare("SELECT chave, nome, pai FROM categorias").all<Raw>(),
   ]);
   const pai: Record<string, string> = {};
   for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
   const porProduto: Record<number, Raw[]> = {};
-  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo });
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: v.ean ?? null });
   const itens = ps.results.map((p) => {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
     return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
-      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [] };
+      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: p.ean ?? null, img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [] };
   });
   return { itens, categorias: cs.results };
 }

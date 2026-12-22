@@ -304,13 +304,16 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 
   // produto do servidor -> formato da prévia
   const real = {}; // sku -> { id, rotulos[] }
+  let prodExtra = {}, fotoProdEx = "{}";
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
     if (p.img && IMG) IMG[k] = LOJA + p.img;
     real[p.sku] = { id: p.id, rotulos: p.variacoes.map((v) => v.rotulo) };
-    const base = { k, sku: p.sku, cat: p.cat, sub: p.sub, n: p.nome, pr: p.preco, pp: p.preco_promo ?? p.preco, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
-    if (p.variacoes.length) base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); else base.st = p.estoque ?? 0;
+    const base = { k, sku: p.sku, cat: p.cat, sub: p.sub, n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
+    if (p.variacoes.length) { base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
+    else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
+    const ex = prodExtra[p.sku]; if (ex) { if (ex.f) base.f = ex.f; if (ex.chs) base.chs = ex.chs; } // ficha do produto (peso, medidas, vídeo...) gravada no painel
     return base;
   }
   // avisos da prévia que não valem mais nas partes reais
@@ -321,9 +324,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   new MutationObserver(() => limparAvisos()).observe(document.getElementById("main"), { childList: true, subtree: true });
   async function carregar() {
+    try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; } catch {}
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
-    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr }]));
+    fotoEst = mapaEstoque(); fotoProdEx = JSON.stringify(mapaProdEx());
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat }]));
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
     return r.itens.length;
@@ -360,6 +365,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.rastreio) o.rastreio = p.rastreio;
     if (p.cupom) o.cupom = p.cupom;
     if (p.observacao) o.obs = p.observacao;
+    // janela do pedido completa (22/12): endereço inteiro e os valores (subtotal, desconto, cupom, Pix, frete)
+    if (p.entrega !== "retirada" && (end.street || end.rua || end.cep)) o.endTxt = [[end.street || end.rua, end.number || end.numero].filter(Boolean).join(", "), end.complement || end.complemento, end.neighborhood || end.bairro, [end.city || end.cidade, end.state || end.uf].filter(Boolean).join("/"), end.cep ? "CEP " + end.cep : ""].filter(Boolean).join(" · ");
+    const r$ = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    o.vals = [["Subtotal", r$(p.subtotal || 0)]];
+    if (p.desconto) o.vals.push([p.cupom ? `Desconto (cupom ${p.cupom})` : "Desconto", "− " + r$(p.desconto)]);
+    if (p.desconto_pix) o.vals.push(["Desconto Pix/dinheiro", "− " + r$(p.desconto_pix)]);
+    o.vals.push(["Frete", p.entrega === "retirada" ? "Retirada" : p.frete ? r$(p.frete) : "Grátis"]);
+    if (notasPed[p.numero]) o.nota = notasPed[p.numero];
     if (p.vence_em) o.vence = p.vence_em;
     if (p.teste) { o.teste = true; o.cli = "TESTE · " + o.cli; } // fora de vendas e relatórios
     // para Início e Relatórios
@@ -367,7 +380,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     o._itens = p.itens.map((i) => ({ nome: i.nome, sab: i.variacao || "", q: i.quantidade, sku: i.sku || "" }));
     return o;
   }
+  let notasPed = {}, fotoNotas = "{}";
   async function carregarPedidos() {
+    try { const e = await API("/api/admin/estado"); notasPed = e.pedNotas || {}; fotoNotas = JSON.stringify(notasPed); prodExtra = e.prodExtra || {}; } catch {}
     const r = await API("/api/admin/pedidos?completo=1");
     const agoraMs = Date.parse(r.agora) || Date.now();
     S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
@@ -434,32 +449,38 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   // Toques seguidos no mesmo item viram UMA gravação (espera 600 ms sem toque). Se der erro, a tela volta ao número do servidor.
   const pend = {}, filas = {};
   const valor = (p, idx) => (p.v ? p.v[idx][1] : p.st);
-  document.addEventListener("click", (ev) => {
-    const b = ev.target.closest && ev.target.closest("[data-inc]");
-    if (!b) return;
-    const [sku, i, dd] = b.dataset.inc.split("|");
-    const info = real[sku]; if (!info) return; // não é produto real: só a prévia cuida
-    const p = S.produtos.find((x) => x.sku === sku), idx = +i, delta = +dd;
-    const atual = valor(p, idx);
-    if (atual + delta < 0) return; // a prévia também não deixa passar de 0
-    const rotulo = p.v ? p.v[idx][0] : null, chave = sku + "|" + (rotulo ?? "");
-    const x = (pend[chave] ??= { delta: 0, base: atual, timer: 0 });
-    x.delta += delta;
-    clearTimeout(x.timer);
-    x.timer = setTimeout(() => enviar(chave, info.id, rotulo, p, idx), 600);
-  }, true);
-  function enviar(chave, produtoId, rotulo, p, idx) {
-    const x = pend[chave]; delete pend[chave];
-    if (!x || x.delta === 0) return;
-    filas[chave] = (filas[chave] || Promise.resolve()).then(async () => {
+  // Qualquer mudança de estoque feita na tela (− / +, digitar a quantidade, Chegou mercadoria, Saída, Balanço, ações em
+  // massa) é gravada aqui: depois de cada toque comparamos o estoque da tela com o último gravado e mandamos a diferença
+  // como entrada/saída (22/12; antes só − e + gravavam). Se o servidor recusar, a tela volta ao número gravado e avisa.
+  let fotoEst = {};
+  function mapaEstoque() {
+    const m = {};
+    for (const p of S.produtos || []) {
+      if (!real[p.sku]) continue;
+      if (p.v) p.v.forEach((v, i) => { m[p.sku + "|" + v[0]] = { sku: p.sku, rotulo: v[0], st: Number(v[1]) || 0 }; });
+      else m[p.sku + "|"] = { sku: p.sku, rotulo: null, st: Number(p.st) || 0 };
+    }
+    return m;
+  }
+  const mapaProdEx = () => { const m = {}; for (const p of S.produtos || []) if (real[p.sku] && (p.f || p.chs?.length)) m[p.sku] = { f: p.f || null, chs: p.chs || [] }; return m; };
+  async function gravarFichasENotas() {
+    const ex = JSON.stringify(mapaProdEx());
+    if (ex !== fotoProdEx) { await API("/api/admin/estado/prodExtra", { method: "PUT", body: JSON.stringify({ valor: JSON.parse(ex) }) }); fotoProdEx = ex; }
+    const nt = {}; for (const p of S.pedidos || []) if (p.real && p.nota) nt[p.n] = p.nota;
+    const ns = JSON.stringify(nt);
+    if (ns !== fotoNotas) { await API("/api/admin/estado/pedNotas", { method: "PUT", body: JSON.stringify({ valor: nt }) }); fotoNotas = ns; notasPed = nt; }
+  }
+  async function gravarEstoqueDaTela() {
+    const agora = mapaEstoque(); let erro = null;
+    for (const [k, x] of Object.entries(agora)) {
+      const antes = fotoEst[k]; if (!antes || antes.st === x.st) continue;
+      const delta = x.st - antes.st;
       try {
-        await API("/api/admin/estoque", { method: "POST", body: JSON.stringify({ produtoId, rotulo, modo: x.delta > 0 ? "E" : "S", quantidade: Math.abs(x.delta), antes: x.base, motivo: "Painel: botões − / +" }) });
-      } catch (e) {
-        if (e.status === 401) return location.reload();
-        toast("Não salvou o estoque: " + e.message);
-        await carregar().catch(() => {}); // volta a tela ao que está gravado
-      }
-    });
+        await API("/api/admin/estoque", { method: "POST", body: JSON.stringify({ produtoId: real[x.sku].id, rotulo: x.rotulo, modo: delta > 0 ? "E" : "S", quantidade: Math.abs(delta), antes: antes.st, motivo: "Painel" }) });
+        fotoEst[k] = { ...antes, st: x.st };
+      } catch (e) { if (e.status === 401) throw e; erro = e; }
+    }
+    if (erro) { toast("Não salvou o estoque: " + erro.message); await carregar().catch(() => {}); }
   }
   // não deixa fechar a página com alteração ainda não enviada
   addEventListener("beforeunload", (e) => { if (Object.keys(pend).length) { e.preventDefault(); e.returnValue = ""; } });
@@ -508,6 +529,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       const promo = (v, pr) => (v > 0 && v < pr ? v : null);
       if (promo(p.pp, p.pr) !== promo(b.pp, b.pr)) x.preco_promo = promo(p.pp, b.pr);
       if (p.pr !== b.pr) naoVao.add("preço (vem do Olist)");
+      if (b.cat !== undefined && p.cat !== b.cat) naoVao.add("categoria (a da loja não muda pelo painel)");
       if (Object.keys(x).length > 1) out.push(x);
     }
     return { produtos: out, naoVao: [...naoVao] };
@@ -733,6 +755,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (!logado) return Promise.resolve();
     gravando = gravando.then(async () => {
       try {
+        await gravarEstoqueDaTela();
+        await gravarFichasENotas();
         // recebimentos novos
         for (const r of (S.recs || []).filter((r) => !recSrv.has(r.id) && pedReal[r.n])) {
           const x = await API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ pedidoId: pedReal[r.n], valor: r.v, forma: r.f, parcelas: r.parc, conta: r.conta, em: r.em, obs: r.obs, liquido: r.liq }) });
@@ -778,7 +802,37 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const agendar = () => { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 400); };
   document.addEventListener("click", agendar);
   document.addEventListener("change", agendar);
+  document.addEventListener("input", (e) => { if (e.target.closest?.("[data-pnota]")) { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 1200); } });
   window.__painelReal = { conferirMudancas, espera: () => gravando };
+
+  // ===== Telas que ainda mostram dados de exemplo (22/12, Fernando: "conserte tudo"): ficam com aviso até ficarem reais =====
+  {
+    const P = window.__painel, V = P.V;
+    const breve = (titulo, txt) => P.ph(titulo, "", ["mais", "Configurar"]) + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">${txt}</p></div>`);
+    if (V.parceiros) V.parceiros = () => breve("Parceiros", "Comissões e campanhas de parceiros entram quando as vendas por parceiro forem registradas. Nada aqui é real ainda, então a tela fica guardada.");
+    if (V.avaliacoes) V.avaliacoes = () => breve("Avaliações", "As avaliações de clientes entram quando o site passar a recebê-las. Até lá não há o que aprovar.");
+    if (V.historico) V.historico = () => breve("Histórico de alterações", "O histórico real (quem mudou o quê) está sendo ligado. Os exemplos foram tirados para não confundir.");
+    if (V.lucro) V.lucro = () => breve("Lucro e estoque", "O custo de cada produto está chegando do Olist agora. Quando terminar, esta tela mostra o lucro e o valor do estoque com os números reais.");
+    const prod = V.produtos;
+    V.produtos = (...a) => (P.S.pview === "interessados" ? breve("Avise-me", "A lista de quem pediu aviso de volta ao estoque entra quando o site passar a mandar esses pedidos ao painel.") : prod(...a));
+  }
+  // controle de estoque e histórico de movimentação: o controle é do Olist; o histórico vem do servidor
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest?.("[data-ea]"); if (!b) return;
+    const [a, sku] = b.dataset.ea.split("|"); const info = real[sku]; if (!info) return;
+    if (a === "ctl") { ev.stopPropagation(); ev.preventDefault(); toast("O controle de estoque deste produto é o do Olist: mude lá, se precisar."); return; }
+    if (a !== "hist") return;
+    ev.stopPropagation(); ev.preventDefault();
+    const p = S.produtos.find((x) => x.sku === sku);
+    const sabores = p.v ? p.v.map((v) => v[0]) : [null];
+    try {
+      const listas = await Promise.all(sabores.map((s) => API(`/api/admin/estoque/${info.id}/historico${s ? "?sabor=" + encodeURIComponent(s) : ""}`).then((r) => r.itens.map((x) => ({ ...x, sabor: s })))));
+      const L = listas.flat().sort((x, y) => (y.em > x.em ? 1 : -1)).slice(0, 60);
+      const quando = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const linha = (m) => `<div class="mvi"><div class="t"><b>${esc((m.motivo || (m.tipo === "O" ? "Atualizado do Olist" : "Ajuste")) + (m.sabor ? " · " + m.sabor : ""))}</b><small>${quando(m.em)} · ${esc(m.por || "")}</small></div><em class="${m.delta > 0 ? "up" : m.delta < 0 ? "dn" : "eq"}">${m.delta > 0 ? "+" + m.delta : m.delta < 0 ? "−" + Math.abs(m.delta) : "= " + m.depois}</em></div>`;
+      window.__painel.sheet("Histórico de movimentação", `<div class="sbody">${L.length ? `<div class="am">${L.map(linha).join("")}</div>` : '<p class="sub">Nenhuma movimentação registrada ainda.</p>'}</div>`, `<span style="flex:1"></span><button class="btn s" data-close>Fechar</button>`);
+    } catch (e) { toast("Não abriu o histórico: " + e.message); }
+  }, true);
 
   (async () => {
     let eu;

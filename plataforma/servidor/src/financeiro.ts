@@ -101,7 +101,7 @@ export async function clientesCompletos(env: Env) {
 }
 
 // preferências do painel: só estas chaves, até 200 KB cada
-const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas"];
+const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra"];
 export async function lerEstado(env: Env) {
   const rows = (await env.DB.prepare("SELECT chave, valor FROM painel_estado").all<{ chave: string; valor: string }>()).results;
   return Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)]));

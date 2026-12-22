@@ -110,6 +110,12 @@ describe.skipIf(!pronto)("painel real", () => {
     await expect.poll(movs, { timeout: 15000 }).toBe(2);
     await expect.poll(ler, { timeout: 15000 }).toBe(antes2 + 1);
     await p.screenshot({ path: "/tmp/painel-real-estoque.png" });
+    // digitar a quantidade (22/12: antes mudava a tela e não gravava)
+    await p.fill(`[data-setq="${s2}|${i2}"]`, String(antes2 + 6)); await p.press(`[data-setq="${s2}|${i2}"]`, "Enter");
+    await p.locator("body").click({ position: { x: 5, y: 5 } }).catch(() => {});
+    await expect.poll(movs, { timeout: 15000 }).toBe(3);
+    await expect.poll(ler, { timeout: 15000 }).toBe(antes2 + 6);
+    await p.click('[data-pview="estoque"]').catch(() => {});
         // servidor recusa (estoque reservado em pedido): a tela volta ao número gravado e avisa
     const simples = await p.evaluate(() => { const x = (window as any).__painel.S.produtos.find((q: any) => !q.v && q.st >= 1); return { sku: x.sku, st: x.st }; });
     await env.DB.prepare("UPDATE produtos SET reservado=estoque WHERE sku=?").bind(simples.sku).run();
@@ -225,6 +231,34 @@ describe.skipIf(!pronto)("painel real", () => {
     for (const t of ["inicio", "clientes", "receber", "lucro", "relatorios"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(200); }
     await p.evaluate(() => (window as any).__painel.go("clientes", "")); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-clientes.png" });
     await p.evaluate(() => { const S = (window as any).__painel.S; S.finAba = "receber"; (window as any).__painel.go("receber", ""); }); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-financeiro.png" });
+    expect(erros).toEqual([]);
+  }, 120_000);
+
+  it("anotação do pedido e ficha do produto gravam e voltam depois de recarregar; janela do pedido com endereço e valores", async () => {
+    const { p, erros } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa");
+    const n = await p.evaluate(() => { const S = (window as any).__painel.S; const x = S.pedidos.find((q: any) => q.real); x.nota = "Entregar depois das 18h"; const pr = S.produtos.find((q: any) => q.real); pr.f = { ...(pr.f || {}), peso: "1,2" }; return { n: x.n, sku: pr.sku, vals: x.vals, endTxt: x.endTxt }; });
+    expect(n.vals.map((v: any) => v[0])).toContain("Frete");
+    await p.evaluate(() => (window as any).__painelReal.conferirMudancas());
+    await p.evaluate(() => (window as any).__painelReal.espera());
+    await p.reload(); await p.waitForSelector("#rl-faixa");
+    await expect.poll(() => p.evaluate((n: any) => (window as any).__painel.S.pedidos.find((q: any) => q.n === n)?.nota, n.n), { timeout: 15000 }).toBe("Entregar depois das 18h");
+    expect(await p.evaluate((s: any) => (window as any).__painel.S.produtos.find((q: any) => q.sku === s).f.peso, n.sku)).toBe("1,2");
+    // promoção: só quem tem preço promocional aparece em promoção (antes todos apareciam)
+    const promo = await p.evaluate(() => (window as any).__painel.S.produtos.filter((q: any) => q.pp > 0 && q.pp < q.pr).length);
+    const noBanco = (await env.DB.prepare("SELECT COUNT(*) AS n FROM produtos WHERE preco_promo IS NOT NULL AND preco_promo < preco").first()).n;
+    expect(promo).toBe(noBanco);
+    // telas com dados de exemplo ficam com aviso; Mensagens automáticas abre; busca e "Sem foto" filtram
+    for (const t of ["parceiros", "lucro", "avaliacoes", "historico"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); expect(await p.textContent("#main")).toContain("Ainda não ligado"); }
+    await p.evaluate(() => (window as any).__painel.go("automaticas", "")); await p.waitForTimeout(150);
+    expect(await p.textContent("#main")).toContain("Carrinho abandonado");
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "produtos"; P.go("produtos", ""); }); await p.waitForTimeout(150);
+    const total = await p.locator("[data-prq]").count(); expect(total).toBe(1);
+    const sku0 = await p.evaluate(() => (window as any).__painel.S.produtos[5].sku);
+    await p.fill("[data-prq]", sku0); await p.waitForTimeout(200);
+    expect(await p.evaluate(() => (window as any).__painel.S.prq)).toBe(sku0);
     expect(erros).toEqual([]);
   }, 120_000);
 
