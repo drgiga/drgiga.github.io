@@ -44,7 +44,7 @@
 
   function faixa(eu, vazio) {
     const f = document.createElement("div"); f.id = "rl-faixa";
-    f.innerHTML = `<span><b>Real:</b> Produtos, Pedidos, Financeiro, Clientes e Estoque (copiado do site a cada 10 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
+    f.innerHTML = `<span><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (copiado do site a cada 10 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
 <span style="flex:1"></span>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button>`;
     document.body.prepend(f);
     // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
@@ -126,6 +126,9 @@
     if (p.cupom) o.cupom = p.cupom;
     if (p.observacao) o.obs = p.observacao;
     if (p.vence_em) o.vence = p.vence_em;
+    // para Início e Relatórios
+    o._em = Date.parse(p.criado_em); o._forma = p.pagamento_forma; o._retira = p.entrega === "retirada"; o._bairro = end.neighborhood || end.bairro || "";
+    o._itens = p.itens.map((i) => ({ nome: i.nome, sab: i.variacao || "", q: i.quantidade, sku: i.sku || "" }));
     return o;
   }
   async function carregarPedidos() {
@@ -225,6 +228,43 @@
   // não deixa fechar a página com alteração ainda não enviada
   addEventListener("beforeunload", (e) => { if (Object.keys(pend).length) { e.preventDefault(); e.returnValue = ""; } });
 
+
+  // ===== Início e Relatórios (22/12): números dos pedidos reais (cancelados não entram; visitas ainda não são medidas) =====
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const FORMA_REL = { pix: ["Pix", "com 5% de desconto"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
+  function relatorioReal(per) {
+    const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && p.st !== 5 && p._em);
+    const dia0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    let buckets = [], prevB = [], lbl, cmp;
+    if (per === "hoje") {
+      lbl = "Hoje"; cmp = "vs. ontem no mesmo horário";
+      const ini = dia0(agoraD).getTime(), H = ["8h", "10h", "12h", "14h", "16h", "18h", "20h", "22h"];
+      const faixa = (base) => H.map((lb, i) => ({ lb, de: base + (i ? (8 + 2 * i) : 0) * 3600e3, ate: base + (i === 7 ? 24 : 10 + 2 * i) * 3600e3 }));
+      const ontemAte = agoraD.getTime() - 86400e3;
+      buckets = faixa(ini); prevB = faixa(ini - 86400e3).map((b) => ({ ...b, ate: Math.min(b.ate, ontemAte) }));
+    } else {
+      const n = per === "30" ? 30 : per === "mes" ? agoraD.getDate() : 7;
+      lbl = per === "30" ? "Últimos 30 dias" : per === "mes" ? "Este mês" : "Últimos 7 dias";
+      cmp = per === "mes" ? "vs. mesmo período do mês passado" : `vs. ${n} dias anteriores`;
+      const hoje = dia0(agoraD);
+      for (let i = n - 1; i >= 0; i--) { const d = new Date(hoje); d.setDate(d.getDate() - i); buckets.push({ d, lb: d.getDate() + " " + MESES[d.getMonth()], de: d.getTime(), ate: d.getTime() + 86400e3 }); }
+      if (per === "mes") { for (const b of buckets) { const d = new Date(b.d); d.setMonth(d.getMonth() - 1); prevB.push({ lb: b.lb, de: d.getTime(), ate: d.getTime() + 86400e3 }); } }
+      else prevB = buckets.map((b) => ({ lb: b.lb, de: b.de - n * 86400e3, ate: b.ate - n * 86400e3 }));
+    }
+    const linha = (b) => { const ps = validos.filter((p) => p._em >= b.de && p._em < b.ate), v = ps.reduce((a, p) => a + p.tot, 0); return { d: b.d, lb: b.lb, vendas: v, pedidos: ps.length, vis: 0, ticket: ps.length ? Math.round(v / ps.length) : 0, conv: 0, _ps: ps }; };
+    const cur = buckets.map(linha), prev = prevB.map(linha);
+    const tot = (a) => { const v = a.reduce((x, r) => x + r.vendas, 0), p = a.reduce((x, r) => x + r.pedidos, 0); return { vendas: v, pedidos: p, vis: 0, ticket: p ? Math.round(v / p) : 0, conv: 0 }; };
+    const doPeriodo = cur.flatMap((r) => r._ps);
+    const somar = (pares) => { const m = new Map(); for (const [k, v] of pares) if (k) m.set(k, (m.get(k) || 0) + v); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+    const imgDe = (sku) => { const pr = (S.produtos || []).find((x) => x.sku === sku || (sku && sku.startsWith(x.sku))); return pr && IMG ? IMG[pr.k] : undefined; };
+    const top = somar(doPeriodo.flatMap((p) => p._itens.map((i) => [i.nome, i.q]))).slice(0, 6).map(([n, v]) => [n, v, imgDe(doPeriodo.flatMap((p) => p._itens).find((i) => i.nome === n)?.sku)]);
+    const sab = somar(doPeriodo.flatMap((p) => p._itens.map((i) => [i.sab, i.q]))).slice(0, 5);
+    const reg = somar(doPeriodo.map((p) => [p._retira ? "Retirada na loja" : p._bairro || "Entrega (sem bairro)", p.tot])).slice(0, 6);
+    const pag = Object.entries(FORMA_REL).map(([k, [n, d]]) => [n, doPeriodo.filter((p) => p._forma === k).reduce((a, p) => a + p.tot, 0), d]);
+    const heat = Array.from({ length: 7 }, () => Array(8).fill(0));
+    for (const p of doPeriodo) { const d = new Date(p._em); heat[(d.getDay() + 6) % 7][Math.min(7, Math.max(0, Math.floor((d.getHours() - 8) / 2)))]++; }
+    return { lbl, n: cur.length, cmp, cur, prev, T: tot(cur), TP: tot(prev), real: { top, sab, reg, pag, heat } };
+  }
 
   // ===== Financeiro e Clientes (22/12) =====
   // A prévia continua cuidando das telas; aqui só trocamos os dados de exemplo pelos do servidor e, depois de cada toque,
@@ -338,6 +378,7 @@
     catch (x) { return telaLogin(x.status === 401 ? "" : x.message); }
     let n = 0;
     try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
+    S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);

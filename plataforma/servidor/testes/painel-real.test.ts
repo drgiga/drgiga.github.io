@@ -192,6 +192,18 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(d.peds.find((x: any) => x.n === c2.numero).vence).toBe("2026-12-30");
     // nada foi gravado de novo só por recarregar
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM recebimentos").first()).n).toBe(1);
+    // Relatórios e Início com os pedidos reais
+    const banco = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(total) AS v FROM pedidos WHERE situacao NOT IN ('cancelado','expirado')").first();
+    const rel = await p.evaluate(() => { const r = (window as any).__painel.S.relReal("7"); return { T: r.T, top: r.real.top, pag: r.real.pag, hoje: (window as any).__painel.S.relReal("hoje").T }; });
+    expect(rel.T).toMatchObject({ pedidos: banco.n, vendas: banco.v });
+    expect(rel.hoje).toMatchObject({ pedidos: banco.n, vendas: banco.v }); // todos criados agora
+    expect(rel.pag.find((x: any) => x[0] === "Pix")[1]).toBe(banco.v);
+    await p.evaluate(() => (window as any).__painel.go("relatorios", "")); await p.waitForTimeout(600);
+    const txt = await p.textContent("#main");
+    expect(txt).not.toContain("Números de exemplo"); expect(txt).not.toContain("Conversão"); expect(txt).toContain("visitas do site ainda não são medidas");
+    await p.screenshot({ path: "/tmp/painel-real-relatorios.png", fullPage: true });
+    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.waitForTimeout(600);
+    await p.screenshot({ path: "/tmp/painel-real-inicio.png" });
     // botão "Pedidos · hora" de Clientes recarrega do servidor
     await p.evaluate(() => (window as any).__painel.go("clientes", ""));
     await p.click("[data-clsync]");
