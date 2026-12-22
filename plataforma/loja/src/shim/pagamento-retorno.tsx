@@ -2,7 +2,7 @@
 // pode chegar alguns segundos depois) e dá ao cliente o caminho do WhatsApp em qualquer caso.
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, MessageCircle, XCircle } from "lucide-react";
-import { esquecerPagamento, pagamentoGuardado, retornoPagamento, situacaoPedido } from "./pagamento-online";
+import { esquecerPagamento, pagamentoGuardado, retornoPagamento, servidorPagamento, situacaoPedido } from "./pagamento-online";
 
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -16,6 +16,12 @@ export function PagamentoRetorno() {
     if (!ret || !g || g.id !== ret.id) return;
     let vivo = true;
     let n = 0;
+    // InfinitePay: confere na hora com os parâmetros que ela põe na volta (o aviso pode demorar).
+    const q = new URLSearchParams(location.search);
+    const base = servidorPagamento();
+    if (base && q.get("order_nsu") && q.get("transaction_nsu")) {
+      void fetch(base + "/api/infinitepay/conferir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order_nsu: q.get("order_nsu"), transaction_nsu: q.get("transaction_nsu"), slug: q.get("slug") ?? "" }) }).catch(() => {});
+    }
     const olhar = async () => {
       const s = await situacaoPedido(g.id, g.c);
       if (!vivo) return;
