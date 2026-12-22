@@ -18,6 +18,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       LOJA_TK: ${{ secrets.LOJA_GITHUB_TOKEN }}
+      OLIST_TOKEN: ${{ secrets.OLIST_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,9 +35,12 @@ jobs:
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_itens) AS itens, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P') AS pais, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P' AND detalhe_ok=1) AS pais_ok, (SELECT COUNT(*) FROM olist_itens WHERE tipo='V') AS variacoes, (SELECT COUNT(*) FROM olist_itens WHERE saldo_em IS NOT NULL) AS com_saldo, (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1) AS com_itens" 
           echo "--- produtos do site sem SKU no Olist / sabores do site sem par (aproximado, sem acento) ---"
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM produtos p WHERE NOT EXISTS (SELECT 1 FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(p.sku)))) AS prod_sem_sku, (SELECT COUNT(*) FROM produtos) AS prod_total, (SELECT COUNT(*) FROM variacoes v JOIN produtos p ON p.id=v.produto_id JOIN olist_itens pai ON UPPER(TRIM(pai.codigo))=UPPER(TRIM(p.sku)) WHERE NOT EXISTS (SELECT 1 FROM olist_itens f WHERE f.pai_id=pai.olist_id AND LOWER(f.grade)=LOWER(v.rotulo))) AS sabor_sem_par, (SELECT COUNT(*) FROM variacoes) AS sabores_total"
-          echo "=== LINKS DOS PARCEIROS NO SITE REAL (cupons cifrados abertos; sem código) ==="
-          npx wrangler d1 execute drgiga --remote --json --command "SELECT cupom, tipo FROM parceiros" > c_links.json && node conferir-link-clientes.mjs c_links.json || echo "conferência falhou"
-          rm -f c_links.json
+          echo "=== OLIST: saldo por depósito (só leitura) ==="
+          node conferir/olist-depositos.mjs || echo "leitura falhou"
+          echo "=== BANCO: DRG01 / Black Viper ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT olist_id, codigo, tipo, saldo, reservado, saldo_em, lido_em FROM olist_itens WHERE codigo LIKE 'DRG01%'"
+          npx wrangler d1 execute drgiga --remote --command "SELECT id, sku, estoque, reservado, ajuste_local, olist_estoque, atualizado_em FROM produtos WHERE id=304"
+          npx wrangler d1 execute drgiga --remote --command "SELECT chave, valor, em FROM estado_sync WHERE chave IN ('olist2:fase','olist2:desde','olist2:erro','olist2:lidoEm','olist2:auto')"
           echo "=== fila de parceiros ==="
           npx wrangler d1 execute drgiga --remote --json --command "SELECT chave, length(valor) n, em FROM estado_sync WHERE chave IN ('parceiros:completar','publicar:conflitos')" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results)console.log(x.chave,"tamanho",x.n,"em",x.em)})'
           echo "=== PARCEIROS E CUPONS (sem nome, telefone ou e-mail; códigos de parceiro mascarados) ==="
