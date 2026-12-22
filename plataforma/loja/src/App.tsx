@@ -253,6 +253,9 @@ import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 import { buildSearchIndex, searchCatalog, type SearchOutcome } from "./search";
 import { flyToCart } from "./shim/cart-fly";
+import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
+// Pagamento online (Pix InfinitePay + cartão Asaas): só com <meta name="pagamento-servidor"> no index.html.
+const PAG_ONLINE = typeof document !== "undefined" && !!servidorPagamento();
 import { buzz, confetti, countTo, heartBurst } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
 import { getWatches, isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, setPreselect, ringBell } from "./shim/novidades";
@@ -10821,6 +10824,7 @@ function CartSheet({
     null,
   );
   const [formError, setFormError] = useState("");
+  const [payBusy, setPayBusy] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"" | "copiado" | "erro">("");
   const orderTextRef = useRef<HTMLTextAreaElement>(null);
   const [result, setResult] = useState<CheckoutResult | null>(null);
@@ -11605,8 +11609,65 @@ function CartSheet({
   // Botão de enviar reaproveitado na barra fixa do celular e no resumo
   // do PC (varredura de compra, 17/12/2026): o cliente não precisa
   // rolar até o fim do formulário pra achar o ENVIAR.
+  const payOnline = PAG_ONLINE && (payment === "pix" || payment === "online");
+  const startOnlinePayment = async () => {
+    const error = checkoutError();
+    if (error) {
+      showFieldError(error);
+      return;
+    }
+    if (payBusy) return;
+    setFormError("");
+    setPayBusy(true);
+    rememberCustomer();
+    try {
+      await iniciarPagamentoOnline(
+        {
+          name: name.trim(),
+          phone: phone.trim(),
+          email: emailCfg.on ? email.trim() : "",
+          delivery,
+          cep: delivery === "entrega" ? cep.trim() : "",
+          neighborhood: delivery === "entrega" ? neighborhood.trim() : "",
+          address:
+            delivery === "entrega"
+              ? { cep: cep.trim(), street: street.trim(), number: addressNumber.trim(), complement: complement.trim(), neighborhood: neighborhood.trim(), city: city.trim(), state: stateUf.trim().toUpperCase(), reference: reference.trim() }
+              : null,
+          paymentMethod: payment === "online" ? "cartao" : "pix",
+          installments: payment === "online" ? maxInstallments : 1,
+          couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
+          note: notes.trim(),
+          items: items.map(({ line, product }) => ({ productId: product.id, flavor: line.flavor, qty: line.qty })),
+          expectedTotalCents: grandTotalCents,
+        },
+        payment === "online" ? "cartao" : "pix",
+        orderWhatsappUrl ?? "",
+      );
+    } catch (e: any) {
+      setPayBusy(false);
+      setFormError(String(e?.message ?? "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp."));
+    }
+  };
+  const payButton = (extraClass = "") => (
+    <div className={`flex flex-col items-stretch gap-1.5 ${extraClass}`}>
+      <button
+        type="button"
+        onClick={() => void startOnlinePayment()}
+        disabled={payBusy}
+        className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#00a651] font-display text-base font-extrabold uppercase text-white disabled:opacity-70"
+      >
+        {payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
+        {payBusy ? "Abrindo pagamento…" : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
+      </button>
+      {orderWhatsappUrl && (
+        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
+          ou enviar pelo WhatsApp e pagar depois
+        </a>
+      )}
+    </div>
+  );
   const sendOrderLink = (extraClass = "") =>
-    orderWhatsappUrl ? (
+    orderWhatsappUrl && payOnline ? payButton(extraClass) : orderWhatsappUrl ? (
       <a
         href={orderWhatsappUrl}
         {...whatsappLinkProps()}
@@ -11729,16 +11790,22 @@ function CartSheet({
       label: "Pix",
       hint:
         pixDiscountCents > 0
-          ? `${settings.paymentConditions.pixDiscountPercent}% de desconto · a loja envia a chave`
-          : "A loja envia a chave no WhatsApp",
+          ? `${settings.paymentConditions.pixDiscountPercent}% de desconto · ${PAG_ONLINE ? "QR Code na hora, confirmação automática" : "a loja envia a chave"}`
+          : PAG_ONLINE ? "QR Code na hora, confirmação automática" : "A loja envia a chave no WhatsApp",
       icon: QrCode,
+    },
+    {
+      key: "online",
+      label: "Cartão de crédito",
+      hint: maxInstallments > 1 ? `Até ${maxInstallments}x sem juros · pague agora pelo site` : "Pague agora pelo site",
+      icon: CreditCard,
     },
     {
       key: "cartao",
       label: delivery === "entrega" ? "Cartão na entrega" : "Cartão na retirada",
       hint:
         maxInstallments > 1
-          ? `Até ${maxInstallments}x sem juros na maquininha`
+          ? PAG_ONLINE ? `Maquininha · até ${maxInstallments}x sem juros` : `Até ${maxInstallments}x sem juros na maquininha`
           : "Maquininha com o entregador ou na loja",
       icon: CreditCard,
     },
@@ -11751,9 +11818,8 @@ function CartSheet({
           : "Com ou sem troco",
       icon: Banknote,
     },
-    { key: "online", label: "Pagar online", hint: "Integração Asaas em implantação", icon: Wallet },
   ] as { key: PaymentMethod; label: string; hint: string; icon: typeof QrCode }[]).filter(
-    (option) => settings.paymentMethods[option.key],
+    (option) => (option.key === "online" ? PAG_ONLINE : settings.paymentMethods[option.key]),
   );
 
   // Campo de cupom na revisão do pedido e no pagamento (mesmo estado):
@@ -12933,7 +12999,7 @@ function CartSheet({
                     const selected = payment === option.key;
                     const methodTotal = totalForMethod(option.key);
                     const amount =
-                      option.key === "cartao" && maxInstallments > 1
+                      (option.key === "cartao" || option.key === "online") && maxInstallments > 1
                         ? `${maxInstallments}x de ${brl(Math.round(methodTotal / maxInstallments))}`
                         : brl(methodTotal);
                     const best = option.key === "pix" && pixDiscountCents > 0;
@@ -12977,7 +13043,7 @@ function CartSheet({
                           }`}
                         >
                           {amount}
-                          {option.key === "cartao" && maxInstallments > 1 && (
+                          {(option.key === "cartao" || option.key === "online") && maxInstallments > 1 && (
                             <span className={`block text-[11px] font-semibold ${selected ? "text-white/70" : "text-[var(--dim)]"}`}>
                               sem juros
                             </span>
@@ -12994,15 +13060,15 @@ function CartSheet({
                 </div>
                 {payment === "online" && (
                   <p className="mt-2 rounded-xl bg-[var(--space-surface-alt)] p-3 text-[13px]">
-                    O pagamento online via Asaas está em integração. Neste teste, seu pedido vai pelo
-                    WhatsApp e a loja te envia o link de pagamento — nada é cobrado aqui.
+                    Você escolhe as parcelas na página segura de pagamento e volta pra cá com o pedido
+                    confirmado. Até {maxInstallments}x sem juros.
                   </p>
                 )}
                 {payment === "pix" && pixDiscountCents > 0 && (
                   <p className="mt-2 rounded-xl bg-[#e9f7ee] p-3 text-[13px] font-semibold text-[#0d6b38]">
                     Você economiza <CountUpBrl cents={pixDiscountCents} /> pagando no Pix (
                     {settings.paymentConditions.pixDiscountPercent}% de desconto já
-                    aplicado no total abaixo). A loja envia a chave no WhatsApp.
+                    aplicado no total abaixo). {PAG_ONLINE ? "O QR Code aparece na hora e o pedido é confirmado sozinho." : "A loja envia a chave no WhatsApp."}
                   </p>
                 )}
                 {payment === "dinheiro" && pixDiscountCents > 0 && (
@@ -13096,7 +13162,7 @@ function CartSheet({
 
               <div className="lg:hidden">{summary}</div>
 
-              {orderWhatsappUrl ? (
+              {orderWhatsappUrl && payOnline ? payButton() : orderWhatsappUrl ? (
                 // Link de verdade, com a mensagem do pedido já na
                 // URL e atualizada ao digitar: tocar abre o
                 // WhatsApp direto, sem depender de window.open nem
@@ -13321,7 +13387,7 @@ function CartSheet({
           <div className="shrink-0 border-t border-[var(--border)] bg-white px-5 pb-3 pt-2.5 shadow-[0_-6px_16px_rgba(0,0,0,0.06)] lg:hidden">
             <div className="mb-2 flex items-baseline justify-between gap-3">
               <span className="text-sm font-semibold">
-                Total {payment === "pix" ? "no Pix" : payment === "cartao" ? "no cartão" : "em dinheiro"}
+                Total {payment === "pix" ? "no Pix" : payment === "cartao" || payment === "online" ? "no cartão" : "em dinheiro"}
               </span>
               <span className="text-right font-display text-xl font-black leading-tight">
                 {brl(grandTotalCents)}

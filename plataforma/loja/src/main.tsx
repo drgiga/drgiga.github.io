@@ -9,6 +9,7 @@ import { startBannerFx } from "./shim/banner-fx";
 import { startDelightUi } from "./shim/delight-ui";
 import { startNovidades } from "./shim/novidades";
 import { startNovidades2 } from "./shim/novidades2";
+import { PagamentoRetorno } from "./shim/pagamento-retorno";
 
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
 if (!rootEl) throw new Error("missing root");
@@ -33,6 +34,7 @@ createRoot(rootEl).render(
     <QueryClientProvider client={spaceQueryClient}>
       <div className="hatch-space-root" data-hatch-space-root>
         <App />
+        <PagamentoRetorno />
       </div>
     </QueryClientProvider>
   </StrictMode>,
