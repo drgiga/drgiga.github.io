@@ -508,7 +508,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   function aplicarConfig(c) {
     CFG = c;
     if (c.cupons) S.cupons = c.cupons.map((x) => ({ c: x.codigo, tipo: x.tipo === "percent" ? String(x.valor).replace(".", ",") + "% de desconto" : x.tipo === "fixed" ? reais(x.valor) + " de desconto" : "Frete grátis",
-      regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, usos: "—", _cfg: x }));
+      regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, px: x.somaComPix !== false, usos: "—", _cfg: x }));
     if (c.frete?.faixasKm) S.faixas = c.frete.faixasKm.map((f) => ({ km: f.ateKm, tx: (f.taxaCentavos ?? 0) / 100, gr: (f.freteGratisAPartirDeCentavos ?? 0) / 100, reg: f.regiaoTexto || "", _cfg: f }));
     if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
     if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
@@ -549,12 +549,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const b = JSON.parse(baseCfg), agora = JSON.parse(fatias());
     const mudou = (k) => JSON.stringify(agora[k]) !== JSON.stringify(b[k]);
     if (mudou("cupons")) out.cupons = S.cupons.map((x) => {
-      if (x._cfg) return { ...x._cfg, ativo: !!x.on };
+      if (x._cfg) { const { somaComPix, ...resto } = x._cfg; return { ...resto, ativo: !!x.on, ...(x.px === false ? { somaComPix: false } : {}) }; }
       const r = x._raw || erro(`Cupom ${x.c}: crie de novo pelo botão Novo cupom.`);
       if (r.t === "frete") erro(`Cupom ${x.c}: cupom de frete grátis ainda não existe no site (regra a definir). Tire esse cupom para publicar.`);
       if (r.lim) erro(`Cupom ${x.c}: o site ainda não controla limite de usos. Tire o limite para publicar.`);
       const o = { codigo: x.c, tipo: r.t === "rs" ? "fixed" : "percent", valor: r.t === "rs" ? Math.round(r.v * 100) : r.v, min: r.r === "min" ? Math.round(r.mn * 100) : null, primeira: r.r === "1a", ativo: !!x.on };
       if (r.ate) o.validade = r.ate;
+      if (x.px === false) o.somaComPix = false; // sem o campo = soma com o Pix
       return o;
     });
     if (mudou("faixas") || mudou("loja") || mudou("retirada")) {
@@ -665,7 +666,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 
   // ===== Início e Relatórios (22/12): números dos pedidos reais (cancelados não entram; visitas ainda não são medidas) =====
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  const FORMA_REL = { pix: ["Pix", "com 5% de desconto"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
+  const FORMA_REL = { pix: ["Pix", "com o desconto do Pix"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
   function relatorioReal(per) {
     const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && !p.teste && p.st !== 5 && p._em);
     const dia0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());

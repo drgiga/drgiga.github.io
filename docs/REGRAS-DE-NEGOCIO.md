@@ -13,7 +13,9 @@ e servidor `plataforma/servidor/src/preco.ts` (`validarCupom`, `calcularPedido`,
    (hoje 2 un = 5%, 3+ = 8%, provisório); `acumulaComPromocao: false` = não vale em item já em promoção. Unitário arredondado por item.
 3. **Cupom** (`config.cupons`): calculado sobre o subtotal **cheio** (sem leve mais). **Não soma com leve mais: vale o maior** — se o cupom
    der mais desconto, o subtotal volta ao preço cheio e aplica o cupom; senão o cupom é ignorado.
-4. **Pix e dinheiro: 5%** (`pagamento.condicoes.descontoPixPercentual`) sobre (subtotal − cupom). Cartão: sem desconto.
+4. **Pix e dinheiro: 5%** (`pagamento.condicoes.descontoPixPercentual`, editável em Configurar > Pagamento; **0 desliga**, sem chave separada)
+   sobre (subtotal − cupom). Cartão: sem desconto. **Cupom com `somaComPix: false`** (Fernando 22/12; sem o campo = soma) não soma com o
+   Pix/dinheiro: à vista vale o que deixar os produtos mais baratos, o cupom sozinho ou o resto sem ele (empate = cupom). No cartão nada muda.
 5. **Frete** (só entrega): faixa pela distância em linha reta CEP → loja (`frete.origemLat/Lng`). **Frete grátis compara o valor dos produtos
    depois do cupom, sem tirar o Pix** (decisão 17/12). Sem faixa (longe, CEP desconhecido): "a combinar no WhatsApp".
 6. **Total** = subtotal − cupom − Pix + frete. **Parcelas**: cartão até `parcelasSemJurosMaximas` (3) sem juros; o valor da parcela é

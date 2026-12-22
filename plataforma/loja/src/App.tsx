@@ -7607,6 +7607,13 @@ function CatalogView({
   // {pix} e {parcelas} saem das configurações. Texto vazio some.
   const benefitText = (raw: string) => {
     const conditions = settings.paymentConditions;
+    // Desconto do Pix em 0% (desligado no painel): tira o pedaço que promete desconto, em vez de "0% de desconto no Pix".
+    if (conditions.visible && conditions.pixDiscountPercent <= 0 && raw.includes("{pix}"))
+      raw = raw
+        .split(" — ")
+        .map((part) => part.split("·").filter((t) => !t.includes("{pix}")).map((t) => t.trim()).join(" · "))
+        .filter(Boolean)
+        .join(" — ");
     let text = raw
       .replaceAll(
         "{valor}",
@@ -10212,7 +10219,7 @@ function ProductPage({
                   })}
                 </ul>
                 <p className="border-t border-[var(--border)] bg-[#fafafa] px-3.5 py-1.5 text-[11.5px] leading-snug text-[var(--dim)]">
-                  Preço por unidade. No Pix já com os {pixPct}% à vista. Sabores do mesmo produto somam.
+                  Preço por unidade. {pixPct > 0 ? `No Pix já com os ${pixPct}% à vista. ` : ""}Sabores do mesmo produto somam.
                 </p>
               </section>
             );
@@ -10609,6 +10616,8 @@ type AppliedCoupon = {
   discountValue: number;
   minSubtotalCents: number | null;
   firstPurchaseOnly: boolean;
+  // false = não soma com o desconto do Pix/dinheiro (painel, Fernando 22/12). Sem o campo = soma.
+  stacksWithPix?: boolean;
 };
 
 // Mesma conta do servidor (prévia): desconto sobre o subtotal, nunca
@@ -11025,7 +11034,17 @@ function CartSheet({
       : 0;
   const couponOnPlainCents =
     appliedCoupon && couponMinMissing === 0 ? couponDiscount(appliedCoupon, plainTotalCents) : 0;
-  const couponWins = couponOnPlainCents > 0 && couponOnPlainCents >= qtySavingCents;
+  // Cupom que não soma com o Pix/dinheiro (painel, Fernando 22/12): à vista vale o que deixar os produtos mais
+  // baratos, o cupom sozinho ou o resto sem ele (empate = cupom). No cartão nada muda. Mesma conta de preco.ts.
+  const couponWinsCard = couponOnPlainCents > 0 && couponOnPlainCents >= qtySavingCents;
+  const couponNoStack = appliedCoupon?.stacksWithPix === false && pixDiscountFor(totalCents, settings) > 0;
+  const couponWinsCash =
+    couponWinsCard &&
+    (!couponNoStack || plainTotalCents - couponOnPlainCents <= totalCents - pixDiscountFor(totalCents, settings));
+  const couponBlocksPix = couponWinsCash && couponNoStack;
+  // No carrinho a forma ainda não foi escolhida: as linhas seguem a conta do cartão e o Pix aparece à parte.
+  const cashView = step !== "pedido" && hasCashDiscount(payment);
+  const couponWins = cashView ? couponWinsCash : couponWinsCard;
   const couponLoses = couponOnPlainCents > 0 && !couponWins;
   const linePrice = (product: Product, flavor: string) =>
     couponWins ? effectivePrice(product, flavor) : cartUnitPrice(product, flavor, cart);
@@ -11042,10 +11061,13 @@ function CartSheet({
     return got.size === 1 ? `Desconto leve ${[...got.values()][0]}` : "Desconto leve mais, pague menos";
   })();
   const payableCents = Math.max(0, subtotalCents - discountCents);
-  const pixDiscountCents = pixDiscountFor(payableCents, settings);
-  const finalPayableCents =
-    hasCashDiscount(payment) ? payableCents - pixDiscountCents : payableCents;
-  const pixFinalCents = payableCents - pixDiscountCents;
+  const cardPayableCents = couponWinsCard ? Math.max(0, plainTotalCents - couponOnPlainCents) : totalCents;
+  const cashPayableCents = couponWinsCash ? Math.max(0, plainTotalCents - couponOnPlainCents) : totalCents;
+  const pixDiscountCents = couponBlocksPix ? 0 : pixDiscountFor(cashPayableCents, settings);
+  const pixFinalCents = cashPayableCents - pixDiscountCents;
+  // Quanto o Pix/dinheiro economiza em relação ao cartão (igual ao desconto do Pix, menos quando o cupom fica de fora).
+  const pixSavesCents = Math.max(0, cardPayableCents - pixFinalCents);
+  const finalPayableCents = hasCashDiscount(payment) ? pixFinalCents : cardPayableCents;
   const maxInstallments = settings.paymentConditions.visible
     ? settings.paymentConditions.maxInstallments
     : 1;
@@ -11098,6 +11120,7 @@ function CartSheet({
           discountValue: data.discountValue,
           minSubtotalCents: data.minSubtotalCents,
           firstPurchaseOnly: data.firstPurchaseOnly,
+          stacksWithPix: data.stacksWithPix,
         });
         setCouponInput(data.code);
         setCouponMessage({ kind: "ok", text: data.message });
@@ -11852,6 +11875,10 @@ function CartSheet({
             <span className="font-display font-extrabold uppercase">{appliedCoupon.code}</span>{" "}
             {discountCents > 0 ? (
               <span className="font-semibold text-[#128c4b]">-{brl(discountCents)} no pedido</span>
+            ) : couponLoses && couponWinsCard ? (
+              <span className="text-[var(--dim)]">
+                não soma com o desconto do Pix e do dinheiro, que já te dá mais desconto
+              </span>
             ) : couponLoses ? (
               <span className="text-[var(--dim)]">
                 não soma com o leve mais, pague menos, que já te dá mais desconto (-{brl(qtySavingCents)})
@@ -11901,13 +11928,18 @@ function CartSheet({
           </button>
         </div>
       )}
+      {appliedCoupon && couponBlocksPix && (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Esse cupom não soma com o desconto do Pix e do dinheiro.
+        </p>
+      )}
       {appliedCoupon && couponMinMissing > 0 && (
         <p role="alert" className="mt-2 text-sm font-semibold text-[var(--accent)]">
           Esse cupom precisa de compra mínima de {brl(appliedCoupon.minSubtotalCents ?? 0)} —
           faltam {brl(couponMinMissing)}. Adiciona mais um produto ou remove o cupom.
         </p>
       )}
-      {couponMessage && !(appliedCoupon && couponMinMissing > 0) && (
+      {couponMessage && !(appliedCoupon && couponMinMissing > 0) && !(couponLoses && couponWinsCard) && (
         <p
           role={couponMessage.kind === "erro" ? "alert" : "status"}
           className={`mt-2 text-sm font-semibold ${
@@ -12025,10 +12057,10 @@ function CartSheet({
   // frete grátis vale sobre o valor final, então Pix e cartão podem
   // cair em situações diferentes): cada opção mostra quanto fica.
   const totalForMethod = (method: PaymentMethod) => {
-    const base = hasCashDiscount(method) ? pixFinalCents : payableCents;
+    const base = hasCashDiscount(method) ? pixFinalCents : cardPayableCents;
     const quote =
       delivery === "entrega"
-        ? quoteShippingClient(settings, neighborhood, distanceKm, payableCents)
+        ? quoteShippingClient(settings, neighborhood, distanceKm, hasCashDiscount(method) ? cashPayableCents : cardPayableCents)
         : null;
     return base + (quote?.status === "fee" ? (quote.feeCents ?? 0) : 0);
   };
@@ -12351,8 +12383,8 @@ function CartSheet({
                       <p className="text-sm">
                         {pixDiscountCents > 0 && (
                           <span className="font-bold text-[#128c4b]">
-                            {brl(pixFinalCents)} no Pix (-
-                            {settings.paymentConditions.pixDiscountPercent}%)
+                            {brl(pixFinalCents)} no Pix
+                            {pixSavesCents === pixDiscountCents ? ` (-${settings.paymentConditions.pixDiscountPercent}%)` : ""}
                           </span>
                         )}
                         {pixDiscountCents > 0 && installmentFor(payableCents, settings)
@@ -12516,18 +12548,21 @@ function CartSheet({
                             {(() => {
                               const lineCents = linePrice(product, line.flavor) * line.qty;
                               const plainCents = effectivePrice(product, line.flavor) * line.qty;
+                              const linePixCents = couponBlocksPix ? lineCents : lineCents - pixDiscountFor(lineCents, settings);
                               return (
                                 <>
                                   <p className="text-[12px] text-[var(--dim)]">
                                     {lineCents < plainCents ? (
                                       <span className="line-through">{brl(plainCents)}</span>
-                                    ) : (
+                                    ) : linePixCents < lineCents ? (
                                       brl(lineCents)
-                                    )}
+                                    ) : null}
                                   </p>
                                   <p className="font-display text-[16px] font-black text-[#128c4b]">
-                                    {brl(lineCents - pixDiscountFor(lineCents, settings))}
-                                    <span className="ml-0.5 font-sans text-[10px] font-bold">Pix</span>
+                                    {brl(linePixCents)}
+                                    {linePixCents < lineCents && (
+                                      <span className="ml-0.5 font-sans text-[10px] font-bold">Pix</span>
+                                    )}
                                   </p>
                                 </>
                               );
@@ -13063,7 +13098,7 @@ function CartSheet({
                           )}
                           {saves && (
                             <span className={`block text-[11px] font-bold ${selected ? "text-white/80" : "text-[#128c4b]"}`}>
-                              economiza {brl(pixDiscountCents)}
+                              economiza {brl(pixSavesCents)}
                             </span>
                           )}
                         </span>
@@ -13378,7 +13413,7 @@ function CartSheet({
               <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#128c4b]/30 bg-[#f2faf5] px-3 py-2">
                 <span className="leading-tight">
                   <span className="block text-[13px] font-bold text-[#128c4b]">À vista no Pix ou dinheiro</span>
-                  <span className="block text-[11.5px] text-[#128c4b]">Você economiza <CountUpBrl cents={pixDiscountCents} /></span>
+                  <span className="block text-[11.5px] text-[#128c4b]">Você economiza <CountUpBrl cents={pixSavesCents} /></span>
                 </span>
                 <span className="font-display text-[20px] font-black text-[#128c4b]">{brl(pixFinalCents)}</span>
               </div>

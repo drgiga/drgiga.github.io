@@ -18,7 +18,7 @@ beforeAll(async () => {
   vi.stubGlobal("window", { location: { href: "" }, open: () => null });
   vi.stubGlobal("fetch", async (url: string) => {
     const u = String(url);
-    if (u.endsWith("dados.json")) return new Response(JSON.stringify(dados));
+    if (u.endsWith("dados.json")) return { ok: true, status: 200, json: async () => dados } as any; // mesmo objeto: os testes mudam a config dos dois lados
     const m = u.match(/cep\/(\w+)\.json/);
     if (m) { const d = lerCep(m[1]); return d ? new Response(JSON.stringify(d)) : new Response("", { status: 404 }); }
     throw new Error("rede bloqueada no teste: " + u);
@@ -34,6 +34,68 @@ const ctx: Contexto = {
 };
 
 function rng(seed: number) { return () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31); }
+
+// Desconto do Pix configurável e cupom que não soma com o Pix (Fernando 22/12)
+const brutoCom = async (cfg: { pct: number; cupons?: any[]; leve?: boolean }, args: any) => {
+  const c = dados.config, antes = JSON.stringify(c);
+  c.pagamento.condicoes.descontoPixPercentual = cfg.pct;
+  if (cfg.cupons) c.cupons = cfg.cupons;
+  if (cfg.leve === false) c.descontoQuantidade = { ...c.descontoQuantidade, ativo: false };
+  try { return { site: await site.placeOrder({ ...args }), serv: await calcularPedido(dados, args, ctx) }; }
+  finally { dados.config = JSON.parse(antes); }
+};
+
+describe("Pix configurável e cupom que não soma com o Pix", () => {
+  const p = () => dados.produtos.find((x: any) => x.at !== false && !x.pc && !x.v?.length && (x.st == null || x.st >= 3) && !(dados.config.descontoQuantidade?.skus ?? []).includes(x.sku));
+  const ped = (paymentMethod: string, couponCode = "") => ({ items: [{ productId: p().id, flavor: null, qty: 1 }], couponCode, paymentMethod, installments: 1, delivery: "retirada", phone: "81999999999" });
+  const preco = () => p().pp ?? p().pr;
+  const cup = (o: any) => [{ codigo: "TESTE", tipo: "percent", valor: 10, ativo: true, ...o }];
+  const iguais = (r: any) => { for (const k of ["subtotalCents", "discountCents", "couponCode", "pixDiscountCents", "pixDiscountPercent", "totalCents"]) expect(r.serv[k], k).toEqual(r.site[k]); return r.serv; };
+
+  it("0% desliga o desconto no Pix e no dinheiro, sem mexer no cupom", async () => {
+    for (const m of ["pix", "dinheiro", "cartao"]) {
+      const r = iguais(await brutoCom({ pct: 0, cupons: cup({}) }, ped(m, "TESTE")));
+      expect([r.pixDiscountCents, r.totalCents]).toEqual([0, preco() - Math.round(preco() * 0.1)]);
+    }
+  });
+  it("sem o campo (ou true), o cupom soma como sempre", async () => {
+    const dep = preco() - Math.round(preco() * 0.1);
+    for (const o of [{}, { somaComPix: true }]) {
+      const r = iguais(await brutoCom({ pct: 5, cupons: cup(o) }, ped("pix", "TESTE")));
+      expect(r.totalCents).toBe(dep - Math.round(dep * 0.05));
+    }
+  });
+  it("não soma: vale o cupom quando ele é maior ou igual; o Pix quando ele é maior; o cartão não muda", async () => {
+    const V = preco();
+    for (const m of ["pix", "dinheiro"]) {
+      let r = iguais(await brutoCom({ pct: 5, cupons: cup({ somaComPix: false }) }, ped(m, "TESTE")));
+      expect([r.couponCode, r.pixDiscountCents, r.totalCents]).toEqual(["TESTE", 0, V - Math.round(V * 0.1)]);
+      r = iguais(await brutoCom({ pct: 5, cupons: cup({ somaComPix: false, valor: 5 }) }, ped(m, "TESTE")));
+      expect([r.couponCode, r.pixDiscountCents]).toEqual(["TESTE", 0]);
+      r = iguais(await brutoCom({ pct: 5, cupons: cup({ somaComPix: false, valor: 2 }) }, ped(m, "TESTE")));
+      expect([r.couponCode, r.discountCents, r.totalCents]).toEqual(["", 0, V - Math.round(V * 0.05)]);
+    }
+    const r = iguais(await brutoCom({ pct: 5, cupons: cup({ somaComPix: false, valor: 2 }) }, ped("cartao", "TESTE")));
+    expect([r.couponCode, r.totalCents]).toEqual(["TESTE", V - Math.round(V * 0.02)]);
+  });
+  it("400 carrinhos aleatórios: loja = servidor, nunca soma quando não pode e nunca fica mais caro que sem cupom", async () => {
+    const r = rng(7), pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
+    const ok = dados.produtos.filter((x: any) => x.at !== false && !x.pc && (x.v?.length ? x.v.some((v: any) => v.st == null || v.st > 2) : x.st == null || x.st > 2));
+    const leve = ok.filter((x: any) => (dados.config.descontoQuantidade?.skus ?? []).includes(x.sku));
+    let n = 0, semPix = 0, semCupom = 0;
+    for (let i = 0; i < 400; i++) {
+      const itens = [...new Set([pick(r() < 0.5 && leve.length ? leve : ok), pick(ok)])].map((x: any) => ({ productId: x.id, flavor: x.v?.length ? x.v.find((v: any) => v.st == null || v.st > 2).l : null, qty: 1 + Math.floor(r() * 3) }));
+      const cupons = [{ codigo: "TESTE", ativo: true, somaComPix: false, ...(r() < 0.5 ? { tipo: "percent", valor: 1 + Math.floor(r() * 15) } : { tipo: "fixed", valor: 500 + Math.floor(r() * 4000) }) }];
+      const pct = pick([0, 3, 5, 10]), args: any = { items: itens, couponCode: "TESTE", paymentMethod: pick(["pix", "dinheiro", "cartao"]), installments: 1, delivery: "retirada", phone: "81999999999" };
+      const c = iguais(await brutoCom({ pct, cupons }, args)), s = iguais(await brutoCom({ pct, cupons }, { ...args, couponCode: "" }));
+      if (pct > 0) expect(c.discountCents > 0 && c.pixDiscountCents > 0).toBe(false);
+      expect(c.totalCents).toBeLessThanOrEqual(s.totalCents);
+      expect(c.totalCents).toBe(c.subtotalCents - c.discountCents - c.pixDiscountCents); // o que vai para o caixa fecha
+      n++; if (args.paymentMethod !== "cartao" && pct) c.couponCode ? semPix++ : semCupom++;
+    }
+    expect(n).toBe(400); expect(semPix).toBeGreaterThan(20); expect(semCupom).toBeGreaterThan(20);
+  });
+});
 
 describe("preço do servidor = preço do site", () => {
   it("600 carrinhos aleatórios", async () => {

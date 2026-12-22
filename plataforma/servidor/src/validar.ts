@@ -20,8 +20,10 @@ export function validarCupons(lista: Raw[]) {
     if (c.tipo === "fixed" && c.min != null && c.valor >= c.min) throw new ErroUsuario(`${onde}: o desconto precisa ser menor que o pedido mínimo.`, 400, "valor");
     if (c.validade != null && !/^\d{4}-\d{2}-\d{2}$/.test(c.validade)) throw new ErroUsuario(`${onde}: data de validade inválida.`, 400, "validade");
     if (c.limite != null && !(int(c.limite) && c.limite >= 1)) throw new ErroUsuario(`${onde}: limite de usos precisa ser 1 ou mais.`, 400, "limite");
-    // mantém campos extras que já existem (ex.: "nota")
-    return { ...c, codigo, primeira: !!c.primeira, ativo: c.ativo !== false };
+    if (c.somaComPix != null && typeof c.somaComPix !== "boolean") throw new ErroUsuario(`${onde}: "soma com o Pix" precisa ser sim ou não.`, 400, "somaComPix");
+    // mantém campos extras que já existem (ex.: "nota", "parceiro"); somaComPix só fica gravado quando é false (sem o campo = soma)
+    const { somaComPix, ...resto } = c;
+    return { ...resto, codigo, primeira: !!c.primeira, ativo: c.ativo !== false, ...(somaComPix === false ? { somaComPix: false } : {}) };
   });
 }
 
