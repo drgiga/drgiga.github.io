@@ -833,7 +833,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     };
     // Venda no balcão (PDV): baixa o estoque mas ainda não cria o pedido, o que deixaria caixa e relatórios errados. Fica guardada.
     if (V.pdv) V.pdv = () => breve("Venda no balcão", "A venda no balcão volta quando passar a registrar o pedido junto com a baixa do estoque. Até lá, lance a venda no Olist.");
-    { const st = document.createElement("style"); st.textContent = '[data-go="pdv"]{display:none!important}'; document.head.append(st); }
+    { const st = document.createElement("style"); st.textContent = '[data-go="pdv"],[data-act="scanSim"]{display:none!important}'; document.head.append(st); }
     // Início: avaliações ainda não existem no site, então não há nada aguardando
     P.S.aval = [];
     const prod = V.produtos;

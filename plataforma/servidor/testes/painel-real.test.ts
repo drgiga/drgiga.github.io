@@ -287,6 +287,51 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(erros).toEqual([]);
   }, 120_000);
 
+  it("código de barras: leitor USB/Enter na busca abre o produto no sabor certo; o leitor do iPhone (ZXing) lê EAN-13", async () => {
+    const ean = (b: string) => { let t = 0; for (let i = 0; i < 12; i++) t += +b[i] * (i % 2 ? 3 : 1); return b + ((10 - (t % 10)) % 10); };
+    const alvo: any = await env.DB.prepare("SELECT v.produto_id AS pid, v.rotulo, p.sku FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE (SELECT COUNT(*) FROM variacoes w WHERE w.produto_id=p.id) >= 3 ORDER BY p.id, v.ordem LIMIT 1 OFFSET 1").first();
+    const cod = ean("789555000123");
+    await env.DB.prepare("UPDATE variacoes SET ean=?, sku='FILHO-TESTE-2' WHERE produto_id=? AND rotulo=?").bind(cod, alvo.pid, alvo.rotulo).run();
+    const { p, erros } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa");
+    const idx = await p.evaluate(([s, r]: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).v.findIndex((v: any) => v[0] === r), [alvo.sku, alvo.rotulo]);
+    for (const [aba, campo] of [["estoque", "[data-estq]"], ["produtos", "[data-prq]"]]) {
+      await p.evaluate((a: any) => { const P = (window as any).__painel; P.S.pview = a; P.go("produtos", ""); }, aba); await p.waitForTimeout(150);
+      expect(await p.locator('[data-act="scanBusca"]').count()).toBe(1);
+      for (const c of [cod, "FILHO-TESTE-2"]) {
+        await p.fill(campo, c); await p.press(campo, "Enter");
+        await p.waitForSelector(".achado");
+        expect(await p.locator(".achado").evaluate((el: any) => el.querySelector("[data-setq]")?.dataset.setq || el.closest("[data-setq]")?.dataset.setq || el.innerHTML)).toContain(`${alvo.sku}|${idx}`);
+        await p.evaluate(() => (window as any).__painel.closeSheet()); await p.waitForTimeout(100);
+      }
+    }
+    // a janela da câmera abre (sem câmera no teste, avisa e deixa digitar) e não mostra o botão de simular da prévia
+    await p.click('[data-act="scanBusca"]');
+    await p.waitForSelector("#camIn");
+    expect(await p.locator('[data-act="scanSim"]').isVisible()).toBe(false);
+    await p.fill("#camIn", cod); await p.press("#camIn", "Enter");
+    await p.waitForSelector(".achado");
+    // o leitor ZXing (o mesmo arquivo que o iPhone baixa) lê um EAN-13 desenhado
+    const lido = await p.evaluate(async (c: string) => {
+      await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/painel/zxing.min.js"; s.onload = ok; s.onerror = no; document.head.append(s); });
+      const L = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"];
+      const G = L.map((x) => [...x].reverse().map((b) => (b === "1" ? "0" : "1")).join(""));
+      const Rr = L.map((x) => [...x].map((b) => (b === "1" ? "0" : "1")).join(""));
+      const PAR = ["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLL","LGLGLG","LGLGGL","LGGLGL"];
+      let bits = "101"; for (let i = 1; i <= 6; i++) bits += PAR[+c[0]][i - 1] === "L" ? L[+c[i]] : G[+c[i]];
+      bits += "01010"; for (let i = 7; i <= 12; i++) bits += Rr[+c[i]]; bits += "101";
+      const cv = document.createElement("canvas"), m = 4; cv.width = (bits.length + 20) * m; cv.height = 120; const g = cv.getContext("2d")!;
+      g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#000";
+      [...bits].forEach((b, i) => { if (b === "1") g.fillRect((i + 10) * m, 10, m, 100); });
+      const r = await new (window as any).ZXing.BrowserMultiFormatReader().decodeFromImageUrl(cv.toDataURL());
+      return r.getText();
+    }, cod);
+    expect(lido).toBe(cod);
+    expect(erros).toEqual([]);
+  }, 90_000);
+
   it("cupons, frete e loja: mostra o que está no site, publica só o que mudou, descartar volta ao site, sem chave não finge", async () => {
     env.GITHUB_TOKEN = "chave-de-teste"; env.PUBLICAR_SITE = "ligado";
     await (await import("../src/espelho-site")).copiarDoSite(env, "teste", true); // catálogo do site no banco (também roda sozinho)
