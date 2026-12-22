@@ -390,6 +390,11 @@ describe("parceiros", () => {
     await por([{ id }, { id: 99999 }]); GRAVAR = () => new Response("{}", { status: 403 }); await roda(); expect(await noSite("IVANUTRI")).toBeUndefined(); expect(await fila()).toMatchObject({ itens: [{ id }], vez: 1, erro: expect.stringContaining("403") }); expect((await env.DB.prepare("SELECT depois FROM auditoria WHERE acao='não publicou' ORDER BY id DESC LIMIT 1").first()).depois).toContain("403"); GRAVAR = null;
     await roda(); expect(await noSite("IVANUTRI")).toMatchObject({ valor: 20, ativo: true, pcts: { BYO74: 15 }, pagina: { nome: "Iva Nutri", marca: "Byopure" } }); expect((await noSite("IVANUTRI")).skus).not.toContain("BYO20"); expect((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='publicar:conflitos'").first()).valor).toBe("[]"); expect(await fila()).toBeNull();
     const antes = NO_SITE; await por([{ id }]); await roda(); expect(NO_SITE).toBe(antes); expect(await fila()).toBeNull();
+    // clientes antigos (0025): mesmos descontos, página própria e nenhum crédito
+    const cli = (await api("POST", "/api/admin/parceiros", { nome: "Clientes antigos", tipo: "cli", cupom: "ANTIGOS1" })).j.id;
+    await env.DB.prepare(readFileSync(resolve(__dirname, "../migrations/0025_completar_link_clientes_antigos.sql"), "utf8").replace(/^--.*$/gm, "")).run(); await roda();
+    const a = await noSite("ANTIGOS1"), n = await noSite("IVANUTRI"); expect([a.valor, a.skus, a.pcts]).toEqual([n.valor, n.skus, n.pcts]); expect(a.pagina).toEqual({ nome: "Cliente Parceiro Dr. Giga", titulo: "Desconto especial para", marca: "Byopure", tipo: "cli" });
+    expect((await env.DB.prepare("SELECT COUNT(*) n FROM parceiro_taxas WHERE parceiro_id=?").bind(cli).first()).n).toBe(0); expect(await fila()).toBeNull(); expect((await api("DELETE", "/api/admin/parceiros/" + cli)).st).toBe(200);
     expect((await api("DELETE", "/api/admin/parceiros/" + id)).st).toBe(200);
   });
 

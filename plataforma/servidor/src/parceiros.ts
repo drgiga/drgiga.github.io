@@ -196,7 +196,7 @@ export async function desfazerUso(env: Env, id: number, uso: number, por: string
 }
 
 const COMPLETAR = "parceiros:completar";
-/** Cadastro de nutricionista que ficou sem o cupom no site (22/12): a fila diz quais são ({ id, foto? }) e o servidor cria o cupom com o
+/** Cadastro que ficou sem o cupom no site (22/12): a fila diz quais são ({ id, foto? }) e o servidor cria o cupom com o
  *  padrão do tipo, pela mesma gravação do botão Salvar. Tenta até 5 vezes e guarda o motivo. Quem já tem cupom não é tocado. */
 export async function completarCadastros(env: Env, lerCupons: () => Promise<Raw[]>, trocar: (novos: Raw[]) => Promise<void>, fotoExiste: (f: string) => Promise<boolean>) {
   const txt = await Est.get(env, COMPLETAR);
@@ -206,10 +206,12 @@ export async function completarCadastros(env: Env, lerCupons: () => Promise<Raw[
   if (vez >= 5) return 0;
   for (const x of itens) {
     try {
-      const [p] = await listarParceiros(env, x.id), cupons = await lerCupons(), pad = p && (await padroesParceiro(env))[p.tipo];
+      const [p] = await listarParceiros(env, x.id), cupons = await lerCupons(), padroes = await padroesParceiro(env), cli = p?.tipo === CLIENTES;
+      // clientes antigos: descontos iguais aos dos nutricionistas, com o nome e a frase próprios da página (como na tela de cadastro)
+      const pad = cli ? padroes.nutri && { ...padroes.nutri, ...padroes.cli } : p && padroes[p.tipo];
       if (!p || !pad?.marca || cupons.some((c) => String(c.codigo).toUpperCase() === p.cupom)) continue;
       await salvarParceiro(env, p.id, { nome: p.nome, tipo: p.tipo, telefone: p.telefone, pct: p.pct || pad.credito,
-        cupomSite: { valor: pad.desconto, skus: pad.skus, pcts: pad.pcts, pagina: { nome: p.nome, titulo: pad.titulo, marca: pad.marca, ...(x.foto ? { foto: x.foto } : {}) } } }, "sistema (cadastro que ficou sem cupom)", cupons, trocar, fotoExiste);
+        cupomSite: { valor: pad.desconto, skus: pad.skus, pcts: pad.pcts, pagina: { nome: (cli && pad.nome) || p.nome, titulo: pad.titulo, marca: pad.marca, ...(p.tipo === "nutri" ? {} : { tipo: p.tipo }), ...(x.foto ? { foto: x.foto } : {}) } } }, "sistema (cadastro que ficou sem cupom)", cupons, trocar, fotoExiste);
       feitos++;
     } catch (e: any) { faltam.push(x); erro = String(e?.message ?? e).slice(0, 300); }
   }
