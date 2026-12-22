@@ -220,7 +220,7 @@ function toSettings(c: Raw) {
     // Páginas de parceiro: cupons ativos com página, já no formato da loja (só o que ela precisa).
     partnerCoupons: (c.cupons ?? [])
       .filter((x: Raw) => x.ativo && x.tipo === "percent" && Array.isArray(x.skus) && x.pagina?.nome && x.pagina?.marca && x.somaComPix !== false && x.min == null && !(x.validade && hojeRecife() > x.validade) && !(x.primeira && deviceHasOrder()))
-      .map((x: Raw) => ({ code: String(x.codigo).toUpperCase(), pct: x.valor, skus: x.skus, pcts: x.pcts ?? null, name: x.pagina.nome, title: x.pagina.titulo || "Indicação de", brand: x.pagina.marca, kind: x.pagina.tipo ?? "nutri" })),
+      .map((x: Raw) => ({ code: String(x.codigo).toUpperCase(), pct: x.valor, skus: x.skus, pcts: x.pcts ?? null, name: x.pagina.nome, title: x.pagina.titulo || "Indicação de", brand: x.pagina.marca, kind: x.pagina.tipo ?? "nutri", photo: x.pagina.foto ?? null })),
     categoryImages,
     categoryImageChoices: {},
   };

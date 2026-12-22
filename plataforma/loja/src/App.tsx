@@ -208,6 +208,7 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Handshake,
   Heart,
   HeartPulse,
   Home,
@@ -1081,7 +1082,7 @@ let QTY_DISCOUNT: { tiers: QtyTier[]; onPromo: boolean; skus: Set<string> } | nu
 // Página do parceiro (Fernando aprovou 22/12): o link /?nutri=CUPOM (ou /?cliente=CUPOM, para clientes antigos) abre só a linha do cupom, com ele já aplicado.
 // O cupom (config.cupons) traz "skus" (onde desconta) e "pagina" {nome, titulo, marca}. A indicação fica guardada no
 // aparelho por 30 dias, e os preços da visita já aparecem com o desconto. Outro cupom digitado tira este (não somam).
-type PartnerLink = { code: string; pct: number; skus: string[]; pcts?: Record<string, number> | null; name: string; title: string; brand: string; kind?: string };
+type PartnerLink = { code: string; pct: number; skus: string[]; pcts?: Record<string, number> | null; name: string; title: string; brand: string; kind?: string; photo?: string | null };
 const PARTNER_KEY = "drgiga-indicacao";
 const PARTNER_VIEW_KEY = "drgiga-indicacao-pagina";
 let PARTNER: PartnerLink | null = null;
@@ -3532,11 +3533,12 @@ const PARTNER_CSS = `
 .pn-quem{display:flex;align-items:center;gap:16px}
 .pn-selo{display:grid;place-items:center;flex-shrink:0;width:76px;height:76px;border-radius:999px;color:#fff;background:radial-gradient(circle at 32% 26%,#f5314f,#d90429 55%,#a8021f);box-shadow:0 10px 24px -8px rgba(217,4,41,.6)}
 .pn-selo svg{width:60%;height:60%}
+.pn-foto{flex-shrink:0;width:92px;height:92px;border-radius:999px;object-fit:cover;background:#fff;border:4px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.06),0 10px 22px -8px rgba(60,30,10,.45)}
 .pn-titulo{color:#7a6a52}
 .pn-pct{flex-shrink:0;padding-right:14px;border-right:2px dashed #eadfcd;font-size:34px}
 .pn-check{margin-top:1px}
 .pn-fim{margin-top:36px;padding-top:24px;border-top:1px solid var(--border)}
-@media (min-width:640px){.pn-pagina{padding-top:24px}.pn-dentro{padding:32px}.pn-quem{gap:24px}.pn-selo{width:104px;height:104px}.pn-cupom{max-width:560px}.pn-h2{font-size:24px}}
+@media (min-width:640px){.pn-pagina{padding-top:24px}.pn-dentro{padding:32px}.pn-quem{gap:24px}.pn-selo{width:104px;height:104px}.pn-foto{width:120px;height:120px;border-width:5px}.pn-cupom{max-width:560px}.pn-h2{font-size:24px}}
 `;
 const PARTNER_GOALS: { key: string; label: string; icon: LineIcon; test: (p: Product) => boolean }[] = [
   { key: "todos", label: "Todos", icon: LayoutGrid, test: () => true },
@@ -3566,6 +3568,8 @@ function PartnerPage({
   const pcts = [...new Set(line.filter((p) => skuCovered(p, link.skus)).map((p) => couponPctOf(p, link.pct, link.pcts)))];
   const mixed = pcts.length > 1;
   const pctText = pctLabel(pcts.length > 0 ? Math.max(...pcts) : link.pct);
+  // figurinha do parceiro (foto do painel); sem foto, ou se ela não abrir, fica o desenho
+  const [noPhoto, setNoPhoto] = useState(false);
   // a maçã e o "NUTRI" são só do nutricionista
   const nutri = !link.kind || link.kind === "nutri";
   const mark = nutri ? "NUTRI" : link.kind === "cli" ? "VIP" : "";
@@ -3582,9 +3586,13 @@ function PartnerPage({
         </span>
         <div className="pn-dentro relative">
           <div className="pn-quem">
-            <span className="pn-selo">
-              {nutri ? <NutriAppleIcon /> : <Star fill="currentColor" strokeWidth={1.5} strokeLinejoin="round" aria-hidden />}
-            </span>
+            {link.photo && !noPhoto ? (
+              <img src={link.photo} alt="" className="pn-foto" onError={() => setNoPhoto(true)} />
+            ) : (
+              <span className="pn-selo">
+                {nutri ? <NutriAppleIcon /> : <Handshake strokeWidth={1.8} aria-hidden />}
+              </span>
+            )}
             <div className="min-w-0">
               <p className="pn-titulo text-[13px] font-bold sm:text-[15px]">{link.title}</p>
               <h1 className="font-display font-black leading-[1.02]" style={{ fontSize: `clamp(${link.name.length > 18 ? 25 : 30}px,5vw,50px)`, letterSpacing: "-.02em" }}>
