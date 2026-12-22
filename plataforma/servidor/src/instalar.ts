@@ -14,6 +14,8 @@ button{margin-top:22px;width:100%;padding:14px;font-size:16px;font-weight:700;bo
 <label for="senha2">Repita a senha</label><input id="senha2" type="password" autocomplete="new-password" minlength="10" required>
 <button id="bt">Criar login</button><div id="msg" role="status"></div></form><p style="margin-top:22px"><a href="#" id="troca">Esqueci minha senha</a></p></main>
 <script>
+// olhinho: mostrar/esconder a senha (começa escondida)
+document.querySelectorAll('input[type=password]').forEach(i=>{const w=document.createElement('div');w.style.cssText='position:relative';i.before(w);w.append(i);i.style.paddingRight='48px';const b=document.createElement('button');b.type='button';b.setAttribute('aria-label','Mostrar senha');b.textContent='👁';b.style.cssText='position:absolute;right:4px;top:50%;transform:translateY(-50%);width:42px;height:38px;border:0;background:none;font-size:18px;cursor:pointer;padding:0;margin:0;opacity:.6';b.onclick=()=>{const m=i.type==='password';i.type=m?'text':'password';b.style.opacity=m?'1':'.6';b.setAttribute('aria-label',m?'Esconder senha':'Mostrar senha')};w.append(b)});
 const $=(i)=>document.getElementById(i),m=$("msg");let esqueci=false;
 $("troca").onclick=(e)=>{e.preventDefault();esqueci=!esqueci;m.className="";
  $("tit").textContent=esqueci?"Esqueci minha senha":"Criar login do painel";

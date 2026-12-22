@@ -4,6 +4,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar } from "./util";
 import { olist, OlistIncerto } from "./olist";
+import { escritaOlistV2, parOlistV2, lancarEstoqueOlistV2, OlistIncertoV2 } from "./olist-v2";
 
 const alvo = (id: number, rotulo: string | null) => rotulo
   ? { tab: "variacoes", onde: "produto_id=? AND rotulo=?", args: [id, rotulo] as unknown[] }
@@ -28,7 +29,8 @@ export async function ajustarEstoque(env: Env, b: Raw, por: string) {
   if (delta === 0) return { antes, depois, olist: "nada mudou" };
   // Olist ainda não conectado (antes do balanço): o ajuste vale só na loja e NÃO entra na fila,
   // senão seria mandado ao Olist semanas depois, quando ligassem a conexão.
-  const conectado = !!(await env.KV.get("olist:tokens"));
+  const v2 = !(await env.KV.get("olist:tokens")) && !soSite ? await parOlistV2(env, id, rotulo) : null;
+  const conectado = !!(await env.KV.get("olist:tokens")) || (!!v2 && (await escritaOlistV2(env, v2.codigo)));
   const status = soSite ? "so_site" : conectado ? "pendente" : "sem_olist";
   const res = await env.DB.batch([
     env.DB.prepare(`UPDATE ${a.tab} SET estoque=?, ajuste_local=ajuste_local+? WHERE ${a.onde} AND COALESCE(estoque,0)=?`).bind(depois, soSite ? delta : 0, ...a.args, antes),
@@ -43,6 +45,7 @@ export async function ajustarEstoque(env: Env, b: Raw, por: string) {
 
 /** Manda ao Olist os ajustes do painel que ainda não foram. Só com OLIST_ESCRITA=ligado e Olist conectado. */
 export async function enviarPendentes(env: Env): Promise<{ enviados: number; motivo?: string }> {
+  if (!(await env.KV.get("olist:tokens")) && env.OLIST_TOKEN) return enviarPendentesV2(env);
   if (env.OLIST_ESCRITA !== "ligado") return { enviados: 0, motivo: "na fila (envio ao Olist desligado)" };
   if (!(await env.KV.get("olist:tokens"))) return { enviados: 0, motivo: "na fila (Olist não conectado)" };
   const pend = (await env.DB.prepare(`SELECT m.*, COALESCE(v.olist_id, p.olist_id) AS oid, COALESCE(v.olist_custo, p.olist_custo, 0) AS custo
@@ -155,4 +158,25 @@ export async function resolverIncerto(env: Env, id: number, acao: string, por: s
 }
 export async function listarIncertos(env: Env) {
   return (await env.DB.prepare("SELECT m.id, m.produto_id, p.nome, m.rotulo, m.delta, m.motivo, m.por, m.em, m.olist_erro FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE m.olist_status='incerto' ORDER BY m.id").all()).results;
+}
+
+/** Mesmo envio pelo token v2 (o que a Dr. Giga usa hoje). Erro claro do Olist = nada gravado, tenta de novo no próximo minuto;
+ *  sem resposta = "incerto", não reenvia sozinho (duplicaria) e o painel pede para conferir. */
+export async function enviarPendentesV2(env: Env): Promise<{ enviados: number; motivo?: string }> {
+  const pend = (await env.DB.prepare("SELECT * FROM movimentos_estoque WHERE olist_status IN ('pendente','erro') ORDER BY id LIMIT 20").all<Raw>()).results;
+  let n = 0, desligado = 0;
+  for (const m of pend) {
+    const o = await parOlistV2(env, m.produto_id, m.rotulo);
+    if (!o) { await env.DB.prepare("UPDATE movimentos_estoque SET olist_status='erro', olist_erro=? WHERE id=?").bind("Produto/sabor sem par no Olist (código).", m.id).run(); continue; }
+    if (!(await escritaOlistV2(env, o.codigo))) { desligado++; continue; }
+    try {
+      await lancarEstoqueOlistV2(env, Number(o.olist_id), m.delta, `Painel: ${m.motivo ?? "ajuste"} (${m.por})`);
+      await env.DB.prepare("UPDATE movimentos_estoque SET olist_status='enviado', olist_erro=NULL, enviado_em=? WHERE id=?").bind(agora(), m.id).run();
+      n++;
+    } catch (e: any) {
+      const incerto = e instanceof OlistIncertoV2;
+      await env.DB.prepare("UPDATE movimentos_estoque SET olist_status=?, olist_erro=? WHERE id=?").bind(incerto ? "incerto" : "erro", (incerto ? "Não deu para confirmar se o Olist gravou. Confira o estoque lá e escolha: reenviar ou já gravou. " : "") + String(e?.message ?? e).slice(0, 250), m.id).run();
+    }
+  }
+  return { enviados: n, motivo: n ? undefined : desligado ? "na fila (envio ao Olist desligado)" : pend.length ? "erro ao enviar (ver histórico)" : undefined };
 }

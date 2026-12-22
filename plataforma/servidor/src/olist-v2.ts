@@ -15,6 +15,9 @@ const BASE = "https://api.tiny.com.br/api2/";
 const POR_EXECUCAO = 25; // chamadas ao Olist por execução (Cloudflare grátis: 50 externas)
 
 export class OlistLimite extends Error {}
+/** Gravação sem resposta clara: pode ter gravado no Olist. Não reenviar sozinho (duplicaria). */
+export class OlistIncertoV2 extends Error {}
+const GRAVA = new Set(["produto.atualizar.estoque"]);
 let limiteVisto = 0;
 /** Limite por minuto do plano (cabeçalho x-limit-api do Olist), guardado no KV; 0 = ainda não visto. */
 export async function limiteOlist(env: Env) {
@@ -26,12 +29,14 @@ export async function v2(env: Env, metodo: string, params: Record<string, string
   if (!env.OLIST_TOKEN) throw new ErroUsuario("Falta o token do Olist (segredo OLIST_TOKEN no GitHub).", 409);
   const corpo = new URLSearchParams({ token: env.OLIST_TOKEN, formato: "json" });
   for (const [k, v] of Object.entries(params)) corpo.set(k, String(v));
-  const r = await fetch(BASE + metodo + ".php", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
+  let r: Response;
+  try { r = await fetch(BASE + metodo + ".php", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo.toString() }); }
+  catch (e) { if (GRAVA.has(metodo)) throw new OlistIncertoV2(`Olist ${metodo}: sem resposta (${String(e).slice(0, 100)})`); throw e; }
   const lim = Number(r.headers?.get?.("x-limit-api")); if (lim > 0) limiteVisto = lim; // limite por minuto do plano
   if (r.status === 429) { await Est.put(env, "olist2:espera", agora()); throw new OlistLimite("limite de consultas do Olist"); }
   const out: Raw = await r.json().catch(() => null);
   const ret = out?.retorno;
-  if (!r.ok || !ret) throw new Error(`Olist v2 ${metodo} → ${r.status}`);
+  if (!r.ok || !ret) { if (GRAVA.has(metodo)) throw new OlistIncertoV2(`Olist ${metodo} → ${r.status} (pode ter gravado)`); throw new Error(`Olist v2 ${metodo} → ${r.status}`); }
   if (ret.status === "Erro") {
     const cod = Number(ret.codigo_erro);
     const msg = (ret.erros ?? []).map((e: Raw) => e?.erro ?? e).join("; ").slice(0, 200);
@@ -281,4 +286,36 @@ export async function lerAvisoOlist(env: Env) {
     await passoOlistV2(env, 5);
     if ((await Est.get(env, "olist2:auto")) === "1") await aplicarOlistV2(env, "automático (aviso do Olist)");
   } catch (e) { console.log("aviso olist", e); }
+}
+
+// ---------- Painel -> Olist (22/12, Fernando: "eu mudo no painel, muda no site e no Olist") ----------
+// Só com OLIST_ESCRITA = "ligado" (todos) ou "teste" (só os códigos em olist2:escritaTeste, que o dono escolhe no painel).
+export async function escritaOlistV2(env: Env, codigo?: string | null) {
+  if (!env.OLIST_TOKEN || (await Est.get(env, "olist2:auto")) !== "1") return false;
+  if (env.OLIST_ESCRITA === "ligado") return true;
+  if (env.OLIST_ESCRITA !== "teste" || !codigo) return false;
+  const l: string[] = JSON.parse((await Est.get(env, "olist2:escritaTeste")) ?? "[]");
+  return l.map((x) => x.trim().toUpperCase()).includes(String(codigo).trim().toUpperCase());
+}
+
+/** Item do Olist que corresponde ao produto/sabor do painel (mesma regra da conferência). */
+export async function parOlistV2(env: Env, produtoId: number, rotulo: string | null): Promise<Raw | null> {
+  const p = await env.DB.prepare("SELECT sku FROM produtos WHERE id=?").bind(produtoId).first<Raw>();
+  if (!p) return null;
+  const porCod = (c: unknown) => c ? env.DB.prepare("SELECT * FROM olist_itens WHERE UPPER(TRIM(codigo))=?").bind(String(c).trim().toUpperCase()).first<Raw>() : Promise.resolve(null);
+  if (rotulo == null) { const o = await porCod(p.sku); return o && o.tipo !== "P" ? o : null; }
+  const v = await env.DB.prepare("SELECT sku FROM variacoes WHERE produto_id=? AND rotulo=?").bind(produtoId, rotulo).first<Raw>();
+  const direto = v?.sku ? await porCod(v.sku) : null;
+  if (direto) return direto;
+  const pai = await porCod(p.sku);
+  if (!pai) return null;
+  const kids = (await env.DB.prepare("SELECT * FROM olist_itens WHERE pai_id=?").bind(pai.olist_id).all<Raw>()).results;
+  const alvoNome = chaveSabor(rotulo);
+  return kids.find((k) => chaveSabor(k.grade) === alvoNome) ?? kids.find((k) => String(k.grade ?? "").split(" / ").map(chaveSabor).includes(alvoNome)) ?? null;
+}
+
+/** Lança uma entrada/saída no Olist (soma com o que acontece lá). Depois atualiza a cópia local para a leitura seguinte não desfazer. */
+export async function lancarEstoqueOlistV2(env: Env, olistId: number, delta: number, obs: string) {
+  await v2(env, "produto.atualizar.estoque", { estoque: JSON.stringify({ estoque: { idProduto: olistId, tipo: delta > 0 ? "E" : "S", quantidade: Math.abs(delta), observacoes: obs.slice(0, 200) } }) });
+  await env.DB.prepare("UPDATE olist_itens SET saldo=COALESCE(saldo,0)+? WHERE olist_id=?").bind(delta, olistId).run();
 }

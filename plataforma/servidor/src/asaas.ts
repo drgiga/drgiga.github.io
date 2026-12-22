@@ -22,7 +22,7 @@ export async function criarCheckout(env: Env, pedido: { id: string; total: numbe
     externalReference: pedido.id,
     callback: { successUrl: back("ok"), cancelUrl: back("cancelado"), expiredUrl: back("expirado") },
     items: [{ name: `Pedido Dr. Giga ${pedido.id}`.slice(0, 30), description: pedido.resumo.slice(0, 150), quantity: 1, value: pedido.total / 100, imageBase64: PIXEL }],
-    customerData: { name: pedido.nome, phone: pedido.telefone },
+    // sem customerData: o Asaas valida tudo (CPF, e-mail, endereço) quando vai pela metade; sem ele, o pagador preenche na página do Asaas (22/12)
   };
   if (cartao && maxParcelas > 1) body.installment = { maxInstallmentCount: maxParcelas };
   const r = await fetch(`${asaasBase(env)}/checkouts`, { method: "POST", headers: { "Content-Type": "application/json", access_token: env.ASAAS_API_KEY!, "User-Agent": "drgiga-plataforma" }, body: JSON.stringify(body) });

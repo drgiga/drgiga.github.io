@@ -59,10 +59,14 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.waitForTimeout(4000);
     expect(recargas).toBe(0);
     expect(await p.inputValue("#rl-e")).toBe("dono@exem");
+    // olhinho da senha (22/12): começa escondida, mostra e esconde
+    expect(await p.getAttribute("#rl-s", "type")).toBe("password");
+    await p.click("#rl-olho"); expect(await p.getAttribute("#rl-s", "type")).toBe("text");
+    await p.click("#rl-olho"); expect(await p.getAttribute("#rl-s", "type")).toBe("password");
     await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "senha-errada-1");
-    await p.click("#rl-login button");
+    await p.click("#rl-login form > button");
     await expect.poll(() => p.textContent("#rl-login .erro")).toContain("incorretos");
-    await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
     await p.waitForSelector("#rl-faixa");
     expect(await p.textContent("#rl-imp")).toContain("Importar catálogo");
     p.on("dialog", (d: any) => { if (d.type() === "alert") erros.push("alerta: " + d.message()); d.accept(); });
@@ -127,7 +131,7 @@ describe.skipIf(!pronto)("painel real", () => {
   it("pedidos reais: aparecem no painel, separar baixa o estoque, pronto p/ retirar, cancelar devolve a reserva; telas sem erro", async () => {
     const { p, erros } = await abrir();
     await p.waitForSelector("#rl-login");
-    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
     await p.waitForSelector("#rl-faixa");
     // dois pedidos de cliente pela API pública (como o site fará)
     const prod = await env.DB.prepare("SELECT p.id, v.rotulo, v.estoque FROM produtos p JOIN variacoes v ON v.produto_id=p.id WHERE v.estoque>=3 AND p.ativo=1 LIMIT 1").first();
@@ -168,7 +172,7 @@ describe.skipIf(!pronto)("painel real", () => {
   it("financeiro e clientes reais: recebimento, desfazer, data combinada, ficha e listas gravam e voltam depois de recarregar", async () => {
     const { p, erros } = await abrir();
     await p.waitForSelector("#rl-login");
-    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
     await p.waitForSelector("#rl-faixa");
     const prod = await env.DB.prepare("SELECT p.id, v.rotulo FROM produtos p JOIN variacoes v ON v.produto_id=p.id WHERE p.ativo=1 LIMIT 1").first();
     const doSite = async (ref: string, nome: string, tel: string, total: number) => (await worker.fetch(new Request(BASE + "/api/pedido/site", { method: "POST", headers: { "Content-Type": "text/plain", "CF-Connecting-IP": "9.9.9." + ref.slice(-1) }, body: JSON.stringify({ ref, name: nome, phone: tel, email: "carla@exemplo.com", delivery: "entrega", address: { neighborhood: "Candeias", city: "Jaboatão dos Guararapes", state: "PE" }, paymentMethod: "pix", items: [{ productId: prod.id, flavor: prod.rotulo, qty: 1, unitCents: total }], subtotalCents: total, discountCents: 0, pixDiscountCents: 0, shippingFeeCents: 0, totalCents: total }) }), env)).json();
@@ -230,7 +234,7 @@ describe.skipIf(!pronto)("painel real", () => {
     const { p, erros } = await abrir();
     const alertas: string[] = []; p.on("dialog", (d: any) => { alertas.push(d.message()); d.accept(); });
     await p.waitForSelector("#rl-login");
-    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
     await p.waitForSelector("#rl-faixa");
     const orig = JSON.parse(DADOS.toString());
     await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.map((c: any) => c.c).join(",")), { timeout: 15000 }).toBe(orig.config.cupons.map((c: any) => c.codigo).join(","));

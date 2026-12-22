@@ -57,7 +57,7 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     });
     await p.goto(BASE + "/painel/");
     await p.waitForSelector("#rl-login");
-    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
     await p.waitForSelector("#rl-ol2");
     await p.click("#rl-ol2");
     await p.waitForSelector("#rl-ol2-ler");

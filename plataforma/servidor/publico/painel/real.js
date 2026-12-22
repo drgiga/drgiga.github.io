@@ -48,9 +48,16 @@
 <label for="rl-s">Senha</label><input id="rl-s" type="password" autocomplete="current-password" required>
 <button>Entrar</button><div class="erro" role="alert"></div><p style="margin:16px 0 0"><a href="/instalar#esqueci">Esqueci minha senha</a></p></form>`;
     document.body.appendChild(d);
+    { // olhinho: mostrar/esconder a senha (começa escondida)
+      const i = d.querySelector("#rl-s"), w = document.createElement("div"); w.style.cssText = "position:relative"; i.before(w); w.append(i); i.style.paddingRight = "48px";
+      const b = document.createElement("button"); b.type = "button"; b.id = "rl-olho"; b.setAttribute("aria-label", "Mostrar senha"); b.textContent = "👁";
+      b.style.cssText = "position:absolute;right:4px;top:50%;transform:translateY(-50%);width:42px;height:38px;border:0;background:none;font-size:18px;cursor:pointer;padding:0;margin:0;opacity:.6;color:#111";
+      b.onclick = () => { const m = i.type === "password"; i.type = m ? "text" : "password"; b.style.opacity = m ? "1" : ".6"; b.setAttribute("aria-label", m ? "Esconder senha" : "Mostrar senha"); };
+      w.append(b);
+    }
     const er = d.querySelector(".erro"); if (msg) { er.textContent = msg; er.style.display = "block"; }
     d.querySelector("form").onsubmit = async (e) => {
-      e.preventDefault(); er.style.display = "none"; const bt = d.querySelector("button"); bt.disabled = true; bt.textContent = "Entrando...";
+      e.preventDefault(); er.style.display = "none"; const bt = d.querySelector("form > button"); bt.disabled = true; bt.textContent = "Entrando...";
       try { await API("/api/admin/entrar", { method: "POST", body: JSON.stringify({ email: d.querySelector("#rl-e").value, senha: d.querySelector("#rl-s").value }) }); location.reload(); }
       catch (x) { er.textContent = x.message; er.style.display = "block"; bt.disabled = false; bt.textContent = "Entrar"; }
     };
@@ -252,7 +259,18 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Aviso na hora do Olist ${o.avisoEm ? 
 <p>Hoje o painel confere o Olist a cada minuto, e a loja acompanha. Isso já funciona sozinho, sem fazer nada.</p>
 <p>Se um dia o plano do Olist tiver a extensão <b>Webhooks</b> (planos Evoluir e Potencializar), dá para o Olist avisar na hora: em <b>Configurações &gt; Integrações &gt; Webhooks &gt; Novo webhook</b>, tipo <b>Atualização de estoque</b>, cole o endereço abaixo. Não mande este endereço para ninguém.</p>
 <button id="rl-ol2-url">Copiar endereço do aviso</button></details>` : ""}
+${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <span id="rl-ol2-envm">...</span></summary><div id="rl-ol2-envc"></div></details>` : ""}
 <button id="rl-ol2-ler">Ler de novo agora</button>`;
+      const envc = c.querySelector("#rl-ol2-envc");
+      if (envc) API("/api/admin/olist2/escrita").then((w) => {
+        const nome = { desligado: "desligado", teste: "em teste", ligado: "ligado" }[w.modo] || w.modo;
+        c.querySelector("#rl-ol2-envm").textContent = nome;
+        envc.innerHTML = w.modo === "ligado" ? `<p>O + e o − do estoque no painel mudam a loja e lançam entrada ou saída no Olist na hora. Se o Olist não responder, tenta de novo no minuto seguinte sem lançar duas vezes.</p>`
+          : w.modo === "teste" ? `<p>Só os códigos abaixo vão para o Olist (um por linha, o código do produto ou do sabor no Olist). Os outros continuam: ajuste no Olist, ou "Só no site".</p><textarea id="rl-ol2-envt" rows="3" style="width:100%;box-sizing:border-box;font:14px monospace;padding:8px;border:1px solid #ccc;border-radius:8px">${esc(w.teste.join("\n"))}</textarea><button id="rl-ol2-envs">Salvar códigos do teste</button>`
+          : `<p>Por enquanto o + e o − do estoque no painel não vão para o Olist: o painel pede para ajustar no Olist (a loja acompanha em até 1 minuto) ou marcar "Só no site". O envio entra primeiro em teste com 1 produto que você confere no Olist, e só depois para todos.</p>`;
+        const sv = envc.querySelector("#rl-ol2-envs");
+        if (sv) sv.onclick = async () => { try { await API("/api/admin/olist2/escrita", { method: "POST", body: JSON.stringify({ codigos: envc.querySelector("#rl-ol2-envt").value.split(/[\s,;]+/) }) }); toast("Códigos do teste salvos."); } catch (x) { alert(x.message); } };
+      }).catch(() => {});
       c.querySelector("#rl-ol2-ler").onclick = async (e) => { e.target.disabled = true; try { await API("/api/admin/olist2/ler", { method: "POST" }); } catch (x) { alert(x.message); } olist2Abrir(); };
       const bu = c.querySelector("#rl-ol2-url");
       if (bu) bu.onclick = async () => {

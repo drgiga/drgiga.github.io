@@ -14,7 +14,7 @@ const comSabor = dados.produtos.find((p: any) => p.v?.length >= 3);
 const [s1, s2, s3] = comSabor.v.map((v: any) => v.l);
 // Olist simulado: 1 produto simples, 1 pai com 3 variações (uma escrita com acento/caixa diferente)
 const saldo: Record<number, { s: number; r: number }> = { 900: { s: 11, r: 0 }, 911: { s: 4, r: 1 }, 912: { s: 0, r: 0 }, 913: { s: 9, r: 0 } };
-let mudouDesde: number[] = [], limite = false, chamadas: string[] = [];
+let mudouDesde: number[] = [], limite = false, chamadas: string[] = [], lancados: any[] = [], falhaEnvio: "" | "rede" | "erro" = "";
 let cookie = "", env: any;
 const chamar = (metodo: string, caminho: string, corpo?: unknown) => worker.fetch(new Request("https://srv" + caminho, { method: metodo, headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io", Cookie: cookie }, body: corpo === undefined ? undefined : JSON.stringify(corpo) }), env);
 const resp = (retorno: any) => new Response(JSON.stringify({ retorno: { status_processamento: 3, status: "OK", ...retorno } }));
@@ -47,6 +47,13 @@ beforeAll(async () => {
       expect(b.get("dataAlteracao")).toMatch(/^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d$/);
       if (!mudouDesde.length) return resp({ status: "Erro", codigo_erro: 20, erros: [{ erro: "A consulta não retornou registros" }] });
       return resp({ pagina: 1, numero_paginas: 1, produtos: mudouDesde.map((id) => ({ produto: { id, saldo: saldo[id].s, saldoReservado: saldo[id].r } })) });
+    }
+    if (metodo === "produto.atualizar.estoque") {
+      if (falhaEnvio === "rede") throw new TypeError("fetch failed");
+      if (falhaEnvio === "erro") return resp({ status: "Erro", codigo_erro: 31, erros: [{ erro: "Erro temporário" }] });
+      const e = JSON.parse(b.get("estoque")!).estoque; lancados.push(e);
+      const x = saldo[e.idProduto]; x.s += e.tipo === "E" ? e.quantidade : -e.quantidade;
+      return resp({ registros: [{ registro: { sequencia: 1, status: "OK", id: 5000 + lancados.length } }] });
     }
     throw new Error("método não simulado: " + metodo);
   });
@@ -144,5 +151,49 @@ describe("estoque do Olist pelo token (API v2)", () => {
     expect(chamadas).toContain("lista.atualizacoes.estoque");
     expect(await est(s1)).toBe(8);
     expect(((await (await chamar("GET", "/api/admin/olist2")).json()) as any).avisoEm).toBeTruthy();
+  });
+
+  it("painel -> Olist: desligado não manda nada; em teste só o código escolhido; erro tenta de novo; sem resposta não duplica", async () => {
+    const cod = comSabor.sku + "-1";
+    // desligado (padrão): recusa como antes e não chama o Olist
+    chamadas = [];
+    expect((await chamar("POST", "/api/admin/estoque", { produtoId: comSabor.id, rotulo: s1, modo: "E", quantidade: 1, motivo: "t" })).status).toBe(409);
+    expect(chamadas).not.toContain("produto.atualizar.estoque");
+    // teste com 1 código: só ele vai; outro sabor continua recusado
+    env.OLIST_ESCRITA = "teste";
+    expect((await (await chamar("POST", "/api/admin/olist2/escrita", { codigos: [cod.toLowerCase()] })).json() as any).teste).toEqual([cod.toUpperCase()]);
+    expect((await chamar("POST", "/api/admin/estoque", { produtoId: comSabor.id, rotulo: s3, modo: "E", quantidade: 1, motivo: "t" })).status).toBe(409);
+    const antes = await est(s1);
+    const r = await (await chamar("POST", "/api/admin/estoque", { produtoId: comSabor.id, rotulo: s1, modo: "S", quantidade: 2, motivo: "quebra" })).json() as any;
+    expect(r).toMatchObject({ antes, depois: antes - 2, olist: "enviado" });
+    expect(lancados).toEqual([expect.objectContaining({ idProduto: 911, tipo: "S", quantidade: 2 })]);
+    // a leitura seguinte do Olist não desfaz nem dobra
+    mudouDesde = [911]; await cronOlistV2(env);
+    expect(await est(s1)).toBe(antes - 2);
+    // Olist responde erro claro: nada gravado; a loja já mostra o novo número e o próximo minuto reenvia uma vez só
+    falhaEnvio = "erro";
+    const r2 = await (await chamar("POST", "/api/admin/estoque", { produtoId: comSabor.id, rotulo: s1, modo: "E", quantidade: 1, motivo: "t" })).json() as any;
+    expect(r2.olist).toMatch(/erro/);
+    mudouDesde = []; await cronOlistV2(env);
+    expect(await est(s1)).toBe(antes - 1);
+    falhaEnvio = "";
+    await env.DB.prepare("DELETE FROM estado_sync WHERE chave='olist2:espera'").run(); await env.KV.delete("olist2:espera"); // o teste do limite deixou "espera"
+    const esperas: Promise<any>[] = [];
+    await worker.scheduled!({ cron: "* * * * *", scheduledTime: Date.UTC(2026, 0, 1, 0, 6) } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
+    await Promise.all(esperas);
+    expect(lancados.length).toBe(2);
+    await worker.scheduled!({ cron: "* * * * *", scheduledTime: Date.UTC(2026, 0, 1, 0, 7) } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
+    await Promise.all(esperas);
+    expect(lancados.length).toBe(2);
+    // sem resposta: fica "incerto", não reenvia sozinho
+    falhaEnvio = "rede";
+    const r3 = await (await chamar("POST", "/api/admin/estoque", { produtoId: comSabor.id, rotulo: s1, modo: "E", quantidade: 1, motivo: "t" })).json() as any;
+    expect(r3.olist).toMatch(/erro/);
+    falhaEnvio = "";
+    await worker.scheduled!({ cron: "* * * * *", scheduledTime: Date.UTC(2026, 0, 1, 0, 8) } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
+    await Promise.all(esperas);
+    expect(lancados.length).toBe(2);
+    expect((await (await chamar("GET", "/api/admin/estoque/incertos")).json() as any).itens.length).toBe(1);
+    env.OLIST_ESCRITA = "desligado";
   });
 });

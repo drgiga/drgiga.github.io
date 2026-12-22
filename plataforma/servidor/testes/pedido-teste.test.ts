@@ -58,6 +58,7 @@ describe("teste do Asaas pelo painel (sandbox)", () => {
     const r = await testeAsaas(env, "pix", "dono");
     expect(r.link).toContain("sandbox");
     expect(corpo.externalReference).toBe(r.id);
+    expect(corpo.customerData).toBeUndefined(); // pela metade o Asaas recusa (400): o pagador preenche na página dele
     const wh = (ev: any) => worker.fetch(new Request("https://srv/api/asaas/webhook", { method: "POST", headers: { "Content-Type": "application/json", "asaas-access-token": "senha-wh" }, body: JSON.stringify(ev) }), env);
     expect((await wh({ id: "ev1", event: "CHECKOUT_PAID", checkout: { id: "chk_1" } })).status).toBe(200);
     expect(await env.DB.prepare("SELECT situacao, pagamento_status, teste FROM pedidos WHERE id=?").bind(r.id).first()).toMatchObject({ situacao: "pago", teste: 1 });

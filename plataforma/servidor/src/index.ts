@@ -12,6 +12,7 @@ import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
+import { escritaOlistV2, parOlistV2 } from "./olist-v2";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
@@ -283,6 +284,14 @@ async function painel(c: Ctx): Promise<Response | null> {
   // Estoque do Olist pela API v2 (token): ler aos poucos, conferir, aplicar (22/12)
   if (rota("GET", "/api/admin/olist2")(c)) return json(await situacaoOlistV2(env));
   if (rota("POST", "/api/admin/olist2/ler")(c)) { const r = await passoOlistV2(env); return json({ ...r, ...(await situacaoOlistV2(env)) }); }
+  if (rota("GET", "/api/admin/olist2/escrita")(c)) return json({ modo: env.OLIST_ESCRITA || "desligado", teste: JSON.parse((await Est.get(env, "olist2:escritaTeste")) ?? "[]") });
+  if (rota("POST", "/api/admin/olist2/escrita")(c)) {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono escolhe isso.", 403);
+    const b = await lerJson(req);
+    const l = (Array.isArray(b.codigos) ? b.codigos : []).map((x: unknown) => String(x).trim().toUpperCase().slice(0, 60)).filter(Boolean).slice(0, 20);
+    await Est.put(env, "olist2:escritaTeste", JSON.stringify(l)); await auditar(env, por, "olist", "escrita-teste", "códigos do teste de envio", null, l);
+    return json({ modo: env.OLIST_ESCRITA || "desligado", teste: l });
+  }
   if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
   // pedido de teste (22/12): criar, marcar/desmarcar, apagar (só os de teste)
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
@@ -312,7 +321,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (await espelhoAtivo(env)) throw new ErroUsuario("Por enquanto o estoque vem do Olist para o site. Ajuste no Olist: o painel copia em até 5 minutos.", 409);
     const corpo = await lerJson(req);
     // estoque lido do Olist pelo token: ajuste normal seria desfeito na próxima leitura (1 min); só "só no site" fica
-    if (!corpo.soSite && (await Est.get(env, "olist2:auto")) === "1" && !(await env.KV.get("olist:tokens")))
+    if (!corpo.soSite && (await Est.get(env, "olist2:auto")) === "1" && !(await env.KV.get("olist:tokens"))
+      && !(await escritaOlistV2(env, (await parOlistV2(env, Number(corpo.produtoId), corpo.rotulo ? String(corpo.rotulo) : null))?.codigo)))
       throw new ErroUsuario("O estoque vem do Olist (conferido a cada minuto). Ajuste no Olist, ou marque \"Só no site\" para valer só na loja.", 409);
     return json(await ajustarEstoque(env, corpo, por));
   }
@@ -372,7 +382,9 @@ export default {
       const espera = await Est.get(env, "olist2:espera");
       if (!espera || Date.now() - Date.parse(espera) > 60_000) {
         let usadas = 0;
-        try { usadas = (await cronOlistV2(env, orc)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = orc; }
+        // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
+        if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
+        try { usadas += (await cronOlistV2(env, orc)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = orc; }
         if (usadas < orc) { try { await passoClientesOlist(env, orc - usadas); } catch (e) { console.log("olist clientes", e); } }
         await limiteOlist(env);
       }

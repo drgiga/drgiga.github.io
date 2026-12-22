@@ -55,7 +55,7 @@ describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
   it("nenhuma tela passa de 390 px", async () => {
     const { p } = await abrir();
     await p.waitForSelector("#rl-login");
-    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
     await p.waitForSelector("#rl-faixa"); await p.click("#rl-imp");
     await p.waitForTimeout(4000);
     const telas = ["inicio","pedidos","financeiro","clientes","relatorios","vitrine","cadastrar","produtos","estoque","configurar","compartilhar","parceiros"];

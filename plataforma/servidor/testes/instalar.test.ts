@@ -21,7 +21,7 @@ async function abrir() {
 }
 const preencher = async (p: any, setup: string, s1 = "Senha-forte-123", s2 = s1) => {
   await p.fill("#setup", setup); await p.fill("#nome", "Dono Teste"); await p.fill("#email", "dono@exemplo.com");
-  await p.fill("#senha", s1); await p.fill("#senha2", s2); await p.click("button");
+  await p.fill("#senha", s1); await p.fill("#senha2", s2); await p.click("#bt");
 };
 
 describe("página de instalação do painel", () => {
@@ -34,7 +34,7 @@ describe("página de instalação do painel", () => {
     await expect.poll(() => p.textContent("#msg")).toContain("não são iguais");
     await preencher(p, "codigo-de-instalacao-teste");
     await expect.poll(() => p.textContent("#msg")).toContain("Login criado");
-    expect(await p.isDisabled("button")).toBe(true);
+    expect(await p.isDisabled("#bt")).toBe(true);
     const p2 = await abrir();
     await preencher(p2, "codigo-de-instalacao-teste");
     await expect.poll(() => p2.textContent("#msg")).toContain("já tem dono");
