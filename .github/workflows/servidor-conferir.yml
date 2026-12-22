@@ -10,7 +10,7 @@ permissions:
 jobs:
   conferir:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: plataforma/servidor
@@ -33,6 +33,8 @@ jobs:
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_itens) AS itens, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P') AS pais, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P' AND detalhe_ok=1) AS pais_ok, (SELECT COUNT(*) FROM olist_itens WHERE tipo='V') AS variacoes, (SELECT COUNT(*) FROM olist_itens WHERE saldo_em IS NOT NULL) AS com_saldo, (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1) AS com_itens" 
           echo "--- produtos do site sem SKU no Olist / sabores do site sem par (aproximado, sem acento) ---"
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM produtos p WHERE NOT EXISTS (SELECT 1 FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(p.sku)))) AS prod_sem_sku, (SELECT COUNT(*) FROM produtos) AS prod_total, (SELECT COUNT(*) FROM variacoes v JOIN produtos p ON p.id=v.produto_id JOIN olist_itens pai ON UPPER(TRIM(pai.codigo))=UPPER(TRIM(p.sku)) WHERE NOT EXISTS (SELECT 1 FROM olist_itens f WHERE f.pai_id=pai.olist_id AND LOWER(f.grade)=LOWER(v.rotulo))) AS sabor_sem_par, (SELECT COUNT(*) FROM variacoes) AS sabores_total"
+          echo "=== PARCEIROS: padrões (tipo, nº de SKUs, desconto) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT tipo, json_array_length(json_extract(valor,'$.skus')) AS skus, json_extract(valor,'$.desconto') AS desconto, por FROM parceiro_padrao"
           echo "=== CATEGORIA POR PRODUTO (só catálogo) ==="
           npx wrangler d1 execute drgiga --remote --json --command "SELECT o.codigo AS sku, o.nome AS nome, o.tipo AS tipo, COALESCE(o.categoria,'') AS olist, COALESCE(p.categoria,'') AS loja FROM olist_itens o LEFT JOIN produtos p ON UPPER(TRIM(p.sku))=UPPER(TRIM(o.codigo)) WHERE o.tipo IN ('N','P') ORDER BY o.categoria, o.codigo" > cats.json
           node -e 'const r=JSON.parse(require("fs").readFileSync("cats.json","utf8"))[0].results;for(const x of r)console.log(["C",x.sku,x.nome,x.tipo,x.olist,x.loja].join(" | "))'
