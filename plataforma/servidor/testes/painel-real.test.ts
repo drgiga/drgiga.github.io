@@ -105,4 +105,46 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.click("#rl-sair"); await p.waitForSelector("#rl-login");
     expect(erros).toEqual([]);
   }, 90_000);
+
+  it("pedidos reais: aparecem no painel, separar baixa o estoque, pronto p/ retirar, cancelar devolve a reserva; telas sem erro", async () => {
+    const { p, erros } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login button");
+    await p.waitForSelector("#rl-faixa");
+    // dois pedidos de cliente pela API pública (como o site fará)
+    const prod = await env.DB.prepare("SELECT p.id, v.rotulo, v.estoque FROM produtos p JOIN variacoes v ON v.produto_id=p.id WHERE v.estoque>=3 AND p.ativo=1 LIMIT 1").first();
+    const novo = async (nome: string, tel: string) => (await worker.fetch(new Request(BASE + "/api/pedido", { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ name: nome, phone: tel, items: [{ productId: prod.id, flavor: prod.rotulo, qty: 1 }], delivery: "retirada", paymentMethod: "pix" }) }), env)).json();
+    const a: any = await novo("Ana Teste", "81911110001"), b: any = await novo("Bruno Teste", "81911110002");
+    expect(a.numero && b.numero).toBeTruthy();
+    const est = async () => (await env.DB.prepare("SELECT estoque, reservado FROM variacoes WHERE produto_id=? AND rotulo=?").bind(prod.id, prod.rotulo).first());
+    expect((await est()).reservado).toBe(2);
+    await p.reload(); await p.waitForSelector("#rl-faixa");
+    await p.evaluate(() => (window as any).__painel.go("pedidos", ""));
+    await expect.poll(() => p.textContent("body")).toContain("Ana Teste");
+    const ped = (n: number) => p.evaluate((n: any) => (window as any).__painel.S.pedidos.find((x: any) => x.n === n), a.numero);
+    expect((await ped(a.numero)).st).toBe(0);
+    // Separar pelo botão da lista -> confirma
+    await p.click(`[data-setst="${a.numero}|1"]`);
+    await p.click(`[data-dost="${a.numero}|1"]`);
+    await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE numero=?").bind(a.numero).first()).situacao, { timeout: 15000 }).toBe("separando");
+    await expect.poll(async () => (await ped(a.numero)).st, { timeout: 15000 }).toBe(1);
+    const e1 = await est(); expect(e1.estoque).toBe(prod.estoque - 1); expect(e1.reservado).toBe(1); // separar baixa o estoque e tira da reserva
+    // Pronto para retirar
+    await p.click(`[data-setst="${a.numero}|6"]`);
+    await p.click(`[data-dost="${a.numero}|6"]`);
+    await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE numero=?").bind(a.numero).first()).situacao, { timeout: 15000 }).toBe("pronto_retirada");
+    // Cancelar o do Bruno pela ficha do pedido: devolve a reserva
+    await p.evaluate((n: any) => (window as any).__painel.pedSheet(n), b.numero);
+    await p.evaluate((n: any) => { const bt = document.createElement("button"); bt.dataset.dost = `${n}|5`; document.body.appendChild(bt); bt.click(); bt.remove(); }, b.numero);
+    await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE numero=?").bind(b.numero).first()).situacao, { timeout: 15000 }).toBe("cancelado");
+    const e2 = await est(); expect(e2.reservado).toBe(0); expect(e2.estoque).toBe(prod.estoque - 1);
+    // regra do servidor: pedido cancelado não volta; o painel avisa e não muda nada
+    await p.evaluate((n: any) => { const bt = document.createElement("button"); bt.dataset.dost = `${n}|1`; document.body.appendChild(bt); bt.click(); bt.remove(); }, b.numero);
+    await expect.poll(() => p.textContent("body"), { timeout: 15000 }).toContain("Não dá para ir de");
+    await p.evaluate(() => (window as any).__painel.go("pedidos", "")); await p.screenshot({ path: "/tmp/painel-real-pedidos.png" });
+    // todas as abas abrem sem erro de script com os dados reais
+    for (const t of ["inicio", "pedidos", "produtos", "clientes", "mais", "relatorios"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); }
+    expect(erros.filter((e) => !e.startsWith("alerta"))).toEqual([]);
+  }, 120_000);
 });
+

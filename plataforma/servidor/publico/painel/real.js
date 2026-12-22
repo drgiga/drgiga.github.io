@@ -3,7 +3,7 @@
    O resto continua prévia (dados de exemplo, não salva) e a faixa do topo diz isso. */
 (() => {
   "use strict";
-  const { S, render, IMG, toast } = window.__painel;
+  const { S, render, IMG, toast, closeSheet, pedSheet, FLOW, stOf } = window.__painel;
   const API = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } })
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -44,7 +44,7 @@
 
   function faixa(eu, vazio) {
     const f = document.createElement("div"); f.id = "rl-faixa";
-    f.innerHTML = `<span><b>Real:</b> Produtos e − / + do estoque. <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
+    f.innerHTML = `<span><b>Real:</b> Produtos, − / + do estoque e Pedidos. <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
 <span style="flex:1"></span>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button>`;
     document.body.prepend(f);
     f.querySelector("#rl-sair").onclick = async () => { try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
@@ -67,6 +67,13 @@
     if (p.variacoes.length) base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); else base.st = p.estoque ?? 0;
     return base;
   }
+  // avisos da prévia que não valem mais nas partes reais
+  function limparAvisos() {
+    document.querySelector(".demo")?.remove(); // a faixa preta de cima já diz o que é real
+    const b = document.querySelector("#bellN"); if (b) { b.textContent = ""; b.style.display = "none"; }
+    for (const el of document.querySelectorAll("#main p.tiny")) if (el.textContent.startsWith("Pedidos de exemplo")) el.remove();
+  }
+  new MutationObserver(() => limparAvisos()).observe(document.getElementById("main"), { childList: true, subtree: true });
   async function carregar() {
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
@@ -74,6 +81,98 @@
     render();
     return r.itens.length;
   }
+
+  // ===== Pedidos (22/12): lista, detalhes e mudança de situação vêm do servidor =====
+  // situação do servidor -> número da prévia (STAT): 0 Novo, 1 Separando, 2 Saiu p/ entrega (ou Pronto p/ retirar se for retirada),
+  // 3 Entregue, 4 Retirado, 5 Cancelado, 7 Postado, 8 Em trânsito
+  const SIT_ST = { aguardando_pagamento: 0, novo: 0, pago: 0, separando: 1, saiu_entrega: 2, nao_entregue: 2, pronto_retirada: 2, entregue: 3, retirado: 4, cancelado: 5, expirado: 5, postado: 7, em_transito: 8 };
+  const pedReal = {}; // número -> id no servidor (ex.: DG1001)
+  const FORMA = { pix: "Pix", cartao: "Cartão", dinheiro: "Dinheiro" };
+  function quando(iso) {
+    const d = new Date(iso), h = new Date(), hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const ontem = new Date(h); ontem.setDate(h.getDate() - 1);
+    if (d.toDateString() === h.toDateString()) return "Hoje, " + hm;
+    if (d.toDateString() === ontem.toDateString()) return "Ontem, " + hm;
+    return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + ", " + hm;
+  }
+  function converterPedido(p, agoraMs) {
+    pedReal[p.numero] = p.id;
+    const min = Math.max(0, Math.round((agoraMs - Date.parse(p.criado_em)) / 60000));
+    const parado = Math.max(0, Math.round((agoraMs - Date.parse(p.atualizado_em)) / 60000));
+    const end = p.endereco || {};
+    const ent = p.entrega === "retirada" ? "Retirada" : "Entrega" + (end.neighborhood || end.bairro ? " · " + (end.neighborhood || end.bairro) : "");
+    const forma = (FORMA[p.pagamento_forma] || p.pagamento_forma) + (p.pagamento_forma === "cartao" && p.parcelas > 1 ? ` ${p.parcelas}x` : "");
+    const o = {
+      n: p.numero, real: true, id: p.id, cli: p.nome || "Cliente", tel: p.telefone || "—", quando: quando(p.criado_em), tot: p.total,
+      pag: forma + (p.situacao === "novo" ? " (pedido pelo WhatsApp)" : ""), ent, st: SIT_ST[p.situacao] ?? 0,
+      pg: p.pagamento_status === "pago" ? "pago" : "aguardando", dias: Math.floor(min / 1440), min, parado,
+      itens: p.itens.map((i) => [i.nome + (i.variacao ? " · " + i.variacao : ""), i.quantidade, i.unitario]),
+    };
+    if (p.reserva_ativa && p.reserva_expira_em) o.resH = Math.max(0, Math.round((Date.parse(p.reserva_expira_em) - agoraMs) / 3600000));
+    if (p.rastreio) o.rastreio = p.rastreio;
+    if (p.cupom) o.cupom = p.cupom;
+    if (p.observacao) o.obs = p.observacao;
+    return o;
+  }
+  async function carregarPedidos() {
+    const r = await API("/api/admin/pedidos?completo=1");
+    const agoraMs = Date.parse(r.agora) || Date.now();
+    S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
+    S.recs = []; // "a receber" de exemplo não vale no modo real
+    render();
+  }
+  // número da prévia -> situação do servidor
+  function paraServidor(p, st) {
+    const ret = p.ent.startsWith("Retirada");
+    return { 1: "separando", 2: ret ? "pronto_retirada" : "saiu_entrega", 6: "pronto_retirada", 3: "entregue", 4: "retirado", 5: "cancelado", 7: "postado", 8: "em_transito" }[st];
+  }
+  async function mudarSituacao(n, st, extra = {}) {
+    const p = S.pedidos.find((x) => x.n === n), para = paraServidor(p, st);
+    if (!para) throw new Error("Situação desconhecida.");
+    await API(`/api/admin/pedidos/${pedReal[n]}/situacao`, { method: "POST", body: JSON.stringify({ para, ...extra }) });
+  }
+  async function aplicar(lista, depois) {
+    // lista: [[número, st, extra]]; grava um de cada vez e recarrega do servidor (estoque e reserva mudam junto)
+    let ok = 0; const erros = [];
+    for (const [n, st, extra] of lista) {
+      try { await mudarSituacao(n, st, extra); ok++; } catch (e) { if (e.status === 401) return location.reload(); erros.push(`#${n}: ${e.message}`); }
+    }
+    await carregarPedidos().catch(() => {});
+    await carregar().catch(() => {}); // estoque pode ter mudado (separar baixa, cancelar devolve)
+    depois?.();
+    if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? "Situação atualizada." : `${ok} pedidos atualizados.`);
+  }
+  document.addEventListener("click", (ev) => {
+    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo]");
+    if (!t) return;
+    const d = t.dataset;
+    if (d.dost) {
+      const [n, st] = d.dost.split("|").map(Number);
+      if (!pedReal[n]) return;
+      const extra = {};
+      if (st === 7) {
+        const c = (document.querySelector("#rastr")?.value || "").trim().toUpperCase();
+        if (!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(c)) return; // a prévia mostra o erro do campo
+        extra.rastreio = c;
+      }
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      t.disabled = true;
+      const daFicha = S._stFrom === "sheet";
+      aplicar([[n, st, extra]], () => { closeSheet(); if (daFicha) pedSheet(n); });
+    } else if (d.adv) {
+      const n = +d.adv; if (!pedReal[n]) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      const p = S.pedidos.find((x) => x.n === n), f = FLOW(p), i = f.indexOf(stOf(p));
+      if (i < 0 || i >= f.length - 1) return;
+      aplicar([[n, f[i + 1], {}]], () => pedSheet(n));
+    } else if (d.pbgo !== undefined) {
+      const L = S._pbok || [];
+      if (!L.length || !L.every(([n]) => pedReal[n])) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      S.psel = {}; S._pbok = null;
+      aplicar(L.map(([n, to]) => [n, to, {}]), () => closeSheet());
+    }
+  }, true);
 
   // − e + do estoque: a tela muda na hora (a própria prévia faz isso); aqui só gravamos no servidor por trás.
   // Toques seguidos no mesmo item viram UMA gravação (espera 600 ms sem toque). Se der erro, a tela volta ao número do servidor.
@@ -115,6 +214,8 @@
     catch (x) { return telaLogin(x.status === 401 ? "" : x.message); }
     let n = 0;
     try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
+    try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
     faixa(eu, n === 0);
+    limparAvisos();
   })();
 })();
