@@ -12,3 +12,7 @@ SELECT 'nutri', json_object('desconto', 20, 'credito', 8, 'marca', 'Byopure', 't
   'pcts', json((SELECT json_group_object(sku, 15) FROM produtos WHERE marca = 'Byopure' AND sku IN ('BYO74', 'BYO28', 'BYO08', 'BYO55', 'BYO91', 'BYO37')))), '2026-12-22T18:00:00.000Z', 'migração 0022'
 FROM produtos WHERE marca = 'Byopure' AND sku IS NOT NULL AND sku <> 'BYO20'
 HAVING COUNT(*) > 0;
+-- Link único dos clientes antigos: nome e frase da página (Fernando, 22/12). Os descontos começam iguais aos dos nutricionistas.
+INSERT INTO parceiro_padrao (tipo, valor, atualizado_em, por)
+SELECT 'cli', json_object('nome', 'Cliente Parceiro Dr. Giga', 'titulo', 'Desconto especial para'), '2026-12-22T18:00:00.000Z', 'migração 0022'
+FROM parceiro_padrao WHERE tipo = 'nutri';

@@ -6,6 +6,8 @@ import { ErroUsuario, agora, auditar, soDigitos } from "./util";
 import { limparPcts } from "./validar";
 
 export const TIPOS_PARCEIRO = ["nutri", "infl", "acad", "pers"];
+/** Link único para clientes antigos (Fernando, 22/12): mesma página e desconto, sem crédito para ninguém. Fica sem linha em parceiro_taxas. */
+export const CLIENTES = "cli";
 const LIBERADO = ["entregue", "retirado"];
 const NAO_CONTA = ["cancelado", "expirado", "aguardando_pagamento"];
 
@@ -17,7 +19,7 @@ const validarPct = (v: unknown) => {
 function validarDados(b: Raw) {
   const nome = String(b.nome ?? "").trim().slice(0, 60);
   if (nome.length < 3) throw new ErroUsuario("Escreva o nome do parceiro.", 400, "nome");
-  if (!TIPOS_PARCEIRO.includes(b.tipo)) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
+  if (b.tipo !== CLIENTES && !TIPOS_PARCEIRO.includes(b.tipo)) throw new ErroUsuario("Escolha o tipo de parceiro.", 400, "tipo");
   const telefone = soDigitos(b.telefone);
   if (telefone && (telefone.length < 10 || telefone.length > 13)) throw new ErroUsuario("Coloque o WhatsApp com DDD.", 400, "telefone");
   return { nome, tipo: b.tipo as string, telefone: telefone || null };
@@ -61,13 +63,13 @@ export async function listarParceiros(env: Env, so?: number) {
 }
 
 export async function criarParceiro(env: Env, b: Raw, por: string) {
-  const d = validarDados(b), pct = validarPct(b.pct), t = agora();
+  const d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct), t = agora();
   const cupom = String(b.cupom ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9]{3,20}$/.test(cupom)) throw new ErroUsuario("O cupom precisa ter de 3 a 20 letras ou números, sem espaço nem acento.", 400, "cupom");
   if (await env.DB.prepare("SELECT 1 FROM parceiros WHERE cupom=?").bind(cupom).first()) throw new ErroUsuario("Já existe um parceiro com esse cupom.", 409, "cupom");
   await env.DB.batch([
     env.DB.prepare("INSERT INTO parceiros (nome, tipo, telefone, cupom, criado_em) VALUES (?,?,?,?,?)").bind(d.nome, d.tipo, d.telefone, cupom, t),
-    env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) SELECT id, ?, ? FROM parceiros WHERE cupom=?").bind(pct, t, cupom),
+    ...(pct == null ? [] : [env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) SELECT id, ?, ? FROM parceiros WHERE cupom=?").bind(pct, t, cupom)]),
   ]);
   const p = (await env.DB.prepare("SELECT id FROM parceiros WHERE cupom=?").bind(cupom).first<{ id: number }>())!;
   await auditar(env, por, "parceiro", String(p.id), "criar", null, { ...d, cupom, pct });
@@ -75,10 +77,12 @@ export async function criarParceiro(env: Env, b: Raw, por: string) {
 }
 
 export async function alterarParceiro(env: Env, id: number, b: Raw, por: string) {
-  const antes = await buscar(env, id), d = validarDados(b), pct = validarPct(b.pct);
+  const antes = await buscar(env, id), d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct);
+  // com crédito e sem crédito não se misturam: mudar o tipo apagaria ou criaria crédito das vendas que já aconteceram
+  if ((antes.tipo === CLIENTES) !== (d.tipo === CLIENTES)) throw new ErroUsuario("O link dos clientes antigos não vira parceiro, nem o contrário. Crie um cadastro novo.", 400, "tipo");
   const atual = await env.DB.prepare("SELECT pct FROM parceiro_taxas WHERE parceiro_id=? ORDER BY desde DESC LIMIT 1").bind(id).first<{ pct: number }>();
   const st = [env.DB.prepare("UPDATE parceiros SET nome=?, tipo=?, telefone=? WHERE id=?").bind(d.nome, d.tipo, d.telefone, id)];
-  if (atual?.pct !== pct) st.push(env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) VALUES (?,?,?)").bind(id, pct, agora()));
+  if (pct != null && atual?.pct !== pct) st.push(env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) VALUES (?,?,?)").bind(id, pct, agora()));
   await env.DB.batch(st);
   await auditar(env, por, "parceiro", String(id), "alterar", { nome: antes.nome, tipo: antes.tipo, telefone: antes.telefone, pct: atual?.pct }, { ...d, pct });
   return { ok: true };

@@ -25,7 +25,7 @@ const pedir = async (extra: any = {}) => {
   expect(r.status).toBe(200); return ((await r.json()) as any).id as string;
 };
 const situacao = (id: string, s: string) => env.DB.prepare("UPDATE pedidos SET situacao=? WHERE id=?").bind(s, id).run();
-const parceiro = async () => (await api("GET", "/api/admin/parceiros")).j.itens[0];
+const parceiro = async () => (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "SAMUELNUTRI");
 
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", GITHUB_TOKEN: "chave-de-teste", PUBLICAR_SITE: "ligado" }));
@@ -138,8 +138,8 @@ describe("parceiros", () => {
 
   it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("padrão dos nutricionistas: preenche os próximos cadastros, muda em um lugar só e não mexe em quem já existe", async () => {
     // a migração 0022 monta o padrão com os produtos que estão no banco (linha Byopure menos o Byohydro 907g)
-    const sql = readFileSync(resolve(__dirname, "../migrations/0022_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";")[1];
-    await env.DB.prepare(sql).run();
+    const sql = readFileSync(resolve(__dirname, "../migrations/0022_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";").slice(1, 3);
+    for (const q of sql) await env.DB.prepare(q).run();
     const linha = dados.produtos.filter((x: any) => x.b === "Byopure"), padrao = async () => (await api("GET", "/api/admin/parceiros")).j.padroes.nutri;
     const d0 = await padrao();
     expect(d0).toMatchObject({ desconto: 20, credito: 8, marca: "Byopure", titulo: "Indicação do nutricionista", pcts: { BYO74: 15, BYO28: 15, BYO08: 15, BYO55: 15, BYO91: 15, BYO37: 15 } });
@@ -186,6 +186,40 @@ describe("parceiros", () => {
     expect(erros).toEqual([]);
     const id = (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "MARIANUTRI").id; await api("DELETE", "/api/admin/parceiros/" + id);
   }, 60000);
+
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("link único dos clientes antigos: mesmos descontos, sem crédito, e não mistura com os parceiros", async () => {
+    const { p, erros } = await abrirPainel(), foto = async (n: string) => { if (process.env.FOTOS) { await p.waitForTimeout(4500); await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); } };
+    await env.DB.prepare("DELETE FROM parceiro_padrao").run(); // volta ao padrão que a migração grava
+    for (const q of readFileSync(resolve(__dirname, "../migrations/0022_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";").slice(1, 3)) await env.DB.prepare(q).run();
+    const pad = (await api("GET", "/api/admin/parceiros")).j.padroes.nutri, topo = () => p.textContent(".pxhero");
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
+    await p.waitForSelector("[data-rpcli]"); const antes = await topo(); await p.click("[data-rpcli]");
+    const cod = await p.inputValue("#rpC"); expect(cod).toMatch(/^PARCEIRO[A-Z2-9]{4}$/);
+    expect(await p.locator("#rpP").count()).toBe(0); expect(await p.isVisible("#rpT")).toBe(false); expect(await p.textContent(".sheet")).not.toMatch(/nutricionista|crédito do parceiro/i);
+    expect(await p.evaluate(() => ["rpD", "rpM", "rpPt", "rpPn"].map((i) => (document.getElementById(i) as any).value))).toEqual([String(pad.desconto), "Byopure", "Desconto especial para", "Cliente Parceiro Dr. Giga"]);
+    await foto("c1-criar"); await p.click('[data-rpok="0"]'); await p.waitForSelector("[data-rpzap]"); await foto("c2-ficha");
+    expect(await p.textContent(".rl-pg .lk")).toBe("drgiga.github.io/?cliente=" + cod); expect(await p.textContent(".sheet")).not.toMatch(/nutricionista|crédito|o parceiro/i);
+    const c = await noSite(cod); expect(c).toMatchObject({ tipo: "percent", valor: pad.desconto, pcts: pad.pcts, ativo: true, pagina: { nome: "Cliente Parceiro Dr. Giga", titulo: "Desconto especial para", marca: "Byopure", tipo: "cli" } }); expect(c.skus.sort()).toEqual([...pad.skus].sort());
+    expect(NO_SITE).not.toContain(cod); expect(JSON.stringify(JSON.parse(NO_SITE).config.cupons)).not.toMatch(/Cliente Parceiro/);
+    // venda: conta para o link, com crédito zero, e o total de crédito dos parceiros não muda
+    const b = dados.produtos.find((x: any) => x.sku === "BYO024");
+    const ped = await pedir({ couponCode: cod, typedCoupon: cod, items: [{ productId: b.id, flavor: null, qty: 1, unitCents: 10000, name: b.n, sku: b.sku }], subtotalCents: 10000, discountCents: 2000, pixDiscountCents: 400, totalCents: 7600 }); await situacao(ped, "entregue");
+    const doLink = async () => (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === cod);
+    expect(await doLink()).toMatchObject({ tipo: "cli", pct: 0, vendido: 7600, saldo: 0, aLiberar: 0, liberado: 0 });
+    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
+    const id = (await doLink()).id; await expect.poll(() => p.textContent(`[data-rpver="${id}"]`)).toContain("76,00"); expect(await topo()).toBe(antes); expect(await p.locator("[data-rpcli]").count()).toBe(0); await foto("c3-lista");
+    // mudar o desconto dos clientes não mexe no dos nutricionistas
+    await p.click(`[data-rpver="${id}"]`); await p.click("[data-rpedit]"); await p.fill("#rpD", "18"); await p.click(`[data-rpok="${id}"]`); await p.waitForSelector("[data-rpzap]");
+    expect((await noSite(cod)).valor).toBe(18); expect((await noSite(cod)).pagina.tipo).toBe("cli"); expect((await api("GET", "/api/admin/parceiros")).j.padroes.nutri).toEqual(pad);
+    // link pausado: dá para criar outro
+    const cs = (await exportar(env)).config.cupons.map((x: any) => (x.codigo === cod ? { ...x, ativo: false } : x));
+    expect((await api("POST", "/api/admin/config/publicar", { config: { cupons: cs } })).st).toBe(200);
+    await p.reload(); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", "")); await p.waitForSelector("[data-rpcli]");
+    // com crédito e sem crédito não se misturam
+    expect((await api("PATCH", `/api/admin/parceiros/${id}`, { nome: "Clientes antigos", tipo: "nutri", pct: 8 })).st).toBe(400);
+    expect((await api("PATCH", `/api/admin/parceiros/${(await parceiro()).id}`, { nome: "Samuel Nutri", tipo: "cli" })).st).toBe(400);
+    expect(erros).toEqual([]);
+  }, 90000);
 
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
     const livre = dados.produtos.find((p: any) => p.at !== false && !p.pc && !p.v?.length && (p.st == null || p.st > 0));
