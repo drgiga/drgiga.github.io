@@ -937,6 +937,17 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         + (clis.length ? `<b class="rl-pt">Clientes antigos</b><div class="rl-ls">${clis.map((p) => linha(p, p.vendido, "vendidos")).join("")}</div>` : "");
     };
     const txtPadrao = (d) => (!d ? "Ainda não definido. Preenche sozinho os próximos cadastros." : `${pct(d.desconto)} para o cliente${d.marca ? "" : ", na loja toda"} · ${pct(d.credito)} de crédito`);
+    // Painel do parceiro (Fernando, 22/12): link particular + PIN, só leitura. O PIN aparece uma vez, ao criar ou trocar.
+    const blocoAcesso = (p) => {
+      const a = p.acesso, d = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const b = (acao, ic, t) => `<button data-rpac="${p.id}/${acao}"><i>${I(ic)}</i>${t}</button>`;
+      return `<section class="rl-pg" id="rpAc"><h3>Painel do parceiro</h3><p>Página só dele, com PIN, para acompanhar as vendas e o crédito. Não mostra dados dos clientes, o que foi comprado, custo nem lucro.</p>`
+        + (!a ? `<button class="btn p" data-rpac="${p.id}/criar">Criar acesso</button>`
+          : `<div class="rl-st ${a.ativo && !a.travado ? "ok" : "wa"}">${!a.ativo ? "Bloqueado. Ele não consegue entrar." : a.travado ? "Travado por muitas tentativas erradas. Toque em Trocar PIN." : a.ultimo ? "Liberado. Última entrada: " + d(a.ultimo) + "." : "Liberado. Ainda não entrou."}</div>
+<div class="rl-ac" style="grid-template-columns:repeat(3,minmax(0,1fr))">${b("copiar", "copy", "Copiar link")}${b("pin", "edit", "Trocar PIN")}${a.ativo ? b("bloquear", "x", "Bloquear") : b("liberar", "eye", "Liberar")}</div>`) + "</section>";
+    };
+    let entrega = null; // { id, link, pin } mostrado uma vez
+    const telaPinNovo = (p, r) => { entrega = { id: p.id, ...r }; P.sheet("Acesso do parceiro", `<div class="sbody"><section class="rl-pg"><h3>PIN de ${esc(p.nome.split(/\s+/)[0])}</h3><p>Anote ou mande agora: por segurança, o PIN não aparece de novo. Se perder, é só trocar.</p><div id="rpPin" style="font:800 38px/1.2 Archivo,Inter,sans-serif;letter-spacing:.12em;text-align:center;background:#f4f4f5;border-radius:14px;padding:14px;margin:0 0 12px;user-select:all;-webkit-user-select:all">${esc(r.pin)}</div><div class="lk">${esc(r.link.replace(/^https:\/\//, ""))}</div></section></div>`, `<button class="btn s" data-rpver="${p.id}">Fechar</button><span style="flex:1"></span><button class="btn p" data-rpac="${p.id}/mandar">Mandar no WhatsApp</button>`); };
     const achar = (id) => (lista || []).find((p) => p.id === Number(id));
     function ficha(id) {
       const p = achar(id); if (!p) return;
@@ -958,6 +969,7 @@ ${pg ? `<p style="margin:12px 0 0">${cli ? "Mande o mesmo link para todos." : `V
 ${vendas((v) => item(`#${v.numero} · ${esc(v.cliente || "Cliente")}`, dia(v.em), `<b class="num">${reais(v.base)}</b>`))}</div>`, pe);
       else P.sheet("Parceiro", `<div class="sbody">${pagina}
 <div class="rl-pn"><div><b>${reais(p.saldo)}</b><small>crédito disponível</small></div><div><b>${reais(p.aLiberar)}</b><small>a liberar na entrega</small></div><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${reais(p.usado)}</b><small>crédito já usado</small></div></div>${quadro}
+${blocoAcesso(p)}
 <div class="rows">${item("Desconto do cliente", esc(txtCupom(cp)))}${item(`O parceiro ganha ${pct(p.pct)}`, `em crédito na loja, sobre os produtos${Array.isArray(cp?.skus) ? " do cupom" : ""} pagos, sem frete`)}</div>
 ${vendas((v) => item(`#${v.numero} · ${esc(v.cliente || "Cliente")}`, `${dia(v.em)} · ${reais(v.base)} · ${pct(v.pct)} · ${v.liberado ? "liberado" : "libera na entrega"}`, `<b class="num">${reais(v.credito)}</b>`))}
 ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos.map((u) => item(reais(u.valor) + (u.desfeito ? " (desfeito)" : ""), `${dia(u.em)}${u.nota ? " · " + esc(u.nota) : ""}`, u.desfeito ? "" : `<button class="btn s" data-rpdesf="${p.id}/${u.id}">Desfazer</button>`)).join("")}</div>` : ""}</div>`, pe);
@@ -1228,6 +1240,18 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       rptodos: () => { const cx = [...document.querySelectorAll("[data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; mexeu = true; contar(); guardarRascunho(); },
       rpfoto: () => document.getElementById("rpFi").click(), rpfotox: () => { Object.assign(F, { atual: null, img: null, site: null, txt: null }); redesenharBloco(); guardarRascunho(); },
       rpzap: (v) => { const p = achar(v), c = cupomDe(p.cupom); location.href = "https://wa.me/?text=" + encodeURIComponent(`Oi! Esta é a página da linha ${c.pagina.marca} com o seu desconto de ${maiorPct(c)} já aplicado: ${linkDe(p.cupom)}`); },
+      rpac: async (v) => {
+        const [id, acao] = v.split("/"), p = achar(id), prim = p.nome.split(/\s+/)[0];
+        if (acao === "mandar") {
+          const t = `Oi, ${prim}! Este é o seu painel para acompanhar as vendas e o seu crédito na loja:\n${entrega.link}\n\nSeu PIN: ${entrega.pin}\n\nO link e o PIN são só seus, não repasse. Para os clientes, mande o link que está em Indicar.`;
+          location.href = `https://wa.me/${p.telefone ? "55" + fone(p.telefone) : ""}?text=${encodeURIComponent(t)}`; return;
+        }
+        if (acao === "copiar") { try { await navigator.clipboard.writeText(p.acesso.link); toast("Link do painel copiado."); } catch { prompt("Copie o link:", p.acesso.link); } return; }
+        if (acao === "pin" && !confirm(`Trocar o PIN de ${prim}? O PIN atual para de funcionar e ele precisa entrar de novo.`)) return;
+        if (acao === "bloquear" && !confirm(`Bloquear o painel de ${prim}? Ele sai na hora e não consegue mais entrar. As vendas e o crédito continuam contando.`)) return;
+        const r = await API(`/api/admin/parceiros/${id}/acesso`, { method: "POST", body: JSON.stringify({ acao }) });
+        await carregarParceiros(); r.pin ? telaPinNovo(achar(id), r) : (ficha(id), toast(acao === "bloquear" ? "Painel bloqueado." : "Painel liberado."));
+      },
       rpcop: async (v) => { const l = linkDe(achar(v).cupom); try { await navigator.clipboard.writeText(l); toast("Link copiado."); } catch { prompt("Copie o link:", l); } },
       rppag: (v) => { location.href = linkDe(achar(v).cupom); },
       rpnovo: () => formulario(0), rpcli: () => formulario(0, { tipo: "cli", nome: "Clientes antigos", cupom: codigoNovo() }), rpver: (v) => ficha(v), rpedit: (v) => formulario(Number(v)), rpok: (v) => salvar(Number(v)),
@@ -1242,7 +1266,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(`Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); toast("Parceiro excluído."); },
     };
     document.addEventListener("click", async (ev) => {
-      const b = ev.target.closest?.("[data-rplig],[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
+      const b = ev.target.closest?.("[data-rpac],[data-rplig],[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
       if (!b) {
         // ao voltar para a aba, busca de novo: a situação dos pedidos pode ter mudado o crédito
         if (ev.target.closest?.('[data-go="parceiros"],[data-tab="parceiros"]')) lista = null;

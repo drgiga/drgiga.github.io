@@ -12,6 +12,7 @@ import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
+import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
@@ -195,6 +196,15 @@ async function publicas(c: Ctx): Promise<Response | null> {
     try { await retornoOAuth(env, url); } catch (e: any) { console.log("olist retorno", e?.message); destino = "/painel/?olist=erro&m=" + encodeURIComponent(String(e?.message ?? "erro").slice(0, 160)); }
     return new Response(null, { status: 302, headers: { Location: new URL(destino, url.origin).toString(), "Cache-Control": "no-store" } });
   }
+  // painel do parceiro (22/12): só da própria página do servidor, nunca de outro site
+  if (url.pathname.startsWith("/api/parceiro/") && req.method === "POST") {
+    if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
+    const b = await lerJson(req, 2_000);
+    if (url.pathname === "/api/parceiro/porta") return json(await portaParceiro(env, b.a));
+    if (url.pathname === "/api/parceiro/entrar") return json({ ok: true }, 200, { "Set-Cookie": cookieParceiro(await entrarParceiro(env, b.a, b.pin)) });
+    if (url.pathname === "/api/parceiro/conta") return json(await contaDoParceiro(env, req, b.a));
+    if (url.pathname === "/api/parceiro/sair") { await sairParceiro(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieParceiro("", 0) }); }
+  }
   if (rota("POST", "/api/admin/instalar")(c)) { const b = await lerJson(req); await criarDono(env, b.setup, b.email, b.nome, b.senha, c.ip); return json({ ok: true }); }
   if (rota("POST", "/api/admin/redefinir-senha")(c)) { const b = await lerJson(req); await redefinirSenhaDono(env, b.setup, b.email, b.senha, c.ip); await auditar(env, String(b.email ?? "").trim().toLowerCase(), "admin", "senha", "redefinir", null, { ip: c.ip }); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
   if (rota("POST", "/api/admin/entrar")(c)) { const b = await lerJson(req); const t = await entrar(env, b.email, b.senha, c.ip); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao(t) }); }
@@ -254,7 +264,12 @@ async function painel(c: Ctx): Promise<Response | null> {
   const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
   if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
   // parceiros: vendas pelo cupom e crédito na loja (22/12)
-  if (rota("GET", "/api/admin/parceiros")(c)) return json({ itens: await listarParceiros(env), padroes: await padroesParceiro(env) });
+  if (rota("GET", "/api/admin/parceiros")(c)) {
+    const [itens, padroes, acessos] = await Promise.all([listarParceiros(env), padroesParceiro(env), acessosParceiros(env, url.origin)]);
+    return json({ itens: itens.map((p) => ({ ...p, acesso: acessos[p.id] ?? null })), padroes });
+  }
+  const mpa = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)\/acesso$/);
+  if (mpa && req.method === "POST") return json(await mudarAcesso(env, Number(mpa[1]), String((await lerJson(req)).acao ?? ""), por, url.origin));
   const mpad = url.pathname.match(/^\/api\/admin\/parceiros\/padrao\/([a-z]+)$/);
   if (mpad && req.method === "PUT") return json(await salvarPadrao(env, mpad[1], await lerJson(req), por));
   if (rota("POST", "/api/admin/parceiros/foto")(c)) return json({ foto: await guardarFoto(env, (await lerJson(req, 450_000)).foto, "parceiros/", 300_000) });
@@ -434,7 +449,7 @@ let cacheEstoque: { t: number; corpo: Raw } | null = null;
 export default {
   async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    const h = cors(env, req);
+    const h = url.pathname.startsWith("/api/parceiro/") ? {} : cors(env, req);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
     // Aviso do Olist "estoque mudou" (tempo real, 22/12): responde na hora e lê o que mudou logo em seguida
     const av = url.pathname.match(/^\/api\/olist\/estoque\/([\w-]{20,})$/);
