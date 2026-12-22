@@ -62,6 +62,8 @@ jobs:
           OLIST_CLIENT_ID: "${{ secrets.OLIST_CLIENT_ID }}"
           OLIST_CLIENT_SECRET: "${{ secrets.OLIST_CLIENT_SECRET }}"
           OLIST_TOKEN: "${{ secrets.OLIST_TOKEN }}"
+          ASAAS_API_KEY: "${{ secrets.ASAAS_API_KEY }}"
+          ASAAS_WEBHOOK_TOKEN: "${{ secrets.ASAAS_WEBHOOK_TOKEN }}"
           GITHUB_TOKEN_LOJA: "${{ secrets.LOJA_GITHUB_TOKEN }}"
         run: |
           set -euo pipefail
@@ -70,6 +72,8 @@ jobs:
           if [ -n "$OLIST_CLIENT_ID" ]; then printf '%s' "$OLIST_CLIENT_ID" | npx wrangler secret put OLIST_CLIENT_ID >/dev/null; fi
           if [ -n "$OLIST_CLIENT_SECRET" ]; then printf '%s' "$OLIST_CLIENT_SECRET" | npx wrangler secret put OLIST_CLIENT_SECRET >/dev/null; fi
           if [ -n "$OLIST_TOKEN" ]; then printf '%s' "$OLIST_TOKEN" | npx wrangler secret put OLIST_TOKEN >/dev/null; fi
+          if [ -n "$ASAAS_API_KEY" ]; then printf '%s' "$ASAAS_API_KEY" | npx wrangler secret put ASAAS_API_KEY >/dev/null; fi
+          if [ -n "$ASAAS_WEBHOOK_TOKEN" ]; then printf '%s' "$ASAAS_WEBHOOK_TOKEN" | npx wrangler secret put ASAAS_WEBHOOK_TOKEN >/dev/null; fi
           if [ -n "$GITHUB_TOKEN_LOJA" ]; then printf '%s' "$GITHUB_TOKEN_LOJA" | npx wrangler secret put GITHUB_TOKEN >/dev/null; fi
           if ! npx wrangler secret list | grep -q CHAVE_CRIPTO; then openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put CHAVE_CRIPTO >/dev/null; fi
       - name: Conferir no ar
