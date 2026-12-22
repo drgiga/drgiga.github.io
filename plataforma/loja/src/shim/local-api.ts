@@ -89,6 +89,7 @@ function toSettings(c: Raw) {
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
     cartReminder: c.carrinhoEspera ?? null,
+    loadingG: c.carregamentoG ?? null,
     whatsappNumber: loja.whatsappNumero ?? "",
     asaasPaymentLink: loja.asaasLinkPagamento ?? "",
     publicStoreUrl: loja.urlPublicaLoja ?? "",
