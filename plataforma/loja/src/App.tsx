@@ -173,6 +173,7 @@
 // das faixas ou sem cálculo, "a confirmar no WhatsApp" sem travar a
 // compra. A mesma regra roda no servidor ao registrar o pedido.
 
+import { enviarPedidoAoPainel } from "./shim/painel-pedido";
 import {
   useCallback,
   Fragment,
@@ -11559,6 +11560,27 @@ function CartSheet({
     rememberCustomer();
     if (!orderRegisteredRef.current) {
       orderRegisteredRef.current = true;
+      enviarPedidoAoPainel({
+        ref: orderNumber,
+        name: name.trim(),
+        phone: phone.trim(),
+        email: emailCfg.on ? email.trim() : "",
+        delivery,
+        address:
+          delivery === "entrega"
+            ? { cep: cep.trim(), street: street.trim(), number: addressNumber.trim(), complement: complement.trim(), neighborhood: neighborhood.trim(), city: city.trim(), state: stateUf.trim().toUpperCase(), reference: reference.trim() }
+            : null,
+        paymentMethod: payment,
+        installments: payment === "cartao" ? chosenInstallments : 1,
+        couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
+        notes: notes.trim(),
+        items: items.map(({ line, product }) => ({ productId: product.id, flavor: line.flavor, qty: line.qty, unitCents: linePrice(product, line.flavor), name: product.name, sku: product.sku ?? "" })),
+        subtotalCents,
+        discountCents: appliedCoupon && discountCents > 0 ? discountCents : 0,
+        pixDiscountCents: hasCashDiscount(payment) ? pixDiscountCents : 0,
+        shippingFeeCents: delivery === "entrega" ? shippingFeeCents : 0,
+        totalCents: grandTotalCents,
+      });
       placeOrder.mutate();
     }
   };

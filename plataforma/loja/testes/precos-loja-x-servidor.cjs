@@ -37,10 +37,12 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
   const res = [];
   for (const cen of CENARIOS) {
     const ctx = await b.newContext({ ...VP, deviceScaleFactor: 1 });
-    const wa = [];
+    const wa = [], painel = [];
     const host = (re) => (u) => re.test(u.hostname);
     await ctx.route(host(/viacep|brasilapi|google\./), (r) => r.abort());
     await ctx.route(host(/^(wa\.me|api\.whatsapp\.com)$/), (r) => { wa.push(r.request().url()); r.fulfill({ body: "ok" }); });
+    // cópia do pedido para o painel (22/12): interceptada, nada sai daqui
+    await ctx.route(host(/workers\.dev$/), (r) => { painel.push(r.request().postData()); r.fulfill({ status: 200, body: "{}", headers: { "Access-Control-Allow-Origin": "*" } }); });
     const p = await ctx.newPage();
     if (process.env.DEBUG) p.on("requestfailed", (r) => console.log("falhou", r.url().slice(0, 150), r.failure()?.errorText));
     if (process.env.DEBUG) p.on("framenavigated", (f) => f === p.mainFrame() && console.log("nav", f.url().slice(0, 120)));
@@ -86,8 +88,13 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
       const loja = { total: centavos(linha(/^\W*TOTAL\b/i).split(/TOTAL:?/i)[1] || ""), frete: linha(/^\W*Frete/i) };
       const items = cen.itens.map(([prod, qty]) => ({ productId: porSlug(prod.slug).id, flavor: prod.sabor || null, qty }));
       const srv = servidor({ items, couponCode: cen.cupom, delivery: cen.entrega === "retirada" ? "retirada" : "entrega", cep: cen.entrega === "retirada" ? undefined : cen.entrega, paymentMethod: cen.pag, phone: TEL, installments: cen.pag === "cartao" ? 3 : 1 });
-      const ok = loja.total === srv.totalCents;
-      res.push([ok ? "OK" : "DIVERGE", cen.nome, `loja ${loja.total} x servidor ${srv.totalCents}`, `frete servidor ${srv.shippingStatus}/${srv.shippingFeeCents} · loja "${loja.frete.trim()}"`, erros.join(" | ")]);
+      await p.waitForTimeout(300);
+      const cop = painel.length ? JSON.parse(painel.at(-1)) : null;
+      const numMsg = (msg.match(/#\s*(\d{4,})/) || [])[1];
+      if (cop) require("fs").writeFileSync(`/tmp/copia-painel-${res.length}.json`, JSON.stringify(cop));
+      const copiaOk = !!cop && cop.totalCents === loja.total && cop.ref === numMsg && cop.items.length === cen.itens.length && painel.length === 1;
+      const ok = loja.total === srv.totalCents && copiaOk;
+      res.push([ok ? "OK" : "DIVERGE", cen.nome, `loja ${loja.total} x servidor ${srv.totalCents}`, `frete servidor ${srv.shippingStatus}/${srv.shippingFeeCents} · loja "${loja.frete.trim()}"`, `painel: ${cop ? `${painel.length}x ref ${cop.ref}/${numMsg} total ${cop.totalCents}` : "NÃO recebeu"}`, erros.join(" | ")]);
     } catch (e) {
       res.push(["FALHA", cen.nome, e.message.split("\n")[0].slice(0, 160), "", erros.join(" | ")]);
       await p.screenshot({ path: `/tmp/precos-${MODO}-${res.length}.png` }).catch(() => {});

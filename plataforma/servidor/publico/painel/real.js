@@ -104,7 +104,8 @@
     const forma = (FORMA[p.pagamento_forma] || p.pagamento_forma) + (p.pagamento_forma === "cartao" && p.parcelas > 1 ? ` ${p.parcelas}x` : "");
     const o = {
       n: p.numero, real: true, id: p.id, cli: p.nome || "Cliente", tel: p.telefone || "—", quando: quando(p.criado_em), tot: p.total,
-      pag: forma + (p.situacao === "novo" ? " (pedido pelo WhatsApp)" : ""), ent, st: SIT_ST[p.situacao] ?? 0,
+      // pedido do site: o número que o cliente viu na mensagem do WhatsApp aparece junto (o nº do painel é sequencial)
+      pag: forma + (p.ref_site ? ` · WhatsApp nº ${p.ref_site}` : p.situacao === "novo" ? " (pedido pelo WhatsApp)" : ""), ent, st: SIT_ST[p.situacao] ?? 0,
       pg: p.pagamento_status === "pago" ? "pago" : "aguardando", dias: Math.floor(min / 1440), min, parado,
       itens: p.itens.map((i) => [i.nome + (i.variacao ? " · " + i.variacao : ""), i.quantidade, i.unitario]),
     };
