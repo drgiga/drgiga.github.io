@@ -20,6 +20,8 @@ export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: bo
   cancelado: { nome: "Cancelado", vai: [], final: true },
   expirado: { nome: "Expirado (não pago)", vai: [], final: true },
 };
+/** Cupom aplicado pelo cliente, guardado à parte: se o "leve mais" vencer, a venda ainda conta para o parceiro. */
+const cupomDigitado = (v: unknown) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 30) || null;
 const RESERVA_ONLINE_MIN = 60;          // checkout do Asaas expira em 60 min
 export const RESERVA_WHATSAPP_HORAS_PADRAO = 24; // Fernando 20/12: 24 h; ele muda no painel (Configurar > Pedido e checkout)
 /** Horas que o pedido pelo WhatsApp segura o estoque. Fica no KV (ajuste do servidor, não vai para o dados.json da loja). */
@@ -136,9 +138,9 @@ async function gravarPedido(env: Env, a: { num: number; cli: number; online: boo
   const { num, online, inp, calc, expira, t } = a;
   const id = `DG${num}`;
   const st: D1PreparedStatement[] = [
-    env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, desconto_pix, frete, total, observacao, reserva_expira_em, criado_em, atualizado_em)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, a.cli, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
-      inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, calc.pixDiscountCents,
+    env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, desconto_pix, frete, total, observacao, reserva_expira_em, criado_em, atualizado_em)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, a.cli, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
+      inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, cupomDigitado(inp.couponCode), calc.pixDiscountCents,
       calc.shippingFeeCents, calc.totalCents, String(inp.note ?? "").slice(0, 500) || null, expira, t, t),
     env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, online ? "aguardando_pagamento" : "novo", online ? "Pedido com pagamento online" : "Pedido pelo WhatsApp", "cliente", t),
   ];
@@ -269,9 +271,9 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {
       await env.DB.batch([
-        env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, desconto_pix, frete, total, observacao,
-          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?)`)
-          .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null,
+        env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, desconto_pix, frete, total, observacao,
+          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?)`)
+          .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, cupomDigitado(b.typedCoupon || b.couponCode),
             valores.pix, valores.frete, valores.total, String(b.notes ?? "").slice(0, 500) || null, ref, t, t),
         ...itens.map((i: Raw, k: number) => env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)")
           .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),

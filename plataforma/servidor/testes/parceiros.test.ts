@@ -1,0 +1,106 @@
+// Parceiros (22/12): vendas pelo cupom viram crédito na loja; cadastro, percentuais e crédito usado pelo painel real.
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { importar } from "../src/catalogo";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
+const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+let env: any, fim: any, nav: any, cookie = "", NO_SITE = JSON.stringify(dados);
+const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length);
+const api = async (m: string, c: string, b?: any) => { const r = await worker.fetch(new Request(BASE + c, { method: m, headers: { "Content-Type": "application/json", Cookie: cookie }, body: b ? JSON.stringify(b) : undefined }), env); return { st: r.status, j: (await r.json()) as any }; };
+let ref = 1000;
+const pedir = async (extra: any = {}) => {
+  const r = await worker.fetch(new Request(BASE + "/api/pedido/site", { method: "POST", body: JSON.stringify({ ref: String(++ref), name: "Cliente Parceiro", phone: "81988881234", delivery: "entrega", paymentMethod: "pix",
+    items: [{ productId: prod.id, qty: 1, unitCents: 14900, name: "x" }], subtotalCents: 14900, discountCents: 745, couponCode: "SAMUELNUTRI", typedCoupon: "SAMUELNUTRI", pixDiscountCents: 708, shippingFeeCents: 1000, totalCents: 14447, ...extra }) }), env);
+  expect(r.status).toBe(200); return ((await r.json()) as any).id as string;
+};
+const situacao = (id: string, s: string) => env.DB.prepare("UPDATE pedidos SET situacao=? WHERE id=?").bind(s, id).run();
+const parceiro = async () => (await api("GET", "/api/admin/parceiros")).j.itens[0];
+
+beforeAll(async () => {
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", GITHUB_TOKEN: "chave-de-teste", PUBLICAR_SITE: "ligado" }));
+  const antes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: any, init?: any) => {
+    if (String(url).includes("/contents/dados.json")) {
+      if (init?.method === "PUT") NO_SITE = Buffer.from(JSON.parse(init.body).content, "base64").toString();
+      return new Response(JSON.stringify({ sha: "s", content: Buffer.from(NO_SITE).toString("base64") }));
+    }
+    return antes(url, init);
+  });
+  await importar(env, dados, "teste");
+  await env.KV.put("dono:estoque", "plataforma"); await env.KV.put("publicado:base", NO_SITE);
+  await api("POST", "/api/admin/instalar", { setup: "codigo-de-instalacao-teste", nome: "Dono", email: "d@exemplo.com", senha: "Senha-forte-123" });
+  const e = await worker.fetch(new Request(BASE + "/api/admin/entrar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env);
+  cookie = e.headers.get("Set-Cookie")!.split(";")[0];
+  nav = await chromium.launch();
+});
+afterAll(async () => { await nav?.close(); await fim?.(); });
+
+describe("parceiros", () => {
+  it("sem login não mostra nem cadastra", async () => {
+    const r = await worker.fetch(new Request(BASE + "/api/admin/parceiros"), env);
+    expect(r.status).toBe(401);
+  });
+
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("no painel: cadastra, cria o cupom no site, muda os percentuais, conta a venda e usa o crédito", async () => {
+    const antigo = await pedir(); // venda feita antes do cadastro também conta
+    const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), p = await ctx.newPage(); p.setDefaultTimeout(8000);
+    const erros: string[] = []; p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { if (d.type() === "alert") erros.push(d.message()); d.accept(); });
+    await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: BASE }]);
+    await p.route("**/*", async (rt: any) => {
+      const q = rt.request(), u = new URL(q.url());
+      if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+      if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" }); }
+      const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
+      await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+    });
+    const foto = async (n: string) => { if (process.env.FOTOS) await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); };
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa");
+    await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
+    await p.waitForSelector("text=Nenhum parceiro ainda");
+    await p.click("[data-rpnovo]"); await p.fill("#rpN", "Samuel Nutri"); await p.fill("#rpC", "samuelnutri");
+    expect(await p.inputValue("#rpP")).toBe("8"); // crédito do nutricionista (Fernando, 22/12); o desconto do cliente ele preenche
+    await p.click("[data-rpok]"); expect((await api("GET", "/api/admin/parceiros")).j.itens.length).toBe(0);
+    await p.fill("#rpD", "5"); await p.fill("#rpP", "5"); await p.waitForTimeout(400); await foto("1-cadastro");
+    await p.click("[data-rpok]"); await p.waitForSelector("text=O parceiro ganha 5%");
+    expect(JSON.parse(NO_SITE).config.cupons.find((c: any) => c.codigo === "SAMUELNUTRI")).toMatchObject({ tipo: "percent", valor: 5, ativo: true });
+    expect(JSON.parse(NO_SITE).config.cupons.length).toBe(dados.config.cupons.length + 1);
+    expect(await parceiro()).toMatchObject({ vendido: 13447, aLiberar: 672, saldo: 0 });
+    // os dois percentuais mudam aqui; a venda anterior continua com 5%
+    await p.click("[data-rpedit]"); await p.fill("#rpD", "7,5"); await p.fill("#rpP", "6"); await p.click("[data-rpok]");
+    await p.waitForSelector("text=O parceiro ganha 6%");
+    expect(JSON.parse(NO_SITE).config.cupons.find((c: any) => c.codigo === "SAMUELNUTRI").valor).toBe(7.5);
+    await p.click("[data-close]");
+    await situacao(antigo, "entregue");
+    // leve mais venceu: o pedido vem sem cupom com desconto, mas conta para o parceiro, já com 6%
+    await pedir({ couponCode: "", discountCents: 0, subtotalCents: 22077, pixDiscountCents: 1104, totalCents: 21973 });
+    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
+    await p.waitForSelector("[data-rpver]"); await expect.poll(() => p.textContent(".pxbig")).toContain("6,72");
+    expect(await parceiro()).toMatchObject({ saldo: 672, aLiberar: Math.round(20973 * 0.06) });
+    expect(await p.textContent(".rl-pcred")).toContain("crédito na loja, não é dinheiro"); await foto("2-parceiros");
+    await p.click("[data-rpver]"); await p.waitForTimeout(400); await foto("3-ficha");
+    await p.click("[data-rpuso]"); await p.fill("#rpV", "5,00"); await p.fill("#rpO", "1 barra"); await p.click("[data-rpusook]");
+    await p.waitForSelector("[data-rpdesf]"); expect(await parceiro()).toMatchObject({ usado: 500, saldo: 172 });
+    await p.click("[data-rpdesf]"); await expect.poll(async () => (await parceiro()).saldo).toBe(672);
+    expect(erros).toEqual([]);
+  });
+
+  it("não deixa gastar mais que o crédito; cancelado e teste não contam; com venda não exclui; cupom repetido é recusado", async () => {
+    const p0 = await parceiro();
+    expect((await api("POST", `/api/admin/parceiros/${p0.id}/usos`, { valor: p0.saldo + 1 })).st).toBe(409);
+    const a = await pedir(), b = await pedir();
+    await situacao(a, "cancelado"); await env.DB.prepare("UPDATE pedidos SET teste=1, situacao='entregue' WHERE id=?").bind(b).run();
+    const p1 = await parceiro();
+    expect(p1.vendas.length).toBe(p0.vendas.length); expect(p1.saldo).toBe(p0.saldo);
+    expect((await api("DELETE", `/api/admin/parceiros/${p0.id}`)).st).toBe(409);
+    expect((await api("POST", "/api/admin/parceiros", { nome: "Outro", tipo: "nutri", cupom: "samuelnutri", pct: 5 })).st).toBe(409);
+    expect((await api("POST", "/api/admin/parceiros", { nome: "Outro", tipo: "nutri", cupom: "OUTRO", pct: 41 })).st).toBe(400);
+    const novo = await api("POST", "/api/admin/parceiros", { nome: "Digitado errado", tipo: "nutri", cupom: "ERRADO", pct: 5 });
+    expect((await api("DELETE", `/api/admin/parceiros/${novo.j.id}`)).st).toBe(200);
+  });
+});

@@ -11582,6 +11582,8 @@ function CartSheet({
         paymentMethod: payment,
         installments: payment === "cartao" ? chosenInstallments : 1,
         couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
+        // o cupom aplicado mesmo quando o "leve mais" venceu: a venda continua contando para o parceiro (só o painel usa)
+        typedCoupon: appliedCoupon ? appliedCoupon.code : "",
         notes: notes.trim(),
         items: items.map(({ line, product }) => ({ productId: product.id, flavor: line.flavor, qty: line.qty, unitCents: linePrice(product, line.flavor), name: product.name, sku: product.sku ?? "" })),
         subtotalCents,
