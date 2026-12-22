@@ -90,6 +90,13 @@ describe("parceiros", () => {
     expect(erros).toEqual([]);
   });
 
+  it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
+    const livre = dados.produtos.find((p: any) => p.at !== false && !p.pc && !p.v?.length && (p.st == null || p.st > 0));
+    const r = await api("POST", "/api/pedido", { name: "Cliente Online", phone: "81977776666", delivery: "retirada", paymentMethod: "pix", couponCode: "", typedCoupon: "SAMUELNUTRI", items: [{ productId: livre.id, qty: 1 }] });
+    expect(r.st).toBe(200);
+    expect(await env.DB.prepare("SELECT cupom, cupom_digitado FROM pedidos ORDER BY numero DESC LIMIT 1").first()).toEqual({ cupom: null, cupom_digitado: "SAMUELNUTRI" });
+  });
+
   it("não deixa gastar mais que o crédito; cancelado e teste não contam; com venda não exclui; cupom repetido é recusado", async () => {
     const p0 = await parceiro();
     expect((await api("POST", `/api/admin/parceiros/${p0.id}/usos`, { valor: p0.saldo + 1 })).st).toBe(409);
