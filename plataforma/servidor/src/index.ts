@@ -8,6 +8,7 @@ import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
+import { criarPedidoTeste, marcarTeste, apagarPedidoTeste } from "./pedido-teste";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
@@ -56,7 +57,7 @@ async function produtosCompletos(env: Env) {
 async function pedidosCompletos(env: Env) {
   const [ps, its] = await Promise.all([
     env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.criado_em, p.atualizado_em, c.nome, c.telefone
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, c.nome, c.telefone
       FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
@@ -282,6 +283,12 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/olist2")(c)) return json(await situacaoOlistV2(env));
   if (rota("POST", "/api/admin/olist2/ler")(c)) { const r = await passoOlistV2(env); return json({ ...r, ...(await situacaoOlistV2(env)) }); }
   if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
+  // pedido de teste (22/12): criar, marcar/desmarcar, apagar (só os de teste)
+  if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
+  const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
+  if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
+  const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
+  if (req.method === "DELETE" && mdel) return json(await apagarPedidoTeste(env, mdel[1], por));
   if (rota("GET", "/api/admin/olist2/clientes")(c)) return json(await situacaoClientesOlist(env));
   if (rota("POST", "/api/admin/olist2/clientes/ler")(c)) { const r = await passoClientesOlist(env, 15); return json({ ...r, ...(await situacaoClientesOlist(env)) }); }
   if (rota("GET", "/api/admin/olist2/conferir")(c)) return json(await conferirOlistV2(env));
@@ -289,6 +296,11 @@ async function painel(c: Ctx): Promise<Response | null> {
     const b = await lerJson(req);
     if (b.confirmo !== true) throw new ErroUsuario("Confirme antes de aplicar.", 400);
     return json(await aplicarOlistV2(env, por));
+  }
+  if (rota("POST", "/api/admin/olist2/fora")(c)) {
+    const b = await lerJson(req);
+    const l = (Array.isArray(b.categorias) ? b.categorias : []).map((x: unknown) => String(x).slice(0, 60)).filter(Boolean).slice(0, 50);
+    await env.KV.put("olist2:fora", JSON.stringify(l)); return json({ fora: l });
   }
   if (rota("POST", "/api/admin/olist2/auto")(c)) { const b = await lerJson(req); await env.KV.put("olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
   if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });

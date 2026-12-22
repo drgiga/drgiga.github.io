@@ -166,7 +166,7 @@ const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\
 export async function conferirOlistV2(env: Env) {
   const [its, ps, vs, pend] = await Promise.all([
     env.DB.prepare("SELECT * FROM olist_itens").all<Raw>(),
-    env.DB.prepare("SELECT id, sku, nome, ativo, estoque, reservado, ajuste_local FROM produtos").all<Raw>(),
+    env.DB.prepare("SELECT id, sku, nome, ativo, categoria, estoque, reservado, ajuste_local FROM produtos").all<Raw>(),
     env.DB.prepare("SELECT produto_id, rotulo, sku, estoque, reservado, ajuste_local, ativo FROM variacoes").all<Raw>(),
     pendentesPorItem(env),
   ]);
@@ -179,13 +179,16 @@ export async function conferirOlistV2(env: Env) {
   for (const v of vs.results) { const l = varsDe.get(v.produto_id) ?? []; l.push(v); varsDe.set(v.produto_id, l); }
   const disp = (i: Raw) => Math.max(0, Number(i.saldo ?? 0) - Number(i.reservado ?? 0));
   const alvo = (d: number, r: Raw, chave: string) => Math.max(Number(r.reservado ?? 0), d + Number(r.ajuste_local ?? 0) + (pend.get(chave) ?? 0));
-  const mudancas: Raw[] = [], semPar: Raw[] = [], semSaldo: Raw[] = [];
+  const mudancas: Raw[] = [], semPar: Raw[] = [], semSaldo: Raw[] = [], separados: Raw[] = [];
+  // categorias que ficam fora do "Aplicar" até o dono incluir (ex.: saldo ainda não conferido no Olist)
+  const fora: string[] = JSON.parse((await env.KV.get("olist2:fora")) ?? "[]");
+  const ehFora = (cat: unknown) => fora.some((f) => cat === f || String(cat ?? "").startsWith(f + "-"));
   let iguais = 0;
   const comparar = (p: Raw, r: Raw, rotulo: string | null, i: Raw) => {
     if (i.saldo_em == null) { semSaldo.push({ id: p.id, nome: p.nome, rotulo }); return; }
     const novo = alvo(disp(i), r, `${p.id}|${rotulo ?? ""}`);
     if (novo === r.estoque) { iguais++; return; }
-    mudancas.push({ id: p.id, nome: p.nome, sku: p.sku, rotulo, codigo: i.codigo, olistId: i.olist_id, antes: r.estoque, depois: novo, noSite: !!p.ativo && (rotulo == null || !!r.ativo) });
+    (ehFora(p.categoria) ? separados : mudancas).push({ id: p.id, nome: p.nome, sku: p.sku, categoria: p.categoria, rotulo, codigo: i.codigo, olistId: i.olist_id, antes: r.estoque, depois: novo, noSite: !!p.ativo && (rotulo == null || !!r.ativo) });
   };
   for (const p of ps.results) {
     const vars = varsDe.get(p.id) ?? [];
@@ -209,7 +212,7 @@ export async function conferirOlistV2(env: Env) {
     lidoEm: await env.KV.get("olist2:lido"),
     completoEm: await env.KV.get("olist2:completo"),
     itensOlist: its.results.length,
-    mudancas, semPar, semSaldo: semSaldo.length, iguais,
+    mudancas, separados, fora, semPar, semSaldo: semSaldo.length, iguais,
   };
 }
 

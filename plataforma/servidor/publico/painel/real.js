@@ -68,6 +68,7 @@
       f.querySelector("#rl-sair").before(b);
       b.onclick = async () => { b.disabled = true; b.textContent = "Abrindo o Olist..."; try { location.href = (await API("/api/admin/olist/conectar")).url; } catch (x) { alert(x.message); b.disabled = false; b.textContent = "Conectar Olist"; } };
     }).catch(() => {});
+    { const bt = document.createElement("button"); bt.id = "rl-teste"; bt.textContent = "Pedido de teste"; f.querySelector("#rl-sair").before(bt); bt.onclick = () => testeAbrir(); }
     // Estoque do Olist pelo token (API v2): botão abre a conferência
     API("/api/admin/olist2").then((o) => {
       if (!o?.token) return;
@@ -100,6 +101,35 @@
       catch (x) { alert(x.message); b.textContent = vazio ? "Importar catálogo da loja" : "Atualizar catálogo"; }
       finally { b.disabled = false; }
     };
+  }
+
+  // ---------- Pedido de teste (22/12): testar o ambiente sem contar como venda ----------
+  function testeAbrir() {
+    let d = document.getElementById("rl-ol2-jan"); d?.remove();
+    d = document.createElement("div"); d.id = "rl-ol2-jan";
+    const L = (S.pedidos || []).filter((p) => p.real && p.teste);
+    d.innerHTML = `<div class="rl-ol2-cx" role="dialog" aria-label="Pedido de teste"><div class="rl-ol2-top"><b>Pedido de teste</b><button id="rl-ol2-x" aria-label="Fechar">✕</button></div>
+<p>Pedido de teste aparece em Pedidos com "TESTE", fica fora das vendas, dos relatórios e dos clientes, não mexe no estoque e não vai ao Olist. Depois é só apagar.</p>
+<button id="rl-t-novo" class="rl-ol2-pri">Criar pedido de teste agora</button>
+<p>Fez uma compra de teste pela loja? Marque o pedido como teste:</p>
+<div style="display:flex;gap:8px"><input id="rl-t-num" inputmode="numeric" placeholder="nº do pedido no painel" style="flex:1;padding:10px;font-size:15px;border:1px solid #ccc;border-radius:10px"><button id="rl-t-marca" style="width:auto;margin:0">Marcar</button></div>
+${L.length ? `<details open><summary>Pedidos de teste (${L.length})</summary><ul>${L.map((p) => `<li><span>nº ${p.n} · ${esc(p.quando)}</span><a href="#" data-tdel="${p.n}">apagar</a></li>`).join("")}</ul></details>` : ""}</div>`;
+    document.body.append(d);
+    d.querySelector("#rl-ol2-x").onclick = () => d.remove();
+    d.onclick = (e) => { if (e.target === d) d.remove(); };
+    const pronto = async (msg) => { toast(msg); await carregarPedidos(); testeAbrir(); };
+    d.querySelector("#rl-t-novo").onclick = async (e) => { e.target.disabled = true; try { const r = await API("/api/admin/pedidos/teste", { method: "POST" }); await pronto(`Pedido de teste nº ${r.numero} criado. Veja em Pedidos.`); } catch (x) { alert(x.message); e.target.disabled = false; } };
+    d.querySelector("#rl-t-marca").onclick = async () => {
+      const n = +d.querySelector("#rl-t-num").value, id = pedReal[n];
+      if (!id) return alert("Não achei esse número em Pedidos.");
+      if (!confirm(`Marcar o pedido nº ${n} como teste? Ele sai das vendas, relatórios e clientes.`)) return;
+      try { await API(`/api/admin/pedidos/${id}/teste`, { method: "POST", body: JSON.stringify({ teste: true }) }); await pronto(`Pedido nº ${n} marcado como teste.`); } catch (x) { alert(x.message); }
+    };
+    d.querySelectorAll("[data-tdel]").forEach((a) => a.onclick = async (e) => {
+      e.preventDefault(); const n = +a.dataset.tdel;
+      if (!confirm(`Apagar o pedido de teste nº ${n}? Não dá para desfazer.`)) return;
+      try { await API(`/api/admin/pedidos/${pedReal[n]}`, { method: "DELETE" }); await pronto(`Pedido de teste nº ${n} apagado.`); } catch (x) { alert(x.message); }
+    });
   }
 
   // ---------- Estoque do Olist (API v2, 22/12): ler, conferir o que muda, aplicar com confirmação ----------
@@ -153,6 +183,8 @@
       c.innerHTML = `<p>Lido do Olist: <b>${hora(k.lidoEm)}</b>. ${dono ? (o.auto ? "A loja segue o Olist sozinha: na hora, pelo aviso do Olist, e a cada minuto de reserva." : "Seguir sozinho está desligado.") : "A loja ainda usa o estoque do outro projeto."}</p>
 <div class="rl-ol2-res"><span><b>${k.mudancas.length}</b> mudam</span><span><b>${k.iguais}</b> iguais</span><span><b>${k.semPar.length}</b> sem par no Olist</span></div>
 ${k.mudancas.length ? `<details open><summary>O que muda na loja</summary><ul>${k.mudancas.map(linha).join("")}</ul></details>` : "<p>Nada a mudar: o painel está igual ao Olist.</p>"}
+${k.separados.length || k.fora.length ? `<details class="rl-ol2-sep"><summary>Fora do Aplicar (${k.separados.length}): ${esc(k.fora.join(", "))}</summary><p>Estas categorias ficam como a loja mostra hoje até você incluir.</p><ul>${k.separados.map(linha).join("")}</ul>${k.fora.map((f) => `<button data-ol2inc="${esc(f)}">Incluir ${esc(f)} no Aplicar</button>`).join("")}</details>` : ""}
+${(() => { const cats = [...new Set(k.mudancas.map((m) => m.categoria).filter(Boolean))].sort(); return cats.length ? `<p class="rl-ol2-nota" style="border:0;margin:6px 0!important;padding:0">Separar uma categoria: <select id="rl-ol2-cat">${cats.map((x) => `<option>${esc(x)}</option>`).join("")}</select> <a href="#" id="rl-ol2-sepgo">separar</a></p>` : ""; })()}
 ${k.semPar.length ? `<details><summary>Sem par no Olist (${k.semPar.length}): ficam como estão</summary><ul>${k.semPar.map(sem).join("")}</ul></details>` : ""}
 ${k.mudancas.length || !dono ? `<button id="rl-ol2-ap" class="rl-ol2-pri">${dono ? "Aplicar estas mudanças" : "Aplicar e a loja passar a seguir o Olist"}</button>` : ""}
 ${dono ? `<label class="rl-ol2-auto"><input type="checkbox" id="rl-ol2-auto" ${o.auto ? "checked" : ""}> Seguir o Olist sozinho (na hora e a cada minuto)</label>` : ""}
@@ -172,13 +204,17 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
         c.querySelector("#rl-ol2-urlv")?.remove(); bu.after(cx); cx.onclick = () => cx.select();
         try { await navigator.clipboard.writeText(url); toast("Endereço copiado. Cole no Olist."); } catch { cx.select(); toast("Toque no endereço e copie."); }
       };
+      const salvarFora = async (l) => { try { await API("/api/admin/olist2/fora", { method: "POST", body: JSON.stringify({ categorias: l }) }); } catch (x) { alert(x.message); } olist2Abrir(); };
+      c.querySelectorAll("[data-ol2inc]").forEach((x) => x.onclick = () => salvarFora(k.fora.filter((f) => f !== x.dataset.ol2inc)));
+      const sg = c.querySelector("#rl-ol2-sepgo");
+      if (sg) sg.onclick = (e) => { e.preventDefault(); salvarFora([...new Set([...k.fora, c.querySelector("#rl-ol2-cat").value])]); };
       const au = c.querySelector("#rl-ol2-auto");
       if (au) au.onchange = async () => { try { await API("/api/admin/olist2/auto", { method: "POST", body: JSON.stringify({ ligado: au.checked }) }); toast(au.checked ? "A loja segue o Olist sozinha." : "Seguir sozinho desligado."); } catch (x) { alert(x.message); au.checked = !au.checked; } };
       const ap = c.querySelector("#rl-ol2-ap");
       if (ap) ap.onclick = async () => {
         const txt = dono
           ? `Aplicar ${k.mudancas.length} mudanças de estoque na loja agora?`
-          : `Aplicar ${k.mudancas.length} mudanças e a loja passar a seguir o Olist?\n\nA partir daqui o estoque da loja vem do Olist na hora (e a cada minuto, de reserva), pelo painel. Os ${k.semPar.length} itens sem par ficam como estão. O outro projeto pode parar de gravar o estoque no site.`;
+          : `Aplicar ${k.mudancas.length} mudanças e a loja passar a seguir o Olist?${k.separados.length ? `\n\nFicam de fora (como estão hoje): ${k.separados.length} itens de ${k.fora.join(", ")}.` : ""}\n\nA partir daqui o estoque da loja vem do Olist na hora (e a cada minuto, de reserva), pelo painel. Os ${k.semPar.length} itens sem par ficam como estão. O outro projeto pode parar de gravar o estoque no site.`;
         if (!confirm(txt)) return;
         ap.disabled = true; ap.textContent = "Aplicando...";
         try { const r = await API("/api/admin/olist2/aplicar", { method: "POST", body: JSON.stringify({ confirmo: true }) }); toast(`${r.aplicadas} itens atualizados do Olist.`); await carregar(); }
@@ -247,6 +283,7 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
     if (p.cupom) o.cupom = p.cupom;
     if (p.observacao) o.obs = p.observacao;
     if (p.vence_em) o.vence = p.vence_em;
+    if (p.teste) { o.teste = true; o.cli = "TESTE · " + o.cli; } // fora de vendas e relatórios
     // para Início e Relatórios
     o._em = Date.parse(p.criado_em); o._forma = p.pagamento_forma; o._retira = p.entrega === "retirada"; o._bairro = end.neighborhood || end.bairro || "";
     o._itens = p.itens.map((i) => ({ nome: i.nome, sab: i.variacao || "", q: i.quantidade, sku: i.sku || "" }));
@@ -520,7 +557,7 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const FORMA_REL = { pix: ["Pix", "com 5% de desconto"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
   function relatorioReal(per) {
-    const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && p.st !== 5 && p._em);
+    const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && !p.teste && p.st !== 5 && p._em);
     const dia0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
     let buckets = [], prevB = [], lbl, cmp;
     if (per === "hoje") {

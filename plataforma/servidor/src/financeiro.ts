@@ -56,8 +56,8 @@ export async function combinarVencimento(env: Env, pedidoId: string, vence: unkn
 /** Clientes a partir dos pedidos (cancelados e expirados não contam como compra). */
 export async function clientesCompletos(env: Env) {
   const [cs, ps, its] = await Promise.all([
-    env.DB.prepare("SELECT id, telefone, nome, email, criado_em, primeira_compra_em FROM clientes WHERE apagado_em IS NULL").all<Raw>(),
-    env.DB.prepare("SELECT id, cliente_id, situacao, total, entrega, endereco, criado_em, ref_site FROM pedidos ORDER BY criado_em").all<Raw>(),
+    env.DB.prepare("SELECT id, telefone, nome, email, criado_em, primeira_compra_em FROM clientes WHERE apagado_em IS NULL AND NOT (EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=1) AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=0))").all<Raw>(),
+    env.DB.prepare("SELECT id, cliente_id, situacao, total, entrega, endereco, criado_em, ref_site FROM pedidos WHERE teste=0 ORDER BY criado_em").all<Raw>(),
     env.DB.prepare("SELECT i.pedido_id, i.produto_id, i.sku, i.nome, i.variacao, i.quantidade, i.unitario FROM pedido_itens i").all<Raw>(),
   ]);
   const itensDe: Record<string, Raw[]> = {};

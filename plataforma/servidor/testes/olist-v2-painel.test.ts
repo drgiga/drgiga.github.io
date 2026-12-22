@@ -87,6 +87,16 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     await p.waitForSelector("#rl-ol2-urlv");
     expect(await p.inputValue("#rl-ol2-urlv")).toMatch(/\/api\/olist\/estoque\/[\w-]{20,}$/);
     await p.screenshot({ path: "/tmp/olist2-aplicado.png" });
+    // pedido de teste pela faixa
+    await p.click("#rl-ol2-x");
+    await p.click("#rl-teste");
+    await p.click("#rl-t-novo");
+    await p.waitForSelector("[data-tdel]", { timeout: 10000 });
+    await p.screenshot({ path: "/tmp/pedido-teste.png" });
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE teste=1").first()).n).toBe(1);
+    p.once("dialog", (d: any) => d.accept());
+    await p.click("[data-tdel]");
+    await expect.poll(async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos").first()).n).toBe(0);
     expect(erros).toEqual([]);
     await ctx.close();
   }, 60000);
