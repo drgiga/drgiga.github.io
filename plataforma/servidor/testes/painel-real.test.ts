@@ -70,7 +70,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.waitForSelector("#rl-faixa");
     expect(await p.textContent("#rl-imp")).toContain("Importar catálogo");
     p.on("dialog", (d: any) => { if (d.type() === "alert") erros.push("alerta: " + d.message()); d.accept(); });
-    await p.click("#rl-imp");
+    await p.click("#rl-mais"); await p.click("#rl-imp");
     await expect.poll(async () => (await p.textContent("#rl-imp")) + erros.join(";"), { timeout: 20000 }).toContain("Atualizar");
     const n = await p.evaluate(() => (window as any).__painel.S.produtos.length);
     expect(n).toBe(JSON.parse(DADOS.toString()).produtos.length);
@@ -130,7 +130,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.reload(); await p.waitForSelector("#rl-faixa");
     expect(await p.evaluate(([s, i]: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).v[i][1], [alvo.sku, alvo.i])).toBe(alvo.st + 1);
     // sair volta para a tela de login
-    await p.click("#rl-sair"); await p.waitForSelector("#rl-login");
+    await p.click("#rl-mais"); await p.click("#rl-sair"); await p.waitForSelector("#rl-login");
     expect(erros).toEqual([]);
   }, 90_000);
 

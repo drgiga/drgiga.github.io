@@ -32,7 +32,7 @@ const b64utf8 = (s: string) => { const b = new TextEncoder().encode(s); let o = 
 // e aí duas publicações seguidas pareciam conflito (22/12): cada base vai numa chave nova e o banco guarda qual é a atual.
 const BASE = "publicado:base", QUAL = "publicado:base:qual";
 export async function gravarBase(env: Env, txt: string) {
-  const chave = `${BASE}:${(await sha256Hex(txt)).slice(0, 16)}`, antes = await Est.get(env, QUAL);
+  const chave = `${BASE}:${Date.now()}-${(await sha256Hex(txt)).slice(0, 8)}`, antes = await Est.get(env, QUAL);
   await env.KV.put(chave, txt);
   await Est.put(env, QUAL, chave);
   if (antes && antes !== chave) await env.KV.delete(antes);
