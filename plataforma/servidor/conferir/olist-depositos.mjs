@@ -7,11 +7,13 @@ const itens = []; let pg = 1, total = 1;
 do {
   const r = await v2("lista.atualizacoes.estoque", { dataAlteracao: process.env.DESDE || "22/12/2026 00:00:00", pagina: pg });
   if (r.status !== "OK") { console.log("Olist:", r.status, JSON.stringify(r.erros ?? r.codigo_erro ?? "").slice(0, 200)); break; }
+  if (pg === 1) console.log("resposta crua (início):", JSON.stringify(r).slice(0, 700));
   total = Number(r.numero_paginas ?? 1); for (const { produto } of r.produtos ?? []) itens.push(produto); pg++;
   await new Promise((s) => setTimeout(s, 2500));
 } while (pg <= total);
 console.log(`itens lidos: ${itens.length} (${total} páginas)`);
 if (itens[0]) console.log("campos de um item:", Object.keys(itens[0]).join(","), "| campos de um depósito:", Object.keys(itens.find((i) => i.depositos?.length)?.depositos?.[0]?.deposito ?? {}).join(","));
+for (const [m, p] of [["lista.atualizacoes.estoque", { dataAlteracao: "22/12/2026" }], ["lista.atualizacoes.estoque", { dataAlteracao: "22/12/2026 12:00:00" }], ["lista.atualizacoes.produtos", { dataAlteracao: "22/12/2026 12:00:00" }]]) { const r = await v2(m, p); console.log(m, JSON.stringify(p), "->", r.status, "páginas", r.numero_paginas, "itens", (r.produtos ?? []).length, JSON.stringify(r.erros ?? "").slice(0, 150), (r.produtos ?? []).slice(0, 15).map(({ produto: x }) => x.codigo + ":" + x.saldo).join(" ")); await new Promise((s) => setTimeout(s, 2500)); }
 const ob = await v2("produto.obter.estoque", { id: "924823748" });
 console.log("--- produto.obter.estoque DRG01:", ob.status, JSON.stringify(ob.produto ?? ob.erros ?? "").slice(0, 900));
 console.log("--- atualizações de hoje (código: saldo/reservado):", itens.map((i) => `${i.codigo}:${i.saldo}/${i.saldoReservado}@${i.data_alteracao ?? i.dataAlteracao ?? ""}`).join(" ").slice(0, 3000));
