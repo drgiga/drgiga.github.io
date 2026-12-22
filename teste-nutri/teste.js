@@ -15,7 +15,7 @@
     var real; try { real = window[n]; } catch (e) { return; }
     Object.defineProperty(window, n, { value: separada(real), configurable: true });
   });
-  var FORA = ["BYO20"];
+  var FORA = ["BYO20"], PCTS = { BYO74: 15, BYO28: 15, BYO08: 15, BYO55: 15, BYO91: 15, BYO37: 15 };
   var busca = window.fetch.bind(window);
   window.fetch = function (u, o) {
     var alvo = String(u && u.url || u);
@@ -23,7 +23,7 @@
     if (!/(^|\/)dados\.json(\?|$)/.test(alvo)) return busca(u, o);
     return busca(u, o).then(function (r) { return r.json(); }).then(function (d) {
       var skus = d.produtos.filter(function (p) { return p.b === "Byopure" && FORA.indexOf(p.sku) < 0; }).map(function (p) { return p.sku; });
-      d.config.cupons = (d.config.cupons || []).filter(function (c) { return c.codigo !== "SAMUELNUTRI"; }).concat([{ codigo: "SAMUELNUTRI", tipo: "percent", valor: 20, ativo: true, primeira: false, min: null, skus: skus,
+      d.config.cupons = (d.config.cupons || []).filter(function (c) { return c.codigo !== "SAMUELNUTRI"; }).concat([{ codigo: "SAMUELNUTRI", tipo: "percent", valor: 20, ativo: true, primeira: false, min: null, skus: skus, pcts: PCTS,
         pagina: { nome: "Samuel Nutri", titulo: "Indicação do nutricionista", marca: "Byopure" } }]);
       return new Response(JSON.stringify(d), { headers: { "Content-Type": "application/json" } });
     });
