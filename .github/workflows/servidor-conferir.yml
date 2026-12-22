@@ -28,4 +28,6 @@ jobs:
           for k in olist2:fase olist2:lido olist2:erro olist2:lista:modo olist2c:fase olist2c:lido olist2c:erro olist2c:contatos:modo dono:estoque olist2:auto; do
             printf '%s = ' "$k"; npx wrangler kv key get "$k" --namespace-id "$KV" --remote 2>/dev/null || echo "(vazio)"; echo
           done
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_itens) AS itens, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P') AS pais, (SELECT COUNT(*) FROM olist_itens WHERE saldo_em IS NOT NULL) AS com_saldo, (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1) AS com_itens" 
