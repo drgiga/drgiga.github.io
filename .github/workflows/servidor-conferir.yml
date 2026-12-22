@@ -33,8 +33,22 @@ jobs:
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_itens) AS itens, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P') AS pais, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P' AND detalhe_ok=1) AS pais_ok, (SELECT COUNT(*) FROM olist_itens WHERE tipo='V') AS variacoes, (SELECT COUNT(*) FROM olist_itens WHERE saldo_em IS NOT NULL) AS com_saldo, (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1) AS com_itens" 
           echo "--- produtos do site sem SKU no Olist / sabores do site sem par (aproximado, sem acento) ---"
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM produtos p WHERE NOT EXISTS (SELECT 1 FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(p.sku)))) AS prod_sem_sku, (SELECT COUNT(*) FROM produtos) AS prod_total, (SELECT COUNT(*) FROM variacoes v JOIN produtos p ON p.id=v.produto_id JOIN olist_itens pai ON UPPER(TRIM(pai.codigo))=UPPER(TRIM(p.sku)) WHERE NOT EXISTS (SELECT 1 FROM olist_itens f WHERE f.pai_id=pai.olist_id AND LOWER(f.grade)=LOWER(v.rotulo))) AS sabor_sem_par, (SELECT COUNT(*) FROM variacoes) AS sabores_total"
-          echo "=== PARCEIROS: padrões (tipo, nº de SKUs, desconto) ==="
-          npx wrangler d1 execute drgiga --remote --command "SELECT tipo, json_array_length(json_extract(valor,'$.skus')) AS skus, json_extract(valor,'$.desconto') AS desconto, por FROM parceiro_padrao"
+          echo "=== CUPONS: D1 x publicado:base (cupom de parceiro aparece só como PARCEIRO) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT valor FROM config WHERE chave='cupons'" > c_d1.json
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT id, tipo, cupom, criado_em FROM parceiros" > c_par.json
+          npx wrangler kv key get "publicado:base" --namespace-id "$KV" --remote > c_base.json || echo "sem publicado:base"
+          node -e '
+          const fs=require("fs");const par=JSON.parse(fs.readFileSync("c_par.json","utf8"))[0].results;
+          const pc=new Set(par.map(p=>String(p.cupom).toUpperCase()));
+          const m=c=>{if(typeof c!=="object"||!c)return "SELADO";const k=String(c.codigo||"").toUpperCase();return pc.has(k)?"PARCEIRO":k+(c.ativo===false?"(inativo)":"")};
+          const d=JSON.parse(JSON.parse(fs.readFileSync("c_d1.json","utf8"))[0].results[0]?.valor||"[]");
+          console.log("D1 config.cupons:",d.length,d.map(m).join(", "));
+          try{const b=JSON.parse(fs.readFileSync("c_base.json","utf8"));const cs=(b.config||b.loja||{}).cupons||b.cupons||[];console.log("publicado:base cupons:",cs.length,cs.map(c=>typeof c==="string"?"SELADO":m(c)).join(", "))}catch(e){console.log("publicado:base ilegível:",e.message.slice(0,80))}
+          console.log("parceiros:",par.length);par.forEach(p=>console.log(" id",p.id,"tipo",p.tipo,"cupom em config.cupons:",d.some(c=>String(c.codigo||"").toUpperCase()===String(p.cupom).toUpperCase())?"sim":"não","criado",p.criado_em));'
+          echo "=== AUDITORIA: últimas 15 (config/site/parceiro; sem valores) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT id, em, CASE WHEN instr(por,'@')>0 THEN 'login do painel'||CASE WHEN instr(por,' (')>0 THEN substr(por,instr(por,' (')) ELSE '' END ELSE por END AS por, entidade, CASE WHEN entidade LIKE 'parceiro%' THEN '-' ELSE chave END AS chave, acao FROM auditoria WHERE entidade LIKE 'config%' OR entidade LIKE 'site%' OR entidade LIKE 'parceiro%' OR entidade LIKE 'publica%' ORDER BY id DESC LIMIT 15"
+          echo "=== dono:estoque / espelho ==="
+          for k in dono:estoque espelho:site espelho:copiado; do echo "$k = $(npx wrangler kv key get "$k" --namespace-id "$KV" --remote 2>/dev/null || echo '(vazio)')"; done
           echo "=== CATEGORIA POR PRODUTO (só catálogo) ==="
           npx wrangler d1 execute drgiga --remote --json --command "SELECT o.codigo AS sku, o.nome AS nome, o.tipo AS tipo, COALESCE(o.categoria,'') AS olist, COALESCE(p.categoria,'') AS loja FROM olist_itens o LEFT JOIN produtos p ON UPPER(TRIM(p.sku))=UPPER(TRIM(o.codigo)) WHERE o.tipo IN ('N','P') ORDER BY o.categoria, o.codigo" > cats.json
           node -e 'const r=JSON.parse(require("fs").readFileSync("cats.json","utf8"))[0].results;for(const x of r)console.log(["C",x.sku,x.nome,x.tipo,x.olist,x.loja].join(" | "))'
