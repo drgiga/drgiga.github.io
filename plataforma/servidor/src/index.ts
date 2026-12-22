@@ -9,6 +9,7 @@ import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessa
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
+import { limiteOlist } from "./olist-v2";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
@@ -350,9 +351,15 @@ export default {
       if (ev.cron !== "* * * * *" || minuto % 5 === 0) { try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); } }
       // Olist pelo token, só leitura (22/12). Até 15 consultas por minuto no total (o plano do Olist limita 20 a 120/min;
       // sobra para o aviso em tempo real e o botão do painel): estoque primeiro, clientes e pedidos com o que sobrar.
-      let usadas = 0;
-      try { usadas = (await cronOlistV2(env, 15)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = 15; }
-      if (usadas < 12) { try { await passoClientesOlist(env, 15 - usadas); } catch (e) { console.log("olist clientes", e); } }
+      // metade do limite do plano (o Olist informa: 20 a 120 por minuto); sem saber ainda, 10
+      const lim = await limiteOlist(env), orc = lim ? Math.max(5, Math.floor(lim / 2)) : 10;
+      const espera = await env.KV.get("olist2:espera");
+      if (!espera || Date.now() - Date.parse(espera) > 60_000) {
+        let usadas = 0;
+        try { usadas = (await cronOlistV2(env, orc)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = orc; }
+        if (usadas < orc) { try { await passoClientesOlist(env, orc - usadas); } catch (e) { console.log("olist clientes", e); } }
+        await limiteOlist(env);
+      }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
       await expirarReservas(env);
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }

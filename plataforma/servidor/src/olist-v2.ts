@@ -14,20 +14,27 @@ const BASE = "https://api.tiny.com.br/api2/";
 const POR_EXECUCAO = 25; // chamadas ao Olist por execução (Cloudflare grátis: 50 externas)
 
 export class OlistLimite extends Error {}
+let limiteVisto = 0;
+/** Limite por minuto do plano (cabeçalho x-limit-api do Olist), guardado no KV; 0 = ainda não visto. */
+export async function limiteOlist(env: Env) {
+  if (limiteVisto) { await env.KV.put("olist2:limite", String(limiteVisto)); return limiteVisto; }
+  return Number((await env.KV.get("olist2:limite")) ?? 0);
+}
 
 export async function v2(env: Env, metodo: string, params: Record<string, string | number> = {}): Promise<Raw> {
   if (!env.OLIST_TOKEN) throw new ErroUsuario("Falta o token do Olist (segredo OLIST_TOKEN no GitHub).", 409);
   const corpo = new URLSearchParams({ token: env.OLIST_TOKEN, formato: "json" });
   for (const [k, v] of Object.entries(params)) corpo.set(k, String(v));
   const r = await fetch(BASE + metodo + ".php", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
-  if (r.status === 429) throw new OlistLimite("limite de consultas do Olist");
+  const lim = Number(r.headers?.get?.("x-limit-api")); if (lim > 0) limiteVisto = lim; // limite por minuto do plano
+  if (r.status === 429) { await env.KV.put("olist2:espera", agora()); throw new OlistLimite("limite de consultas do Olist"); }
   const out: Raw = await r.json().catch(() => null);
   const ret = out?.retorno;
   if (!r.ok || !ret) throw new Error(`Olist v2 ${metodo} → ${r.status}`);
   if (ret.status === "Erro") {
     const cod = Number(ret.codigo_erro);
     const msg = (ret.erros ?? []).map((e: Raw) => e?.erro ?? e).join("; ").slice(0, 200);
-    if (cod === 6 || /excedid|bloquead/i.test(msg)) throw new OlistLimite(msg || "limite de consultas do Olist");
+    if (cod === 6 || /excedid|bloquead/i.test(msg)) { await env.KV.put("olist2:espera", agora()); throw new OlistLimite(msg || "limite de consultas do Olist"); }
     if (cod === 20) return { ...ret, vazio: true }; // a consulta não retornou registros
     if (cod === 2) throw new ErroUsuario("O Olist recusou o token (token inválido ou removido).", 409);
     throw new Error(`Olist v2 ${metodo}: ${msg || "erro " + cod}`);
@@ -107,6 +114,18 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
         }
         await env.DB.batch(st);
       } else if (fase === "saldo") {
+        // 1º: todos os saldos de uma vez pela lista de alterações desde 2010 (poucas páginas); se o Olist não aceitar, 1 a 1
+        const tudo = await env.KV.get("olist2:saldoTudo");
+        if (tudo !== "feito" && tudo !== "nao") {
+          const pg = Number(tudo ?? "1");
+          let r: Raw;
+          try { r = await v2(env, "lista.atualizacoes.estoque", { dataAlteracao: "01/01/2010", pagina: pg }); chamadas++; }
+          catch (e) { if (e instanceof OlistLimite || e instanceof ErroUsuario) throw e; chamadas++; await env.KV.put("olist2:saldoTudo", "nao"); continue; }
+          const st = (await Promise.all((r.produtos ?? []).map(({ produto: p }: Raw) => gravarSaldo(env, p, t)))).filter(Boolean) as D1PreparedStatement[];
+          if (st.length) await env.DB.batch(st);
+          await env.KV.put("olist2:saldoTudo", r.vazio || pg >= Number(r.numero_paginas ?? 1) ? "feito" : String(pg + 1));
+          continue;
+        }
         // saldo de cada item que vende (pai não tem saldo próprio)
         const it = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NULL LIMIT 1").first<Raw>();
         if (!it) {

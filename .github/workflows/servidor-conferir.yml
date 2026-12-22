@@ -25,7 +25,7 @@ jobs:
       - name: Estado
         run: |
           KV=$(npx wrangler kv namespace list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.title==="drgiga-kv").id))')
-          for k in olist2:fase olist2:lido olist2:erro olist2:lista:modo olist2c:fase olist2c:lido olist2c:erro olist2c:contatos:modo dono:estoque olist2:auto; do
+          for k in olist2:limite olist2:espera olist2:saldoTudo olist2:fase olist2:lido olist2:erro olist2:lista:modo olist2c:fase olist2c:lido olist2c:erro olist2c:contatos:modo dono:estoque olist2:auto; do
             printf '%s = ' "$k"; npx wrangler kv key get "$k" --namespace-id "$KV" --remote 2>/dev/null || echo "(vazio)"; echo
           done
           ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
