@@ -84,7 +84,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Limite de usos e "primeira compra" passam a valer por telefone quando o site usar o servidor.
 
 ## Para aprovação (melhorias visuais da loja pública — NÃO aplicar sem ok)
-- 22/12: "loja fechada" fora do horário (faixa preta sob o menu, pedido continua liberado; controles em Configurar > Dados da loja). Proposta e imagem: Claude Doc https://claude.ai/artifact/4RePrbJcxsKj8SMhW9owHu. Mesma doc: categorias Olist x loja e códigos de barras repetidos/faltando.
+- 22/12: MODO MANUTENÇÃO (Fernando: "site realmente fora do ar"; a faixa de fora do horário foi DESCARTADA). Botão No ar / Em manutenção em Configurar > Dados da loja, com confirmação digitada; loja consulta o servidor e só fecha com "sim" explícito (servidor fora = loja no ar); servidor recusa pedidos em manutenção. Sai/volta em até 15 s (novas visitas) e 1 min (página aberta). Proposta e imagem: Claude Doc https://claude.ai/artifact/4RePrbJcxsKj8SMhW9owHu. Mesma doc: categorias Olist x loja e códigos de barras repetidos/faltando.
 
 - 21/12 (prévia): carrinho abandonado no painel (Clientes > Carrinhos abandonados; Configurar > Mensagens automáticas). Para aprovação do Fernando (muda a loja): pedir e-mail opcional no checkout; faixa "seu carrinho está te esperando"; site enviar o carrinho ao servidor ao preencher nome e WhatsApp (atualizar política de privacidade). Servidor: tabela de carrinhos, cron da sequência de e-mail, serviço de e-mail, WhatsApp API só se ele decidir.
 - (APROVADO 20/12) Tirar o # dos endereços (SEO), links antigos com # continuam abrindo, visual igual. Em andamento.
