@@ -62,6 +62,15 @@ describe.skipIf(!pronto)("painel real", () => {
     const n = await p.evaluate(() => (window as any).__painel.S.produtos.length);
     expect(n).toBe(JSON.parse(DADOS.toString()).produtos.length);
 
+    // estoque copiado do site (padrão enquanto o Olist não está ligado ao painel): o + não grava e a tela volta ao valor do site
+    {
+      const a0 = await p.evaluate(() => { const S = (window as any).__painel.S; const x = S.produtos.find((q: any) => q.v && q.v.some((v: any) => v[1] > 0)); const i = x.v.findIndex((v: any) => v[1] > 0); return { sku: x.sku, i, st: x.v[i][1] }; });
+      await p.evaluate(([s, i]: any) => { const b = document.createElement("button"); b.dataset.inc = `${s}|${i}|1`; document.body.appendChild(b); b.click(); b.remove(); }, [a0.sku, a0.i]);
+      await expect.poll(() => p.evaluate(() => document.body.innerText), { timeout: 15000 }).toContain("vem do Olist");
+      await expect.poll(() => p.evaluate(([s, i]: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === s).v[i][1], [a0.sku, a0.i]), { timeout: 15000 }).toBe(a0.st);
+      expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM movimentos_estoque").first()).n).toBe(0);
+      await env.KV.put("dono:estoque", "plataforma"); // daqui em diante o painel manda no estoque
+    }
     // produto com sabores: pega o primeiro sabor com estoque e usa os botões da tela de estoque
     const alvo = await p.evaluate(() => { const S = (window as any).__painel.S; const x = S.produtos.find((q: any) => q.v && q.v.some((v: any) => v[1] > 0)); const i = x.v.findIndex((v: any) => v[1] > 0); return { sku: x.sku, i, st: x.v[i][1], rot: x.v[i][0] }; });
     await p.evaluate(() => (window as any).__painel.go("produtos", ""));

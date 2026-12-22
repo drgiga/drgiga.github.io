@@ -12,7 +12,7 @@ OLIST_ESCRITA = "desligado"      # "ligado" só com autorização do Fernando (e
 PUBLICAR_SITE = "desligado"      # "ligado" deixa o painel gravar o dados.json no GitHub
 GITHUB_REPO = "drgiga/drgiga.github.io"
 GITHUB_BRANCH = "claude/project-thread-3nnckl"
-OLIST_REDIRECT_URI = "https://drgiga-plataforma.SUBDOMINIO.workers.dev/api/olist/retorno"
+OLIST_REDIRECT_URI = "https://drgiga-plataforma.drgiga.workers.dev/api/olist/retorno"
 
 # Painel servido pelo próprio servidor (mesmo endereço da API: o cookie de login funciona). publico/painel/index.html é gerado no deploy.
 [assets]
@@ -31,7 +31,7 @@ id = "PREENCHER_NO_DEPLOY"
 # A cada 3 horas: renova o acesso ao Olist (o refresh token dura 1 dia), puxa estoque e preço,
 # e libera reservas de pedidos não pagos.
 [triggers]
-crons = ["17 */3 * * *"]
+crons = ["17 */3 * * *", "*/10 * * * *"]
 
 # Segredos (wrangler secret put NOME, ou no painel da Cloudflare). NUNCA neste arquivo:
 #   SETUP_TOKEN            código de uso único para criar o login do dono

@@ -6,11 +6,11 @@ import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega,
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
-import { importar } from "./catalogo";
+import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
-import { publicar, lerDoSite } from "./publicar";
+import { publicar } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { salvarVariacoes, fotoVariacao } from "./variacoes";
 import { validarCupons, validarFrete, validarProdutoPatch } from "./validar";
@@ -122,13 +122,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
   if (rota("GET", "/api/admin/eu")(c)) return json(a);
   if (rota("POST", "/api/admin/importar")(c)) {
-    const { dados, txt } = await lerDoSite(env);
-    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos").first<{ n: number }>();
-    const r = await importar(env, dados, por);
-    await env.KV.put("publicado:base", txt);
-    await auditar(env, por, "site", "dados.json", "importar", null, { produtos: r.produtos, pedidosExistentes: n?.n });
-    return json(r);
+    const r = await copiarDoSite(env, por, true);
+    return json({ produtos: r.produtos });
   }
+  if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
   if (rota("GET", "/api/admin/produtos")(c)) {
     const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
     if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env));
@@ -211,7 +208,11 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
   if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
-  if (rota("POST", "/api/admin/estoque")(c)) return json(await ajustarEstoque(env, await lerJson(req), por));
+  if (rota("POST", "/api/admin/estoque")(c)) {
+    // estoque copiado do site: mudar aqui seria apagado na próxima cópia e não chegaria ao site; melhor avisar do que fingir
+    if (await espelhoAtivo(env)) throw new ErroUsuario("Por enquanto o estoque vem do Olist para o site. Ajuste no Olist: o painel copia em até 10 minutos.", 409);
+    return json(await ajustarEstoque(env, await lerJson(req), por));
+  }
   if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
   if (rota("GET", "/api/admin/estoque/incertos")(c)) return json({ itens: await listarIncertos(env) });
   const minc = url.pathname.match(/^\/api\/admin\/estoque\/incertos\/(\d+)$/);
@@ -248,8 +249,10 @@ export default {
       return json({ erro: "Erro inesperado no servidor. Tente de novo; se continuar, avise o suporte." }, 500, h);
     }
   },
-  async scheduled(_ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+  async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async () => {
+      try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); }
+      if (ev.cron === "*/10 * * * *") return; // a cada 10 min só a cópia do site; o resto roda no de 3 em 3 horas
       await expirarReservas(env);
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       if (await env.KV.get("olist:tokens")) {
