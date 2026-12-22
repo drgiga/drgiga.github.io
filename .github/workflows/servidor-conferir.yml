@@ -17,6 +17,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      LOJA_TK: ${{ secrets.LOJA_GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,6 +46,16 @@ jobs:
           [ -n "$QUAL" ] && npx wrangler kv key get "$QUAL" --namespace-id "$KV" --remote > c_base.json 2>/dev/null || rm -f c_base.json
           npx wrangler kv key list --namespace-id "$KV" --remote --prefix "publicado:" > c_kv.json 2>/dev/null || true
           npx wrangler kv key list --namespace-id "$KV" --remote --prefix "arquivo:" > c_arq.json 2>/dev/null || true
+          npx wrangler kv key get "publicado:base" --namespace-id "$KV" --remote > c_base.json 2>/dev/null || rm -f c_base.json
+          echo "=== CHAVE DA LOJA (LOJA_GITHUB_TOKEN): só código HTTP e mensagem ==="
+          if [ -z "$LOJA_TK" ]; then echo "segredo LOJA_GITHUB_TOKEN vazio"; else
+            echo "tamanho/prefixo: ${#LOJA_TK} ${LOJA_TK:0:4}"
+            for u in "repos/drgiga/drgiga.github.io" "repos/drgiga/drgiga.github.io/contents/dados.json?ref=claude/project-thread-3nnckl"; do
+              curl -s -o r.json -w "GET $u -> %{http_code} " -H "Authorization: Bearer $LOJA_TK" -H "Accept: application/vnd.github+json" "https://api.github.com/$u"; node -e 'const r=JSON.parse(require("fs").readFileSync("r.json","utf8"));console.log(r.message||("ok"+(r.permissions?" push="+r.permissions.push:"")))'
+            done
+            curl -s -o r.json -w "POST git/blobs -> %{http_code} " -X POST -H "Authorization: Bearer $LOJA_TK" -H "Accept: application/vnd.github+json" -d '{"content":"teste","encoding":"utf-8"}' "https://api.github.com/repos/drgiga/drgiga.github.io/git/blobs"; node -e 'const r=JSON.parse(require("fs").readFileSync("r.json","utf8"));console.log(r.message||"ok (objeto solto, fora de qualquer branch)")'
+            rm -f r.json
+          fi
           node conferir-parceiros.mjs
           rm -f c_*.json
           echo "=== CATEGORIA POR PRODUTO (só catálogo) ==="
