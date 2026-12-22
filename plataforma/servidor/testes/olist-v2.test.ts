@@ -39,7 +39,7 @@ beforeAll(async () => {
     ] });
     if (metodo === "produto.obter") return resp({ produto: { id: 910, variacoes: [
       { variacao: { id: 911, codigo: comSabor.sku + "-1", grade: { Sabor: s1 } } },
-      { variacao: { id: 912, codigo: comSabor.sku + "-2", grade: { Sabor: s2.toUpperCase() } } },
+      { variacao: { id: 912, codigo: comSabor.sku + "-2", grade: { Sabor: s2.toUpperCase().replace(/[^A-Z0-9]+/g, "") } } }, // "Cookies n' Cream" → "COOKIESNCREAM"
       { variacao: { id: 913, codigo: comSabor.sku + "-3", grade: { Sabor: s3 } } },
     ] } });
     if (metodo === "produto.obter.estoque") { const id = Number(b.get("id")); const x = saldo[id] ?? { s: 0, r: 0 }; return resp({ produto: { id, saldo: x.s, saldoReservado: x.r } }); }

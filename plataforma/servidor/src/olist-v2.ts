@@ -163,6 +163,8 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+const chaveSabor = (s: unknown) => norm(s).replace(/ /g, "");
+
 /** Compara o estoque do Olist (lido) com o do painel. Não muda nada. */
 export async function conferirOlistV2(env: Env) {
   const [its, ps, vs, pend] = await Promise.all([
@@ -204,7 +206,8 @@ export async function conferirOlistV2(env: Env) {
     const kids = o ? filhos.get(o.olist_id) ?? [] : [];
     for (const v of vars) {
       let i = v.sku ? porCodigo.get(String(v.sku).trim().toUpperCase()) : undefined;
-      if (!i) { const alvoNome = norm(v.rotulo); i = kids.find((k) => norm(k.grade) === alvoNome) ?? kids.find((k) => norm(k.grade).split(" / ").includes(alvoNome)); }
+      // sabor: ignora acento, maiúscula, espaço e pontuação ("Cookies n' Cream" = "COOKIESN CREAM")
+      if (!i) { const alvoNome = chaveSabor(v.rotulo); i = kids.find((k) => chaveSabor(k.grade) === alvoNome) ?? kids.find((k) => String(k.grade ?? "").split(" / ").map(chaveSabor).includes(alvoNome)); }
       if (!i) { semPar.push({ id: p.id, nome: p.nome, sku: p.sku, rotulo: v.rotulo, motivo: o ? "sabor não achado no Olist" : "SKU não encontrado no Olist" }); continue; }
       comparar(p, v, v.rotulo, i);
     }
