@@ -74,6 +74,17 @@
       const b = document.createElement("button"); b.id = "rl-ol2"; b.textContent = "Estoque do Olist";
       f.querySelector("#rl-sair").before(b);
       b.onclick = () => olist2Abrir();
+      // alerta: Olist sem responder ou leitura velha (mais de 10 min) — fica vermelho na faixa
+      const alerta = (x) => {
+        const velho = x.lidoEm && Date.now() - Date.parse(x.lidoEm) > 10 * 60_000;
+        let a = f.querySelector("#rl-ol2-alerta");
+        if (!x.erro && !velho) { a?.remove(); b.style.borderColor = ""; return; }
+        if (!a) { a = document.createElement("span"); a.id = "rl-ol2-alerta"; a.style.cssText = "background:#8a0018;color:#fff;border-radius:8px;padding:3px 8px;font-weight:600"; b.before(a); }
+        a.textContent = `Olist sem atualizar desde ${hora(x.lidoEm)}${x.erro ? ": " + x.erro : ""}`;
+        b.style.borderColor = "#e01837";
+      };
+      alerta(o);
+      setInterval(() => API("/api/admin/olist2").then(alerta).catch(() => {}), 120_000);
       if (o.donoEstoque === "plataforma" && o.auto) f.querySelector("span b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (vem do Olist na hora; ajuste no Olist). ";
     }).catch(() => {});
     const q = new URLSearchParams(location.search);

@@ -352,7 +352,9 @@ export default {
       // Olist pelo token, só leitura (22/12). Até 15 consultas por minuto no total (o plano do Olist limita 20 a 120/min;
       // sobra para o aviso em tempo real e o botão do painel): estoque primeiro, clientes e pedidos com o que sobrar.
       // metade do limite do plano (o Olist informa: 20 a 120 por minuto); sem saber ainda, 10
-      const lim = await limiteOlist(env), orc = lim ? Math.max(5, Math.floor(lim / 2)) : 10;
+      // 1ª carga do estoque: quase todo o limite (para Fernando conferir logo); depois, metade
+      const lim = await limiteOlist(env), cargaEstoque = (await env.KV.get("olist2:fase")) !== "pronto";
+      const orc = lim ? Math.max(5, cargaEstoque ? lim - 5 : Math.floor(lim / 2)) : 10;
       const espera = await env.KV.get("olist2:espera");
       if (!espera || Date.now() - Date.parse(espera) > 60_000) {
         let usadas = 0;
