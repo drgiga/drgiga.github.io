@@ -53,6 +53,12 @@ describe.skipIf(!pronto)("painel real", () => {
   it("pede login, entra, importa o catálogo e o + / − do estoque grava no banco", async () => {
     const { p, erros } = await abrir();
     await p.waitForSelector("#rl-login");
+    // regressão 22/12: tocar/digitar no login recarregava a página (gravação sem login dava 401 -> reload em loop)
+    let recargas = 0; p.on("framenavigated", (f) => { if (f === p.mainFrame()) recargas++; });
+    await p.click("#rl-e"); await p.keyboard.type("dono@exem", { delay: 40 }); await p.click("#rl-s");
+    await p.waitForTimeout(4000);
+    expect(recargas).toBe(0);
+    expect(await p.inputValue("#rl-e")).toBe("dono@exem");
     await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "senha-errada-1");
     await p.click("#rl-login button");
     await expect.poll(() => p.textContent("#rl-login .erro")).toContain("incorretos");

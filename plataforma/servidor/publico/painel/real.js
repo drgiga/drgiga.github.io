@@ -109,6 +109,7 @@
   // Nunca recarrega sozinho com janela aberta, mudança não publicada ou gravação em andamento.
   const VERSAO = document.querySelector('meta[name="painel-versao"]')?.content || "";
   function temAlteracao() {
+    if ([...document.querySelectorAll("#rl-login input")].some((i) => i.value)) return true;
     return !!document.querySelector("#pubGo") || !!document.querySelector("#layer [role=dialog]") || Object.keys(pend).length > 0 || publicando;
   }
   function atualizarPainel() {
@@ -246,10 +247,10 @@ ${k.separados.length || k.fora.length ? `<details class="rl-ol2-sep"><summary>Fo
 ${(() => { const cats = [...new Set(k.mudancas.map((m) => m.categoria).filter(Boolean))].sort(); return cats.length ? `<p class="rl-ol2-nota" style="border:0;margin:6px 0!important;padding:0">Separar uma categoria: <select id="rl-ol2-cat">${cats.map((x) => `<option>${esc(x)}</option>`).join("")}</select> <a href="#" id="rl-ol2-sepgo">separar</a></p>` : ""; })()}
 ${k.semPar.length ? `<details><summary>Sem par no Olist (${k.semPar.length}): ficam como estão</summary><ul>${k.semPar.map(sem).join("")}</ul></details>` : ""}
 ${k.mudancas.length || !dono ? `<button id="rl-ol2-ap" class="rl-ol2-pri">${dono ? "Aplicar estas mudanças" : "Aplicar e a loja passar a seguir o Olist"}</button>` : ""}
-${dono ? `<label class="rl-ol2-auto"><input type="checkbox" id="rl-ol2-auto" ${o.auto ? "checked" : ""}> Seguir o Olist sozinho (na hora e a cada minuto)</label>` : ""}
-${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último aviso do Olist: ${hora(o.avisoEm)})` : "(ainda não ligado no Olist)"}</summary>
-<p>Com isso, o Olist avisa o painel na hora em que o estoque muda, e a loja acompanha em segundos. A leitura a cada minuto continua como reserva.</p>
-<p>No Olist: <b>Configurações &gt; Integrações &gt; Webhooks &gt; Novo webhook</b>, tipo <b>Atualização de estoque</b>, e cole o endereço abaixo. Não mande este endereço para ninguém.</p>
+${dono ? `<label class="rl-ol2-auto"><input type="checkbox" id="rl-ol2-auto" ${o.auto ? "checked" : ""}> Seguir o Olist sozinho (confere a cada minuto)</label>` : ""}
+${dono ? `<details id="rl-ol2-rt"><summary>Aviso na hora do Olist ${o.avisoEm ? `(último aviso: ${hora(o.avisoEm)})` : "(opcional, depende do plano do Olist)"}</summary>
+<p>Hoje o painel confere o Olist a cada minuto, e a loja acompanha. Isso já funciona sozinho, sem fazer nada.</p>
+<p>Se um dia o plano do Olist tiver a extensão <b>Webhooks</b> (planos Evoluir e Potencializar), dá para o Olist avisar na hora: em <b>Configurações &gt; Integrações &gt; Webhooks &gt; Novo webhook</b>, tipo <b>Atualização de estoque</b>, cole o endereço abaixo. Não mande este endereço para ninguém.</p>
 <button id="rl-ol2-url">Copiar endereço do aviso</button></details>` : ""}
 <button id="rl-ol2-ler">Ler de novo agora</button>`;
       c.querySelector("#rl-ol2-ler").onclick = async (e) => { e.target.disabled = true; try { await API("/api/admin/olist2/ler", { method: "POST" }); } catch (x) { alert(x.message); } olist2Abrir(); };
@@ -709,7 +710,9 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
     fotoCl = fotoClientes(); fotoListas = JSON.stringify([S.clListas, S.rcTaxa || null, S.fnContas || null]);
   }
   let gravando = Promise.resolve();
+  let logado = false; // sem login não há o que gravar (antes: tocar no campo de e-mail gravava, dava 401 e recarregava em loop)
   function conferirMudancas() {
+    if (!logado) return Promise.resolve();
     gravando = gravando.then(async () => {
       try {
         // recebimentos novos
@@ -763,6 +766,7 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
     let eu;
     try { eu = await API("/api/admin/eu"); }
     catch (x) { return telaLogin(x.status === 401 ? "" : x.message); }
+    logado = true;
     let n = 0;
     try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais

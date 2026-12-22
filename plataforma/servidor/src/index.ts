@@ -313,7 +313,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     const corpo = await lerJson(req);
     // estoque lido do Olist pelo token: ajuste normal seria desfeito na próxima leitura (1 min); só "só no site" fica
     if (!corpo.soSite && (await Est.get(env, "olist2:auto")) === "1" && !(await env.KV.get("olist:tokens")))
-      throw new ErroUsuario("O estoque vem do Olist (na hora e a cada minuto). Ajuste no Olist, ou marque \"Só no site\" para valer só na loja.", 409);
+      throw new ErroUsuario("O estoque vem do Olist (conferido a cada minuto). Ajuste no Olist, ou marque \"Só no site\" para valer só na loja.", 409);
     return json(await ajustarEstoque(env, corpo, por));
   }
   if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
