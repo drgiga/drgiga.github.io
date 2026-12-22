@@ -11,7 +11,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
-import { listarParceiros, padroesParceiro, salvarPadrao, criarParceiro, alterarParceiro, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
+import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
@@ -22,7 +22,7 @@ import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOli
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
-import { publicar } from "./publicar";
+import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
 import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
@@ -38,6 +38,18 @@ async function gravarConfig(env: Env, k: string, v: unknown, por: string) {
   const antes = await configChave(env, k);
   await env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em, atualizado_por) VALUES (?,?,?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por").bind(k, JSON.stringify(v), agora(), por).run();
   await auditar(env, por, "config", k, "alterar", antes, v);
+}
+
+/** Grava os cupons e publica; se o site não aceitar, o banco volta como estava. */
+async function trocarCupons(env: Env, lista: Raw[], por: string) {
+  if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
+  const antes = await configChave(env, "cupons");
+  await gravarConfig(env, "cupons", validarCupons(lista), por);
+  try { recusarConflito(await publicar(env, "aplicar", por)); }
+  catch (e) { await gravarConfig(env, "cupons", antes, por + " (desfeito: não publicou)"); throw e; }
+}
+function recusarConflito(r: { conflitos?: string[] }) {
+  if (r.conflitos?.length) throw new ErroUsuario(`O site mudou por fora nestas partes: ${r.conflitos.slice(0, 5).join(", ")}. Atualize o painel e tente de novo.`, 409);
 }
 
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
@@ -241,11 +253,13 @@ async function painel(c: Ctx): Promise<Response | null> {
   const mpad = url.pathname.match(/^\/api\/admin\/parceiros\/padrao\/([a-z]+)$/);
   if (mpad && req.method === "PUT") return json(await salvarPadrao(env, mpad[1], await lerJson(req), por));
   if (rota("POST", "/api/admin/parceiros/foto")(c)) return json({ foto: await guardarFoto(env, (await lerJson(req, 450_000)).foto, "parceiros/", 300_000) });
-  if (rota("POST", "/api/admin/parceiros")(c)) return json(await criarParceiro(env, await lerJson(req), por));
+  if (rota("GET", "/api/admin/parceiros/no-ar")(c)) { const cod = (url.searchParams.get("cupom") ?? "").toUpperCase(); return json({ noAr: await cupomNoAr(env, ((await configChave(env, "cupons")) ?? []).find((x: Raw) => x.codigo === cod)) }); }
+  const comCupom = async (id: number | null) => json(await salvarParceiro(env, id, await lerJson(req), por, (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por), (f) => fotoExiste(env, f)));
+  if (rota("POST", "/api/admin/parceiros")(c)) return comCupom(null);
   const mpar = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)(?:\/usos(?:\/(\d+)\/desfazer)?)?$/);
   if (mpar) {
     const id = Number(mpar[1]), usos = url.pathname.includes("/usos");
-    if (!usos && req.method === "PATCH") return json(await alterarParceiro(env, id, await lerJson(req), por));
+    if (!usos && req.method === "PATCH") return comCupom(id);
     if (!usos && req.method === "DELETE") return json(await excluirParceiro(env, id, por));
     if (usos && req.method === "POST") return json(mpar[2] ? await desfazerUso(env, id, Number(mpar[2]), por) : await usarCredito(env, id, await lerJson(req), por));
   }
@@ -280,7 +294,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     }
     try {
       const r = await publicar(env, "aplicar", por);
-      if (r.conflitos?.length) throw new ErroUsuario("O site mudou nas mesmas partes. Atualize o painel e tente de novo.", 409);
+      recusarConflito(r);
       return json(r);
     } catch (e) {
       // não publicou: volta o banco como estava, para o painel não mostrar algo que o site não tem

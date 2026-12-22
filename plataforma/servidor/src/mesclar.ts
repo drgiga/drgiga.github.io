@@ -6,7 +6,9 @@
 // Estoque (st do produto e dos sabores) vem sempre de "atual" enquanto o dono do estoque for o outro projeto.
 import type { Raw } from "./tipos";
 
-const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// a ordem das chaves não conta: o mesmo cupom gravado por outro caminho não pode virar "mudança"
+const ordenado = (_: string, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
+const igual = (a: unknown, b: unknown) => { const x = JSON.stringify(a), y = JSON.stringify(b); return x === y || JSON.stringify(a, ordenado) === JSON.stringify(b, ordenado); };
 const semEstoque = (p: Raw) => p && { ...p, st: undefined, v: Array.isArray(p.v) ? p.v.map((v: Raw) => ({ ...v, st: undefined })) : p.v };
 
 function escolher(caminho: string, base: unknown, atual: unknown, nosso: unknown, conflitos: string[]) {
@@ -17,12 +19,21 @@ function escolher(caminho: string, base: unknown, atual: unknown, nosso: unknown
   return atual;
 }
 
+/** Cupons: compara um por um (pelo código, ou pelo selo do que vai cifrado). Excluir um cupom por fora e criar outro no painel não é conflito. */
+function mesclarCupons(base: unknown, atual: unknown, nosso: unknown, conflitos: string[]) {
+  const lista = (l: unknown): Raw[] => (Array.isArray(l) ? l : []);
+  if (igual(atual, nosso) || igual(base, atual) || igual(base, nosso) || !Array.isArray(nosso)) return escolher("config.cupons", base, atual, nosso, conflitos);
+  const id = (c: Raw) => String(c?.codigo ?? c?.selo), mapa = (l: unknown) => new Map(lista(l).map((c) => [id(c), c] as [string, Raw]));
+  const B = mapa(base), A = mapa(atual), N = mapa(nosso);
+  return [...new Set([...A.keys(), ...N.keys()])].map((k) => escolher(`cupom ${N.get(k)?.codigo ?? A.get(k)?.codigo ?? "de parceiro"}`, B.get(k), A.get(k), N.get(k), conflitos)).filter(Boolean);
+}
+
 export function mesclar(base: Raw, atual: Raw, nosso: Raw, opcoes: { estoqueDoOutro: boolean }) {
   const conflitos: string[] = [];
   const config: Raw = {};
   const chaves = [...new Set([...Object.keys(atual.config ?? {}), ...Object.keys(nosso.config ?? {})])];
   for (const k of chaves) {
-    const v = escolher(`config.${k}`, base.config?.[k], atual.config?.[k], nosso.config?.[k], conflitos);
+    const v = k === "cupons" ? mesclarCupons(base.config?.[k], atual.config?.[k], nosso.config?.[k], conflitos) : escolher(`config.${k}`, base.config?.[k], atual.config?.[k], nosso.config?.[k], conflitos);
     if (v !== undefined) config[k] = v;
   }
   const mapa = (l: Raw[]) => new Map((l ?? []).map((p: Raw) => [p.id, p]));

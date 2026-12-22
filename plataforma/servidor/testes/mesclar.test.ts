@@ -32,4 +32,14 @@ describe("mescla de 3 vias do dados.json", () => {
     const base = D([P(1)]), atual = D([P(1, { st: 3 })]), nosso = D([P(1, { st: 9 })]);
     expect(mesclar(base, atual, nosso, { estoqueDoOutro: false }).dados.produtos[0].st).toBe(9);
   });
+  // 22/12: um cupom tinha sido excluído direto no arquivo do site; salvar o parceiro no painel dava conflito e o cupom dele não ia para o site
+  it("cupom excluído por fora e outro criado no painel: os dois valem, sem conflito", () => {
+    const P10 = { codigo: "PRIMEIRA10", valor: 10 }, W = { codigo: "WHEY", valor: 5 }, S = { selo: "abc", dados: "x" };
+    const m = (b: any[], a: any[], n: any[]) => mesclar(D([], { cupons: b }), D([], { cupons: a }), D([], { cupons: n }), { estoqueDoOutro: false });
+    expect(m([P10, W], [P10], [P10, S])).toMatchObject({ conflitos: [], dados: { config: { cupons: [P10, S] } } });
+    expect(m([P10, W], [P10], [P10, W, S]).dados.config.cupons).toEqual([P10, S]); // o banco ainda com o excluído: continua excluído
+    expect(m([P10], [P10, W], [P10, S]).dados.config.cupons).toEqual([P10, W, S]); // criado por fora: fica
+    expect(m([P10], [{ ...P10, valor: 12 }], [{ ...P10, valor: 15 }]).conflitos).toEqual(["cupom PRIMEIRA10"]); // o MESMO cupom mudou dos dois lados
+    expect(m([P10], [{ valor: 10, codigo: "PRIMEIRA10" }], [P10]).conflitos).toEqual([]); // só a ordem das chaves
+  });
 });

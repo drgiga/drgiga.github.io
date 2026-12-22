@@ -13,6 +13,7 @@ import { abrirCupomReservado } from "../../loja/src/shim/selo";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
 const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+let GRAVAR: (() => Response | null) | null = null; // simula o GitHub recusando a gravação
 let env: any, fim: any, nav: any, cookie = "", NO_SITE = JSON.stringify(dados);
 const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length);
 const api = async (m: string, c: string, b?: any) => { const r = await worker.fetch(new Request(BASE + c, { method: m, headers: { "Content-Type": "application/json", Cookie: cookie }, body: b ? JSON.stringify(b) : undefined }), env); return { st: r.status, j: (await r.json()) as any }; };
@@ -33,9 +34,11 @@ beforeAll(async () => {
   const antes = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     if (String(url).includes("/contents/dados.json")) {
+      if (init?.method === "PUT") { const r = GRAVAR?.(); if (r) return r; }
       if (init?.method === "PUT") NO_SITE = Buffer.from(JSON.parse(init.body).content, "base64").toString();
       return new Response(JSON.stringify({ sha: "s", content: Buffer.from(NO_SITE).toString("base64") }));
     }
+    if (String(url).startsWith("https://drgiga.github.io/dados.json")) return new Response(NO_SITE);
     // fotos: guarda o que subiu para o site
     const ft = String(url).match(/\/contents\/(parceiros\/[^?]+)/);
     if (ft) { if (init?.method === "PUT") { SUBIU[ft[1]] = Buffer.from(JSON.parse(init.body).content, "base64"); return new Response("{}", { status: 201 }); } return new Response("{}", { status: SUBIU[ft[1]] ? 200 : 404 }); }
@@ -256,6 +259,51 @@ describe("parceiros", () => {
     expect(erros).toEqual([]);
     await api("DELETE", "/api/admin/parceiros/" + (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "JOANANUTRI").id);
   }, 90000);
+
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("parceiro que ficou sem cupom no site: Editar vem preenchido com o padrão e salvar conserta", async () => {
+    await env.DB.prepare("DELETE FROM parceiro_padrao").run();
+    for (const q of readFileSync(resolve(__dirname, "../migrations/0022_parceiro_padrao.sql"), "utf8").replace(/--.*$/gm, "").split(";").slice(1, 3)) await env.DB.prepare(q).run();
+    const { j } = await api("POST", "/api/admin/parceiros", { nome: "Leo Nutri", tipo: "nutri", pct: 8, cupom: "LEONUTRI" });
+    const { p, erros } = await abrirPainel();
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
+    await p.click(`[data-rpver="${j.id}"]`); await p.click("[data-rpedit]");
+    expect(await p.evaluate(() => ["rpD", "rpP", "rpO1", "rpM", "rpPn"].map((i) => (document.getElementById(i) as any).value))).toEqual(["20", "8", "linha", "Byopure", "Leo Nutri"]);
+    await p.click(`[data-rpok="${j.id}"]`); await p.waitForSelector("[data-rpzap]");
+    expect(await noSite("LEONUTRI")).toMatchObject({ valor: 20, pagina: { marca: "Byopure" } }); expect(erros).toEqual([]);
+    await api("DELETE", "/api/admin/parceiros/" + j.id);
+  }, 60000);
+
+  it("cadastro e cupom são uma coisa só: ou os dois ficam salvos, ou nenhum", async () => {
+    const existe = async (c: string) => !!(await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === c);
+    const novo = (cupom: string, x: any = {}) => ({ nome: "Bia Nutri", tipo: "nutri", pct: 8, cupom, cupomSite: { valor: 20, skus: ["BYO024"], pagina: { nome: "Bia Nutri", titulo: "Indicação", marca: "Byopure" } }, ...x });
+    const noAr = async (c: string) => (await api("GET", "/api/admin/parceiros/no-ar?cupom=" + c)).j.noAr;
+    const cupons = JSON.stringify((await exportar(env)).config.cupons), site = NO_SITE;
+    const nada = async () => { expect(await existe("BIANUTRI")).toBe(false); expect(JSON.stringify((await exportar(env)).config.cupons)).toBe(cupons); expect(NO_SITE).toBe(site); };
+    // GitHub fora do ar
+    GRAVAR = () => new Response("{}", { status: 500 }); expect((await api("POST", "/api/admin/parceiros", novo("BIANUTRI"))).st).toBe(500); await nada(); GRAVAR = null;
+    // dados errados: não chega nem a publicar
+    for (const x of [{ nome: "B" }, { telefone: "123" }, { pct: 41 }, { cupom: "bia nutri" }, { cupom: "BÍA" }, { tipo: "x" }, { cupomSite: { valor: 0, skus: ["BYO024"] } }, { cupomSite: { valor: 20, skus: [] } }, { cupomSite: { valor: 20, skus: ["BYO024"], pagina: { nome: "Bia", titulo: "", marca: "Byopure", foto: "parceiros/0123456789ab.webp" } } }])
+      expect((await api("POST", "/api/admin/parceiros", novo("BIANUTRI", x))).st, JSON.stringify(x)).toBe(400);
+    await nada();
+    // cupom que já existe na loja não é trocado sem querer
+    const r = await api("POST", "/api/admin/parceiros", novo("PRIMEIRA10")); expect([r.st, r.j.campo]).toEqual([409, "cupom_existe"]); await nada();
+    // outro programa grava no mesmo instante: tenta de novo sozinho
+    let n = 0; GRAVAR = () => (++n < 3 ? new Response("{}", { status: 409 }) : null);
+    expect(await noAr("BIANUTRI")).toBe(false);
+    const ok = await api("POST", "/api/admin/parceiros", novo("BIANUTRI")); GRAVAR = null; expect([ok.st, ok.j.publicado, n]).toEqual([200, true, 3]);
+    expect(await noSite("BIANUTRI")).toMatchObject({ valor: 20, ativo: true, pagina: { nome: "Bia Nutri" } }); expect(await noAr("BIANUTRI")).toBe(true);
+    // dois toques: o segundo é recusado e não duplica
+    expect((await api("POST", "/api/admin/parceiros", novo("BIANUTRI"))).st).toBe(409);
+    // duas mudanças seguidas, com o KV ainda devolvendo a base velha: não vira conflito
+    for (const valor of [15, 12]) { await env.KV.put("publicado:base", site); expect((await api("PATCH", "/api/admin/parceiros/" + ok.j.id, novo("BIANUTRI", { cupomSite: { ...novo("x").cupomSite, valor } }))).st).toBe(200); expect((await noSite("BIANUTRI")).valor).toBe(valor); }
+    // alguém exclui um cupom direto no arquivo do site: o painel continua publicando
+    const fora = JSON.parse(NO_SITE); fora.config.cupons = fora.config.cupons.filter((c: any) => c.codigo !== "PRIMEIRA10"); NO_SITE = JSON.stringify(fora);
+    expect((await api("PATCH", "/api/admin/parceiros/" + ok.j.id, novo("BIANUTRI"))).st).toBe(200);
+    expect(JSON.parse(NO_SITE).config.cupons.some((c: any) => c.codigo === "PRIMEIRA10")).toBe(false); expect((await noSite("BIANUTRI")).valor).toBe(20);
+    // só o nome muda: o cupom não é mexido
+    expect((await api("PATCH", "/api/admin/parceiros/" + ok.j.id, { nome: "Bia Souza", tipo: "nutri", pct: 8 })).j.publicado).toBe(false);
+    await api("DELETE", "/api/admin/parceiros/" + ok.j.id); NO_SITE = site; await env.DB.prepare("UPDATE config SET valor=? WHERE chave='cupons'").bind(cupons).run(); await env.DB.prepare("DELETE FROM estado_sync WHERE chave='publicado:base:qual'").run(); await env.KV.put("publicado:base", site);
+  });
 
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
     const livre = dados.produtos.find((p: any) => p.at !== false && !p.pc && !p.v?.length && (p.st == null || p.st > 0));

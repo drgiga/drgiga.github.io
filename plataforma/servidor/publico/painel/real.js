@@ -1008,11 +1008,12 @@ ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
     function formulario(id, novo) {
       const tipo0 = id ? achar(id).tipo : novo?.tipo || "nutri", cli = tipo0 === "cli";
       // clientes antigos começam com o desconto dos nutricionistas; depois de criado, um não mexe no outro
-      const pad0 = id ? null : padroes[cli ? "nutri" : tipo0], pad = cli && pad0 ? { ...pad0, titulo: padroes.cli?.titulo || TITULO.cli } : pad0;
+      const semCupom = !id || !cupomDe(achar(id).cupom); // cadastrado, mas o cupom não chegou ao site: também vem com o padrão
+      const pad0 = !semCupom ? null : padroes[cli ? "nutri" : tipo0], pad = cli && pad0 ? { ...pad0, titulo: padroes.cli?.titulo || TITULO.cli } : pad0;
       const p = id ? achar(id) : { nome: "", telefone: "", cupom: "", ...novo, tipo: tipo0, pct: pad?.credito ?? 8 }, cp = id ? cupomDe(p.cupom) : null;
       const fixo = cp && cp.tipo !== "percent";
       // parceiro novo: vem com o padrão do tipo (Fernando, 22/12); nutricionista sem padrão começa em "uma linha", sem marca
-      const linha = cp ? Array.isArray(cp.skus) : pad ? !!pad.marca : !id && p.tipo === "nutri", marca = cp ? cp.pagina?.marca || "" : pad?.marca || "";
+      const linha = cp ? Array.isArray(cp.skus) : pad ? !!pad.marca : semCupom && p.tipo === "nutri", marca = cp ? cp.pagina?.marca || "" : pad?.marca || "";
       if (!novo?.manter) abrirFoto(cp?.pagina?.foto);
       P.sheet(cli ? (id ? "Editar link dos clientes" : "Link para clientes antigos") : id ? "Editar parceiro" : "Novo parceiro", `<div class="sbody"><label class="f">Nome<input class="in" id="rpN" maxlength="60" value="${esc(p.nome)}"></label>
 <div class="g2"${cli ? ' style="display:none"' : ""}><label class="f">Tipo<select class="in" id="rpT">${Object.entries(TIPOS).filter(([k]) => (k === "cli") === cli).map(([k, l]) => `<option value="${k}"${p.tipo === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label class="f">WhatsApp (opcional)<input class="in" id="rpW" inputmode="tel" value="${esc(p.telefone || "")}"></label></div>

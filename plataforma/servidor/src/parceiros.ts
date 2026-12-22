@@ -62,11 +62,16 @@ export async function listarParceiros(env: Env, so?: number) {
   });
 }
 
-export async function criarParceiro(env: Env, b: Raw, por: string) {
-  const d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct), t = agora();
+/** Tudo que pode dar errado no cadastro, conferido antes de mexer no site. */
+async function conferirNovo(env: Env, b: Raw) {
+  const d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct);
   const cupom = String(b.cupom ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9]{3,20}$/.test(cupom)) throw new ErroUsuario("O cupom precisa ter de 3 a 20 letras ou números, sem espaço nem acento.", 400, "cupom");
   if (await env.DB.prepare("SELECT 1 FROM parceiros WHERE cupom=?").bind(cupom).first()) throw new ErroUsuario("Já existe um parceiro com esse cupom.", 409, "cupom");
+  return { d, pct, cupom };
+}
+export async function criarParceiro(env: Env, b: Raw, por: string) {
+  const { d, pct, cupom } = await conferirNovo(env, b), t = agora();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO parceiros (nome, tipo, telefone, cupom, criado_em) VALUES (?,?,?,?,?)").bind(d.nome, d.tipo, d.telefone, cupom, t),
     ...(pct == null ? [] : [env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) SELECT id, ?, ? FROM parceiros WHERE cupom=?").bind(pct, t, cupom)]),
@@ -76,16 +81,40 @@ export async function criarParceiro(env: Env, b: Raw, por: string) {
   return { ok: true, id: p.id };
 }
 
-export async function alterarParceiro(env: Env, id: number, b: Raw, por: string) {
+async function conferirMudanca(env: Env, id: number, b: Raw) {
   const antes = await buscar(env, id), d = validarDados(b), pct = d.tipo === CLIENTES ? null : validarPct(b.pct);
   // com crédito e sem crédito não se misturam: mudar o tipo apagaria ou criaria crédito das vendas que já aconteceram
   if ((antes.tipo === CLIENTES) !== (d.tipo === CLIENTES)) throw new ErroUsuario("O link dos clientes antigos não vira parceiro, nem o contrário. Crie um cadastro novo.", 400, "tipo");
+  return { antes, d, pct };
+}
+export async function alterarParceiro(env: Env, id: number, b: Raw, por: string) {
+  const { antes, d, pct } = await conferirMudanca(env, id, b);
   const atual = await env.DB.prepare("SELECT pct FROM parceiro_taxas WHERE parceiro_id=? ORDER BY desde DESC LIMIT 1").bind(id).first<{ pct: number }>();
   const st = [env.DB.prepare("UPDATE parceiros SET nome=?, tipo=?, telefone=? WHERE id=?").bind(d.nome, d.tipo, d.telefone, id)];
   if (pct != null && atual?.pct !== pct) st.push(env.DB.prepare("INSERT INTO parceiro_taxas (parceiro_id, pct, desde) VALUES (?,?,?)").bind(id, pct, agora()));
   await env.DB.batch(st);
   await auditar(env, por, "parceiro", String(id), "alterar", { nome: antes.nome, tipo: antes.tipo, telefone: antes.telefone, pct: atual?.pct }, { ...d, pct });
   return { ok: true };
+}
+
+/** Cadastro e cupom de uma vez (22/12): confere tudo, publica o cupom e só então grava o parceiro. Se o site não aceitar,
+ *  nada fica salvo pela metade. Mexe só no cupom deste parceiro: os outros são os que estão no banco agora.
+ *  cupomSite = { valor, skus?, pcts?, pagina?, substituir? }; sem ele, muda só o cadastro. trocar grava e publica os cupons. */
+export async function salvarParceiro(env: Env, id: number | null, b: Raw, por: string, cupons: Raw[], trocar: (novos: Raw[]) => Promise<void>, fotoExiste: (f: string) => Promise<boolean>) {
+  const codigo = id ? (await conferirMudanca(env, id, b)).antes.cupom : (await conferirNovo(env, b)).cupom, s = b.cupomSite;
+  let publicado = false;
+  if (s) {
+    const atual = cupons.find((c) => String(c.codigo).toUpperCase() === codigo);
+    if (atual && atual.tipo !== "percent") throw new ErroUsuario(`O cupom ${codigo} dá desconto em reais. Mude em Cadastrar > Cupons.`, 409, "cupom");
+    if (!id && atual && !s.substituir) throw new ErroUsuario(`O cupom ${codigo} já existe na loja. Escolha outro código.`, 409, "cupom_existe");
+    if (s.pagina?.foto && s.pagina.foto !== atual?.pagina?.foto && !(await fotoExiste(s.pagina.foto))) throw new ErroUsuario("A foto não chegou. Escolha a foto de novo.", 400, "foto");
+    const { skus, pcts, pagina, ...resto } = atual ?? { codigo, tipo: "percent", min: null, primeira: false, ativo: true };
+    const novo = { ...resto, valor: s.valor, ...(s.skus ? { skus: s.skus } : {}), ...(s.pcts ? { pcts: s.pcts } : {}), ...(s.pagina ? { pagina: s.pagina } : {}) };
+    await trocar(atual ? cupons.map((c) => (c === atual ? novo : c)) : [...cupons, novo]);
+    publicado = true;
+  }
+  const r = id ? { ...(await alterarParceiro(env, id, b, por)), id } : await criarParceiro(env, b, por);
+  return { ...r, publicado };
 }
 
 /** Padrão por tipo: só preenche o cadastro novo (o que já existe não muda). */

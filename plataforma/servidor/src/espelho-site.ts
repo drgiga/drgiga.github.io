@@ -4,7 +4,7 @@
 // ligado direto ao painel, esta cópia para sozinha.
 import type { Env } from "./tipos";
 import { importar } from "./catalogo";
-import { lerDoSite } from "./publicar";
+import { lerDoSite, gravarBase } from "./publicar";
 import { auditar, agora } from "./util";
 
 export async function espelhoAtivo(env: Env) {
@@ -27,7 +27,7 @@ export async function copiarDoSite(env: Env, por = "automático", forcar = false
   const t = agora();
   if (!forcar && (await env.KV.get("espelho:hash")) === h) { await env.KV.put("espelho:conferido", t); return { copiou: false, motivo: "sem mudança" }; }
   const r = await importar(env, dados, "site (" + por + ")");
-  await env.KV.put("publicado:base", txt);
+  await gravarBase(env, txt);
   await env.KV.put("espelho:hash", h);
   await env.KV.put("espelho:copiado", t);
   await env.KV.put("espelho:conferido", t);
