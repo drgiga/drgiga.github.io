@@ -5,14 +5,14 @@ import { Est } from "./estado-sync";
 // Pedido cancelado não conta. Nada é gravado no Olist.
 import type { Env, Raw } from "./tipos";
 import { agora } from "./util";
-import { v2, OlistLimite, paginaPesquisa, dataOlist } from "./olist-v2";
+import { v2, OlistLimite, paginaPesquisa, dataOlist, pedirReleitura } from "./olist-v2";
 
 const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s || null; };
 const centavos = (v: unknown) => { const n = Number(String(v ?? "0").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
 const isoDeBR = (d: unknown) => { const m = String(d ?? "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 const digitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const CANCELADO = /cancel/i;
-const INCREMENTO_MS = 10 * 60_000; // procurar contatos e pedidos novos/alterados a cada 10 min
+const INCREMENTO_MS = 3 * 60_000; // procurar contatos e pedidos novos/alterados a cada 3 min (22/12: a venda pede a releitura do estoque dos itens)
 
 function gravarContato(env: Env, c: Raw, t: string) {
   return env.DB.prepare(`INSERT INTO olist_contatos (olist_id, codigo, nome, fantasia, tipo, cpf_cnpj, fone, email, cep, endereco, numero, complemento, bairro, cidade, uf, situacao, vendedor, criado, lido_em)
@@ -75,7 +75,7 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
         // um pedido por vez, pelo índice (itens_ok, data): lê poucas linhas (antes ordenava os ~7 mil pendentes a cada pedido)
         let ped: Raw | null = null;
         for (;;) {
-          const x = await env.DB.prepare("SELECT olist_id, situacao FROM olist_pedidos WHERE itens_ok=0 ORDER BY data DESC LIMIT 1").first<Raw>();
+          const x = await env.DB.prepare("SELECT olist_id, situacao, data FROM olist_pedidos WHERE itens_ok=0 ORDER BY data DESC LIMIT 1").first<Raw>();
           lidas += 2;
           if (!x) break;
           if (!/ancel/i.test(String(x.situacao ?? ""))) { ped = x; break; }
@@ -87,6 +87,8 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
           const itens = (p.itens ?? []).map(({ item: i }: Raw) => ({ sku: txt(i?.codigo) ?? "", nome: txt(i?.descricao) ?? "", q: Number(String(i?.quantidade ?? 0).replace(",", ".")) || 0, v: centavos(i?.valor_unitario) }));
           await env.DB.prepare(`UPDATE olist_pedidos SET itens=?, itens_ok=1, cliente_codigo=?, cliente_doc=?, cliente_fone=?, cliente_email=?, forma=?, canal=?, valor=COALESCE(?, valor), situacao=COALESCE(?, situacao) WHERE olist_id=?`)
             .bind(JSON.stringify(itens), txt(c.codigo), digitos(c.cpf_cnpj) || null, digitos(c.fone) || null, txt(c.email), txt(p.forma_pagamento), txt(p.ecommerce?.nomeEcommerce ?? p.ecommerce?.canalVenda), p.total_pedido != null ? centavos(p.total_pedido) : null, txt(p.situacao), ped.olist_id).run();
+          // venda recente: o estoque desses itens é relido no Olist na próxima volta (a lista de "o que mudou" vem vazia)
+          if (ped.data && Date.now() - Date.parse(String(ped.data)) < 3 * 86_400_000) await pedirReleitura(env, itens.map((i: Raw) => i.sku));
           continue;
         }
         if (fase === "itens") {

@@ -490,13 +490,14 @@ export default {
       // metade do limite do plano (o Olist informa: 20 a 120 por minuto); sem saber ainda, 10
       // 1ª carga do estoque: quase todo o limite (para Fernando conferir logo); depois, metade
       const lim = await limiteOlist(env), cargaEstoque = (await Est.get(env, "olist2:fase")) !== "pronto";
-      const orc = lim ? Math.max(5, cargaEstoque ? lim - 5 : Math.floor(lim / 2)) : 10;
+      // 22/12: pronto, o estoque relê em rodízio (a lista do Olist vem vazia): volta completa em ~35 min com ~18 por minuto
+      const orc = lim ? Math.max(5, lim - 5) : 10;
       const espera = await Est.get(env, "olist2:espera");
       if (!espera || Date.now() - Date.parse(espera) > 60_000) {
         let usadas = 0;
         // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
         if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
-        if (await podeGastar(env, LIMITE_ESTOQUE)) try { const r = await cronOlistV2(env, orc); usadas += r.chamadas ?? 0; await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist v2", e); usadas = orc; }
+        if (await podeGastar(env, LIMITE_ESTOQUE)) try { const r = await cronOlistV2(env, cargaEstoque ? orc : Math.min(orc, 18)); usadas += r.chamadas ?? 0; await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist v2", e); usadas = orc; }
         // tarefas de fundo só com folga no banco grátis (trava do limite diário, src/gasto-d1.ts)
         const folga = await podeGastar(env, LIMITE_FUNDO);
         const [temGtin, temPend] = await Promise.all([temEsquema(env, "gtin"), temEsquema(env, "pend_pedidos")]);

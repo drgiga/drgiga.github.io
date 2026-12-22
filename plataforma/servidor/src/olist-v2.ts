@@ -210,7 +210,12 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
         const s = r.vazio ? null : await gravarSaldo(env, { ...r.produto, id: it.olist_id }, t);
         if (s) await s.run(); else await env.DB.prepare("UPDATE olist_itens SET saldo=0, reservado=0, saldo_em=? WHERE olist_id=?").bind(t, it.olist_id).run();
       } else {
-        // pronto: só o que mudou desde a última leitura (com 10 min de folga)
+        // pronto: 1) itens de pedidos novos (fila); 2) rodízio dos saldos lidos há mais tempo; 3) a lista de "o que mudou".
+        // 22/12: nesta conta a lista do Olist volta SEMPRE vazia (nem a venda do Black Viper apareceu), e a loja ficou parada
+        // desde a 1ª leitura. A lista continua (se o Olist passar a preenchê-la, ajuda), mas quem garante é a releitura.
+        const rel = await releituraOlist(env, maxChamadas - chamadas - 1, t);
+        chamadas += rel.chamadas; mudou += rel.mudou;
+        if (rel.parar) break;
         const desde = (await Est.get(env, "olist2:desde")) ?? t;
         const inicio = agora();
         const de = dataOlist(new Date(Date.parse(desde) - 10 * 60_000).toISOString());
@@ -231,6 +236,65 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
     throw e;
   }
   return { fase, chamadas, mudou, pronto: fase === "pronto" };
+}
+
+// ---------- Releitura do estoque (22/12) ----------
+const FILA = "olist2:reler";
+/** Pede a releitura, na próxima volta (até 1 min), dos itens destes códigos (SKU do produto ou do sabor). */
+export async function pedirReleitura(env: Env, codigos: unknown[]) {
+  const novos = [...new Set(codigos.map((c) => String(c ?? "").trim().toUpperCase()).filter(Boolean))];
+  if (!novos.length) return;
+  const l: string[] = JSON.parse((await Est.get(env, FILA)) ?? "[]");
+  await Est.put(env, FILA, JSON.stringify([...new Set([...l, ...novos])].slice(-300)));
+}
+/** Relê no Olist o saldo de cada item (soma dos depósitos, como a 1ª leitura). Primeiro a fila dos pedidos, depois os lidos
+ *  há mais tempo. Resposta vazia ou com erro NUNCA vira zero: o saldo antigo fica e o item vai para o fim do rodízio. */
+export async function releituraOlist(env: Env, max: number, t: string) {
+  let chamadas = 0, mudou = 0, vazios = 0;
+  if (max <= 0) return { chamadas, mudou, parar: false };
+  const fila: string[] = JSON.parse((await Est.get(env, FILA)) ?? "[]");
+  const ids: number[] = [];
+  if (fila.length) {
+    const ph = fila.map(() => "?").join(",");
+    const r = await env.DB.prepare(`SELECT i.olist_id FROM olist_itens i WHERE i.tipo<>'P' AND (UPPER(i.codigo) IN (${ph}) OR i.pai_id IN (SELECT olist_id FROM olist_itens WHERE tipo='P' AND UPPER(codigo) IN (${ph})))`).bind(...fila, ...fila).all<Raw>();
+    for (const x of r.results) ids.push(Number(x.olist_id));
+  }
+  const daFila = ids.length;
+  if (ids.length < max) {
+    const r = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE saldo_em IS NOT NULL AND tipo<>'P' ORDER BY saldo_em LIMIT ?").bind(max).all<Raw>();
+    for (const x of r.results) if (!ids.includes(Number(x.olist_id))) ids.push(Number(x.olist_id));
+  }
+  const lote = ids.slice(0, max);
+  const antes = new Map<number, number>();
+  if (lote.length) for (const x of (await env.DB.prepare(`SELECT olist_id, saldo FROM olist_itens WHERE olist_id IN (${lote.map(() => "?").join(",")})`).bind(...lote).all<Raw>()).results) antes.set(Number(x.olist_id), Number(x.saldo ?? 0));
+  const lidos: { id: number; saldo: number; reservado: number }[] = [], tocar: number[] = [];
+  for (const id of lote) {
+    let r: Raw;
+    try { r = await v2(env, "produto.obter.estoque", { id }); chamadas++; }
+    catch (e) { if (e instanceof OlistLimite || e instanceof ErroUsuario) { await gravarReleitura(env, lidos, tocar, t); throw e; } chamadas++; tocar.push(id); vazios++; continue; }
+    const p = r.produto;
+    const s = inteiro(p?.saldo), res = inteiro(p?.saldoReservado);
+    if (r.vazio || !p || s == null) { tocar.push(id); vazios++; continue; }
+    lidos.push({ id, saldo: s, reservado: res ?? 0 });
+  }
+  // trava: muitos itens que tinham saldo zerando de uma vez é sinal de resposta estranha do Olist; não grava e avisa
+  const zerados = lidos.filter((x) => x.saldo <= 0 && (antes.get(x.id) ?? 0) > 0).length, tinham = lidos.filter((x) => (antes.get(x.id) ?? 0) > 0).length;
+  if (tinham >= 5 && zerados === tinham) {
+    await Est.put(env, "olist2:erro", `Releitura parada: ${zerados} itens com saldo vieram zerados de uma vez. Confira no Olist.`);
+    return { chamadas, mudou, parar: true };
+  }
+  mudou += lidos.filter((x) => x.saldo !== antes.get(x.id)).length;
+  await gravarReleitura(env, lidos, tocar, t);
+  if (daFila) await Est.put(env, FILA, "[]");
+  if (vazios) await Est.put(env, "olist2:releituraFalhas", JSON.stringify({ em: t, n: vazios }));
+  return { chamadas, mudou, parar: false };
+}
+async function gravarReleitura(env: Env, lidos: { id: number; saldo: number; reservado: number }[], tocar: number[], t: string) {
+  const st = [
+    ...lidos.map((x) => env.DB.prepare("UPDATE olist_itens SET saldo=?, reservado=?, saldo_em=? WHERE olist_id=?").bind(x.saldo, x.reservado, t, x.id)),
+    ...tocar.map((id) => env.DB.prepare("UPDATE olist_itens SET saldo_em=? WHERE olist_id=?").bind(t, id)), // só vai para o fim da fila
+  ];
+  if (st.length) await env.DB.batch(st);
 }
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -322,7 +386,10 @@ export async function situacaoOlistV2(env: Env) {
     env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN tipo<>'P' AND saldo_em IS NOT NULL THEN 1 ELSE 0 END) AS comSaldo, SUM(CASE WHEN tipo<>'P' THEN 1 ELSE 0 END) AS vendem FROM olist_itens").first<Raw>(),
   ]);
   const avisoEm = await Est.get(env, "olist2:avisoEm");
-  return { avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
+  // 22/12: a leitura rodava a cada minuto sem erro, mas não trazia nada; o alerta agora olha o saldo lido há mais tempo
+  const velho = fase === "pronto" ? (await env.DB.prepare("SELECT MIN(saldo_em) AS m FROM olist_itens WHERE saldo_em IS NOT NULL AND tipo<>'P'").first<Raw>())?.m : null;
+  const parado = velho && Date.now() - Date.parse(velho) > 2 * 3600_000 ? `estoque sem reler desde ${velho}` : null;
+  return { avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro: erro || parado, saldoMaisAntigo: velho ?? null, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
 }
 
 /** Cron (a cada 10 min): lê um pouco; se o automático estiver ligado, aplica. */

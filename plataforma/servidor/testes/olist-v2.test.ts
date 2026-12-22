@@ -116,13 +116,50 @@ describe("estoque do Olist pelo token (API v2)", () => {
     chamadas = [];
     saldo[913] = { s: 2, r: 0 }; mudouDesde = [913];
     await cronOlistV2(env);
-    expect(chamadas).toEqual(["lista.atualizacoes.estoque"]);
+    expect(chamadas).toContain("lista.atualizacoes.estoque");
+    expect(chamadas.filter((m) => m === "produto.obter.estoque").length).toBeGreaterThan(0); // + releitura em rodízio (22/12)
     expect(await est(s3)).toBe(2);
     mudouDesde = [];
     const esperas: Promise<any>[] = [];
     await worker.scheduled!({ cron: "* * * * *", scheduledTime: Date.UTC(2026, 0, 1, 0, 5) } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
     await Promise.all(esperas);
     expect(await est(s3)).toBe(2);
+  });
+
+  // 22/12: nesta conta a lista de "o que mudou" volta sempre vazia; a loja ficou parada desde a 1ª leitura (Black Viper 5 x 4)
+  it("releitura em rodízio: pega a mudança mesmo com a lista do Olist vazia; vazio/erro nunca vira zero; trava se tudo zerar", async () => {
+    const { releituraOlist, pedirReleitura, situacaoOlistV2 } = await import("../src/olist-v2");
+    mudouDesde = []; // a lista do Olist não traz nada
+    saldo[912] = { s: 6, r: 0 };
+    // a fila (itens de venda recente) vem antes do rodízio, pelo código do pai também
+    await pedirReleitura(env, [comSabor.sku]);
+    chamadas = [];
+    await releituraOlist(env, 3, new Date().toISOString());
+    expect(chamadas.length).toBe(3);
+    expect(await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=912").first()).toMatchObject({ saldo: 6 });
+    expect(JSON.parse((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='olist2:reler'").first() as any).valor)).toEqual([]);
+    // resposta vazia do Olist para um item: o saldo antigo fica (não zera)
+    const antes = (await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=900").first() as any).saldo;
+    expect(antes).toBeGreaterThan(0);
+    const f0 = globalThis.fetch;
+    vi.stubGlobal("fetch", async (u: any, i?: any) => String(u).includes("produto.obter.estoque") ? resp({ status: "Erro", codigo_erro: 20, erros: [{ erro: "A consulta não retornou registros" }] }) : f0(u, i));
+    await env.DB.prepare("UPDATE olist_itens SET saldo_em='2000-01-01T00:00:00Z' WHERE olist_id=900").run();
+    await releituraOlist(env, 1, new Date().toISOString());
+    expect((await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=900").first() as any).saldo).toBe(antes);
+    // todos os itens com saldo vindo zerados de uma vez: não grava e avisa
+    vi.stubGlobal("fetch", async (u: any, i?: any) => { if (String(u).includes("produto.obter.estoque")) { const id = Number(new URLSearchParams(i.body).get("id")); return resp({ produto: { id, saldo: 0, saldoReservado: 0 } }); } return f0(u, i); });
+    for (const id of [900, 911, 913, 914, 915]) await env.DB.prepare("INSERT INTO olist_itens (olist_id, codigo, tipo, saldo, reservado, saldo_em, lido_em) VALUES (?,?,'N',7,0,'2000-01-01T00:00:00Z','x') ON CONFLICT(olist_id) DO UPDATE SET saldo=7, saldo_em='2000-01-01T00:00:00Z'").bind(id, "T" + id).run();
+    const r = await releituraOlist(env, 5, new Date().toISOString());
+    expect(r.parar).toBe(true);
+    expect((await env.DB.prepare("SELECT COUNT(*) n FROM olist_itens WHERE saldo=7").first() as any).n).toBe(5);
+    expect((await situacaoOlistV2(env)).erro).toMatch(/zerados/);
+    vi.stubGlobal("fetch", f0);
+    await env.DB.prepare("DELETE FROM estado_sync WHERE chave='olist2:erro'").run();
+    // o alerta acende quando o saldo lido há mais tempo passa de 2 horas (a leitura "rodava" sem trazer nada)
+    expect((await situacaoOlistV2(env)).erro).toMatch(/sem reler desde 2000/);
+    await env.DB.prepare("DELETE FROM olist_itens WHERE olist_id IN (914, 915)").run();
+    for (const [id, x] of Object.entries(saldo)) await env.DB.prepare("UPDATE olist_itens SET saldo=?, reservado=?, saldo_em=? WHERE olist_id=?").bind(x.s, x.r, new Date().toISOString(), Number(id)).run();
+    expect((await situacaoOlistV2(env)).erro ?? null).toBeNull();
   });
 
   it("ajuste manual no painel é recusado (seria desfeito na próxima leitura); \"só no site\" continua valendo", async () => {
