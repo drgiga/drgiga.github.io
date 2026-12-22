@@ -29,25 +29,7 @@
 </head>
 <body>
 <div data-generated-space-root=""></div>
-<!-- G da logo no centro enquanto a loja carrega (src/shim/carregamento.ts liga e desliga). Só aparece se demorar mais de 0,25 s. -->
-<style>
-#g-carrega{position:fixed;left:50%;top:60%;z-index:1;pointer-events:none;transform:translate(-62%,-50%);animation:g-surge .15s .25s both}
-#g-carrega[hidden],#g-carrega.g-fim{display:none}
-#g-carrega svg{display:block;width:112px;height:69px;overflow:visible}
-.g-onda,.g-marca{transform-box:view-box;transform-origin:1080px 752px}
-.g-onda{fill:#e01837;opacity:0;animation:g-onda 1.4s .25s cubic-bezier(.2,.6,.4,1) infinite}
-.g-onda2{animation-delay:.6s}
-.g-marca{animation:g-bate 1.4s .25s infinite}
-.g-raio{fill:#fff;animation:g-raio 1.4s .25s infinite}
-@keyframes g-surge{from{opacity:0}}
-@keyframes g-onda{0%{transform:scale(1);opacity:.42}75%,100%{transform:scale(1.75);opacity:0}}
-@keyframes g-bate{8%{transform:scale(1.07)}26%{transform:none}}
-@keyframes g-raio{0%{fill:#ffe14d}14%{fill:#ff2342}42%,100%{fill:#fff}}
-@media (prefers-reduced-motion:reduce){#g-carrega *{animation:none}}
-</style>
-<div id="g-carrega"><svg class="g-load" viewBox="0 0 1422 872" aria-hidden="true"><g transform="translate(-45 -316)"><path class="g-onda" d="M45 905 713 697 715 600Q728 432 896 412L1467 316 1438 1087 874 1186Q702 1190 699 1030L708 862Z"/><path class="g-onda g-onda2" d="M45 905 713 697 715 600Q728 432 896 412L1467 316 1438 1087 874 1186Q702 1190 699 1030L708 862Z"/><g class="g-marca"><path fill="#e01837" d="M45 905 713 697 715 600Q728 432 896 412L1467 316 1438 1087 874 1186Q702 1190 699 1030L708 862Z"/><path d="M245 866 735 715 740 600Q752 455 900 438L1440 347 1413 1065 870 1160Q728 1160 724 1030L733 838Z"/><path fill="#fff" d="M782 718 788 600Q800 502 905 485L1392 403 1388 500Q1378 572 1340 580L962 645V674ZM1190 712 1385 660 1366 1025 870 1110Q768 1112 768 1030L778 798 916 784 808 921 950 890V930L1197 887V805L1190 807Z"/><path class="g-raio" d="M405 825 1123 655 1086 740 1197 710V805L868 886 970 760Z"/></g></g></svg></div>
-<script>try{if(localStorage.getItem("drgiga-carregamento-g")==="0")document.getElementById("g-carrega").hidden=true}catch(e){}</script>
-<noscript><style>#g-carrega{display:none}</style><p style="padding:24px;font-family:sans-serif">Ative o JavaScript para ver a loja da Dr. Giga Suplementos.</p></noscript>
+<noscript><p style="padding:24px;font-family:sans-serif">Ative o JavaScript para ver a loja da Dr. Giga Suplementos.</p></noscript>
 <script>
 /* Links antigos do site (#produto-7, #categoria-x--y, #ofertas…) abrem no endereço novo do Muse. */
 (function(){var h=decodeURIComponent(location.hash.slice(1)),m,n=null;
@@ -65,6 +47,6 @@ else if(/^(mais-vendidos|ofertas|favoritos)$/.test(r))p='/'+r+'/';
 else if(r==='inicio')p='/';
 if(p)history.replaceState(null,'',p+location.search);else if(n)history.replaceState(null,'','#'+n);})();
 </script>
-<script type="module" src="app.js?v=d3ff"></script>
+<script type="module" src="app.js?v=6293"></script>
 </body>
 </html>
