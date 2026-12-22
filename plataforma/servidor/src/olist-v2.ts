@@ -7,7 +7,7 @@
 // 3) saldo de cada item; depois, só o que mudou (lista.atualizacoes.estoque). Fica tudo na tabela olist_itens.
 // A loja só muda em aplicarOlistV2: o Fernando confere a lista antes (ou liga o automático depois da 1ª vez).
 import type { Env, Raw } from "./tipos";
-import { agora, auditar, ErroUsuario } from "./util";
+import { agora, auditar, ErroUsuario, iguaisSeguro, tokenAleatorio } from "./util";
 import { pendentesPorItem } from "./estoque";
 
 const BASE = "https://api.tiny.com.br/api2/";
@@ -201,7 +201,8 @@ export async function situacaoOlistV2(env: Env) {
     env.KV.get("olist2:fase"), env.KV.get("olist2:lido"), env.KV.get("olist2:erro"), env.KV.get("olist2:auto"), env.KV.get("olist2:aplicado"), env.KV.get("dono:estoque"),
     env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN tipo<>'P' AND saldo_em IS NOT NULL THEN 1 ELSE 0 END) AS comSaldo, SUM(CASE WHEN tipo<>'P' THEN 1 ELSE 0 END) AS vendem FROM olist_itens").first<Raw>(),
   ]);
-  return { token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
+  const avisoEm = await env.KV.get("olist2:avisoEm");
+  return { avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
 }
 
 /** Cron (a cada 10 min): lê um pouco; se o automático estiver ligado, aplica. */
@@ -209,4 +210,26 @@ export async function cronOlistV2(env: Env) {
   if (!env.OLIST_TOKEN) return;
   const r = await passoOlistV2(env);
   if (r.pronto && (await env.KV.get("olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
+}
+
+// ---------- Tempo real: aviso "Atualização de estoque" do Olist (Configurações > Integrações > Webhooks) ----------
+// O aviso não tem assinatura: a URL leva um segredo (gerado aqui, só o dono vê no painel) e o conteúdo do aviso
+// NÃO é usado como verdade; ele só dispara a leitura do que mudou direto do Olist, com o token.
+export async function enderecoAvisoOlist(env: Env, origem: string) {
+  let s = await env.KV.get("olist2:aviso");
+  if (!s) { s = tokenAleatorio(24); await env.KV.put("olist2:aviso", s); }
+  return `${origem}/api/olist/estoque/${s}`;
+}
+export async function avisoEstoqueOlist(env: Env, segredo: string) {
+  const s = await env.KV.get("olist2:aviso");
+  if (!s || !env.OLIST_TOKEN || !iguaisSeguro(segredo, s)) return { ok: false };
+  await env.KV.put("olist2:avisoEm", agora());
+  return { ok: true };
+}
+export async function lerAvisoOlist(env: Env) {
+  try {
+    if ((await env.KV.get("olist2:fase")) !== "pronto") return; // 1ª leitura ainda em andamento: o cron cuida
+    await passoOlistV2(env, 5);
+    if ((await env.KV.get("olist2:auto")) === "1") await aplicarOlistV2(env, "automático (aviso do Olist)");
+  } catch (e) { console.log("aviso olist", e); }
 }

@@ -8,7 +8,7 @@ import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
-import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2 } from "./olist-v2";
+import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
@@ -279,6 +279,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   // Estoque do Olist pela API v2 (token): ler aos poucos, conferir, aplicar (22/12)
   if (rota("GET", "/api/admin/olist2")(c)) return json(await situacaoOlistV2(env));
   if (rota("POST", "/api/admin/olist2/ler")(c)) { const r = await passoOlistV2(env); return json({ ...r, ...(await situacaoOlistV2(env)) }); }
+  if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
   if (rota("GET", "/api/admin/olist2/conferir")(c)) return json(await conferirOlistV2(env));
   if (rota("POST", "/api/admin/olist2/aplicar")(c)) {
     const b = await lerJson(req);
@@ -309,10 +310,17 @@ async function painel(c: Ctx): Promise<Response | null> {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     const h = cors(env, req);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
+    // Aviso do Olist "estoque mudou" (tempo real, 22/12): responde na hora e lê o que mudou logo em seguida
+    const av = url.pathname.match(/^\/api\/olist\/estoque\/([\w-]{20,})$/);
+    if (req.method === "POST" && av) {
+      const r = await avisoEstoqueOlist(env, av[1]);
+      if (r.ok) { const p = lerAvisoOlist(env); ctx ? ctx.waitUntil(p) : await p; }
+      return json({ status: r.ok ? "processado" : "recusado" }, r.ok ? 200 : 401);
+    }
     const c: Ctx = { env, req, url, admin: null, ip: req.headers.get("CF-Connecting-IP") ?? "local" };
     try {
       const pub = await publicas(c);

@@ -82,6 +82,10 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     expect((await env.DB.prepare("SELECT estoque FROM variacoes WHERE produto_id=? AND rotulo=?").bind(comSabor.id, s1).first()).estoque).toBe(37);
     expect(await env.KV.get("dono:estoque")).toBe("plataforma");
     expect(await p.isChecked("#rl-ol2-auto")).toBe(true);
+    await p.click("#rl-ol2-rt summary");
+    await p.click("#rl-ol2-url");
+    await p.waitForSelector("#rl-ol2-urlv");
+    expect(await p.inputValue("#rl-ol2-urlv")).toMatch(/\/api\/olist\/estoque\/[\w-]{20,}$/);
     await p.screenshot({ path: "/tmp/olist2-aplicado.png" });
     expect(erros).toEqual([]);
     await ctx.close();

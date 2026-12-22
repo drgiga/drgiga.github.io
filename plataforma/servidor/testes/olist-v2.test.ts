@@ -128,4 +128,21 @@ describe("estoque do Olist pelo token (API v2)", () => {
     await cronOlistV2(env);
     expect(await est(null)).toBe(12);
   });
+  it("tempo real: aviso do Olist com o segredo dispara a leitura na hora; sem o segredo é recusado", async () => {
+    const { url } = await (await chamar("GET", "/api/admin/olist2/aviso")).json() as any;
+    expect(url).toMatch(/^https:\/\/srv\/api\/olist\/estoque\/[\w-]{20,}$/);
+    const aviso = (u: string, corpo: unknown) => worker.fetch(new Request(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }), env);
+    // segredo errado: recusado e nada lido
+    chamadas = [];
+    expect((await aviso("https://srv/api/olist/estoque/" + "x".repeat(32), {})).status).toBe(401);
+    expect(chamadas).toEqual([]);
+    // o conteúdo do aviso não é usado (pode ser falso): vale o que o Olist responde na leitura
+    saldo[911] = { s: 8, r: 0 }; mudouDesde = [911];
+    const r = await aviso(url, { evento: "atualizacao_estoque", produtos: [{ id: 911, saldo: 999 }] });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ status: "processado" });
+    expect(chamadas).toContain("lista.atualizacoes.estoque");
+    expect(await est(s1)).toBe(8);
+    expect(((await (await chamar("GET", "/api/admin/olist2")).json()) as any).avisoEm).toBeTruthy();
+  });
 });

@@ -137,8 +137,22 @@ ${k.mudancas.length ? `<details open><summary>O que muda na loja</summary><ul>${
 ${k.semPar.length ? `<details><summary>Sem par no Olist (${k.semPar.length}): ficam como estão</summary><ul>${k.semPar.map(sem).join("")}</ul></details>` : ""}
 ${k.mudancas.length || !dono ? `<button id="rl-ol2-ap" class="rl-ol2-pri">${dono ? "Aplicar estas mudanças" : "Aplicar e a loja passar a seguir o Olist"}</button>` : ""}
 ${dono ? `<label class="rl-ol2-auto"><input type="checkbox" id="rl-ol2-auto" ${o.auto ? "checked" : ""}> Seguir o Olist sozinho (a cada 5 minutos)</label>` : ""}
+${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último aviso do Olist: ${hora(o.avisoEm)})` : "(ainda não ligado no Olist)"}</summary>
+<p>Com isso, o Olist avisa o painel na hora em que o estoque muda, e a loja acompanha em segundos. A leitura a cada 5 minutos continua como reserva.</p>
+<p>No Olist: <b>Configurações &gt; Integrações &gt; Webhooks &gt; Novo webhook</b>, tipo <b>Atualização de estoque</b>, e cole o endereço abaixo. Não mande este endereço para ninguém.</p>
+<button id="rl-ol2-url">Copiar endereço do aviso</button></details>` : ""}
 <button id="rl-ol2-ler">Ler de novo agora</button>`;
       c.querySelector("#rl-ol2-ler").onclick = async (e) => { e.target.disabled = true; try { await API("/api/admin/olist2/ler", { method: "POST" }); } catch (x) { alert(x.message); } olist2Abrir(); };
+      const bu = c.querySelector("#rl-ol2-url");
+      if (bu) bu.onclick = async () => {
+        let url;
+        try { url = (await API("/api/admin/olist2/aviso")).url; } catch (x) { return alert(x.message); }
+        // iPhone pode recusar copiar depois da espera: mostra o endereço num campo para tocar e copiar
+        const cx = document.createElement("input"); cx.readOnly = true; cx.value = url; cx.id = "rl-ol2-urlv";
+        cx.style.cssText = "width:100%;box-sizing:border-box;margin-top:8px;padding:10px;font-size:14px;border:1px solid #ccc;border-radius:8px";
+        c.querySelector("#rl-ol2-urlv")?.remove(); bu.after(cx); cx.onclick = () => cx.select();
+        try { await navigator.clipboard.writeText(url); toast("Endereço copiado. Cole no Olist."); } catch { cx.select(); toast("Toque no endereço e copie."); }
+      };
       const au = c.querySelector("#rl-ol2-auto");
       if (au) au.onchange = async () => { try { await API("/api/admin/olist2/auto", { method: "POST", body: JSON.stringify({ ligado: au.checked }) }); toast(au.checked ? "A loja segue o Olist sozinha." : "Seguir sozinho desligado."); } catch (x) { alert(x.message); au.checked = !au.checked; } };
       const ap = c.querySelector("#rl-ol2-ap");
