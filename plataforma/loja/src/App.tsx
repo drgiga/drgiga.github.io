@@ -11643,6 +11643,7 @@ function CartSheet({
           paymentMethod: payment === "online" ? "cartao" : "pix",
           installments: payment === "online" ? maxInstallments : 1,
           couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
+          typedCoupon: appliedCoupon ? appliedCoupon.code : "",
           note: notes.trim(),
           items: items.map(({ line, product }) => ({ productId: product.id, flavor: line.flavor, qty: line.qty })),
           expectedTotalCents: grandTotalCents,

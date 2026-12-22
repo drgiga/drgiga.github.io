@@ -71,7 +71,7 @@ async function catalogoDisponivel(env: Env) {
   return d;
 }
 
-export interface EntradaPedido extends PedidoEntrada { name: string; online?: boolean; address?: Raw; note?: string }
+export interface EntradaPedido extends PedidoEntrada { name: string; online?: boolean; address?: Raw; note?: string; typedCoupon?: string }
 
 /** Chave de idempotência enviada pelo site (cabeçalho Idempotency-Key). Formato livre, 8–100 caracteres seguros. */
 export function chaveIdempotencia(v: string | null) {
@@ -140,7 +140,7 @@ async function gravarPedido(env: Env, a: { num: number; cli: number; online: boo
   const st: D1PreparedStatement[] = [
     env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, desconto_pix, frete, total, observacao, reserva_expira_em, criado_em, atualizado_em)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, a.cli, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
-      inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, cupomDigitado(inp.couponCode), calc.pixDiscountCents,
+      inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, cupomDigitado(inp.typedCoupon || inp.couponCode), calc.pixDiscountCents,
       calc.shippingFeeCents, calc.totalCents, String(inp.note ?? "").slice(0, 500) || null, expira, t, t),
     env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, online ? "aguardando_pagamento" : "novo", online ? "Pedido com pagamento online" : "Pedido pelo WhatsApp", "cliente", t),
   ];
