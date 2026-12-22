@@ -27,8 +27,13 @@ export function validarSenhaNova(s: string) {
 }
 const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
-export async function criarDono(env: Env, setupToken: string, email: string, nome: string, senha: string) {
-  if (!env.SETUP_TOKEN || !iguaisSeguro(setupToken ?? "", env.SETUP_TOKEN)) throw new ErroUsuario("Código de instalação inválido.", 403);
+async function conferirSetup(env: Env, setupToken: string, ip: string) {
+  if (await bloqueado(env, `setup:${ip}`)) throw new ErroUsuario("Muitas tentativas. Espere 15 minutos e tente de novo.", 429);
+  if (!env.SETUP_TOKEN || !iguaisSeguro(String(setupToken ?? ""), env.SETUP_TOKEN)) { await falhou(env, `setup:${ip}`); throw new ErroUsuario("Código de instalação inválido.", 403); }
+}
+
+export async function criarDono(env: Env, setupToken: string, email: string, nome: string, senha: string, ip = "local") {
+  await conferirSetup(env, setupToken, ip);
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM admins").first<{ n: number }>();
   if (n && n.n > 0) throw new ErroUsuario("O painel já tem dono. Entre com e-mail e senha.", 409);
   email = String(email ?? "").trim().toLowerCase();
@@ -73,4 +78,21 @@ export async function adminDaSessao(env: Env, req: Request): Promise<Admin | nul
 export async function sair(env: Env, req: Request) {
   const token = /(?:^|;\s*)dg_sessao=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
   if (token) await env.DB.prepare("DELETE FROM sessoes WHERE token_hash=?").bind(await sha256Hex(token)).run();
+}
+
+/**
+ * "Esqueci a senha" do dono: sem e-mail configurado, a prova é o código de instalação (SETUP_TOKEN, só o dono sabe;
+ * pode ser trocado no GitHub > Secrets e a subida automática grava o novo). Troca a senha, derruba todas as sessões e não mexe em nenhum outro dado.
+ */
+export async function redefinirSenhaDono(env: Env, setupToken: string, email: string, senha: string, ip: string) {
+  await conferirSetup(env, setupToken, ip);
+  email = String(email ?? "").trim().toLowerCase();
+  const a = await env.DB.prepare("SELECT id FROM admins WHERE email=? AND papel='dono' AND ativo=1").bind(email).first<{ id: number }>();
+  if (!a) { await falhou(env, `setup:${ip}`); throw new ErroUsuario("Esse e-mail não é o do dono do painel.", 404, "email"); }
+  validarSenhaNova(senha);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE admins SET senha_hash=? WHERE id=?").bind(await hashSenha(senha), a.id),
+    env.DB.prepare("DELETE FROM sessoes WHERE admin_id=?").bind(a.id),
+    env.DB.prepare("DELETE FROM tentativas_login WHERE chave IN (?,?)").bind(`email:${email}`, `setup:${ip}`),
+  ]);
 }
