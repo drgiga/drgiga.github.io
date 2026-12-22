@@ -19,6 +19,14 @@
 #rl-login .erro{margin-top:12px;color:#8a0018;background:#fde8eb;border-radius:8px;padding:10px;display:none}#rl-login a{color:#555;font-size:14px}`;
   document.head.appendChild(css);
 
+  // Sem zoom nenhum, como aplicativo (pedido do Fernando, só no painel): o Safari do iPhone ignora user-scalable=no,
+  // então os gestos de pinça são barrados aqui; o toque duplo já é barrado por touch-action no CSS.
+  const semZoom = document.createElement("style");
+  semZoom.textContent = "html,body{touch-action:pan-x pan-y}";
+  document.head.appendChild(semZoom);
+  for (const g of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener("touchmove", (e) => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+
   function telaLogin(msg) {
     const d = document.createElement("div"); d.id = "rl-login";
     d.innerHTML = `<form><h1>Entrar no painel</h1><p>Use o e-mail e a senha que você criou.</p>

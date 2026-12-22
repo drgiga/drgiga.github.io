@@ -12,6 +12,14 @@ h = h.replace("window.__qa={", "window.__painel={S,render,go,IMG,toast};window._
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 h = h.replace("</body>", f'<script src="/painel/real.js?v={v}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
+# Jeito de aplicativo (Fernando, 22/12): sem zoom nenhum e, na Tela de Início do iPhone, abre em tela cheia com ícone próprio.
+vp = '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">'
+assert h.count(vp) == 1
+h = h.replace(vp, '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">'
+  '<link rel="manifest" href="/painel/manifest.webmanifest"><meta name="theme-color" content="#111111">'
+  '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
+  '<meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Painel">'
+  '<link rel="apple-touch-icon" href="/painel/icone-180.png"><link rel="icon" href="/painel/icone-192.png">')
 pathlib.Path("publico/painel/index.html").write_text(h, encoding="utf-8")
 PY
 echo "publico/painel/index.html pronto"
