@@ -1,4 +1,5 @@
 import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d1";
+import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
 import { temEsquema } from "./esquema";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
@@ -113,6 +114,40 @@ async function publicas(c: Ctx): Promise<Response | null> {
     await guardarResposta(env, chave, resposta);
     return json(resposta);
   }
+  // Teste final de pagamento (22/12): página escondida drgiga.github.io/teste-pagamento/, igual à loja. Pedido marcado
+  // como teste (fora de vendas/relatórios, sem reservar estoque), cartão SEMPRE no sandbox do Asaas, Pix pela InfinitePay
+  // (não tem sandbox: Pix real de poucos reais). Funciona com PAGAMENTO_ONLINE desligado. Limite: 10 por hora por IP.
+  if (rota("POST", "/api/pedido/teste")(c)) {
+    const inp = await lerJson(req);
+    const hora = new Date().toISOString().slice(0, 13), chaveIp = `pedteste:${c.ip}:${hora}`;
+    const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas").bind(chaveIp).first<{ falhas: number }>();
+    if ((n?.falhas ?? 0) > 10) throw new ErroUsuario("Muitos pedidos de teste agora. Espere uma hora.", 429);
+    const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
+    const repetido = await respostaRepetida(env, chave);
+    if (repetido) return json(repetido);
+    if (inp.paymentMethod !== "pix" && inp.paymentMethod !== "cartao") throw new ErroUsuario("No teste, escolha Pix ou cartão.");
+    const p = await criarPedido(env, { ...inp, online: true }, chave, { teste: true });
+    const base = `${env.SITE_URL}/teste-pagamento/`;
+    let checkoutUrl: string;
+    try {
+      const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
+      checkoutUrl = inp.paymentMethod === "pix"
+        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`)
+        : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: "cartao", nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, true, base);
+    } catch (e) {
+      await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Teste: não abriu o pagamento" });
+      if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run();
+      throw e;
+    }
+    const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`;
+    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, teste: true, ...p.calc };
+    await guardarResposta(env, chave, resposta);
+    return json(resposta);
+  }
+  // InfinitePay: aviso (com segredo na URL) e conferência pela página de volta (sempre confirma na própria InfinitePay)
+  const mip = url.pathname.match(/^\/api\/infinitepay\/aviso\/([\w-]+)$/);
+  if (req.method === "POST" && mip) { const r = await avisoInfinitePay(env, mip[1], req); return json(r.corpo, r.status); }
+  if (rota("POST", "/api/infinitepay/conferir")(c)) return json(await conferirInfinitePay(env, await lerJson(req)));
   const m = url.pathname.match(/^\/api\/pedido\/(DG\d+)$/);
   if (req.method === "GET" && m) {
     // Exige o código do link "Acompanhar meu pedido" (?c=): o número é sequencial e qualquer um poderia

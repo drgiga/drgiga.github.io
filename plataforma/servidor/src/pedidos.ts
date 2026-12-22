@@ -97,7 +97,7 @@ async function proximoNumero(env: Env) {
   return proximoNumero(env);
 }
 
-export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | null = null) {
+export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | null = null, opc: { teste?: boolean } = {}) {
   const nome = String(inp.name ?? "").trim().slice(0, 80);
   const tel = soDigitos(inp.phone);
   if (!nome) throw new ErroUsuario("Preencha seu nome.", 400, "name");
@@ -117,7 +117,7 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   // o UNIQUE do banco barra e tenta o próximo.
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env);
-    try { return await gravarPedido(env, { num, cli: cli!.id, online, inp, calc, expira, t, chave }); }
+    try { return await gravarPedido(env, { num, cli: cli!.id, online, inp, calc, expira, t, chave, teste: !!opc.teste }); }
     catch (e: any) {
       const msg = String(e?.message ?? e);
       // mesma chave chegando duas vezes ao mesmo tempo: só uma grava; a outra é avisada (repetição depois disso devolve a 1ª resposta)
@@ -129,7 +129,7 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   }
 }
 
-async function gravarPedido(env: Env, a: { num: number; cli: number; online: boolean; inp: EntradaPedido; calc: Awaited<ReturnType<typeof calcularPedido>>; expira: string; t: string; chave: string | null }) {
+async function gravarPedido(env: Env, a: { num: number; cli: number; online: boolean; inp: EntradaPedido; calc: Awaited<ReturnType<typeof calcularPedido>>; expira: string; t: string; chave: string | null; teste?: boolean }) {
   const { num, online, inp, calc, expira, t } = a;
   const id = `DG${num}`;
   const st: D1PreparedStatement[] = [
@@ -142,10 +142,12 @@ async function gravarPedido(env: Env, a: { num: number; cli: number; online: boo
   calc.linhas.forEach((l, i) => {
     st.push(env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)").bind(id, i + 1, l.productId, l.flavor, l.sku, l.nome, l.qty, l.unit));
     // Reserva: o CHECK do banco (reservado <= estoque) derruba o lote inteiro se faltar estoque.
-    st.push(l.flavor
+    // Pedido de teste (teste final de pagamento, 22/12): não reserva nem baixa estoque.
+    if (!a.teste) st.push(l.flavor
       ? env.DB.prepare("UPDATE variacoes SET reservado=reservado+? WHERE produto_id=? AND rotulo=?").bind(l.qty, l.productId, l.flavor)
       : env.DB.prepare("UPDATE produtos SET reservado=reservado+? WHERE id=?").bind(l.qty, l.productId));
   });
+  if (a.teste) st.push(env.DB.prepare("UPDATE pedidos SET teste=1, controla_estoque=0, reserva_ativa=0 WHERE id=?").bind(id));
   if (a.chave) st.push(env.DB.prepare("INSERT INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(a.chave, id, t));
   await env.DB.batch(st); // erros (estoque, número repetido, chave repetida) são tratados em criarPedido
   return { id, numero: num, situacao: online ? "aguardando_pagamento" : "novo", calc };

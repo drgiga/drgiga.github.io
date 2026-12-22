@@ -16,6 +16,8 @@ export interface Env {
   CHAVE_CRIPTO?: string;
   ASAAS_API_KEY?: string;
   ASAAS_WEBHOOK_TOKEN?: string;
+  INFINITEPAY_API_KEY?: string;   // chave da InfinitePay (inchk_...), segredo
+  INFINITEPAY_HANDLE?: string;    // InfiniteTag da loja, sem o $
   OLIST_CLIENT_ID?: string;
   OLIST_CLIENT_SECRET?: string;
   OLIST_WEBHOOK_SEGREDO?: string;

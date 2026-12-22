@@ -9,11 +9,11 @@ export const asaasBase = (env: Env) => (env.ASAAS_ENV === "producao" ? "https://
 export const pagamentoOnlineAtivo = (env: Env) => env.PAGAMENTO_ONLINE === "ligado" && !!env.ASAAS_API_KEY;
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="; // o Asaas exige imagem por item
 
-export async function criarCheckout(env: Env, pedido: { id: string; total: number; parcelas: number; forma: string; nome: string; telefone: string; resumo: string }, maxParcelas: number, testeSandbox = false) {
+export async function criarCheckout(env: Env, pedido: { id: string; total: number; parcelas: number; forma: string; nome: string; telefone: string; resumo: string }, maxParcelas: number, testeSandbox = false, retornoBase?: string) {
   // teste do painel (22/12): só no sandbox, com a chave, sem ligar o pagamento para os clientes
   const testeOk = testeSandbox && env.ASAAS_ENV === "sandbox" && !!env.ASAAS_API_KEY;
   if (!testeOk && !pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
-  const back = (s: string) => `${env.SITE_URL}/#pagamento-${s}-${pedido.id}`;
+  const back = (s: string) => `${retornoBase ?? env.SITE_URL + "/"}#pagamento-${s}-${pedido.id}`;
   const cartao = pedido.forma === "cartao";
   const body: Raw = {
     billingTypes: [cartao ? "CREDIT_CARD" : "PIX"],
