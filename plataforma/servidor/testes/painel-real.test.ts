@@ -32,7 +32,7 @@ beforeAll(async () => {
 afterAll(async () => { await nav?.close(); await fim?.(); });
 
 async function abrir() {
-  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.FOTOS ? 2 : 1 });
   const p = await ctx.newPage();
   const erros: string[] = []; p.on("pageerror", (e: any) => erros.push(String(e)));
   await p.route("**/*", async (rt: any) => {
@@ -366,6 +366,30 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => (window as any).__painel.go("loja", "")); await p.waitForTimeout(200);
     await p.click('[data-lst="aberta"]'); await p.click("[data-lstok]");
     await expect.poll(est, { timeout: 10000 }).toBe(false);
+    expect(erros).toEqual([]);
+  }, 90_000);
+
+  it("site no ar: botão no Início (Fernando 22/12, \"logo de cara\") mostra o estado e usa a mesma confirmação", async () => {
+    const { p, erros } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa");
+    const est = async () => (await (await worker.fetch(new Request(BASE + "/api/loja/estado"), env)).json()).manutencao;
+    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.waitForTimeout(300);
+    const b = p.locator(".ih2site");
+    expect(await b.textContent()).toContain("Site no ar");
+    if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/site-botao-inicio.png" });
+    await b.click(); await p.waitForSelector("#lstConf");
+    if (process.env.FOTOS) { await p.waitForTimeout(600); await p.screenshot({ path: process.env.FOTOS + "/site-botao-confirmar.png" }); }
+    await p.click("[data-lstok]"); await p.waitForTimeout(300);
+    expect(await est()).toBe(false); // sem digitar MANUTENÇÃO, não sai do ar
+    await p.fill("#lstConf", "MANUTENÇÃO"); await p.click("[data-lstok]");
+    await expect.poll(est, { timeout: 10000 }).toBe(true);
+    await expect.poll(() => b.textContent()).toContain("Site em manutenção");
+    if (process.env.FOTOS) { await p.waitForTimeout(400); await p.screenshot({ path: process.env.FOTOS + "/site-botao-manutencao.png" }); }
+    await b.click(); await p.click("[data-lstok]"); // voltar ao ar não pede palavra
+    await expect.poll(est, { timeout: 10000 }).toBe(false);
+    await expect.poll(() => b.textContent()).toContain("Site no ar");
     expect(erros).toEqual([]);
   }, 90_000);
 
