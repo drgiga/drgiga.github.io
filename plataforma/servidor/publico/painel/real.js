@@ -16,7 +16,20 @@
 #rl-login h1{font-size:21px;margin:0 0 4px}#rl-login p{color:#666;margin:0 0 16px;font-size:14px}#rl-login label{display:block;font-weight:600;margin:12px 0 6px;font-size:14px}
 #rl-login input{width:100%;box-sizing:border-box;font-size:16px;padding:12px;border:1px solid #ccc;border-radius:10px}
 #rl-login button{margin-top:18px;width:100%;padding:13px;font-size:16px;font-weight:700;border:0;border-radius:10px;background:#111;color:#fff}
-#rl-login .erro{margin-top:12px;color:#8a0018;background:#fde8eb;border-radius:8px;padding:10px;display:none}#rl-login a{color:#555;font-size:14px}`;
+#rl-login .erro{margin-top:12px;color:#8a0018;background:#fde8eb;border-radius:8px;padding:10px;display:none}#rl-login a{color:#555;font-size:14px}
+#rl-ol2-jan{position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;font:15px/1.45 Inter,system-ui,sans-serif}
+@media(min-width:700px){#rl-ol2-jan{align-items:center}}
+.rl-ol2-cx{background:#fff;width:min(560px,100vw);max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 18px 22px;box-sizing:border-box}
+@media(min-width:700px){.rl-ol2-cx{border-radius:16px}}
+.rl-ol2-top{display:flex;justify-content:space-between;align-items:center;font-size:18px;margin-bottom:6px}
+.rl-ol2-cx p{margin:8px 0;color:#333}.rl-ol2-er{color:#8a0018!important}
+.rl-ol2-res{display:flex;gap:8px;margin:10px 0}.rl-ol2-res span{flex:1;background:#f4f4f2;border-radius:10px;padding:8px;text-align:center;font-size:13px}.rl-ol2-res b{display:block;font-size:20px}
+.rl-ol2-cx details{margin:10px 0}.rl-ol2-cx summary{font-weight:600;cursor:pointer;padding:6px 0}
+.rl-ol2-cx ul{list-style:none;margin:0;padding:0;max-height:40vh;overflow:auto}.rl-ol2-cx li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #eee;font-size:14px}.rl-ol2-cx small{color:#777}
+.rl-ol2-cx button{display:block;width:100%;margin-top:10px;padding:12px;font:600 15px Inter,system-ui,sans-serif;border:1px solid #ccc;background:#fff;border-radius:10px}
+.rl-ol2-cx .rl-ol2-pri{background:#111;color:#fff;border-color:#111}.rl-ol2-cx button:disabled{opacity:.6}
+.rl-ol2-cx .rl-ol2-top button{width:auto;margin:0;border:0;background:none;font-size:20px;padding:4px 8px}
+.rl-ol2-auto{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}`;
   document.head.appendChild(css);
 
   // Sem zoom nenhum, como aplicativo (pedido do Fernando, só no painel): o Safari do iPhone ignora user-scalable=no,
@@ -44,7 +57,7 @@
 
   function faixa(eu, vazio) {
     const f = document.createElement("div"); f.id = "rl-faixa";
-    f.innerHTML = `<span><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (copiado do site a cada 10 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
+    f.innerHTML = `<span><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (copiado do site a cada 5 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
 <span style="flex:1"></span>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button>`;
     document.body.prepend(f);
     // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
@@ -53,6 +66,14 @@
       const b = document.createElement("button"); b.id = "rl-olist"; b.textContent = "Conectar Olist";
       f.querySelector("#rl-sair").before(b);
       b.onclick = async () => { b.disabled = true; b.textContent = "Abrindo o Olist..."; try { location.href = (await API("/api/admin/olist/conectar")).url; } catch (x) { alert(x.message); b.disabled = false; b.textContent = "Conectar Olist"; } };
+    }).catch(() => {});
+    // Estoque do Olist pelo token (API v2): botão abre a conferência
+    API("/api/admin/olist2").then((o) => {
+      if (!o?.token) return;
+      const b = document.createElement("button"); b.id = "rl-ol2"; b.textContent = "Estoque do Olist";
+      f.querySelector("#rl-sair").before(b);
+      b.onclick = () => olist2Abrir();
+      if (o.donoEstoque === "plataforma" && o.auto) f.querySelector("span b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (vem do Olist a cada 5 min; ajuste no Olist). ";
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
     if (q.get("olist")) {
@@ -67,6 +88,71 @@
       catch (x) { alert(x.message); b.textContent = vazio ? "Importar catálogo da loja" : "Atualizar catálogo"; }
       finally { b.disabled = false; }
     };
+  }
+
+  // ---------- Estoque do Olist (API v2, 22/12): ler, conferir o que muda, aplicar com confirmação ----------
+  const hora = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "nunca";
+  let ol2Lendo = false;
+  async function olist2Abrir() {
+    let d = document.getElementById("rl-ol2-jan");
+    if (!d) {
+      d = document.createElement("div"); d.id = "rl-ol2-jan";
+      d.innerHTML = `<div class="rl-ol2-cx" role="dialog" aria-label="Estoque do Olist"><div class="rl-ol2-top"><b>Estoque do Olist</b><button id="rl-ol2-x" aria-label="Fechar">✕</button></div><div id="rl-ol2-c">Carregando...</div></div>`;
+      document.body.append(d);
+      d.querySelector("#rl-ol2-x").onclick = () => d.remove();
+      d.onclick = (e) => { if (e.target === d) d.remove(); };
+    }
+    const c = d.querySelector("#rl-ol2-c");
+    try {
+      const o = await API("/api/admin/olist2");
+      if (o.fase !== "pronto") {
+        const pct = o.vendem ? Math.round((o.comSaldo / o.vendem) * 100) : 0;
+        const etapa = { lista: "Lendo a lista de produtos", detalhe: "Lendo os sabores de cada produto", saldo: `Lendo o saldo de cada item (${o.comSaldo} de ${o.vendem}, ${pct}%)` }[o.fase] || o.fase;
+        c.innerHTML = `<p>O painel lê o Olist aos poucos, porque o Olist limita as consultas por minuto. Nada muda na loja nesta etapa.</p>
+<p><b>${esc(etapa)}</b>. ${o.itens} itens do Olist lidos até agora.</p>${o.erro ? `<p class="rl-ol2-er">Último erro: ${esc(o.erro)}</p>` : ""}
+<p>Continua sozinho a cada 5 minutos. Com esta janela aberta vai mais rápido.</p><button id="rl-ol2-ler" class="rl-ol2-pri">${ol2Lendo ? "Lendo..." : "Ler agora"}</button>`;
+        const bl = c.querySelector("#rl-ol2-ler");
+        bl.disabled = ol2Lendo;
+        bl.onclick = async () => {
+          ol2Lendo = true; bl.disabled = true; bl.textContent = "Lendo...";
+          try {
+            for (let i = 0; i < 60 && document.getElementById("rl-ol2-jan"); i++) {
+              const r = await API("/api/admin/olist2/ler", { method: "POST" });
+              if (r.pronto) break;
+              await olist2Abrir();
+              await new Promise((ok) => setTimeout(ok, r.espera ? 20000 : 1500));
+            }
+          } catch (x) { alert(x.message); }
+          finally { ol2Lendo = false; if (document.getElementById("rl-ol2-jan")) olist2Abrir(); }
+        };
+        return;
+      }
+      const k = await API("/api/admin/olist2/conferir");
+      const linha = (m) => `<li><span>${esc(m.nome)}${m.rotulo ? ` · <i>${esc(m.rotulo)}</i>` : ""}${m.noSite ? "" : ' <small>(fora do site)</small>'}</span><b>${m.antes ?? "–"} → ${m.depois}</b></li>`;
+      const sem = (m) => `<li><span>${esc(m.nome)}${m.rotulo ? ` · <i>${esc(m.rotulo)}</i>` : ""} <small>${esc(m.sku)}</small></span><small>${esc(m.motivo)}</small></li>`;
+      const dono = o.donoEstoque === "plataforma";
+      c.innerHTML = `<p>Lido do Olist: <b>${hora(k.lidoEm)}</b>. ${dono ? (o.auto ? "A loja segue o Olist sozinha a cada 5 minutos." : "Seguir sozinho está desligado.") : "A loja ainda usa o estoque do outro projeto."}</p>
+<div class="rl-ol2-res"><span><b>${k.mudancas.length}</b> mudam</span><span><b>${k.iguais}</b> iguais</span><span><b>${k.semPar.length}</b> sem par no Olist</span></div>
+${k.mudancas.length ? `<details open><summary>O que muda na loja</summary><ul>${k.mudancas.map(linha).join("")}</ul></details>` : "<p>Nada a mudar: o painel está igual ao Olist.</p>"}
+${k.semPar.length ? `<details><summary>Sem par no Olist (${k.semPar.length}): ficam como estão</summary><ul>${k.semPar.map(sem).join("")}</ul></details>` : ""}
+${k.mudancas.length || !dono ? `<button id="rl-ol2-ap" class="rl-ol2-pri">${dono ? "Aplicar estas mudanças" : "Aplicar e a loja passar a seguir o Olist"}</button>` : ""}
+${dono ? `<label class="rl-ol2-auto"><input type="checkbox" id="rl-ol2-auto" ${o.auto ? "checked" : ""}> Seguir o Olist sozinho (a cada 5 minutos)</label>` : ""}
+<button id="rl-ol2-ler">Ler de novo agora</button>`;
+      c.querySelector("#rl-ol2-ler").onclick = async (e) => { e.target.disabled = true; try { await API("/api/admin/olist2/ler", { method: "POST" }); } catch (x) { alert(x.message); } olist2Abrir(); };
+      const au = c.querySelector("#rl-ol2-auto");
+      if (au) au.onchange = async () => { try { await API("/api/admin/olist2/auto", { method: "POST", body: JSON.stringify({ ligado: au.checked }) }); toast(au.checked ? "A loja segue o Olist sozinha." : "Seguir sozinho desligado."); } catch (x) { alert(x.message); au.checked = !au.checked; } };
+      const ap = c.querySelector("#rl-ol2-ap");
+      if (ap) ap.onclick = async () => {
+        const txt = dono
+          ? `Aplicar ${k.mudancas.length} mudanças de estoque na loja agora?`
+          : `Aplicar ${k.mudancas.length} mudanças e a loja passar a seguir o Olist?\n\nA partir daqui o estoque da loja vem do Olist a cada 5 minutos, pelo painel. Os ${k.semPar.length} itens sem par ficam como estão. O outro projeto pode parar de gravar o estoque no site.`;
+        if (!confirm(txt)) return;
+        ap.disabled = true; ap.textContent = "Aplicando...";
+        try { const r = await API("/api/admin/olist2/aplicar", { method: "POST", body: JSON.stringify({ confirmo: true }) }); toast(`${r.aplicadas} itens atualizados do Olist.`); await carregar(); }
+        catch (x) { alert(x.message); }
+        olist2Abrir();
+      };
+    } catch (x) { c.textContent = x.message; }
   }
 
   // produto do servidor -> formato da prévia

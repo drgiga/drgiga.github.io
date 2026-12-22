@@ -32,7 +32,7 @@ describe("cópia do site para o painel", () => {
   it("roda sozinho pelo agendamento de 10 minutos", async () => {
     const antes = leituras;
     const esperas: Promise<any>[] = [];
-    await worker.scheduled!({ cron: "*/10 * * * *" } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
+    await worker.scheduled!({ cron: "*/5 * * * *" } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
     await Promise.all(esperas);
     expect(leituras).toBe(antes + 1);
   });

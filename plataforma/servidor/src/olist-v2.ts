@@ -1,0 +1,212 @@
+// Estoque do Olist pela API v2 (token de Configurações > Geral > Token API), 22/12.
+// Por quê: o aplicativo da API v3 não pôde ser criado (erro do Olist), e o Fernando quer o estoque chegando sozinho.
+// O nosso código SÓ LÊ com este token (o token em si dá acesso total à conta: nunca no código, só segredo OLIST_TOKEN).
+//
+// Leitura em etapas pequenas (o plano grátis da Cloudflare limita chamadas externas por execução e o Olist limita
+// por minuto): 1) lista de produtos ativos; 2) variações de cada produto "pai" (para casar sabor do site com o do Olist);
+// 3) saldo de cada item; depois, só o que mudou (lista.atualizacoes.estoque). Fica tudo na tabela olist_itens.
+// A loja só muda em aplicarOlistV2: o Fernando confere a lista antes (ou liga o automático depois da 1ª vez).
+import type { Env, Raw } from "./tipos";
+import { agora, auditar, ErroUsuario } from "./util";
+import { pendentesPorItem } from "./estoque";
+
+const BASE = "https://api.tiny.com.br/api2/";
+const POR_EXECUCAO = 25; // chamadas ao Olist por execução (Cloudflare grátis: 50 externas)
+
+export class OlistLimite extends Error {}
+
+export async function v2(env: Env, metodo: string, params: Record<string, string | number> = {}): Promise<Raw> {
+  if (!env.OLIST_TOKEN) throw new ErroUsuario("Falta o token do Olist (segredo OLIST_TOKEN no GitHub).", 409);
+  const corpo = new URLSearchParams({ token: env.OLIST_TOKEN, formato: "json" });
+  for (const [k, v] of Object.entries(params)) corpo.set(k, String(v));
+  const r = await fetch(BASE + metodo + ".php", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
+  if (r.status === 429) throw new OlistLimite("limite de consultas do Olist");
+  const out: Raw = await r.json().catch(() => null);
+  const ret = out?.retorno;
+  if (!r.ok || !ret) throw new Error(`Olist v2 ${metodo} → ${r.status}`);
+  if (ret.status === "Erro") {
+    const cod = Number(ret.codigo_erro);
+    const msg = (ret.erros ?? []).map((e: Raw) => e?.erro ?? e).join("; ").slice(0, 200);
+    if (cod === 6 || /excedid|bloquead/i.test(msg)) throw new OlistLimite(msg || "limite de consultas do Olist");
+    if (cod === 20) return { ...ret, vazio: true }; // a consulta não retornou registros
+    if (cod === 2) throw new ErroUsuario("O Olist recusou o token (token inválido ou removido).", 409);
+    throw new Error(`Olist v2 ${metodo}: ${msg || "erro " + cod}`);
+  }
+  return ret;
+}
+
+/** Data no formato do Olist, no horário de Brasília (UTC-3). */
+export function dataOlist(iso: string) {
+  const d = new Date(Date.parse(iso) - 3 * 3600_000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
+
+const inteiro = (v: unknown) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? Math.floor(n) : null; };
+
+async function gravarSaldo(env: Env, p: Raw, t: string) {
+  const id = Number(p.id); if (!id) return null;
+  return env.DB.prepare(`INSERT INTO olist_itens (olist_id, codigo, nome, saldo, reservado, saldo_em, lido_em) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(olist_id) DO UPDATE SET saldo=excluded.saldo, reservado=excluded.reservado, saldo_em=excluded.saldo_em, codigo=COALESCE(excluded.codigo, codigo), nome=COALESCE(excluded.nome, nome)`)
+    .bind(id, p.codigo ?? null, p.nome ?? null, inteiro(p.saldo) ?? 0, inteiro(p.saldoReservado) ?? 0, t, t);
+}
+
+/** Uma etapa da leitura. Devolve em que fase está e se terminou. Para no limite do Olist e continua na próxima. */
+export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
+  let fase = (await env.KV.get("olist2:fase")) ?? "lista";
+  let chamadas = 0;
+  const t = agora();
+  try {
+    while (chamadas < maxChamadas) {
+      if (fase === "lista") {
+        const pagina = Number((await env.KV.get("olist2:pagina")) ?? "1");
+        const r = await v2(env, "produtos.pesquisa", { pesquisa: "", situacao: "A", pagina }); chamadas++;
+        const st: D1PreparedStatement[] = [];
+        for (const { produto: p } of r.produtos ?? []) {
+          if (!p?.id) continue;
+          st.push(env.DB.prepare(`INSERT INTO olist_itens (olist_id, codigo, nome, tipo, lido_em) VALUES (?,?,?,?,?)
+            ON CONFLICT(olist_id) DO UPDATE SET codigo=excluded.codigo, nome=excluded.nome, tipo=excluded.tipo, lido_em=excluded.lido_em`)
+            .bind(Number(p.id), p.codigo ?? null, p.nome ?? null, p.tipoVariacao ?? "N", t));
+        }
+        if (st.length) await env.DB.batch(st);
+        const total = Number(r.numero_paginas ?? 1);
+        if (r.vazio || pagina >= total) { fase = "detalhe"; await env.KV.put("olist2:fase", fase); await env.KV.delete("olist2:pagina"); }
+        else await env.KV.put("olist2:pagina", String(pagina + 1));
+      } else if (fase === "detalhe") {
+        const pai = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo='P' AND detalhe_ok=0 LIMIT 1").first<Raw>();
+        if (!pai) { fase = "saldo"; await env.KV.put("olist2:fase", fase); continue; }
+        const r = await v2(env, "produto.obter", { id: pai.olist_id }); chamadas++;
+        const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET detalhe_ok=1 WHERE olist_id=?").bind(pai.olist_id)];
+        for (const { variacao: v } of r.produto?.variacoes ?? []) {
+          if (!v?.id) continue;
+          const grade = Object.values(v.grade ?? {}).map(String).join(" / ");
+          st.push(env.DB.prepare(`INSERT INTO olist_itens (olist_id, codigo, tipo, pai_id, grade, detalhe_ok, lido_em) VALUES (?,?,?,?,?,1,?)
+            ON CONFLICT(olist_id) DO UPDATE SET codigo=COALESCE(excluded.codigo, codigo), tipo='V', pai_id=excluded.pai_id, grade=excluded.grade`)
+            .bind(Number(v.id), v.codigo ?? null, "V", pai.olist_id, grade, t));
+        }
+        await env.DB.batch(st);
+      } else if (fase === "saldo") {
+        // saldo de cada item que vende (pai não tem saldo próprio)
+        const it = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NULL LIMIT 1").first<Raw>();
+        if (!it) {
+          fase = "pronto"; await env.KV.put("olist2:fase", fase);
+          await env.KV.put("olist2:desde", t); await env.KV.put("olist2:completo", t);
+          break;
+        }
+        const r = await v2(env, "produto.obter.estoque", { id: it.olist_id }); chamadas++;
+        const s = r.vazio ? null : await gravarSaldo(env, { ...r.produto, id: it.olist_id }, t);
+        if (s) await s.run(); else await env.DB.prepare("UPDATE olist_itens SET saldo=0, reservado=0, saldo_em=? WHERE olist_id=?").bind(t, it.olist_id).run();
+      } else {
+        // pronto: só o que mudou desde a última leitura (com 10 min de folga)
+        const desde = (await env.KV.get("olist2:desde")) ?? t;
+        const inicio = agora();
+        const de = dataOlist(new Date(Date.parse(desde) - 10 * 60_000).toISOString());
+        for (let pagina = 1; chamadas < maxChamadas; pagina++) {
+          const r = await v2(env, "lista.atualizacoes.estoque", { dataAlteracao: de, pagina }); chamadas++;
+          const st = (await Promise.all((r.produtos ?? []).map(({ produto: p }: Raw) => gravarSaldo(env, p, inicio)))).filter(Boolean) as D1PreparedStatement[];
+          if (st.length) await env.DB.batch(st);
+          if (r.vazio || pagina >= Number(r.numero_paginas ?? 1)) { await env.KV.put("olist2:desde", inicio); break; }
+        }
+        break;
+      }
+    }
+    await env.KV.put("olist2:lido", t);
+    await env.KV.delete("olist2:erro");
+  } catch (e: any) {
+    if (e instanceof OlistLimite) return { fase, chamadas, espera: true, pronto: fase === "pronto" };
+    await env.KV.put("olist2:erro", String(e?.message ?? e).slice(0, 300));
+    throw e;
+  }
+  return { fase, chamadas, pronto: fase === "pronto" };
+}
+
+const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Compara o estoque do Olist (lido) com o do painel. Não muda nada. */
+export async function conferirOlistV2(env: Env) {
+  const [its, ps, vs, pend] = await Promise.all([
+    env.DB.prepare("SELECT * FROM olist_itens").all<Raw>(),
+    env.DB.prepare("SELECT id, sku, nome, ativo, estoque, reservado, ajuste_local FROM produtos").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, sku, estoque, reservado, ajuste_local, ativo FROM variacoes").all<Raw>(),
+    pendentesPorItem(env),
+  ]);
+  const porCodigo = new Map<string, Raw>(), filhos = new Map<number, Raw[]>();
+  for (const i of its.results) {
+    if (i.codigo) porCodigo.set(String(i.codigo).trim().toUpperCase(), i);
+    if (i.pai_id) { const l = filhos.get(i.pai_id) ?? []; l.push(i); filhos.set(i.pai_id, l); }
+  }
+  const varsDe = new Map<number, Raw[]>();
+  for (const v of vs.results) { const l = varsDe.get(v.produto_id) ?? []; l.push(v); varsDe.set(v.produto_id, l); }
+  const disp = (i: Raw) => Math.max(0, Number(i.saldo ?? 0) - Number(i.reservado ?? 0));
+  const alvo = (d: number, r: Raw, chave: string) => Math.max(Number(r.reservado ?? 0), d + Number(r.ajuste_local ?? 0) + (pend.get(chave) ?? 0));
+  const mudancas: Raw[] = [], semPar: Raw[] = [], semSaldo: Raw[] = [];
+  let iguais = 0;
+  const comparar = (p: Raw, r: Raw, rotulo: string | null, i: Raw) => {
+    if (i.saldo_em == null) { semSaldo.push({ id: p.id, nome: p.nome, rotulo }); return; }
+    const novo = alvo(disp(i), r, `${p.id}|${rotulo ?? ""}`);
+    if (novo === r.estoque) { iguais++; return; }
+    mudancas.push({ id: p.id, nome: p.nome, sku: p.sku, rotulo, codigo: i.codigo, olistId: i.olist_id, antes: r.estoque, depois: novo, noSite: !!p.ativo && (rotulo == null || !!r.ativo) });
+  };
+  for (const p of ps.results) {
+    const vars = varsDe.get(p.id) ?? [];
+    const o = porCodigo.get(String(p.sku).trim().toUpperCase());
+    if (!vars.length) {
+      if (!o) { semPar.push({ id: p.id, nome: p.nome, sku: p.sku, motivo: "SKU não encontrado no Olist" }); continue; }
+      if (o.tipo === "P") { semPar.push({ id: p.id, nome: p.nome, sku: p.sku, motivo: "no Olist tem variações, no site não" }); continue; }
+      comparar(p, p, null, o);
+      continue;
+    }
+    const kids = o ? filhos.get(o.olist_id) ?? [] : [];
+    for (const v of vars) {
+      let i = v.sku ? porCodigo.get(String(v.sku).trim().toUpperCase()) : undefined;
+      if (!i) { const alvoNome = norm(v.rotulo); i = kids.find((k) => norm(k.grade) === alvoNome) ?? kids.find((k) => norm(k.grade).split(" / ").includes(alvoNome)); }
+      if (!i) { semPar.push({ id: p.id, nome: p.nome, sku: p.sku, rotulo: v.rotulo, motivo: o ? "sabor não achado no Olist" : "SKU não encontrado no Olist" }); continue; }
+      comparar(p, v, v.rotulo, i);
+    }
+  }
+  return {
+    fase: (await env.KV.get("olist2:fase")) ?? "lista",
+    lidoEm: await env.KV.get("olist2:lido"),
+    completoEm: await env.KV.get("olist2:completo"),
+    itensOlist: its.results.length,
+    mudancas, semPar, semSaldo: semSaldo.length, iguais,
+  };
+}
+
+/** Aplica o estoque do Olist no painel (e, por ele, na loja). Na 1ª vez o painel vira o dono do estoque. */
+export async function aplicarOlistV2(env: Env, por: string) {
+  const c = await conferirOlistV2(env);
+  if (c.fase !== "pronto") throw new ErroUsuario("A leitura do Olist ainda não terminou. Espere ela chegar a 100%.", 409);
+  const t = agora();
+  const st: D1PreparedStatement[] = [];
+  for (const m of c.mudancas) {
+    if (m.rotulo == null) st.push(env.DB.prepare("UPDATE produtos SET estoque=?, olist_estoque=?, atualizado_em=? WHERE id=?").bind(m.depois, m.depois, t, m.id));
+    else st.push(env.DB.prepare("UPDATE variacoes SET estoque=?, olist_estoque=?, sku=COALESCE(sku, ?) WHERE produto_id=? AND rotulo=?").bind(m.depois, m.depois, m.codigo ?? null, m.id, m.rotulo));
+    st.push(env.DB.prepare("INSERT INTO movimentos_estoque (produto_id, rotulo, tipo, quantidade, delta, antes, depois, motivo, por, em, olist_status) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(m.id, m.rotulo, "O", m.depois, m.depois - (m.antes ?? 0), m.antes, m.depois, "Atualizado do Olist", por, t, "do_olist"));
+  }
+  for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
+  const primeira = (await env.KV.get("dono:estoque")) !== "plataforma";
+  if (primeira) {
+    await env.KV.put("dono:estoque", "plataforma"); // a cópia do site para; a loja passa a mostrar o estoque do painel na hora
+    await env.KV.put("olist2:auto", "1");
+  }
+  await env.KV.put("olist2:aplicado", t);
+  if (c.mudancas.length || primeira) await auditar(env, por, "estoque", "olist-v2", "aplicar estoque do Olist", null, { mudancas: c.mudancas.length, semPar: c.semPar.length, primeira });
+  return { aplicadas: c.mudancas.length, semPar: c.semPar.length, primeira };
+}
+
+export async function situacaoOlistV2(env: Env) {
+  const [fase, lido, erro, auto, aplicado, dono, n] = await Promise.all([
+    env.KV.get("olist2:fase"), env.KV.get("olist2:lido"), env.KV.get("olist2:erro"), env.KV.get("olist2:auto"), env.KV.get("olist2:aplicado"), env.KV.get("dono:estoque"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN tipo<>'P' AND saldo_em IS NOT NULL THEN 1 ELSE 0 END) AS comSaldo, SUM(CASE WHEN tipo<>'P' THEN 1 ELSE 0 END) AS vendem FROM olist_itens").first<Raw>(),
+  ]);
+  return { token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
+}
+
+/** Cron (a cada 10 min): lê um pouco; se o automático estiver ligado, aplica. */
+export async function cronOlistV2(env: Env) {
+  if (!env.OLIST_TOKEN) return;
+  const r = await passoOlistV2(env);
+  if (r.pronto && (await env.KV.get("olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
+}

@@ -19,6 +19,7 @@ export interface Env {
   OLIST_CLIENT_ID?: string;
   OLIST_CLIENT_SECRET?: string;
   OLIST_WEBHOOK_SEGREDO?: string;
+  OLIST_TOKEN?: string;            // token da API v2 do Olist (só leitura do estoque no nosso código)
   GITHUB_TOKEN?: string;
 }
 export type Raw = any;

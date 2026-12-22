@@ -1,0 +1,131 @@
+// Estoque do Olist pelo token da API v2 (22/12): lê aos poucos, confere sem mudar nada, aplica só com confirmação,
+// depois segue sozinho (só o que mudou). Olist simulado; o token aqui é de mentira.
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { importar } from "../src/catalogo";
+import { passoOlistV2, conferirOlistV2, cronOlistV2, dataOlist } from "../src/olist-v2";
+
+const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const simples = dados.produtos.find((p: any) => !p.v?.length && p.st != null && p.at !== false);
+const comSabor = dados.produtos.find((p: any) => p.v?.length >= 3);
+const [s1, s2, s3] = comSabor.v.map((v: any) => v.l);
+// Olist simulado: 1 produto simples, 1 pai com 3 variações (uma escrita com acento/caixa diferente)
+const saldo: Record<number, { s: number; r: number }> = { 900: { s: 11, r: 0 }, 911: { s: 4, r: 1 }, 912: { s: 0, r: 0 }, 913: { s: 9, r: 0 } };
+let mudouDesde: number[] = [], limite = false, chamadas: string[] = [];
+let cookie = "", env: any;
+const chamar = (metodo: string, caminho: string, corpo?: unknown) => worker.fetch(new Request("https://srv" + caminho, { method: metodo, headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io", Cookie: cookie }, body: corpo === undefined ? undefined : JSON.stringify(corpo) }), env);
+const resp = (retorno: any) => new Response(JSON.stringify({ retorno: { status_processamento: 3, status: "OK", ...retorno } }));
+
+beforeAll(async () => {
+  ({ env } = await ambiente({ OLIST_TOKEN: "token-de-teste", SETUP_TOKEN: "codigo-setup" }));
+  await importar(env, dados, "teste");
+  await chamar("POST", "/api/admin/instalar", { setup: "codigo-setup", email: "dono@teste.com", nome: "Dono", senha: "SenhaMuitoBoa#2026" });
+  const r = await chamar("POST", "/api/admin/entrar", { email: "dono@teste.com", senha: "SenhaMuitoBoa#2026" });
+  cookie = r.headers.get("Set-Cookie")!.split(";")[0];
+  vi.stubGlobal("fetch", async (url: any, init?: any) => {
+    const u = String(url);
+    if (!u.startsWith("https://api.tiny.com.br/api2/")) throw new Error("rede inesperada: " + u);
+    const metodo = u.slice(29).replace(".php", ""), b = new URLSearchParams(init.body);
+    chamadas.push(metodo);
+    expect(b.get("token")).toBe("token-de-teste");
+    if (limite) return resp({ status: "Erro", codigo_erro: 6, erros: [{ erro: "API Bloqueada - Excedido o número de acessos a API" }] });
+    if (metodo === "produtos.pesquisa") return resp({ pagina: 1, numero_paginas: 1, produtos: [
+      { produto: { id: 900, codigo: simples.sku, nome: simples.n, tipoVariacao: "N" } },
+      { produto: { id: 910, codigo: comSabor.sku, nome: comSabor.n, tipoVariacao: "P" } },
+      { produto: { id: 999, codigo: "SO-NO-OLIST", nome: "Outro", tipoVariacao: "N" } },
+    ] });
+    if (metodo === "produto.obter") return resp({ produto: { id: 910, variacoes: [
+      { variacao: { id: 911, codigo: comSabor.sku + "-1", grade: { Sabor: s1 } } },
+      { variacao: { id: 912, codigo: comSabor.sku + "-2", grade: { Sabor: s2.toUpperCase() } } },
+      { variacao: { id: 913, codigo: comSabor.sku + "-3", grade: { Sabor: s3 } } },
+    ] } });
+    if (metodo === "produto.obter.estoque") { const id = Number(b.get("id")); const x = saldo[id] ?? { s: 0, r: 0 }; return resp({ produto: { id, saldo: x.s, saldoReservado: x.r } }); }
+    if (metodo === "lista.atualizacoes.estoque") {
+      expect(b.get("dataAlteracao")).toMatch(/^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d$/);
+      if (!mudouDesde.length) return resp({ status: "Erro", codigo_erro: 20, erros: [{ erro: "A consulta não retornou registros" }] });
+      return resp({ pagina: 1, numero_paginas: 1, produtos: mudouDesde.map((id) => ({ produto: { id, saldo: saldo[id].s, saldoReservado: saldo[id].r } })) });
+    }
+    throw new Error("método não simulado: " + metodo);
+  });
+});
+afterAll(() => vi.unstubAllGlobals());
+const est = async (rot: string | null) => rot == null
+  ? (await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(simples.id).first()).estoque
+  : (await env.DB.prepare("SELECT estoque FROM variacoes WHERE produto_id=? AND rotulo=?").bind(comSabor.id, rot).first()).estoque;
+
+describe("estoque do Olist pelo token (API v2)", () => {
+  it("data no horário de Brasília", () => {
+    expect(dataOlist("2026-12-22T03:05:09.000Z")).toBe("22/12/2026 00:05:09");
+  });
+
+  it("para no limite do Olist sem erro e continua depois", async () => {
+    limite = true;
+    expect(await passoOlistV2(env)).toMatchObject({ espera: true, pronto: false });
+    limite = false;
+  });
+
+  it("lê tudo em etapas e confere SEM mudar a loja", async () => {
+    const antes = [await est(null), await est(s1), await est(s2), await est(s3)];
+    let r: any; let voltas = 0;
+    do { r = await passoOlistV2(env, 2); voltas++; } while (!r.pronto && voltas < 20);
+    expect(r.pronto).toBe(true);
+    expect(voltas).toBeGreaterThan(1); // de fato em etapas
+    const c = await conferirOlistV2(env);
+    const m = (rot: string | null) => c.mudancas.find((x: any) => x.id === (rot == null ? simples.id : comSabor.id) && x.rotulo === rot);
+    // disponível = saldo - reservado no Olist; sabor casado mesmo com maiúsculas diferentes
+    if (antes[0] !== 11) expect(m(null)).toMatchObject({ antes: antes[0], depois: 11 });
+    if (antes[1] !== 3) expect(m(s1)).toMatchObject({ depois: 3, codigo: comSabor.sku + "-1" });
+    if (antes[2] !== 0) expect(m(s2)).toMatchObject({ depois: 0 });
+    expect(c.semPar.some((x: any) => x.id === simples.id || (x.id === comSabor.id && [s1, s2, s3].includes(x.rotulo)))).toBe(false);
+    expect(c.semPar.length).toBeGreaterThan(100); // os outros produtos do site não estão no Olist simulado: listados, não zerados
+    expect([await est(null), await est(s1), await est(s2), await est(s3)]).toEqual(antes);
+    expect(await env.KV.get("dono:estoque")).toBeNull();
+  });
+
+  it("pela rota: aplicar exige confirmação; aplicado, a loja mostra na hora e o painel vira o dono", async () => {
+    expect((await chamar("POST", "/api/admin/olist2/aplicar", {})).status).toBe(400);
+    const sit = await (await chamar("GET", "/api/admin/olist2")).json() as any;
+    expect(sit).toMatchObject({ token: true, fase: "pronto", donoEstoque: "outro_projeto" });
+    const r = await (await chamar("POST", "/api/admin/olist2/aplicar", { confirmo: true })).json() as any;
+    expect(r.primeira).toBe(true);
+    expect([await est(null), await est(s1), await est(s2), await est(s3)]).toEqual([11, 3, 0, 9]);
+    expect(await env.KV.get("dono:estoque")).toBe("plataforma");
+    const ao = await (await worker.fetch(new Request("https://srv/api/estoque"), env)).json() as any;
+    expect(ao.ativo).toBe(true);
+    expect(ao.p[comSabor.id].v[s1]).toBe(3);
+    // SKU do sabor aprendido: da próxima vez casa direto
+    expect((await env.DB.prepare("SELECT sku FROM variacoes WHERE produto_id=? AND rotulo=?").bind(comSabor.id, s3).first()).sku).toBe(comSabor.sku + "-3");
+    // outros produtos (sem par no Olist) ficaram como estavam
+    const outro = dados.produtos.find((p: any) => !p.v?.length && p.st != null && p.id !== simples.id);
+    expect((await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(outro.id).first()).estoque).toBe(outro.st);
+  });
+
+  it("depois segue sozinho: só o que mudou no Olist, a cada 5 minutos", async () => {
+    chamadas = [];
+    saldo[913] = { s: 2, r: 0 }; mudouDesde = [913];
+    await cronOlistV2(env);
+    expect(chamadas).toEqual(["lista.atualizacoes.estoque"]);
+    expect(await est(s3)).toBe(2);
+    mudouDesde = [];
+    const esperas: Promise<any>[] = [];
+    await worker.scheduled!({ cron: "*/5 * * * *" } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
+    await Promise.all(esperas);
+    expect(await est(s3)).toBe(2);
+  });
+
+  it("ajuste manual no painel é recusado (seria desfeito na próxima leitura); \"só no site\" continua valendo", async () => {
+    const r1 = await chamar("POST", "/api/admin/estoque", { produtoId: simples.id, modo: "E", quantidade: 1, motivo: "teste" });
+    expect(r1.status).toBe(409);
+    expect(((await r1.json()) as any).erro).toMatch(/Olist a cada 5 minutos/);
+    const r2 = await chamar("POST", "/api/admin/estoque", { produtoId: simples.id, modo: "E", quantidade: 1, motivo: "teste", soSite: true });
+    expect(r2.status).toBe(200);
+    expect(await est(null)).toBe(12);
+    // e a próxima leitura do Olist mantém o "só no site" por cima
+    saldo[900] = { s: 11, r: 0 }; mudouDesde = [900];
+    await cronOlistV2(env);
+    expect(await est(null)).toBe(12);
+  });
+});
