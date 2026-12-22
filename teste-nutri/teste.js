@@ -25,9 +25,10 @@
       var skus = d.produtos.filter(function (p) { return p.b === "Byopure" && FORA.indexOf(p.sku) < 0; }).map(function (p) { return p.sku; });
       d.config.cupons = (d.config.cupons || []).filter(function (c) { return c.codigo !== "SAMUELNUTRI"; }).concat([{ codigo: "SAMUELNUTRI", tipo: "percent", valor: 20, ativo: true, primeira: false, min: null, skus: skus, pcts: PCTS,
         pagina: { nome: "Samuel Nutri", titulo: "Indicação do nutricionista", marca: "Byopure" } }]);
+      d.config.cupons.push(Object.assign({}, d.config.cupons[d.config.cupons.length - 1], { codigo: "PARCEIROTESTE", pagina: { nome: "Cliente Parceiro Dr. Giga", titulo: "Desconto especial para", marca: "Byopure", tipo: "cli" } }));
       return new Response(JSON.stringify(d), { headers: { "Content-Type": "application/json" } });
     });
   };
   // link sem o cupom, na primeira vez: abre já na página do nutricionista
-  if (!/[?&](nutri|r)=/.test(location.search) && !localStorage.getItem("drgiga-indicacao")) history.replaceState(null, "", "/teste-nutri/?nutri=SAMUELNUTRI");
+  if (!/[?&](nutri|cliente|r)=/.test(location.search) && !localStorage.getItem("drgiga-indicacao")) history.replaceState(null, "", "/teste-nutri/?nutri=SAMUELNUTRI");
 })();
