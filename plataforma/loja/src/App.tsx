@@ -253,7 +253,6 @@ import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 import { buildSearchIndex, searchCatalog, type SearchOutcome } from "./search";
 import { flyToCart } from "./shim/cart-fly";
-import { guardarAjusteCarregamentoG, mostrarCarregamentoG, temCarregamentoG } from "./shim/carregamento";
 import { buzz, confetti, countTo, heartBurst } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
 import { getWatches, isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, setPreselect, ringBell } from "./shim/novidades";
@@ -3879,11 +3878,6 @@ export function App() {
 
   const products = catalog.data?.products ?? [];
   const settings = catalog.data?.settings;
-  // G da logo no centro enquanto o catálogo não chega (some também no erro).
-  useEffect(() => mostrarCarregamentoG(catalog.isPending), [catalog.isPending]);
-  useEffect(() => {
-    if (settings) guardarAjusteCarregamentoG((settings as { loadingG?: { ativo?: boolean } | null }).loadingG);
-  }, [settings]);
   setQtyDiscountConfig((settings as { qtyDiscount?: unknown } | undefined)?.qtyDiscount ?? null);
   // Busca inteligente (search.ts): entende erro de digitação, sinônimo e
   // termo fora de ordem. O índice é montado uma vez por catálogo carregado.
@@ -4651,11 +4645,7 @@ export function App() {
         </p>
       )}
 
-      {catalog.isPending && (
-        <p role="status" className={temCarregamentoG() ? "sr-only" : "px-4 py-10 text-center text-[var(--dim)]"}>
-          Carregando o catálogo…
-        </p>
-      )}
+      {catalog.isPending && <p className="px-4 py-10 text-center text-[var(--dim)]">Carregando o catálogo…</p>}
       {catalog.error && (
         <div className="px-4 py-10 text-center">
           <p className="text-[var(--dim)]">Não foi possível carregar o catálogo.</p>
