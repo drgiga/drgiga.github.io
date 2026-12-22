@@ -28,7 +28,8 @@ export async function abrirCupomReservado(cupons: Raw[] | undefined, codigo: str
 export function codigosDoAparelho(): string[] {
   const out: string[] = [];
   try {
-    out.push(new URLSearchParams(window.location.search).get("nutri") ?? "");
+    const q = new URLSearchParams(window.location.search);
+    out.push(q.get("nutri") ?? q.get("cliente") ?? "");
   } catch {
     // sem endereço (teste)
   }

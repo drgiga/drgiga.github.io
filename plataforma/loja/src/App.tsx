@@ -1078,17 +1078,18 @@ function effectivePrice(p: Product, flavor = ""): number {
 // = 2 un). Desliga sozinho se a config não existir.
 type QtyTier = { min: number; pct: number };
 let QTY_DISCOUNT: { tiers: QtyTier[]; onPromo: boolean; skus: Set<string> } | null = null;
-// Página do parceiro (Fernando aprovou 22/12): o link /?nutri=CUPOM abre só a linha do cupom, com ele já aplicado.
+// Página do parceiro (Fernando aprovou 22/12): o link /?nutri=CUPOM (ou /?cliente=CUPOM, para clientes antigos) abre só a linha do cupom, com ele já aplicado.
 // O cupom (config.cupons) traz "skus" (onde desconta) e "pagina" {nome, titulo, marca}. A indicação fica guardada no
 // aparelho por 30 dias, e os preços da visita já aparecem com o desconto. Outro cupom digitado tira este (não somam).
-type PartnerLink = { code: string; pct: number; skus: string[]; pcts?: Record<string, number> | null; name: string; title: string; brand: string };
+type PartnerLink = { code: string; pct: number; skus: string[]; pcts?: Record<string, number> | null; name: string; title: string; brand: string; kind?: string };
 const PARTNER_KEY = "drgiga-indicacao";
 const PARTNER_VIEW_KEY = "drgiga-indicacao-pagina";
 let PARTNER: PartnerLink | null = null;
 let PARTNER_ON = false; // false quando o cliente trocou por outro cupom
 function readPartnerParam(): string {
   try {
-    return (new URLSearchParams(window.location.search).get("nutri") ?? "").trim().toUpperCase().slice(0, 20);
+    const q = new URLSearchParams(window.location.search);
+    return (q.get("nutri") ?? q.get("cliente") ?? "").trim().toUpperCase().slice(0, 20);
   } catch {
     return "";
   }
@@ -3565,6 +3566,9 @@ function PartnerPage({
   const pcts = [...new Set(line.filter((p) => skuCovered(p, link.skus)).map((p) => couponPctOf(p, link.pct, link.pcts)))];
   const mixed = pcts.length > 1;
   const pctText = pctLabel(pcts.length > 0 ? Math.max(...pcts) : link.pct);
+  // a maçã e o "NUTRI" são só do nutricionista
+  const nutri = !link.kind || link.kind === "nutri";
+  const mark = nutri ? "NUTRI" : link.kind === "cli" ? "VIP" : "";
   return (
     <main className="pn-pagina mx-auto max-w-5xl">
       <style>{PARTNER_CSS}</style>
@@ -3574,17 +3578,17 @@ function PartnerPage({
           className="pointer-events-none absolute hidden font-display font-black sm:block"
           style={{ right: 8, bottom: -14, fontSize: "clamp(64px,15vw,170px)", lineHeight: 1, color: "rgba(217,4,41,.055)", letterSpacing: "-.04em" }}
         >
-          NUTRI
+          {mark}
         </span>
         <div className="pn-dentro relative">
           <div className="pn-quem">
             <span className="pn-selo">
-              <NutriAppleIcon />
+              {nutri ? <NutriAppleIcon /> : <Star fill="currentColor" strokeWidth={1.5} strokeLinejoin="round" aria-hidden />}
             </span>
             <div className="min-w-0">
               <p className="pn-titulo text-[13px] font-bold sm:text-[15px]">{link.title}</p>
-              <h1 className="font-display font-black leading-[1.02]" style={{ fontSize: "clamp(30px,5vw,50px)", letterSpacing: "-.02em" }}>
-                {link.name}
+              <h1 className="font-display font-black leading-[1.02]" style={{ fontSize: `clamp(${link.name.length > 18 ? 25 : 30}px,5vw,50px)`, letterSpacing: "-.02em" }}>
+                {link.name.replace(/(^|\s)(\S{1,3}\.)\s/g, "$1$2\u00a0")}
               </h1>
             </div>
           </div>
@@ -4931,6 +4935,7 @@ export function App() {
               // tira o cupom do endereço: recarregar a página não pode voltar para a do parceiro
               const url = new URL(routeUrl("#inicio"), window.location.href);
               url.searchParams.delete("nutri");
+              url.searchParams.delete("cliente");
               window.history.replaceState(null, "", url.pathname + url.search);
             } catch {
               // segue pelo estado
