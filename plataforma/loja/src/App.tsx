@@ -3531,14 +3531,14 @@ const PARTNER_CSS = `
 .pn-topo{border:1px solid #eadfcd;background:linear-gradient(115deg,#fffaf1 0%,#f7ecd9 100%)}
 .pn-dentro{padding:20px}
 .pn-quem{display:flex;align-items:center;gap:16px}
-.pn-selo{display:grid;place-items:center;flex-shrink:0;width:76px;height:76px;border-radius:999px;color:#fff;background:radial-gradient(circle at 32% 26%,#f5314f,#d90429 55%,#a8021f);box-shadow:0 10px 24px -8px rgba(217,4,41,.6)}
+.pn-selo{display:grid;place-items:center;flex-shrink:0;width:76px;height:76px;border-radius:999px;color:#fff;background:radial-gradient(circle at 32% 26%,#46464c,#18181b 55%,#060608);border:3px solid #fff;box-shadow:0 0 0 2.5px #d90429,0 12px 22px -8px rgba(0,0,0,.45)}
 .pn-selo svg{width:60%;height:60%}
-.pn-foto{flex-shrink:0;width:92px;height:92px;border-radius:999px;object-fit:cover;background:#fff;border:4px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.06),0 10px 22px -8px rgba(60,30,10,.45)}
+.pn-foto{flex-shrink:0;width:92px;height:92px;border-radius:999px;object-fit:cover;background:#fff;border:3px solid #fff;box-shadow:0 0 0 2.5px #d90429,0 12px 22px -8px rgba(0,0,0,.45)}
 .pn-titulo{color:#7a6a52}
 .pn-pct{flex-shrink:0;padding-right:14px;border-right:2px dashed #eadfcd;font-size:34px}
 .pn-check{margin-top:1px}
 .pn-fim{margin-top:36px;padding-top:24px;border-top:1px solid var(--border)}
-@media (min-width:640px){.pn-pagina{padding-top:24px}.pn-dentro{padding:32px}.pn-quem{gap:24px}.pn-selo{width:104px;height:104px}.pn-foto{width:120px;height:120px;border-width:5px}.pn-cupom{max-width:560px}.pn-h2{font-size:24px}}
+@media (min-width:640px){.pn-pagina{padding-top:24px}.pn-dentro{padding:32px}.pn-quem{gap:24px}.pn-selo{width:104px;height:104px}.pn-foto{width:120px;height:120px}.pn-cupom{max-width:560px}.pn-h2{font-size:24px}}
 `;
 const PARTNER_GOALS: { key: string; label: string; icon: LineIcon; test: (p: Product) => boolean }[] = [
   { key: "todos", label: "Todos", icon: LayoutGrid, test: () => true },
