@@ -54,6 +54,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Pontos de restauração
 - 66a1396 (20/12): servidor + CLAUDE.md + QA da prévia, 20/20 testes.
 - cf97bc2 (20/12): estoque e promoção nos dois sentidos, 35/35.
+- 44817b0 (22/12): painel real (login, produtos, estoque, pedidos) + pedido do site no painel; servidor 77/77. Loja no Pages 986ded6 (?v=1264).
 
 ## Em andamento
 - Nada parado no meio.
@@ -65,7 +66,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 4. Quando a plataforma assumir o estoque: o outro projeto (estoque Olist) para de gravar estoque no dados.json (KV dono:estoque=plataforma), senão os dois brigam.
 4b. Pedido do site precisa ir ao Olist (OLIST_ESCRITA) para a baixa aparecer lá; até lá, a leitura do Olist pode devolver ao site o que a loja já baixou ao separar.
 5. Asaas sandbox ponta a ponta; depois produção.
-6. Site chamar /api/pedido no fechamento (sem mudar aparência) → pedidos e relatórios reais. Mandar `Idempotency-Key` (uma por tentativa de compra) e usar `?c=` do acompanharUrl para consultar o pedido (auditoria 21/12, docs/auditoria/FALHAS.md F-008/F-011).
+6. (FEITO 22/12, modo espelho) O site manda cópia de cada pedido do WhatsApp para POST /api/pedido/site (shim/painel-pedido.ts, <meta name="painel-servidor">; keepalive, text/plain, nunca bloqueia). Pedido espelho: controla_estoque=0 (não reserva nem baixa, porque o estoque ainda é do outro projeto/Olist), ref_site = nº da mensagem. Quando a plataforma assumir o estoque, trocar para /api/pedido completo:
+   Site chamar /api/pedido no fechamento (sem mudar aparência) → pedidos e relatórios reais. Mandar `Idempotency-Key` (uma por tentativa de compra) e usar `?c=` do acompanharUrl para consultar o pedido (auditoria 21/12, docs/auditoria/FALHAS.md F-008/F-011).
 7. SuperFrete, SEO (páginas com endereço próprio — muda URLs, pedir ok), gerenciador de imagens.
 
 ## Decisões pendentes do Fernando (regra comercial)
@@ -85,6 +87,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Financeiro: baixa em lote só com a mesma forma de pagamento (21/12, prévia 1797824652-193e); dinheiro com entregador fica no "Acertar". Servidor: baixa no Olist em lote só com OLIST_ESCRITA e ok do Fernando.
 - Aviso "Seu carrinho está te esperando" (21/12, NO AR: Pages 67f6bee): config.carrinhoEspera {ativo, minutos (padrão 30), titulo}. Painel: Configurar > Mensagens automáticas > "Aviso no site". Site usa localStorage drgiga-carrinho-ts e sessionStorage drgiga-lembrete-carrinho (1x por visita). Código e testes: /mnt/project-files/loja-email-carrinho/codigo/.
 Toda mudança da loja precisa de um controle no painel. Pendentes:
+- Pedido do site no painel (22/12): falta chave "Registrar pedidos do site no painel" em Configurar > Pedido e checkout (hoje liga/desliga pelo <meta name="painel-servidor"> do index.html; trocar para config no dados.json).
 - Mapa ao vivo (20/12): no pedido do painel, mostrar o ponto do motoboy (aoVivo) e o alerta "entregue longe do endereço" (entregueLonge/distanciaEntregaM).
 - Rastreio de transportadora (20/12): no pedido, ao marcar Postado, campos "Transportadora" e "Link de rastreio" + botão "Lançar rastreio" (rotas prontas no servidor; falta a prévia/painel).
 - Endereços sem # (20/12): nada a ajustar pelo painel; ao publicar dados.json com produto novo, o servidor deve rodar a geração das páginas (_ferramentas/gerar-paginas.mjs) ou o produto fica só no 404.html até a próxima geração.
