@@ -34,15 +34,9 @@ jobs:
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_itens) AS itens, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P') AS pais, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P' AND detalhe_ok=1) AS pais_ok, (SELECT COUNT(*) FROM olist_itens WHERE tipo='V') AS variacoes, (SELECT COUNT(*) FROM olist_itens WHERE saldo_em IS NOT NULL) AS com_saldo, (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1) AS com_itens" 
           echo "--- produtos do site sem SKU no Olist / sabores do site sem par (aproximado, sem acento) ---"
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM produtos p WHERE NOT EXISTS (SELECT 1 FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(p.sku)))) AS prod_sem_sku, (SELECT COUNT(*) FROM produtos) AS prod_total, (SELECT COUNT(*) FROM variacoes v JOIN produtos p ON p.id=v.produto_id JOIN olist_itens pai ON UPPER(TRIM(pai.codigo))=UPPER(TRIM(p.sku)) WHERE NOT EXISTS (SELECT 1 FROM olist_itens f WHERE f.pai_id=pai.olist_id AND LOWER(f.grade)=LOWER(v.rotulo))) AS sabor_sem_par, (SELECT COUNT(*) FROM variacoes) AS sabores_total"
-          echo "=== CATÁLOGO: banco de produção x site x base publicada (só preço, promoção e sabores; nada de custo) ==="
-          : > prod.sql
-          for t in produtos variacoes categorias config; do npx wrangler d1 execute drgiga --remote --json --command "SELECT * FROM $t" > t_$t.json && node conferir/json-para-sql.mjs t_$t.json $t >> prod.sql; done
-          curl -s -o site.json "https://raw.githubusercontent.com/drgiga/drgiga.github.io/claude/project-thread-3nnckl/dados.json"
-          QUAL=$(npx wrangler d1 execute drgiga --remote --json --command "SELECT valor FROM estado_sync WHERE chave='publicado:base:qual'" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)[0].results[0]?.valor||""))')
-          echo "base atual: $QUAL"; [ -n "$QUAL" ] && npx wrangler kv key get "$QUAL" --namespace-id "$KV" --remote > base.json 2>/dev/null || true
-          CONF_SQL=prod.sql CONF_SITE=site.json CONF_BASE=base.json CONF_IDS=2,3,5,7,29,33,34,35,156,158,206,210,214,287,288,299 CONF_OUT=relatorio.txt npx vitest run --config conferir/vitest.config.mts >/dev/null 2>&1 || echo "comparação falhou"
-          cat relatorio.txt || true
-          rm -f prod.sql t_*.json site.json base.json relatorio.txt
+          echo "=== LINKS DOS PARCEIROS NO SITE REAL (cupons cifrados abertos; sem código) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT cupom, tipo FROM parceiros" > c_links.json && node conferir-link-clientes.mjs c_links.json || echo "conferência falhou"
+          rm -f c_links.json
           echo "=== fila de parceiros ==="
           npx wrangler d1 execute drgiga --remote --json --command "SELECT chave, length(valor) n, em FROM estado_sync WHERE chave IN ('parceiros:completar','publicar:conflitos')" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results)console.log(x.chave,"tamanho",x.n,"em",x.em)})'
           echo "=== PARCEIROS E CUPONS (sem nome, telefone ou e-mail; códigos de parceiro mascarados) ==="
