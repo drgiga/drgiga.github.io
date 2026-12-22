@@ -1,3 +1,5 @@
+import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d1";
+import { temEsquema } from "./esquema";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { PAGINA_INSTALAR } from "./instalar";
@@ -76,6 +78,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
     if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false }, 200, { "Cache-Control": "public, max-age=60" });
+    if (cacheEstoque && Date.now() - cacheEstoque.t < 15_000) return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
     const [ps, vs] = await Promise.all([
       env.DB.prepare("SELECT id, estoque, reservado FROM produtos").all<Raw>(),
       env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado FROM variacoes WHERE ativo=1").all<Raw>(),
@@ -84,7 +87,8 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const p: Record<number, Raw> = {};
     for (const x of ps.results) p[x.id] = { st: livre(x.estoque, x.reservado) };
     for (const v of vs.results) ((p[v.produto_id] ??= {}).v ??= {})[v.rotulo] = livre(v.estoque, v.reservado);
-    return json({ ativo: true, em: agora(), p }, 200, { "Cache-Control": "public, max-age=10" });
+    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p } };
+    return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
   }
   if (rota("POST", "/api/pedido/site")(c)) return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip));
   if (rota("POST", "/api/pedido")(c)) {
@@ -337,6 +341,9 @@ async function painel(c: Ctx): Promise<Response | null> {
   return null;
 }
 
+// cache por isolate do estoque público (cada visita à loja lia ~1.100 linhas do banco)
+let cacheEstoque: { t: number; corpo: Raw } | null = null;
+
 export default {
   async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -384,9 +391,12 @@ export default {
         let usadas = 0;
         // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
         if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
-        try { usadas += (await cronOlistV2(env, orc)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = orc; }
-        if (usadas < orc) { try { const n = await passoComplementoOlist(env, orc - usadas); usadas += n; if (n > 0 || minuto % 30 === 0) await codigosDoOlist(env); } catch (e) { console.log("olist complemento", e); } }
-        if (usadas < orc) { try { await passoClientesOlist(env, orc - usadas); } catch (e) { console.log("olist clientes", e); } }
+        if (await podeGastar(env, LIMITE_ESTOQUE)) try { const r = await cronOlistV2(env, orc); usadas += r.chamadas ?? 0; await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist v2", e); usadas = orc; }
+        // tarefas de fundo só com folga no banco grátis (trava do limite diário, src/gasto-d1.ts)
+        const folga = await podeGastar(env, LIMITE_FUNDO);
+        const [temGtin, temPend] = await Promise.all([temEsquema(env, "gtin"), temEsquema(env, "pend_pedidos")]);
+        if (folga && temGtin && usadas < orc) { try { const n = await passoComplementoOlist(env, orc - usadas); usadas += n; await anotarGasto(env, n * 10); if (n > 0 || minuto % 30 === 0) await anotarGasto(env, await codigosDoOlist(env)); } catch (e) { console.log("olist complemento", e); } }
+        if (folga && temPend && usadas < orc) { try { const r = await passoClientesOlist(env, orc - usadas); await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist clientes", e); } }
         await limiteOlist(env);
       }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas

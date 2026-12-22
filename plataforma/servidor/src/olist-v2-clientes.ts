@@ -34,7 +34,7 @@ function gravarPedido(env: Env, p: Raw, t: string) {
 export async function passoClientesOlist(env: Env, maxChamadas = 20) {
   if (!env.OLIST_TOKEN) return { fase: "sem token", chamadas: 0, pronto: false };
   let fase = (await Est.get(env, "olist2c:fase")) ?? "contatos";
-  let chamadas = 0;
+  let chamadas = 0, lidas = 0;
   const t = agora();
   try {
     while (chamadas < maxChamadas) {
@@ -72,7 +72,15 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
             continue;
           }
         }
-        const ped = await env.DB.prepare("SELECT olist_id FROM olist_pedidos WHERE itens_ok=0 AND COALESCE(situacao,'') NOT LIKE '%ancel%' ORDER BY data DESC LIMIT 1").first<Raw>();
+        // um pedido por vez, pelo índice (itens_ok, data): lê poucas linhas (antes ordenava os ~7 mil pendentes a cada pedido)
+        let ped: Raw | null = null;
+        for (;;) {
+          const x = await env.DB.prepare("SELECT olist_id, situacao FROM olist_pedidos WHERE itens_ok=0 ORDER BY data DESC LIMIT 1").first<Raw>();
+          lidas += 2;
+          if (!x) break;
+          if (!/ancel/i.test(String(x.situacao ?? ""))) { ped = x; break; }
+          await env.DB.prepare("UPDATE olist_pedidos SET itens_ok=2 WHERE olist_id=?").bind(x.olist_id).run(); // cancelado: não busca itens
+        }
         if (ped) {
           const r = await v2(env, "pedido.obter", { id: ped.olist_id }); chamadas++;
           const p = r.pedido ?? {}, c = p.cliente ?? {};
@@ -81,10 +89,15 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
             .bind(JSON.stringify(itens), txt(c.codigo), digitos(c.cpf_cnpj) || null, digitos(c.fone) || null, txt(c.email), txt(p.forma_pagamento), txt(p.ecommerce?.nomeEcommerce ?? p.ecommerce?.canalVenda), p.total_pedido != null ? centavos(p.total_pedido) : null, txt(p.situacao), ped.olist_id).run();
           continue;
         }
-        if (fase === "itens") { fase = "detalhe"; await Est.put(env, "olist2c:fase", fase); }
+        if (fase === "itens") {
+          fase = "detalhe"; await Est.put(env, "olist2c:fase", fase);
+          // prioridade da ficha calculada UMA vez (antes era a cada ficha, varrendo contatos x pedidos)
+          await env.DB.prepare(`UPDATE olist_contatos SET prioridade=1 WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cpf_cnpj,''),'.',''),'-',''),'/',''),' ','') IN (SELECT cliente_doc FROM olist_pedidos WHERE cliente_doc IS NOT NULL)`).run();
+          lidas += 20_000;
+        }
         // ficha (celular, aniversário): primeiro quem já comprou
-        const ct = await env.DB.prepare(`SELECT c.olist_id FROM olist_contatos c WHERE c.detalhe_ok=0
-          ORDER BY EXISTS(SELECT 1 FROM olist_pedidos p WHERE p.cliente_doc IS NOT NULL AND p.cliente_doc = REPLACE(REPLACE(REPLACE(REPLACE(c.cpf_cnpj,'.',''),'-',''),'/',''),' ','')) DESC LIMIT 1`).first<Raw>();
+        const ct = await env.DB.prepare("SELECT olist_id FROM olist_contatos WHERE detalhe_ok=0 ORDER BY prioridade DESC LIMIT 1").first<Raw>();
+        lidas += 2;
         if (ct) {
           const r = await v2(env, "contato.obter", { id: ct.olist_id }); chamadas++;
           const c = r.contato ?? {};
@@ -99,18 +112,18 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
     await Est.put(env, "olist2c:lido", t);
     await Est.delete(env, "olist2c:erro");
   } catch (e: any) {
-    if (e instanceof OlistLimite) return { fase, chamadas, espera: true, pronto: fase === "pronto" };
+    if (e instanceof OlistLimite) return { fase, chamadas, lidas, espera: true, pronto: fase === "pronto" };
     await Est.put(env, "olist2c:erro", String(e?.message ?? e).slice(0, 300));
     throw e;
   }
-  return { fase, chamadas, pronto: fase === "pronto" };
+  return { fase, chamadas, lidas: lidas + chamadas * 5, pronto: fase === "pronto" };
 }
 
 export async function situacaoClientesOlist(env: Env) {
   const [fase, lido, erro, n] = await Promise.all([
     Est.get(env, "olist2c:fase"), Est.get(env, "olist2c:lido"), Est.get(env, "olist2c:erro"),
     env.DB.prepare(`SELECT (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_contatos WHERE detalhe_ok=1) AS fichas,
-      (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1 OR situacao LIKE '%ancel%') AS comItens`).first<Raw>(),
+      (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok<>0) AS comItens`).first<Raw>(),
   ]);
   return { fase: fase ?? (env.OLIST_TOKEN ? "contatos" : "sem token"), lidoEm: lido, erro, ...(n ?? {}) };
 }

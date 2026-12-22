@@ -331,8 +331,9 @@ export async function cronOlistV2(env: Env, max = POR_EXECUCAO, forcar = false) 
   const r = await passoOlistV2(env, max);
   // aplica quando o Olist trouxe mudança; de 10 em 10 min confere tudo mesmo assim (economiza leituras do banco grátis)
   const minuto = new Date().getUTCMinutes();
-  if (r.pronto && ((r as Raw).mudou > 0 || minuto % 10 === 0 || forcar) && (await Est.get(env, "olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
-  return r;
+  let lidas = 30 + ((r as Raw).mudou ?? 0) * 2;
+  if (r.pronto && ((r as Raw).mudou > 0 || minuto % 10 === 0 || forcar) && (await Est.get(env, "olist2:auto")) === "1") { await aplicarOlistV2(env, "automático (Olist)"); lidas += 3000; }
+  return { ...r, lidas };
 }
 
 // ---------- Tempo real: aviso "Atualização de estoque" do Olist (Configurações > Integrações > Webhooks) ----------
