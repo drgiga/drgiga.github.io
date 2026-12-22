@@ -111,6 +111,9 @@
     d.innerHTML = `<div class="rl-ol2-cx" role="dialog" aria-label="Pedido de teste"><div class="rl-ol2-top"><b>Pedido de teste</b><button id="rl-ol2-x" aria-label="Fechar">✕</button></div>
 <p>Pedido de teste aparece em Pedidos com "TESTE", fica fora das vendas, dos relatórios e dos clientes, não mexe no estoque e não vai ao Olist. Depois é só apagar.</p>
 <button id="rl-t-novo" class="rl-ol2-pri">Criar pedido de teste agora</button>
+<p id="rl-t-asaas" class="rl-ol2-nota" style="border:0;padding:0;margin:4px 0!important">Asaas: conferindo...</p>
+<p>Testar o pagamento online (Asaas em modo de teste, cartão e Pix de mentira; os clientes não veem):</p>
+<div style="display:flex;gap:8px"><button data-tasaas="pix" style="margin:0">Pix de teste</button><button data-tasaas="cartao" style="margin:0">Cartão de teste</button></div>
 <p>Fez uma compra de teste pela loja? Marque o pedido como teste:</p>
 <div style="display:flex;gap:8px"><input id="rl-t-num" inputmode="numeric" placeholder="nº do pedido no painel" style="flex:1;padding:10px;font-size:15px;border:1px solid #ccc;border-radius:10px"><button id="rl-t-marca" style="width:auto;margin:0">Marcar</button></div>
 ${L.length ? `<details open><summary>Pedidos de teste (${L.length})</summary><ul>${L.map((p) => `<li><span>nº ${p.n} · ${esc(p.quando)}</span><a href="#" data-tdel="${p.n}">apagar</a></li>`).join("")}</ul></details>` : ""}</div>`;
@@ -119,6 +122,17 @@ ${L.length ? `<details open><summary>Pedidos de teste (${L.length})</summary><ul
     d.onclick = (e) => { if (e.target === d) d.remove(); };
     const pronto = async (msg) => { toast(msg); await carregarPedidos(); testeAbrir(); };
     d.querySelector("#rl-t-novo").onclick = async (e) => { e.target.disabled = true; try { const r = await API("/api/admin/pedidos/teste", { method: "POST" }); await pronto(`Pedido de teste nº ${r.numero} criado. Veja em Pedidos.`); } catch (x) { alert(x.message); e.target.disabled = false; } };
+    API("/api/admin/integracoes").then((i) => {
+      const a = i?.asaas || {}, el = d.querySelector("#rl-t-asaas"); if (!el) return;
+      el.innerHTML = `<b>Asaas:</b> ${a.ambiente === "producao" ? "modo real" : "modo de teste (sandbox)"} · chave ${a.chave ? "salva" : "não salva"} · aviso de pagamento ${a.webhook ? "configurado" : "não configurado"} · pagamento online para clientes <b>${a.ligado ? "LIGADO" : "desligado"}</b>`;
+    }).catch(() => {});
+    d.querySelectorAll("[data-tasaas]").forEach((bt) => bt.onclick = async () => {
+      bt.disabled = true;
+      // abre a aba já no toque (o iPhone bloqueia abrir depois da espera) e depois leva ao pagamento de teste
+      const aba = window.open("", "_blank");
+      try { const r = await API("/api/admin/asaas/teste", { method: "POST", body: JSON.stringify({ forma: bt.dataset.tasaas }) }); if (aba) aba.location.href = r.link; else location.href = r.link; await pronto(`Pedido de teste nº ${r.numero}: pague no Asaas de teste e veja virar "pago" aqui.`); }
+      catch (x) { aba?.close(); alert(x.message); bt.disabled = false; }
+    });
     d.querySelector("#rl-t-marca").onclick = async () => {
       const n = +d.querySelector("#rl-t-num").value, id = pedReal[n];
       if (!id) return alert("Não achei esse número em Pedidos.");

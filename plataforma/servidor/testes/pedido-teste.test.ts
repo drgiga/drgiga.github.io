@@ -1,10 +1,11 @@
 // Pedido de teste (22/12) e categorias fora do "Aplicar" do Olist.
-import { describe, it, expect, beforeAll } from "vitest";
+import { Est } from "../src/estado-sync";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import { importar } from "../src/catalogo";
-import { criarPedidoTeste, marcarTeste, apagarPedidoTeste } from "../src/pedido-teste";
+import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "../src/pedido-teste";
 import { clientesCompletos } from "../src/financeiro";
 import { conferirOlistV2 } from "../src/olist-v2";
 
@@ -37,9 +38,31 @@ describe("Olist: categoria fora do Aplicar", () => {
     await env.DB.prepare("INSERT INTO olist_itens (olist_id, codigo, tipo, saldo, reservado, saldo_em, lido_em) VALUES (1, ?, 'N', ?, 0, ?, ?)").bind(p.sku, p.st + 5, t, t).run();
     let c = await conferirOlistV2(env);
     expect(c.mudancas.some((m: any) => m.id === p.id)).toBe(true);
-    await env.KV.put("olist2:fora", JSON.stringify([p.c]));
+    await Est.put(env, "olist2:fora", JSON.stringify([p.c]));
     c = await conferirOlistV2(env);
     expect(c.mudancas.some((m: any) => m.id === p.id)).toBe(false);
     expect(c.separados.some((m: any) => m.id === p.id)).toBe(true);
+  });
+});
+
+describe("teste do Asaas pelo painel (sandbox)", () => {
+  it("cria checkout no sandbox sem ligar o pagamento para clientes; o aviso de pago chega no pedido de teste", async () => {
+    const { default: worker } = await import("../src/index");
+    env.ASAAS_ENV = "sandbox"; env.ASAAS_API_KEY = "chave-falsa"; env.ASAAS_WEBHOOK_TOKEN = "senha-wh"; env.PAGAMENTO_ONLINE = "desligado";
+    let corpo: any;
+    vi.stubGlobal("fetch", async (url: any, init?: any) => {
+      expect(String(url)).toBe("https://api-sandbox.asaas.com/v3/checkouts");
+      corpo = JSON.parse(init.body);
+      return new Response(JSON.stringify({ id: "chk_1", link: "https://sandbox.asaas.com/c/chk_1" }));
+    });
+    const r = await testeAsaas(env, "pix", "dono");
+    expect(r.link).toContain("sandbox");
+    expect(corpo.externalReference).toBe(r.id);
+    const wh = (ev: any) => worker.fetch(new Request("https://srv/api/asaas/webhook", { method: "POST", headers: { "Content-Type": "application/json", "asaas-access-token": "senha-wh" }, body: JSON.stringify(ev) }), env);
+    expect((await wh({ id: "ev1", event: "CHECKOUT_PAID", checkout: { id: "chk_1" } })).status).toBe(200);
+    expect(await env.DB.prepare("SELECT situacao, pagamento_status, teste FROM pedidos WHERE id=?").bind(r.id).first()).toMatchObject({ situacao: "pago", teste: 1 });
+    env.ASAAS_ENV = "producao";
+    await expect(testeAsaas(env, "pix", "dono")).rejects.toThrow(/sandbox/);
+    vi.unstubAllGlobals();
   });
 });

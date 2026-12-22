@@ -1,3 +1,4 @@
+import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { PAGINA_INSTALAR } from "./instalar";
 import { limparRegistrosAntigos } from "./retencao";
@@ -8,7 +9,7 @@ import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
-import { criarPedidoTeste, marcarTeste, apagarPedidoTeste } from "./pedido-teste";
+import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
@@ -147,7 +148,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/importar")(c)) {
     const r = await copiarDoSite(env, por, true);
     // estoque já segue o Olist: o catálogo do site não pode trazer de volta o número antigo do estoque
-    if ((await env.KV.get("olist2:auto")) === "1" && (await env.KV.get("olist2:fase")) === "pronto") await aplicarOlistV2(env, por);
+    if ((await Est.get(env, "olist2:auto")) === "1" && (await Est.get(env, "olist2:fase")) === "pronto") await aplicarOlistV2(env, por);
     return json({ produtos: r.produtos });
   }
   if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
@@ -285,6 +286,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
   // pedido de teste (22/12): criar, marcar/desmarcar, apagar (só os de teste)
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
+  if (rota("POST", "/api/admin/asaas/teste")(c)) { const b = await lerJson(req); return json(await testeAsaas(env, String(b.forma ?? "pix"), por)); }
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
   const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
@@ -300,9 +302,9 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/olist2/fora")(c)) {
     const b = await lerJson(req);
     const l = (Array.isArray(b.categorias) ? b.categorias : []).map((x: unknown) => String(x).slice(0, 60)).filter(Boolean).slice(0, 50);
-    await env.KV.put("olist2:fora", JSON.stringify(l)); return json({ fora: l });
+    await Est.put(env, "olist2:fora", JSON.stringify(l)); return json({ fora: l });
   }
-  if (rota("POST", "/api/admin/olist2/auto")(c)) { const b = await lerJson(req); await env.KV.put("olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
+  if (rota("POST", "/api/admin/olist2/auto")(c)) { const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
   if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
   if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
   if (rota("POST", "/api/admin/estoque")(c)) {
@@ -310,7 +312,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (await espelhoAtivo(env)) throw new ErroUsuario("Por enquanto o estoque vem do Olist para o site. Ajuste no Olist: o painel copia em até 5 minutos.", 409);
     const corpo = await lerJson(req);
     // estoque lido do Olist pelo token: ajuste normal seria desfeito na próxima leitura (1 min); só "só no site" fica
-    if (!corpo.soSite && (await env.KV.get("olist2:auto")) === "1" && !(await env.KV.get("olist:tokens")))
+    if (!corpo.soSite && (await Est.get(env, "olist2:auto")) === "1" && !(await env.KV.get("olist:tokens")))
       throw new ErroUsuario("O estoque vem do Olist (na hora e a cada minuto). Ajuste no Olist, ou marque \"Só no site\" para valer só na loja.", 409);
     return json(await ajustarEstoque(env, corpo, por));
   }
@@ -365,9 +367,9 @@ export default {
       // sobra para o aviso em tempo real e o botão do painel): estoque primeiro, clientes e pedidos com o que sobrar.
       // metade do limite do plano (o Olist informa: 20 a 120 por minuto); sem saber ainda, 10
       // 1ª carga do estoque: quase todo o limite (para Fernando conferir logo); depois, metade
-      const lim = await limiteOlist(env), cargaEstoque = (await env.KV.get("olist2:fase")) !== "pronto";
+      const lim = await limiteOlist(env), cargaEstoque = (await Est.get(env, "olist2:fase")) !== "pronto";
       const orc = lim ? Math.max(5, cargaEstoque ? lim - 5 : Math.floor(lim / 2)) : 10;
-      const espera = await env.KV.get("olist2:espera");
+      const espera = await Est.get(env, "olist2:espera");
       if (!espera || Date.now() - Date.parse(espera) > 60_000) {
         let usadas = 0;
         try { usadas = (await cronOlistV2(env, orc)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = orc; }

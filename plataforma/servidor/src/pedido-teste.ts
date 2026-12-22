@@ -40,3 +40,16 @@ export async function apagarPedidoTeste(env: Env, id: string, por: string) {
   await auditar(env, por, "pedido", id, "apagar pedido de teste", null, null);
   return { ok: true };
 }
+
+/** Teste do Asaas pelo painel (22/12): pedido de teste + checkout NO SANDBOX. Clientes não veem nada. */
+export async function testeAsaas(env: Env, forma: string, por: string) {
+  if (env.ASAAS_ENV !== "sandbox") throw new ErroUsuario("O teste só roda no modo sandbox do Asaas.", 409);
+  if (!env.ASAAS_API_KEY) throw new ErroUsuario("Falta a chave do Asaas (segredo ASAAS_API_KEY).", 409);
+  const { criarCheckout } = await import("./asaas");
+  const r = await criarPedidoTeste(env, por);
+  const p = await env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(r.id).first<Raw>();
+  const cartao = forma === "cartao";
+  await env.DB.prepare("UPDATE pedidos SET situacao='aguardando_pagamento', pagamento_forma=?, parcelas=?, atualizado_em=? WHERE id=?").bind(cartao ? "cartao" : "pix", cartao ? 3 : 1, agora(), r.id).run();
+  const link = await criarCheckout(env, { id: r.id, total: p!.total, parcelas: cartao ? 3 : 1, forma: cartao ? "cartao" : "pix", nome: "Pedido de teste", telefone: "81999999999", resumo: "Teste do painel (sandbox)" }, 3, true);
+  return { id: r.id, numero: r.numero, link };
+}

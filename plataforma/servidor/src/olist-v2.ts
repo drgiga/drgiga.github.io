@@ -1,3 +1,4 @@
+import { Est } from "./estado-sync";
 // Estoque do Olist pela API v2 (token de Configurações > Geral > Token API), 22/12.
 // Por quê: o aplicativo da API v3 não pôde ser criado (erro do Olist), e o Fernando quer o estoque chegando sozinho.
 // O nosso código SÓ LÊ com este token (o token em si dá acesso total à conta: nunca no código, só segredo OLIST_TOKEN).
@@ -17,8 +18,8 @@ export class OlistLimite extends Error {}
 let limiteVisto = 0;
 /** Limite por minuto do plano (cabeçalho x-limit-api do Olist), guardado no KV; 0 = ainda não visto. */
 export async function limiteOlist(env: Env) {
-  if (limiteVisto) { await env.KV.put("olist2:limite", String(limiteVisto)); return limiteVisto; }
-  return Number((await env.KV.get("olist2:limite")) ?? 0);
+  if (limiteVisto) { await Est.put(env, "olist2:limite", String(limiteVisto)); return limiteVisto; }
+  return Number((await Est.get(env, "olist2:limite")) ?? 0);
 }
 
 export async function v2(env: Env, metodo: string, params: Record<string, string | number> = {}): Promise<Raw> {
@@ -27,14 +28,14 @@ export async function v2(env: Env, metodo: string, params: Record<string, string
   for (const [k, v] of Object.entries(params)) corpo.set(k, String(v));
   const r = await fetch(BASE + metodo + ".php", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo.toString() });
   const lim = Number(r.headers?.get?.("x-limit-api")); if (lim > 0) limiteVisto = lim; // limite por minuto do plano
-  if (r.status === 429) { await env.KV.put("olist2:espera", agora()); throw new OlistLimite("limite de consultas do Olist"); }
+  if (r.status === 429) { await Est.put(env, "olist2:espera", agora()); throw new OlistLimite("limite de consultas do Olist"); }
   const out: Raw = await r.json().catch(() => null);
   const ret = out?.retorno;
   if (!r.ok || !ret) throw new Error(`Olist v2 ${metodo} → ${r.status}`);
   if (ret.status === "Erro") {
     const cod = Number(ret.codigo_erro);
     const msg = (ret.erros ?? []).map((e: Raw) => e?.erro ?? e).join("; ").slice(0, 200);
-    if (cod === 6 || /excedid|bloquead/i.test(msg)) { await env.KV.put("olist2:espera", agora()); throw new OlistLimite(msg || "limite de consultas do Olist"); }
+    if (cod === 6 || /excedid|bloquead/i.test(msg)) { await Est.put(env, "olist2:espera", agora()); throw new OlistLimite(msg || "limite de consultas do Olist"); }
     if (cod === 20) return { ...ret, vazio: true }; // a consulta não retornou registros
     if (cod === 2) throw new ErroUsuario("O Olist recusou o token (token inválido ou removido).", 409);
     throw new Error(`Olist v2 ${metodo}: ${msg || "erro " + cod}`);
@@ -56,20 +57,20 @@ export function dataOlist(iso: string) {
  */
 const LETRAS = "abcdefghijklmnopqrstuvwxyz0123456789";
 export async function paginaPesquisa(env: Env, metodo: string, chave: string, extra: Record<string, string> = {}) {
-  const modo = (await env.KV.get(chave + ":modo")) ?? "tudo";
-  const pagina = Number((await env.KV.get(chave + ":pagina")) ?? "1");
-  const letra = Number((await env.KV.get(chave + ":letra")) ?? "0");
+  const modo = (await Est.get(env, chave + ":modo")) ?? "tudo";
+  const pagina = Number((await Est.get(env, chave + ":pagina")) ?? "1");
+  const letra = Number((await Est.get(env, chave + ":letra")) ?? "0");
   let r: Raw;
   try { r = await v2(env, metodo, { ...extra, pesquisa: modo === "tudo" ? "" : LETRAS[letra], pagina }); }
   catch (e) {
-    if (modo === "tudo" && pagina === 1 && !(e instanceof OlistLimite) && !(e instanceof ErroUsuario)) { await env.KV.put(chave + ":modo", "letras"); return { itens: [] as Raw[], fim: false }; }
+    if (modo === "tudo" && pagina === 1 && !(e instanceof OlistLimite) && !(e instanceof ErroUsuario)) { await Est.put(env, chave + ":modo", "letras"); return { itens: [] as Raw[], fim: false }; }
     throw e;
   }
   const ultima = r.vazio || pagina >= Number(r.numero_paginas ?? 1);
   let fim = false;
-  if (!ultima) await env.KV.put(chave + ":pagina", String(pagina + 1));
-  else if (modo === "letras" && letra + 1 < LETRAS.length) { await env.KV.put(chave + ":pagina", "1"); await env.KV.put(chave + ":letra", String(letra + 1)); }
-  else { fim = true; await Promise.all([env.KV.delete(chave + ":pagina"), env.KV.delete(chave + ":letra")]); }
+  if (!ultima) await Est.put(env, chave + ":pagina", String(pagina + 1));
+  else if (modo === "letras" && letra + 1 < LETRAS.length) { await Est.put(env, chave + ":pagina", "1"); await Est.put(env, chave + ":letra", String(letra + 1)); }
+  else { fim = true; await Promise.all([Est.delete(env, chave + ":pagina"), Est.delete(env, chave + ":letra")]); }
   return { itens: (r.vazio ? [] : r[metodo.startsWith("produtos") ? "produtos" : "contatos"] ?? []) as Raw[], fim };
 }
 
@@ -84,7 +85,7 @@ async function gravarSaldo(env: Env, p: Raw, t: string) {
 
 /** Uma etapa da leitura. Devolve em que fase está e se terminou. Para no limite do Olist e continua na próxima. */
 export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
-  let fase = (await env.KV.get("olist2:fase")) ?? "lista";
+  let fase = (await Est.get(env, "olist2:fase")) ?? "lista";
   let chamadas = 0;
   const t = agora();
   try {
@@ -99,10 +100,10 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
             .bind(Number(p.id), p.codigo ?? null, p.nome ?? null, p.tipoVariacao ?? "N", t));
         }
         if (st.length) await env.DB.batch(st);
-        if (r.fim) { fase = "detalhe"; await env.KV.put("olist2:fase", fase); }
+        if (r.fim) { fase = "detalhe"; await Est.put(env, "olist2:fase", fase); }
       } else if (fase === "detalhe") {
         const pai = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo='P' AND detalhe_ok=0 LIMIT 1").first<Raw>();
-        if (!pai) { fase = "saldo"; await env.KV.put("olist2:fase", fase); continue; }
+        if (!pai) { fase = "saldo"; await Est.put(env, "olist2:fase", fase); continue; }
         const r = await v2(env, "produto.obter", { id: pai.olist_id }); chamadas++;
         const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET detalhe_ok=1 WHERE olist_id=?").bind(pai.olist_id)];
         for (const { variacao: v } of r.produto?.variacoes ?? []) {
@@ -115,22 +116,22 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
         await env.DB.batch(st);
       } else if (fase === "saldo") {
         // 1º: todos os saldos de uma vez pela lista de alterações desde 2010 (poucas páginas); se o Olist não aceitar, 1 a 1
-        const tudo = await env.KV.get("olist2:saldoTudo");
+        const tudo = await Est.get(env, "olist2:saldoTudo");
         if (tudo !== "feito" && tudo !== "nao") {
           const pg = Number(tudo ?? "1");
           let r: Raw;
           try { r = await v2(env, "lista.atualizacoes.estoque", { dataAlteracao: "01/01/2010", pagina: pg }); chamadas++; }
-          catch (e) { if (e instanceof OlistLimite || e instanceof ErroUsuario) throw e; chamadas++; await env.KV.put("olist2:saldoTudo", "nao"); continue; }
+          catch (e) { if (e instanceof OlistLimite || e instanceof ErroUsuario) throw e; chamadas++; await Est.put(env, "olist2:saldoTudo", "nao"); continue; }
           const st = (await Promise.all((r.produtos ?? []).map(({ produto: p }: Raw) => gravarSaldo(env, p, t)))).filter(Boolean) as D1PreparedStatement[];
           if (st.length) await env.DB.batch(st);
-          await env.KV.put("olist2:saldoTudo", r.vazio || pg >= Number(r.numero_paginas ?? 1) ? "feito" : String(pg + 1));
+          await Est.put(env, "olist2:saldoTudo", r.vazio || pg >= Number(r.numero_paginas ?? 1) ? "feito" : String(pg + 1));
           continue;
         }
         // saldo de cada item que vende (pai não tem saldo próprio)
         const it = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NULL LIMIT 1").first<Raw>();
         if (!it) {
-          fase = "pronto"; await env.KV.put("olist2:fase", fase);
-          await env.KV.put("olist2:desde", t); await env.KV.put("olist2:completo", t);
+          fase = "pronto"; await Est.put(env, "olist2:fase", fase);
+          await Est.put(env, "olist2:desde", t); await Est.put(env, "olist2:completo", t);
           break;
         }
         const r = await v2(env, "produto.obter.estoque", { id: it.olist_id }); chamadas++;
@@ -138,23 +139,23 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
         if (s) await s.run(); else await env.DB.prepare("UPDATE olist_itens SET saldo=0, reservado=0, saldo_em=? WHERE olist_id=?").bind(t, it.olist_id).run();
       } else {
         // pronto: só o que mudou desde a última leitura (com 10 min de folga)
-        const desde = (await env.KV.get("olist2:desde")) ?? t;
+        const desde = (await Est.get(env, "olist2:desde")) ?? t;
         const inicio = agora();
         const de = dataOlist(new Date(Date.parse(desde) - 10 * 60_000).toISOString());
         for (let pagina = 1; chamadas < maxChamadas; pagina++) {
           const r = await v2(env, "lista.atualizacoes.estoque", { dataAlteracao: de, pagina }); chamadas++;
           const st = (await Promise.all((r.produtos ?? []).map(({ produto: p }: Raw) => gravarSaldo(env, p, inicio)))).filter(Boolean) as D1PreparedStatement[];
           if (st.length) await env.DB.batch(st);
-          if (r.vazio || pagina >= Number(r.numero_paginas ?? 1)) { await env.KV.put("olist2:desde", inicio); break; }
+          if (r.vazio || pagina >= Number(r.numero_paginas ?? 1)) { await Est.put(env, "olist2:desde", inicio); break; }
         }
         break;
       }
     }
-    await env.KV.put("olist2:lido", t);
-    await env.KV.delete("olist2:erro");
+    await Est.put(env, "olist2:lido", t);
+    await Est.delete(env, "olist2:erro");
   } catch (e: any) {
     if (e instanceof OlistLimite) return { fase, chamadas, espera: true, pronto: fase === "pronto" };
-    await env.KV.put("olist2:erro", String(e?.message ?? e).slice(0, 300));
+    await Est.put(env, "olist2:erro", String(e?.message ?? e).slice(0, 300));
     throw e;
   }
   return { fase, chamadas, pronto: fase === "pronto" };
@@ -181,7 +182,7 @@ export async function conferirOlistV2(env: Env) {
   const alvo = (d: number, r: Raw, chave: string) => Math.max(Number(r.reservado ?? 0), d + Number(r.ajuste_local ?? 0) + (pend.get(chave) ?? 0));
   const mudancas: Raw[] = [], semPar: Raw[] = [], semSaldo: Raw[] = [], separados: Raw[] = [];
   // categorias que ficam fora do "Aplicar" até o dono incluir (ex.: saldo ainda não conferido no Olist)
-  const fora: string[] = JSON.parse((await env.KV.get("olist2:fora")) ?? "[]");
+  const fora: string[] = JSON.parse((await Est.get(env, "olist2:fora")) ?? "[]");
   const ehFora = (cat: unknown) => fora.some((f) => cat === f || String(cat ?? "").startsWith(f + "-"));
   let iguais = 0;
   const comparar = (p: Raw, r: Raw, rotulo: string | null, i: Raw) => {
@@ -208,9 +209,9 @@ export async function conferirOlistV2(env: Env) {
     }
   }
   return {
-    fase: (await env.KV.get("olist2:fase")) ?? "lista",
-    lidoEm: await env.KV.get("olist2:lido"),
-    completoEm: await env.KV.get("olist2:completo"),
+    fase: (await Est.get(env, "olist2:fase")) ?? "lista",
+    lidoEm: await Est.get(env, "olist2:lido"),
+    completoEm: await Est.get(env, "olist2:completo"),
     itensOlist: its.results.length,
     mudancas, separados, fora, semPar, semSaldo: semSaldo.length, iguais,
   };
@@ -232,19 +233,19 @@ export async function aplicarOlistV2(env: Env, por: string) {
   const primeira = (await env.KV.get("dono:estoque")) !== "plataforma";
   if (primeira) {
     await env.KV.put("dono:estoque", "plataforma"); // a cópia do site para; a loja passa a mostrar o estoque do painel na hora
-    await env.KV.put("olist2:auto", "1");
+    await Est.put(env, "olist2:auto", "1");
   }
-  await env.KV.put("olist2:aplicado", t);
+  await Est.put(env, "olist2:aplicado", t);
   if (c.mudancas.length || primeira) await auditar(env, por, "estoque", "olist-v2", "aplicar estoque do Olist", null, { mudancas: c.mudancas.length, semPar: c.semPar.length, primeira });
   return { aplicadas: c.mudancas.length, semPar: c.semPar.length, primeira };
 }
 
 export async function situacaoOlistV2(env: Env) {
   const [fase, lido, erro, auto, aplicado, dono, n] = await Promise.all([
-    env.KV.get("olist2:fase"), env.KV.get("olist2:lido"), env.KV.get("olist2:erro"), env.KV.get("olist2:auto"), env.KV.get("olist2:aplicado"), env.KV.get("dono:estoque"),
+    Est.get(env, "olist2:fase"), Est.get(env, "olist2:lido"), Est.get(env, "olist2:erro"), Est.get(env, "olist2:auto"), Est.get(env, "olist2:aplicado"), env.KV.get("dono:estoque"),
     env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN tipo<>'P' AND saldo_em IS NOT NULL THEN 1 ELSE 0 END) AS comSaldo, SUM(CASE WHEN tipo<>'P' THEN 1 ELSE 0 END) AS vendem FROM olist_itens").first<Raw>(),
   ]);
-  const avisoEm = await env.KV.get("olist2:avisoEm");
+  const avisoEm = await Est.get(env, "olist2:avisoEm");
   return { avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
 }
 
@@ -252,7 +253,7 @@ export async function situacaoOlistV2(env: Env) {
 export async function cronOlistV2(env: Env, max = POR_EXECUCAO) {
   if (!env.OLIST_TOKEN) return { chamadas: 0, pronto: false };
   const r = await passoOlistV2(env, max);
-  if (r.pronto && (await env.KV.get("olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
+  if (r.pronto && (await Est.get(env, "olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
   return r;
 }
 
@@ -260,20 +261,20 @@ export async function cronOlistV2(env: Env, max = POR_EXECUCAO) {
 // O aviso não tem assinatura: a URL leva um segredo (gerado aqui, só o dono vê no painel) e o conteúdo do aviso
 // NÃO é usado como verdade; ele só dispara a leitura do que mudou direto do Olist, com o token.
 export async function enderecoAvisoOlist(env: Env, origem: string) {
-  let s = await env.KV.get("olist2:aviso");
-  if (!s) { s = tokenAleatorio(24); await env.KV.put("olist2:aviso", s); }
+  let s = await Est.get(env, "olist2:aviso");
+  if (!s) { s = tokenAleatorio(24); await Est.put(env, "olist2:aviso", s); }
   return `${origem}/api/olist/estoque/${s}`;
 }
 export async function avisoEstoqueOlist(env: Env, segredo: string) {
-  const s = await env.KV.get("olist2:aviso");
+  const s = await Est.get(env, "olist2:aviso");
   if (!s || !env.OLIST_TOKEN || !iguaisSeguro(segredo, s)) return { ok: false };
-  await env.KV.put("olist2:avisoEm", agora());
+  await Est.put(env, "olist2:avisoEm", agora());
   return { ok: true };
 }
 export async function lerAvisoOlist(env: Env) {
   try {
-    if ((await env.KV.get("olist2:fase")) !== "pronto") return; // 1ª leitura ainda em andamento: o cron cuida
+    if ((await Est.get(env, "olist2:fase")) !== "pronto") return; // 1ª leitura ainda em andamento: o cron cuida
     await passoOlistV2(env, 5);
-    if ((await env.KV.get("olist2:auto")) === "1") await aplicarOlistV2(env, "automático (aviso do Olist)");
+    if ((await Est.get(env, "olist2:auto")) === "1") await aplicarOlistV2(env, "automático (aviso do Olist)");
   } catch (e) { console.log("aviso olist", e); }
 }

@@ -1,3 +1,4 @@
+import { Est } from "./estado-sync";
 // Clientes e histórico de compras do Olist (API v2, token, SÓ LEITURA), 22/12, para o CRM do painel.
 // Etapas (o Olist limita consultas por minuto): 1) lista de contatos; 2) lista de pedidos; 3) itens de cada pedido
 // (1 consulta por pedido); 4) ficha de cada contato (celular, aniversário); depois só o que mudou.
@@ -32,7 +33,7 @@ function gravarPedido(env: Env, p: Raw, t: string) {
 /** Uma etapa da leitura de clientes e pedidos. */
 export async function passoClientesOlist(env: Env, maxChamadas = 20) {
   if (!env.OLIST_TOKEN) return { fase: "sem token", chamadas: 0, pronto: false };
-  let fase = (await env.KV.get("olist2c:fase")) ?? "contatos";
+  let fase = (await Est.get(env, "olist2c:fase")) ?? "contatos";
   let chamadas = 0;
   const t = agora();
   try {
@@ -41,18 +42,18 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
         const r = await paginaPesquisa(env, "contatos.pesquisa", "olist2c:contatos"); chamadas++;
         const st = r.itens.map(({ contato: c }: Raw) => c?.id && gravarContato(env, c, t)).filter(Boolean) as D1PreparedStatement[];
         if (st.length) await env.DB.batch(st);
-        if (r.fim) { fase = "pedidos"; await env.KV.put("olist2c:fase", fase); }
+        if (r.fim) { fase = "pedidos"; await Est.put(env, "olist2c:fase", fase); }
       } else if (fase === "pedidos") {
-        const pagina = Number((await env.KV.get("olist2c:pagina")) ?? "1");
+        const pagina = Number((await Est.get(env, "olist2c:pagina")) ?? "1");
         const r = await v2(env, "pedidos.pesquisa", { dataInicial: "01/01/2000", pagina }); chamadas++;
         const st = (r.pedidos ?? []).map(({ pedido: p }: Raw) => p?.id && gravarPedido(env, p, t)).filter(Boolean) as D1PreparedStatement[];
         if (st.length) await env.DB.batch(st);
-        if (r.vazio || pagina >= Number(r.numero_paginas ?? 1)) { fase = "itens"; await env.KV.put("olist2c:fase", fase); await env.KV.delete("olist2c:pagina"); }
-        else await env.KV.put("olist2c:pagina", String(pagina + 1));
+        if (r.vazio || pagina >= Number(r.numero_paginas ?? 1)) { fase = "itens"; await Est.put(env, "olist2c:fase", fase); await Est.delete(env, "olist2c:pagina"); }
+        else await Est.put(env, "olist2c:pagina", String(pagina + 1));
       } else if (fase === "itens" || fase === "detalhe" || fase === "pronto") {
         // depois da 1ª carga: de 10 em 10 min procura o que mudou; no resto do tempo completa itens e fichas
         if (fase === "pronto") {
-          const desde = (await env.KV.get("olist2c:desde")) ?? t;
+          const desde = (await Est.get(env, "olist2c:desde")) ?? t;
           if (Date.now() - Date.parse(desde) >= INCREMENTO_MS) {
             const inicio = agora(), de = dataOlist(new Date(Date.parse(desde) - INCREMENTO_MS).toISOString());
             for (let pg = 1; chamadas < maxChamadas; pg++) {
@@ -67,7 +68,7 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
               if (st.length) await env.DB.batch(st);
               if (r.vazio || pg >= Number(r.numero_paginas ?? 1)) break;
             }
-            await env.KV.put("olist2c:desde", inicio);
+            await Est.put(env, "olist2c:desde", inicio);
             continue;
           }
         }
@@ -80,7 +81,7 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
             .bind(JSON.stringify(itens), txt(c.codigo), digitos(c.cpf_cnpj) || null, digitos(c.fone) || null, txt(c.email), txt(p.forma_pagamento), txt(p.ecommerce?.nomeEcommerce ?? p.ecommerce?.canalVenda), p.total_pedido != null ? centavos(p.total_pedido) : null, txt(p.situacao), ped.olist_id).run();
           continue;
         }
-        if (fase === "itens") { fase = "detalhe"; await env.KV.put("olist2c:fase", fase); }
+        if (fase === "itens") { fase = "detalhe"; await Est.put(env, "olist2c:fase", fase); }
         // ficha (celular, aniversário): primeiro quem já comprou
         const ct = await env.DB.prepare(`SELECT c.olist_id FROM olist_contatos c WHERE c.detalhe_ok=0
           ORDER BY EXISTS(SELECT 1 FROM olist_pedidos p WHERE p.cliente_doc IS NOT NULL AND p.cliente_doc = REPLACE(REPLACE(REPLACE(REPLACE(c.cpf_cnpj,'.',''),'-',''),'/',''),' ','')) DESC LIMIT 1`).first<Raw>();
@@ -91,15 +92,15 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
             .bind(txt(c.celular), isoDeBR(c.data_nascimento), txt(c.sexo), txt(c.obs), txt(c.fone), txt(c.email), ct.olist_id).run();
           continue;
         }
-        if (fase !== "pronto") { fase = "pronto"; await env.KV.put("olist2c:fase", fase); await env.KV.put("olist2c:desde", t); await env.KV.put("olist2c:completo", t); }
+        if (fase !== "pronto") { fase = "pronto"; await Est.put(env, "olist2c:fase", fase); await Est.put(env, "olist2c:desde", t); await Est.put(env, "olist2c:completo", t); }
         break;
       } else break;
     }
-    await env.KV.put("olist2c:lido", t);
-    await env.KV.delete("olist2c:erro");
+    await Est.put(env, "olist2c:lido", t);
+    await Est.delete(env, "olist2c:erro");
   } catch (e: any) {
     if (e instanceof OlistLimite) return { fase, chamadas, espera: true, pronto: fase === "pronto" };
-    await env.KV.put("olist2c:erro", String(e?.message ?? e).slice(0, 300));
+    await Est.put(env, "olist2c:erro", String(e?.message ?? e).slice(0, 300));
     throw e;
   }
   return { fase, chamadas, pronto: fase === "pronto" };
@@ -107,7 +108,7 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
 
 export async function situacaoClientesOlist(env: Env) {
   const [fase, lido, erro, n] = await Promise.all([
-    env.KV.get("olist2c:fase"), env.KV.get("olist2c:lido"), env.KV.get("olist2c:erro"),
+    Est.get(env, "olist2c:fase"), Est.get(env, "olist2c:lido"), Est.get(env, "olist2c:erro"),
     env.DB.prepare(`SELECT (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_contatos WHERE detalhe_ok=1) AS fichas,
       (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1 OR situacao LIKE '%ancel%') AS comItens`).first<Raw>(),
   ]);
