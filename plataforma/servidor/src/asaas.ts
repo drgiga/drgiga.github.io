@@ -29,6 +29,12 @@ export async function criarCheckout(env: Env, pedido: { id: string; total: numbe
   const out: Raw = await r.json().catch(() => ({}));
   if (!r.ok || !out.link) {
     console.log("asaas erro", r.status, JSON.stringify(out).slice(0, 500));
+    // teste do painel: o motivo do Asaas fica no histórico do pedido e aparece para o dono (cliente nunca vê)
+    const motivo = `Asaas ${r.status}: ${(out.errors ?? []).map((e: Raw) => e?.description ?? e?.code).filter(Boolean).join("; ") || JSON.stringify(out).slice(0, 200)}`;
+    if (testeSandbox) {
+      await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(pedido.id, null, "aguardando_pagamento", motivo.slice(0, 500), "asaas", agora()).run();
+      throw new ErroUsuario("O Asaas recusou o teste. " + motivo.slice(0, 300), 502);
+    }
     throw new ErroUsuario("O pagamento online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.", 502);
   }
   await env.DB.prepare("UPDATE pedidos SET asaas_checkout_id=?, atualizado_em=? WHERE id=?").bind(out.id, agora(), pedido.id).run();

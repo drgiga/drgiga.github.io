@@ -20,6 +20,11 @@ h = h.replace(vp, '<meta name="viewport" content="width=device-width, initial-sc
   '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
   '<meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Painel">'
   '<link rel="apple-touch-icon" href="/painel/icone-180.png"><link rel="icon" href="/painel/icone-192.png">')
+# versão do painel (22/12): o painel aberto compara com /painel/versao.json e se atualiza sozinho (app na Tela de Início do iPhone)
+import hashlib, json
+ver = hashlib.sha256(h.encode("utf-8")).hexdigest()[:10]
+h = h.replace("<head>", f'<head><meta name="painel-versao" content="{ver}">', 1)
 pathlib.Path("publico/painel/index.html").write_text(h, encoding="utf-8")
+pathlib.Path("publico/painel/versao.json").write_text(json.dumps({"v": ver}), encoding="utf-8")
 PY
 echo "publico/painel/index.html pronto"

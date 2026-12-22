@@ -93,6 +93,7 @@
       setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
       history.replaceState(null, "", location.pathname);
     }
+    { const bt = document.createElement("button"); bt.id = "rl-atualizar"; bt.textContent = "↻ Atualizar"; f.querySelector("#rl-imp").before(bt); bt.onclick = () => atualizarPainel(); }
     f.querySelector("#rl-sair").onclick = async () => { try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
     f.querySelector("#rl-imp").onclick = async (e) => {
       if (!vazio && !confirm("Trazer de novo o catálogo da loja (dados.json publicado)? Os produtos do painel ficam iguais aos da loja agora.")) return;
@@ -102,6 +103,50 @@
       finally { b.disabled = false; }
     };
   }
+
+  // ---------- Atualizar o painel (22/12): no app da Tela de Início do iPhone não há botão de recarregar ----------
+  // Botão "↻ Atualizar" na faixa, puxar a tela para baixo no topo, e versão nova baixada sozinha ao abrir o app.
+  // Nunca recarrega sozinho com janela aberta, mudança não publicada ou gravação em andamento.
+  const VERSAO = document.querySelector('meta[name="painel-versao"]')?.content || "";
+  function temAlteracao() {
+    return !!document.querySelector("#pubGo") || !!document.querySelector("#layer [role=dialog]") || Object.keys(pend).length > 0 || publicando;
+  }
+  function atualizarPainel() {
+    if (temAlteracao() && !confirm("Tem uma janela aberta ou mudança não publicada. Atualizar mesmo assim? O que não foi publicado se perde.")) return;
+    location.reload();
+  }
+  async function conferirVersao() {
+    try {
+      const r = await fetch("/painel/versao.json?t=" + Date.now(), { cache: "no-store" });
+      const v = (await r.json()).v;
+      if (!VERSAO || !v || v === VERSAO) return;
+      const tentou = sessionStorage.getItem("painel-versao-tentou");
+      if (!temAlteracao() && tentou !== v) { sessionStorage.setItem("painel-versao-tentou", v); location.reload(); return; }
+      if (!document.getElementById("rl-nova")) {
+        const a = document.createElement("button"); a.id = "rl-nova"; a.textContent = "Nova versão do painel: toque para atualizar";
+        a.style.cssText = "background:#e01837!important;border-color:#e01837!important;color:#fff";
+        a.onclick = () => atualizarPainel();
+        document.getElementById("rl-faixa")?.prepend(a);
+      }
+    } catch {}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") conferirVersao(); });
+  setInterval(conferirVersao, 5 * 60_000);
+  setTimeout(conferirVersao, 3000);
+  // puxar para baixo no topo da tela (só sem janela aberta e com a página no topo)
+  (() => {
+    let y0 = null, dica = null;
+    const noTopo = (el) => { for (let e = el; e && e !== document.body; e = e.parentElement) if (e.scrollTop > 0) return false; return (window.scrollY || document.documentElement.scrollTop) <= 0; };
+    document.addEventListener("touchstart", (e) => { y0 = e.touches.length === 1 && !document.querySelector("#layer [role=dialog]") && !document.getElementById("rl-ol2-jan") && noTopo(e.target) ? e.touches[0].clientY : null; }, { passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (y0 == null) return;
+      const d = e.touches[0].clientY - y0;
+      if (d > 30 && !dica) { dica = document.createElement("div"); dica.id = "rl-puxar"; dica.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:10002;background:#111;color:#fff;font:600 13px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:20px;box-shadow:0 4px 14px rgba(0,0,0,.25)"; document.body.append(dica); }
+      if (dica) dica.textContent = d > 110 ? "Solte para atualizar" : "Puxe para atualizar";
+      if (dica) dica.dataset.ok = d > 110 ? "1" : "";
+    }, { passive: true });
+    document.addEventListener("touchend", () => { const ok = dica?.dataset.ok === "1"; dica?.remove(); dica = null; y0 = null; if (ok) atualizarPainel(); }, { passive: true });
+  })();
 
   // ---------- Pedido de teste (22/12): testar o ambiente sem contar como venda ----------
   function testeAbrir() {
