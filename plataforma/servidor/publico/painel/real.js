@@ -329,7 +329,7 @@
     try {
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos: mp.produtos }) });
       await carregarConfig(); await carregar(); S.pend = [];
-      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", bannersCampanha: "banners", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
+      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", bannersCampanha: "banners", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos", carregamentoG: "G no carregamento" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
       render();
       toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
       if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.join(", ")}.`);
@@ -348,10 +348,10 @@
     return JSON.stringify({ b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, on, ini, fim, img, imgCel }))],
       f: sec("beneficios") && [sec("beneficios").on, sec("beneficios").cfg.ent, sec("beneficios").cfg.pag, sec("beneficios").cfg.ret],
       p: sec("parcerias")?.cfg.itens.map(({ id, eb, tit, btn, msg, on, img }) => ({ id, eb, tit, btn, msg, on, img })),
-      o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })) });
+      o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })), g: lj.tema?.fx?.carregarG !== false });
   };
   // o resto do editor, sem as partes que publicam (para saber se mudou algo que ainda não vai)
-  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; return JSON.stringify(c); };
+  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; if (c.tema.fx) delete c.tema.fx.carregarG; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; return JSON.stringify(c); };
   let baseLj = "", baseLjResto = "";
   window.__ljReal = (lj) => {
     if (!CFG) return;
@@ -365,6 +365,7 @@
     if (fb && sec("beneficios")) { const s = sec("beneficios"); s.on = fb.visivel !== false; Object.assign(s.cfg, { ent: fb.textoEntrega || "", pag: fb.textoPagamento || "", ret: fb.textoRetirada || "" }); }
     if (bp && sec("parcerias")) sec("parcerias").cfg.itens = bp.map((x) => ({ id: x.id, eb: x.eyebrow || "", tit: x.titulo || "", btn: x.botao || "", msg: x.mensagemWhatsapp || "", img: "", on: x.visivel !== false, _cfg: x }));
     if (ob && sec("objetivos")) sec("objetivos").cfg.itens = ob.map((x) => ({ l: x.rotulo, d: x.descricao || "", img: "", on: true, _cfg: x }));
+    if (lj.tema?.fx) lj.tema.fx.carregarG = CFG.carregamentoG?.ativo !== false; // sem a chave no site = ligado
     baseLj = MAPA_LJ(lj); baseLjResto = RESTO_LJ(lj);
   };
   function montarLoja(out, naoVao, erro) {
@@ -383,6 +384,7 @@
         return { ...b._cfg, visible: !!b.on, title: b.t, subtitle: b.sub, buttonText: b.btn, showText: !!b.txt, destinationType: b.dt, destinationValue: dv };
       }) };
     }
+    if (atual.g !== base.g) out.carregamentoG = { ...(CFG.carregamentoG || {}), ativo: !!atual.g };
     if (JSON.stringify(atual.f) !== JSON.stringify(base.f)) { const s = sec("beneficios"); out.faixaBeneficios = { ...CFG.faixaBeneficios, visivel: !!s.on, textoEntrega: s.cfg.ent, textoPagamento: s.cfg.pag, textoRetirada: s.cfg.ret }; }
     if (JSON.stringify(atual.p) !== JSON.stringify(base.p)) out.bannersParceria = sec("parcerias").cfg.itens.map((x) => {
       if (!x._cfg) erro(`Parceria "${x.tit}": parceria nova precisa de foto, que o painel ainda não envia.`);

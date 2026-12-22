@@ -278,16 +278,22 @@ describe.skipIf(!pronto)("painel real", () => {
     e5.config.bannersCampanha.banners[0].title = "Banner do teste"; e5.config.bannersCampanha.banners[1].visible = false;
     e5.config.faixaBeneficios.textoPagamento = "Pix com desconto"; e5.config.objetivos[0].descricao = "Descrição nova";
     expect(PUTS[4]).toEqual(e5);
+    // chave do "G" no carregamento (Efeitos): desligar publica config.carregamentoG
+    await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);
+    expect(await p.evaluate(() => (window as any).__painel.S.lj.tema.fx.carregarG)).toBe(true);
+    await publicar("S.lj.tema.fx.carregarG=false");
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(6);
+    expect(PUTS[5].config.carregamentoG).toEqual({ ativo: false });
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);
     await publicar("S.lj.tema.fTit='Inter'");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("outras partes do editor da loja");
-    expect(PUTS.length).toBe(5);
+    expect(PUTS.length).toBe(6);
     await p.click("#pubDis");
     // 3) cupom de frete grátis (regra R1 não definida) não vai
     await publicar("S.cupons.push({c:'FRETEX',tipo:'Frete grátis',regra:'Todos os clientes',on:true,_raw:{t:'frete',v:0,r:'todos',mn:0,ate:'',lim:''}})");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("frete grátis ainda não existe no site");
-    expect(PUTS.length).toBe(5);
+    expect(PUTS.length).toBe(6);
     // 4) descartar volta ao que está no site
     await p.click("#pubDis");
     await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.some((c: any) => c.c === "FRETEX"))).toBe(false);
@@ -297,7 +303,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.reload(); await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(500);
     await publicar("S.pix=7");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("falta a chave do GitHub");
-    expect(PUTS.length).toBe(5);
+    expect(PUTS.length).toBe(6);
     expect(erros).toEqual([]);
   }, 120_000);
 });

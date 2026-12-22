@@ -42,7 +42,10 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
     await ctx.route(host(/viacep|brasilapi|google\./), (r) => r.abort());
     await ctx.route(host(/^(wa\.me|api\.whatsapp\.com)$/), (r) => { wa.push(r.request().url()); r.fulfill({ body: "ok" }); });
     // cópia do pedido para o painel (22/12): interceptada, nada sai daqui
-    await ctx.route(host(/workers\.dev$/), (r) => { painel.push(r.request().postData()); r.fulfill({ status: 200, body: "{}", headers: { "Access-Control-Allow-Origin": "*" } }); });
+    await ctx.route(host(/workers\.dev$/), (r) => {
+      if (r.request().method() === "POST") painel.push(r.request().postData());
+      r.fulfill({ status: 200, body: r.request().method() === "POST" ? "{}" : '{"ativo":false}', headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" } });
+    });
     const p = await ctx.newPage();
     if (process.env.DEBUG) p.on("requestfailed", (r) => console.log("falhou", r.url().slice(0, 150), r.failure()?.errorText));
     if (process.env.DEBUG) p.on("framenavigated", (f) => f === p.mainFrame() && console.log("nav", f.url().slice(0, 120)));

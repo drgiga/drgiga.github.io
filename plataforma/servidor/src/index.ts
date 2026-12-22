@@ -67,6 +67,19 @@ async function publicas(c: Ctx): Promise<Response | null> {
   const { env, req, url } = c;
   if (rota("GET", "/instalar")(c)) return new Response(PAGINA_INSTALAR, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
+  // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
+  if (rota("GET", "/api/estoque")(c)) {
+    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false }, 200, { "Cache-Control": "public, max-age=60" });
+    const [ps, vs] = await Promise.all([
+      env.DB.prepare("SELECT id, estoque, reservado FROM produtos").all<Raw>(),
+      env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado FROM variacoes WHERE ativo=1").all<Raw>(),
+    ]);
+    const livre = (e: unknown, r: unknown) => (e == null ? null : Math.max(0, Number(e) - Number(r ?? 0)));
+    const p: Record<number, Raw> = {};
+    for (const x of ps.results) p[x.id] = { st: livre(x.estoque, x.reservado) };
+    for (const v of vs.results) ((p[v.produto_id] ??= {}).v ??= {})[v.rotulo] = livre(v.estoque, v.reservado);
+    return json({ ativo: true, em: agora(), p }, 200, { "Cache-Control": "public, max-age=10" });
+  }
   if (rota("POST", "/api/pedido/site")(c)) return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip));
   if (rota("POST", "/api/pedido")(c)) {
     const inp = await lerJson(req);
@@ -175,13 +188,13 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
   if (rota("GET", "/api/admin/config")(c)) {
-    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','bannersCampanha','faixaBeneficios','bannersParceria','objetivos')").all<{ chave: string; valor: string }>()).results;
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','bannersCampanha','faixaBeneficios','bannersParceria','objetivos','carregamentoG')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio }), bannersCampanha: validarBanners, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio }), bannersCampanha: validarBanners, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos, carregamentoG: (v) => ({ ...v, ativo: v?.ativo !== false }) };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
     // produtos: mostrar/esconder no site e promoção (preço e estoque não: vêm do Olist)

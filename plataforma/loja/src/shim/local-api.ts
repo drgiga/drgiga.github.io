@@ -9,14 +9,46 @@ type Raw = any;
 const WA_TARGET_NOTE = "same-tab";
 void WA_TARGET_NOTE;
 
+// Estoque ao vivo (22/12): quando o painel da loja é o dono do estoque, o servidor responde o estoque
+// do momento e ele vale por cima do dados.json (que só muda quando o painel publica). Se o servidor
+// demorar mais de 1,5 s, falhar ou não for o dono, fica o estoque do dados.json, como sempre foi.
+function estoqueAoVivo(): Promise<Raw | null> {
+  try {
+    const base = document.querySelector('meta[name="painel-servidor"]')?.getAttribute("content")?.trim();
+    if (!base || typeof fetch !== "function") return Promise.resolve(null);
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const t = setTimeout(() => ctl?.abort(), 1500);
+    return fetch(base.replace(/\/+$/, "") + "/api/estoque", { signal: ctl?.signal, mode: "cors", credentials: "omit" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .finally(() => clearTimeout(t));
+  } catch {
+    return Promise.resolve(null);
+  }
+}
+function aplicarEstoqueAoVivo(d: Raw, vivo: Raw): Raw {
+  if (!vivo || vivo.ativo !== true || !vivo.p || !Array.isArray(d?.produtos)) return d;
+  for (const p of d.produtos) {
+    const x = vivo.p[p.id];
+    if (!x) continue;
+    if (Array.isArray(p.v) && x.v) {
+      for (const v of p.v) if (typeof x.v[v.l] === "number") v.st = x.v[v.l];
+    } else if (typeof x.st === "number") p.st = x.st;
+  }
+  return d;
+}
+
 let dataPromise: Promise<Raw> | null = null;
 function loadData(): Promise<Raw> {
   if (!dataPromise) {
-    dataPromise = fetch("dados.json", { cache: "no-cache" })
-      .then((r) => {
+    dataPromise = Promise.all([
+      fetch("dados.json", { cache: "no-cache" }).then((r) => {
         if (!r.ok) throw new Error("Não foi possível carregar o catálogo.");
         return r.json();
-      })
+      }),
+      estoqueAoVivo(),
+    ])
+      .then(([d, vivo]) => aplicarEstoqueAoVivo(d, vivo))
       .catch((e) => {
         dataPromise = null;
         throw e;
