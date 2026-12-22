@@ -79,6 +79,72 @@ export async function paginaPesquisa(env: Env, metodo: string, chave: string, ex
   return { itens: (r.vazio ? [] : r[metodo.startsWith("produtos") ? "produtos" : "contatos"] ?? []) as Raw[], fim };
 }
 
+const limpaGtin = (g: unknown) => { const x = String(g ?? "").replace(/\D/g, ""); return x.length >= 8 ? x : null; };
+const centavos = (v: unknown) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null; };
+/** Código de barras, preço e custo que a pesquisa de produtos já traz (não muda tipo nem saldo). */
+function extrasDaPesquisa(env: Env, p: Raw) {
+  return env.DB.prepare("UPDATE olist_itens SET gtin=COALESCE(?, gtin), preco=COALESCE(?, preco), custo=COALESCE(?, custo), custo_medio=COALESCE(?, custo_medio) WHERE olist_id=?")
+    .bind(limpaGtin(p.gtin), centavos(p.preco), centavos(p.preco_custo), centavos(p.preco_custo_medio), Number(p.id));
+}
+
+/**
+ * Complemento (22/12, só leitura): código de barras, custo e categoria de TODOS os itens, inclusive os já lidos antes disso.
+ * 1) a pesquisa de produtos de novo (poucas páginas: traz gtin/preço/custo de pais, filhos e simples);
+ * 2) produto.obter de cada pai/simples ainda sem categoria (traz a categoria do Olist e o gtin dos filhos).
+ * Usa só o que sobra do limite depois do estoque; os clientes ficam com o resto.
+ */
+export async function passoComplementoOlist(env: Env, max: number) {
+  let chamadas = 0;
+  if ((await Est.get(env, "olist2:fase")) !== "pronto") return 0;
+  while (chamadas < max) {
+    if ((await Est.get(env, "olist2:extra")) !== "feito") {
+      const r = await paginaPesquisa(env, "produtos.pesquisa", "olist2:extraLista", { situacao: "A" }); chamadas++;
+      const st = r.itens.filter((x) => x?.produto?.id).map(({ produto: p }) => extrasDaPesquisa(env, p));
+      if (st.length) await env.DB.batch(st);
+      if (r.fim) await Est.put(env, "olist2:extra", "feito");
+      continue;
+    }
+    const it = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo IN ('N','P') AND cat_ok=0 LIMIT 1").first<Raw>();
+    if (!it) break;
+    const r = await v2(env, "produto.obter", { id: it.olist_id }); chamadas++;
+    const p = r.produto ?? {};
+    const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET cat_ok=1, categoria=?, gtin=COALESCE(?, gtin) WHERE olist_id=?").bind(p.categoria ? String(p.categoria) : null, limpaGtin(p.gtin), it.olist_id)];
+    for (const { variacao: v } of p.variacoes ?? []) if (v?.id) st.push(env.DB.prepare("UPDATE olist_itens SET gtin=COALESCE(?, gtin) WHERE olist_id=?").bind(limpaGtin(v.gtin), Number(v.id)));
+    await env.DB.batch(st);
+  }
+  return chamadas;
+}
+
+/** Leva o código de barras e o SKU do filho do Olist para os produtos/sabores do painel (não muda o que a loja mostra). */
+export async function codigosDoOlist(env: Env) {
+  const [its, ps, vs] = await Promise.all([
+    env.DB.prepare("SELECT olist_id, codigo, tipo, pai_id, grade, gtin FROM olist_itens").all<Raw>(),
+    env.DB.prepare("SELECT id, sku, ean FROM produtos").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, sku, ean FROM variacoes").all<Raw>(),
+  ]);
+  const porCodigo = new Map<string, Raw>(), filhos = new Map<number, Raw[]>();
+  for (const i of its.results) {
+    if (i.codigo) porCodigo.set(String(i.codigo).trim().toUpperCase(), i);
+    if (i.pai_id) { const l = filhos.get(i.pai_id) ?? []; l.push(i); filhos.set(i.pai_id, l); }
+  }
+  const prod = new Map(ps.results.map((p) => [p.id, p]));
+  const st: D1PreparedStatement[] = [];
+  for (const p of ps.results) {
+    const o = porCodigo.get(String(p.sku).trim().toUpperCase());
+    if (o && o.tipo !== "P" && o.gtin && o.gtin !== p.ean) st.push(env.DB.prepare("UPDATE produtos SET ean=? WHERE id=?").bind(o.gtin, p.id));
+  }
+  for (const v of vs.results) {
+    const p = prod.get(v.produto_id); if (!p) continue;
+    let i = v.sku ? porCodigo.get(String(v.sku).trim().toUpperCase()) : undefined;
+    if (!i) { const pai = porCodigo.get(String(p.sku).trim().toUpperCase()); const kids = pai ? filhos.get(pai.olist_id) ?? [] : []; const k = chaveSabor(v.rotulo);
+      i = kids.find((x) => chaveSabor(x.grade) === k) ?? kids.find((x) => String(x.grade ?? "").split(" / ").map(chaveSabor).includes(k)); }
+    if (!i) continue;
+    if ((i.gtin && i.gtin !== v.ean) || (!v.sku && i.codigo)) st.push(env.DB.prepare("UPDATE variacoes SET ean=COALESCE(?, ean), sku=COALESCE(sku, ?) WHERE produto_id=? AND rotulo=?").bind(i.gtin ?? null, i.codigo ?? null, v.produto_id, v.rotulo));
+  }
+  for (let k = 0; k < st.length; k += 80) await env.DB.batch(st.slice(k, k + 80));
+  return st.length;
+}
+
 const inteiro = (v: unknown) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? Math.floor(n) : null; };
 
 async function gravarSaldo(env: Env, p: Raw, t: string) {
@@ -91,7 +157,7 @@ async function gravarSaldo(env: Env, p: Raw, t: string) {
 /** Uma etapa da leitura. Devolve em que fase está e se terminou. Para no limite do Olist e continua na próxima. */
 export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
   let fase = (await Est.get(env, "olist2:fase")) ?? "lista";
-  let chamadas = 0;
+  let chamadas = 0, mudou = 0;
   const t = agora();
   try {
     while (chamadas < maxChamadas) {
@@ -103,6 +169,7 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
           st.push(env.DB.prepare(`INSERT INTO olist_itens (olist_id, codigo, nome, tipo, lido_em) VALUES (?,?,?,?,?)
             ON CONFLICT(olist_id) DO UPDATE SET codigo=excluded.codigo, nome=excluded.nome, tipo=excluded.tipo, lido_em=excluded.lido_em`)
             .bind(Number(p.id), p.codigo ?? null, p.nome ?? null, p.tipoVariacao ?? "N", t));
+          st.push(extrasDaPesquisa(env, p));
         }
         if (st.length) await env.DB.batch(st);
         if (r.fim) { fase = "detalhe"; await Est.put(env, "olist2:fase", fase); }
@@ -114,9 +181,9 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
         for (const { variacao: v } of r.produto?.variacoes ?? []) {
           if (!v?.id) continue;
           const grade = Object.values(v.grade ?? {}).map(String).join(" / ");
-          st.push(env.DB.prepare(`INSERT INTO olist_itens (olist_id, codigo, tipo, pai_id, grade, detalhe_ok, lido_em) VALUES (?,?,?,?,?,1,?)
-            ON CONFLICT(olist_id) DO UPDATE SET codigo=COALESCE(excluded.codigo, codigo), tipo='V', pai_id=excluded.pai_id, grade=excluded.grade`)
-            .bind(Number(v.id), v.codigo ?? null, "V", pai.olist_id, grade, t));
+          st.push(env.DB.prepare(`INSERT INTO olist_itens (olist_id, codigo, tipo, pai_id, grade, detalhe_ok, lido_em, gtin) VALUES (?,?,?,?,?,1,?,?)
+            ON CONFLICT(olist_id) DO UPDATE SET codigo=COALESCE(excluded.codigo, codigo), tipo='V', pai_id=excluded.pai_id, grade=excluded.grade, gtin=COALESCE(excluded.gtin, gtin)`)
+            .bind(Number(v.id), v.codigo ?? null, "V", pai.olist_id, grade, t, limpaGtin(v.gtin)));
         }
         await env.DB.batch(st);
       } else if (fase === "saldo") {
@@ -150,7 +217,7 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
         for (let pagina = 1; chamadas < maxChamadas; pagina++) {
           const r = await v2(env, "lista.atualizacoes.estoque", { dataAlteracao: de, pagina }); chamadas++;
           const st = (await Promise.all((r.produtos ?? []).map(({ produto: p }: Raw) => gravarSaldo(env, p, inicio)))).filter(Boolean) as D1PreparedStatement[];
-          if (st.length) await env.DB.batch(st);
+          if (st.length) { await env.DB.batch(st); mudou += st.length; }
           if (r.vazio || pagina >= Number(r.numero_paginas ?? 1)) { await Est.put(env, "olist2:desde", inicio); break; }
         }
         break;
@@ -163,7 +230,7 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
     await Est.put(env, "olist2:erro", String(e?.message ?? e).slice(0, 300));
     throw e;
   }
-  return { fase, chamadas, pronto: fase === "pronto" };
+  return { fase, chamadas, mudou, pronto: fase === "pronto" };
 }
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -259,10 +326,12 @@ export async function situacaoOlistV2(env: Env) {
 }
 
 /** Cron (a cada 10 min): lê um pouco; se o automático estiver ligado, aplica. */
-export async function cronOlistV2(env: Env, max = POR_EXECUCAO) {
+export async function cronOlistV2(env: Env, max = POR_EXECUCAO, forcar = false) {
   if (!env.OLIST_TOKEN) return { chamadas: 0, pronto: false };
   const r = await passoOlistV2(env, max);
-  if (r.pronto && (await Est.get(env, "olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
+  // aplica quando o Olist trouxe mudança; de 10 em 10 min confere tudo mesmo assim (economiza leituras do banco grátis)
+  const minuto = new Date().getUTCMinutes();
+  if (r.pronto && ((r as Raw).mudou > 0 || minuto % 10 === 0 || forcar) && (await Est.get(env, "olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
   return r;
 }
 

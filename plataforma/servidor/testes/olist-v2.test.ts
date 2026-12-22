@@ -33,14 +33,16 @@ beforeAll(async () => {
     expect(b.get("token")).toBe("token-de-teste");
     if (limite) return resp({ status: "Erro", codigo_erro: 6, erros: [{ erro: "API Bloqueada - Excedido o número de acessos a API" }] });
     if (metodo === "produtos.pesquisa") return resp({ pagina: 1, numero_paginas: 1, produtos: [
-      { produto: { id: 900, codigo: simples.sku, nome: simples.n, tipoVariacao: "N" } },
+      { produto: { id: 900, codigo: simples.sku, nome: simples.n, tipoVariacao: "N", gtin: "7890000000900", preco_custo: "50.00" } },
+      { produto: { id: 911, codigo: comSabor.sku + "-1", nome: comSabor.n + " - " + s1, tipoVariacao: "V", gtin: "7890000000911" } },
       { produto: { id: 910, codigo: comSabor.sku, nome: comSabor.n, tipoVariacao: "P" } },
       { produto: { id: 999, codigo: "SO-NO-OLIST", nome: "Outro", tipoVariacao: "N" } },
     ] });
-    if (metodo === "produto.obter") return resp({ produto: { id: 910, variacoes: [
+    if (metodo === "produto.obter" && b.get("id") === "900") return resp({ produto: { id: 900, categoria: "Suplementos >> Creatina", gtin: "7890000000900" } });
+    if (metodo === "produto.obter") return resp({ produto: { id: 910, categoria: "Suplementos >> Whey", variacoes: [
       { variacao: { id: 911, codigo: comSabor.sku + "-1", grade: { Sabor: s1 } } },
       { variacao: { id: 912, codigo: comSabor.sku + "-2", grade: { Sabor: s2.toUpperCase().replace(/[^A-Z0-9]+/g, "") } } }, // "Cookies n' Cream" → "COOKIESNCREAM"
-      { variacao: { id: 913, codigo: comSabor.sku + "-3", grade: { Sabor: s3 } } },
+      { variacao: { id: 913, codigo: comSabor.sku + "-3", grade: { Sabor: s3 }, gtin: "7890000000913" } },
     ] } });
     if (metodo === "produto.obter.estoque") { const id = Number(b.get("id")); const x = saldo[id] ?? { s: 0, r: 0 }; return resp({ produto: { id, saldo: x.s, saldoReservado: x.r } }); }
     if (metodo === "lista.atualizacoes.estoque") {
@@ -195,5 +197,28 @@ describe("estoque do Olist pelo token (API v2)", () => {
     expect(lancados.length).toBe(2);
     expect((await (await chamar("GET", "/api/admin/estoque/incertos")).json() as any).itens.length).toBe(1);
     env.OLIST_ESCRITA = "desligado";
+  });
+
+  it("código de barras e SKU do filho vêm do Olist (só leitura) e não mudam a loja", async () => {
+    const { passoComplementoOlist, codigosDoOlist } = await import("../src/olist-v2");
+    const { exportar } = await import("../src/catalogo");
+    const antes = await exportar(env), gravacoes = chamadas.filter((c) => /atualizar/.test(c)).length;
+    let n = 0; for (let i = 0; i < 20 && (await passoComplementoOlist(env, 5)) > 0; i++) n++;
+    const it = (id: number) => env.DB.prepare("SELECT gtin, categoria, custo FROM olist_itens WHERE olist_id=?").bind(id).first();
+    expect(await it(900)).toMatchObject({ gtin: "7890000000900", categoria: "Suplementos >> Creatina", custo: 5000 });
+    expect((await it(910) as any).categoria).toBe("Suplementos >> Whey");
+    expect((await it(913) as any).gtin).toBe("7890000000913");
+    await codigosDoOlist(env);
+    expect((await env.DB.prepare("SELECT ean FROM produtos WHERE id=?").bind(simples.id).first() as any).ean).toBe("7890000000900");
+    const v = await env.DB.prepare("SELECT ean, sku FROM variacoes WHERE produto_id=? AND rotulo=?").bind(comSabor.id, s3).first() as any;
+    expect(v).toMatchObject({ ean: "7890000000913", sku: comSabor.sku + "-3" });
+    expect(chamadas.filter((c) => /atualizar/.test(c)).length).toBe(gravacoes); // só leitura: nada gravado no Olist
+    // publicar depois disso não muda categoria, nome, preço, estoque, filtro ou link da loja (categoria do Olist fica só no painel)
+    const depois = await exportar(env);
+    const vis = (d: any) => JSON.stringify(d.produtos.map((p: any) => [p.id, p.sku, p.n, p.c, p.b, p.pr, p.pp, p.st, p.at, (p.v ?? []).map((v: any) => [v.l, v.st, v.pr])]));
+    expect(vis(depois)).toBe(vis(antes));
+    expect(JSON.stringify(depois.config)).toBe(JSON.stringify(antes.config));
+    expect(JSON.stringify(depois)).not.toContain("Suplementos >>");
+    expect(JSON.stringify(depois)).not.toContain("7890000000913");
   });
 });

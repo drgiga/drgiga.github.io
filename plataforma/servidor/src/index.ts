@@ -12,7 +12,7 @@ import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
-import { escritaOlistV2, parOlistV2 } from "./olist-v2";
+import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
@@ -385,6 +385,7 @@ export default {
         // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
         if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
         try { usadas += (await cronOlistV2(env, orc)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = orc; }
+        if (usadas < orc) { try { const n = await passoComplementoOlist(env, orc - usadas); usadas += n; if (n > 0 || minuto % 30 === 0) await codigosDoOlist(env); } catch (e) { console.log("olist complemento", e); } }
         if (usadas < orc) { try { await passoClientesOlist(env, orc - usadas); } catch (e) { console.log("olist clientes", e); } }
         await limiteOlist(env);
       }
