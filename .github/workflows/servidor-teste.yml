@@ -71,6 +71,9 @@ jobs:
           done
           [ "$CODE" = 200 ] || { echo "::error::$URL/api/saude não respondeu 200"; exit 1; }
           curl -fsS -o /dev/null "$URL/instalar"
+          DONOS=$(npx wrangler d1 execute drgiga --remote --json --command "SELECT COUNT(*) AS n FROM admins WHERE papel='dono'" | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log(JSON.parse(t)[0].results[0].n))')
+          echo "Logins de dono no banco: $DONOS"
+          echo "- Logins de dono no banco: $DONOS" >> $GITHUB_STEP_SUMMARY
           echo "### Servidor de teste no ar" >> $GITHUB_STEP_SUMMARY
           echo "- Saúde: $URL/api/saude" >> $GITHUB_STEP_SUMMARY
           echo "- Criar login do dono: $URL/instalar" >> $GITHUB_STEP_SUMMARY
