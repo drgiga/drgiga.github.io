@@ -862,6 +862,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     try { eu = await API("/api/admin/eu"); }
     catch (x) { return telaLogin(x.status === 401 ? "" : x.message); }
     logado = true;
+    // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
+    if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);
     let n = 0;
     try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais

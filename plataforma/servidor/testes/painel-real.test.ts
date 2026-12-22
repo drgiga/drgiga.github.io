@@ -40,7 +40,7 @@ async function abrir() {
     if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" }); // fotos da loja e fontes: fora do teste
     if (u.pathname.startsWith("/painel/")) { // o que o [assets] da Cloudflare serve
       const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
-      return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" });
+      return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : f.endsWith(".wasm") ? "application/wasm" : "text/html" }) : rt.fulfill({ status: 404, body: "" });
     }
     const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: q.headers(), body: q.postData() ?? undefined }), env);
     await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
@@ -322,9 +322,9 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(await p.locator('[data-act="scanSim"]').isVisible()).toBe(false);
     await p.fill("#camIn", cod); await p.press("#camIn", "Enter");
     await p.waitForSelector(".achado");
-    // o leitor ZXing (o mesmo arquivo que o iPhone baixa) lê um EAN-13 desenhado
+    // o leitor do iPhone (zxing-cpp em WebAssembly, o mesmo arquivo que o iPhone baixa; já pré-carregado) lê um EAN-13 desenhado
     const lido = await p.evaluate(async (c: string) => {
-      await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/painel/zxing.min.js"; s.onload = ok; s.onerror = no; document.head.append(s); });
+      await (window as any).__leitorPrep();
       const L = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"];
       const G = L.map((x) => [...x].reverse().map((b) => (b === "1" ? "0" : "1")).join(""));
       const Rr = L.map((x) => [...x].map((b) => (b === "1" ? "0" : "1")).join(""));
@@ -334,8 +334,8 @@ describe.skipIf(!pronto)("painel real", () => {
       const cv = document.createElement("canvas"), m = 4; cv.width = (bits.length + 20) * m; cv.height = 120; const g = cv.getContext("2d")!;
       g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#000";
       [...bits].forEach((b, i) => { if (b === "1") g.fillRect((i + 10) * m, 10, m, 100); });
-      const r = await new (window as any).ZXing.BrowserMultiFormatReader().decodeFromImageUrl(cv.toDataURL());
-      return r.getText();
+      const r = await (window as any).ZXingWASM.readBarcodes(g.getImageData(0, 0, cv.width, cv.height), { formats: ["EAN13"], tryHarder: true, maxNumberOfSymbols: 1 });
+      return r[0]?.text;
     }, cod);
     expect(lido).toBe(cod);
     expect(erros).toEqual([]);

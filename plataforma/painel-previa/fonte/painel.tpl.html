@@ -3398,18 +3398,25 @@ function abrirCodigo(code){const L=acharTodos(code);if(!L.length){toast('Código
  const p=prods[0],idx=L.map(x=>x[1]).filter(i=>i>=0);closeSheet();flavSheet(p.sku);
  setTimeout(()=>{let first=null;idx.forEach(i=>{const el=document.querySelector(`[data-setq="${p.sku}|${i}"]`),row=el&&(el.closest('.st')||el.parentElement);if(row){row.classList.add('achado');first=first||row}});first?.scrollIntoView({block:'center'})},60);
  toast(idx.length>1?`Código repetido em ${idx.length} sabores no Olist: confira qual é`:'Achado: '+p.n.split(' / ')[0].split(' ').slice(0,4).join(' ')+(idx.length?' · '+p.v[idx[0]][0]:''));return true}
+// Leitor do iPhone (Safari não tem BarcodeDetector): zxing-cpp em WebAssembly, servido junto com o painel.
+// Fica carregado antes de abrir a câmera (o painel pré-carrega); lê só o meio da imagem, sem pausa entre tentativas.
+function leitorPrep(){if(S._lp)return S._lp;S._lp=new Promise((ok,no)=>{if(window.ZXingWASM)return ok();const sc=document.createElement('script');sc.src='/painel/zxw.js';sc.onload=ok;sc.onerror=no;document.head.append(sc)}).then(()=>ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?'/painel/zxing_reader.wasm':pre+p},fireImmediately:true})).catch(e=>{S._lp=null;throw e});return S._lp}
+window.__leitorPrep=leitorPrep;
 function scanSheet(mode){S._scanMode=mode||'venda';sheet(mode=='in'?'Entrada de mercadoria':mode=='ean'?'Ler código do sabor':mode=='busca'?'Achar pelo código':'Ler código de barras',`<div class="cam"><video id="camV" playsinline muted></video><div class="aim"></div><div class="msg" id="camMsg">Abrindo a câmera…</div></div><div class="camlist" id="camList">${S._scanMode=='in'?inCount():S._scanMode=='busca'?'<span class="sub">Aponte para o código de barras: abre o produto no sabor certo.</span>':pdvCount()}</div><div class="sbody" style="padding-top:8px"><label class="pre">${I('bar','s')}<input id="camIn" inputmode="numeric" placeholder="Ou digite o código e aperte Enter" aria-label="digitar código de barras"></label><button class="btn s" style="width:100%;margin-top:10px" data-act="scanSim">Simular leitura (só na prévia)</button>${S._scanMode=='in'?'<p class="tiny" style="margin:8px 0 0">Na versão final, a entrada também é lançada no Olist.</p>':''}</div>`,`<span style="flex:1"></span><button class="btn p" data-close>Pronto</button>`);
  const lido=c=>S._scanMode=='busca'?abrirCodigo(c):pdvAddEan(c,1);
  $('#camIn').onkeydown=e=>{if(e.key=='Enter'){if(lido(e.target.value.trim()))e.target.value=''}};
  const msg=t=>{const m=$('#camMsg');if(m)m.textContent=t};
  if(!navigator.mediaDevices?.getUserMedia){msg('Câmera não disponível aqui. Use o campo abaixo.');return}
- navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(st=>{S._stream=st;const v=$('#camV');if(!v){st.getTracks().forEach(t=>t.stop());return}v.srcObject=st;v.play().catch(()=>{});
-  let last='',lt=0;const achou=c=>{const now=Date.now();if(c!=last||now-lt>1500){last=c;lt=now;lido(c)}};
-  // iPhone (Safari) não tem BarcodeDetector: usa o leitor ZXing, servido junto com o painel
-  if(!('BarcodeDetector' in window)){msg('Carregando o leitor…');const usar=()=>{if(!$('#camV')||S._stream!==st)return;const Z=window.ZXing,H=new Map();H.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.CODE_128]);const R=S._zx=new Z.BrowserMultiFormatReader(H,200);msg('Aponte para o código de barras');R.decodeFromStream(st,v,r=>{if(r&&$('#camV'))achou(r.getText())}).catch(()=>{})};
-   if(window.ZXing)return usar();const sc=document.createElement('script');sc.src='/painel/zxing.min.js';sc.onload=usar;sc.onerror=()=>msg('O leitor não carregou. Digite o código abaixo.');document.head.append(sc);return}
+ const T0=performance.now();S._lt={};if(!('BarcodeDetector' in window))leitorPrep().then(()=>S._lt.leitor=Math.round(performance.now()-T0)).catch(()=>{});
+ navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}}).then(st=>{S._lt.camera=Math.round(performance.now()-T0);try{st.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})}catch(e){}S._stream=st;const v=$('#camV');if(!v){st.getTracks().forEach(t=>t.stop());return}v.srcObject=st;v.play().catch(()=>{});
+  let last='',lt=0;const achou=c=>{const now=Date.now();if(c!=last||now-lt>1500){last=c;lt=now;S._lt.leu=Math.round(performance.now()-T0);window.__leitorTempos={...S._lt};lido(c)}};
+  if(!('BarcodeDetector' in window)){msg('Carregando o leitor…');leitorPrep().then(()=>{if(!$('#camV')||S._stream!==st)return;msg('Aponte para o código de barras');
+   const cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true}),F={formats:['EAN13','EAN8','UPCA','UPCE','Code128'],tryHarder:true,maxNumberOfSymbols:1};
+   const loop=async()=>{if(!$('#camV')||S._stream!==st)return;if(v.readyState>=2&&v.videoWidth){const W=v.videoWidth,H=v.videoHeight,cw=Math.round(W*.9),ch=Math.round(H*(W>H?.6:.4)),k=Math.min(1,960/cw);cv.width=Math.round(cw*k);cv.height=Math.round(ch*k);g.drawImage(v,(W-cw)/2,(H-ch)/2,cw,ch,0,0,cv.width,cv.height);
+    try{const r=await ZXingWASM.readBarcodes(g.getImageData(0,0,cv.width,cv.height),F);if(r[0]&&r[0].text)achou(r[0].text)}catch(e){}}setTimeout(loop,15)};loop()
+  }).catch(()=>msg('O leitor não carregou. Digite o código abaixo.'));return}
   msg('Aponte para o código de barras');const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','code_128']});
-  const loop=async()=>{if(!$('#camV'))return;try{const r=await det.detect(v);if(r[0])achou(r[0].rawValue)}catch(e){}setTimeout(loop,250)};loop()
+  const loop=async()=>{if(!$('#camV'))return;try{const r=await det.detect(v);if(r[0])achou(r[0].rawValue)}catch(e){}setTimeout(loop,60)};loop()
  }).catch(()=>msg('A câmera não foi liberada. Libere o acesso à câmera ou digite o código abaixo.'))}
 
 // ===== ENTRADA POR NOTA (21/12) =====
