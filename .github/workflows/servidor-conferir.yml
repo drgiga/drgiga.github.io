@@ -46,7 +46,7 @@ jobs:
           try{const b=JSON.parse(fs.readFileSync("c_base.json","utf8"));const cs=(b.config||b.loja||{}).cupons||b.cupons||[];console.log("publicado:base cupons:",cs.length,cs.map(c=>typeof c==="string"?"SELADO":m(c)).join(", "))}catch(e){console.log("publicado:base ilegível:",e.message.slice(0,80))}
           console.log("parceiros:",par.length);par.forEach(p=>console.log(" id",p.id,"tipo",p.tipo,"cupom em config.cupons:",d.some(c=>String(c.codigo||"").toUpperCase()===String(p.cupom).toUpperCase())?"sim":"não","criado",p.criado_em));'
           echo "=== AUDITORIA: últimas 15 (config/site/parceiro; sem valores) ==="
-          npx wrangler d1 execute drgiga --remote --command "SELECT id, em, por, entidade, CASE WHEN entidade LIKE 'parceiro%' THEN '-' ELSE chave END AS chave, acao FROM auditoria WHERE entidade LIKE 'config%' OR entidade LIKE 'site%' OR entidade LIKE 'parceiro%' OR entidade LIKE 'publica%' ORDER BY id DESC LIMIT 15"
+          npx wrangler d1 execute drgiga --remote --command "SELECT id, em, CASE WHEN instr(por,'@')>0 THEN 'login do painel'||CASE WHEN instr(por,' (')>0 THEN substr(por,instr(por,' (')) ELSE '' END ELSE por END AS por, entidade, CASE WHEN entidade LIKE 'parceiro%' THEN '-' ELSE chave END AS chave, acao FROM auditoria WHERE entidade LIKE 'config%' OR entidade LIKE 'site%' OR entidade LIKE 'parceiro%' OR entidade LIKE 'publica%' ORDER BY id DESC LIMIT 15"
           echo "=== dono:estoque / espelho ==="
           for k in dono:estoque espelho:site espelho:copiado; do echo "$k = $(npx wrangler kv key get "$k" --namespace-id "$KV" --remote 2>/dev/null || echo '(vazio)')"; done
           echo "=== CATEGORIA POR PRODUTO (só catálogo) ==="
