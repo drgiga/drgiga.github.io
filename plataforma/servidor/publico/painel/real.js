@@ -65,7 +65,7 @@
 
   function faixa(eu, vazio) {
     const f = document.createElement("div"); f.id = "rl-faixa";
-    f.innerHTML = `<span><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (copiado do site a cada 5 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
+    f.innerHTML = `<span><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Relatórios e Estoque (copiado do site a cada 5 min; ajuste no Olist). <span title="As outras telas ainda usam dados de exemplo e não salvam.">Resto: prévia.</span></span>
 <span style="flex:1"></span>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button>`;
     document.body.prepend(f);
     // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
@@ -819,7 +819,6 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   {
     const P = window.__painel, V = P.V;
     const breve = (titulo, txt) => P.ph(titulo, "", ["mais", "Configurar"]) + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">${txt}</p></div>`);
-    if (V.parceiros) V.parceiros = () => breve("Parceiros", "Comissões e campanhas de parceiros entram quando as vendas por parceiro forem registradas. Nada aqui é real ainda, então a tela fica guardada.");
     if (V.avaliacoes) V.avaliacoes = () => breve("Avaliações", "As avaliações de clientes entram quando o site passar a recebê-las. Até lá não há o que aprovar.");
     if (V.historico) V.historico = () => breve("Histórico de alterações", "O histórico real (quem mudou o quê) está sendo ligado. Os exemplos foram tirados para não confundir.");
     if (V.lucro) V.lucro = () => breve("Lucro e estoque", "O custo de cada produto está chegando do Olist agora. Quando terminar, esta tela mostra o lucro e o valor do estoque com os números reais.");
@@ -838,6 +837,106 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     P.S.aval = [];
     const prod = V.produtos;
     V.produtos = (...a) => (P.S.pview === "interessados" ? breve("Avise-me", "A lista de quem pediu aviso de volta ao estoque entra quando o site passar a mandar esses pedidos ao painel.") : prod(...a));
+  }
+  // ===== Parceiros (22/12): vendas pelo cupom e CRÉDITO NA LOJA, contado em reais =====
+  // O percentual do parceiro fica no servidor; o do cliente é o do cupom e vai para o site ao salvar.
+  {
+    const P = window.__painel, V = P.V;
+    const TIPOS = { nutri: "Nutricionista", infl: "Influenciador", acad: "Academia", pers: "Personal" };
+    let lista = null, falha = "", ocupado = false;
+    const pct = (n) => String(n).replace(".", ",") + "%";
+    const nPct = (v) => { const x = String(v || "").trim().replace("%", "").replace(",", "."); return /^\d+(\.\d{1,2})?$/.test(x) ? +x : NaN; };
+    const iniciais = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+    const cupomDe = (c) => (CFG?.cupons || []).find((x) => String(x.codigo).toUpperCase() === c);
+    const txtCupom = (c) => (!c ? "ainda não está no site" : (c.tipo === "percent" ? pct(c.valor) : reais(c.valor)) + " para o cliente" + (c.ativo === false ? " · desligado" : ""));
+    const quadro = `<div class="rl-pcred"><b>É crédito na loja, não é dinheiro</b><span>O valor em reais serve só para controlar quanto o parceiro pode gastar em produtos da loja.</span></div>`;
+    { const st = document.createElement("style"); st.textContent = `.rl-pcred{border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;border-radius:12px;padding:11px 13px;margin:0 0 12px;font-size:13px;line-height:1.4}.rl-pcred b{display:block;font-size:14px}
+.rl-pn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}.rl-pn div{background:#fff;border-radius:12px;padding:10px 12px}.rl-pn b{display:block;font-size:17px}.rl-pn small{color:#55555c;font-size:12px}
+.rl-pt{display:block;margin:14px 0 4px;font-size:14px}`; document.head.append(st); }
+    async function carregarParceiros() {
+      try { lista = (await API("/api/admin/parceiros")).itens; falha = ""; } catch (e) { if (e.status === 401) return location.reload(); falha = e.message; }
+      if (location.hash === "#parceiros") render();
+    }
+    const vazio = (t) => P.card("", `<p class="sub" style="padding:18px 16px;margin:0">${t}</p>`);
+    V.parceiros = () => {
+      const topo = P.ph("Parceiros", '<button class="btn p" data-rpnovo>Novo parceiro</button>') + P.pseg("parceiros");
+      if (falha) return topo + vazio("Não consegui carregar: " + esc(falha));
+      if (!lista) { if (!ocupado) { ocupado = true; carregarParceiros().finally(() => { ocupado = false; }); } return topo + vazio("Carregando..."); }
+      const s = (k) => lista.reduce((a, p) => a + p[k], 0), n = lista.reduce((a, p) => a + p.vendas.length, 0);
+      return topo + `<section class="pxhero"><div class="pxtop"><span class="pxk">Crédito na loja disponível</span></div><div class="pxbig"><b>${reais(s("saldo"))}</b></div><div class="pxmeta"><span><b>${reais(s("vendido"))}</b> vendidos</span><span><b>${n}</b> pedido${n === 1 ? "" : "s"}</span><span><b>${reais(s("aLiberar"))}</b> a liberar</span></div></section>` + quadro
+        + (lista.length ? `<section class="card pclist">${lista.map((p) => `<button class="pcrow" data-rpver="${p.id}"><span class="clav">${esc(iniciais(p.nome))}</span><span class="t"><b>${esc(p.nome)}</b><small>${TIPOS[p.tipo] || ""} · ${esc(p.cupom)} · ${p.vendas.length} venda${p.vendas.length === 1 ? "" : "s"}</small></span><span class="num"><b>${reais(p.saldo)}</b><small>de crédito</small></span></button>`).join("")}</section>`
+          : vazio("Nenhum parceiro ainda. Toque em Novo parceiro para cadastrar o primeiro."));
+    };
+    const achar = (id) => (lista || []).find((p) => p.id === Number(id));
+    function ficha(id) {
+      const p = achar(id); if (!p) return;
+      const cp = cupomDe(p.cupom), dia = (iso) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+      P.sheet(p.nome, `<div class="sbody">${quadro}
+<div class="rl-pn"><div><b>${reais(p.saldo)}</b><small>crédito disponível</small></div><div><b>${reais(p.aLiberar)}</b><small>a liberar na entrega</small></div><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${reais(p.usado)}</b><small>crédito já usado</small></div></div>
+<div class="rows"><div class="r"><div class="t"><b>Cupom ${esc(p.cupom)}</b><small>${esc(txtCupom(cp))}</small></div></div><div class="r"><div class="t"><b>O parceiro ganha ${pct(p.pct)}</b><small>do valor pago nos produtos, sem frete</small></div></div></div>
+<b class="rl-pt">Vendas</b>${p.vendas.length ? `<div class="rows">${p.vendas.slice(0, 50).map((v) => `<div class="r"><div class="t"><b>#${v.numero} · ${esc(v.cliente || "Cliente")}</b><small>${dia(v.em)} · ${reais(v.base)} · ${pct(v.pct)} · ${v.liberado ? "liberado" : "libera na entrega"}</small></div><b class="num">${reais(v.credito)}</b></div>`).join("")}</div>${p.vendas.length > 50 ? '<p class="tiny">Mostrando as 50 mais recentes. Os totais contam todas.</p>' : ""}` : '<p class="sub">Nenhuma venda com esse cupom ainda.</p>'}
+${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos.map((u) => `<div class="r"><div class="t"><b>${reais(u.valor)}${u.desfeito ? " (desfeito)" : ""}</b><small>${dia(u.em)}${u.nota ? " · " + esc(u.nota) : ""}</small></div>${u.desfeito ? "" : `<button class="btn s" data-rpdesf="${p.id}/${u.id}">Desfazer</button>`}</div>`).join("")}</div>` : ""}</div>`,
+        `<button class="btn s" data-rpedit="${p.id}">Editar</button><span style="flex:1"></span>${p.saldo > 0 ? `<button class="btn p" data-rpuso="${p.id}">Crédito usado</button>` : `<button class="btn s" data-close>Fechar</button>`}`);
+    }
+    function formulario(id) {
+      const p = id ? achar(id) : { nome: "", tipo: "nutri", telefone: "", cupom: "", pct: 8 }, cp = id ? cupomDe(p.cupom) : null;
+      const fixo = cp && cp.tipo !== "percent";
+      P.sheet(id ? "Editar parceiro" : "Novo parceiro", `<div class="sbody"><label class="f">Nome<input class="in" id="rpN" maxlength="60" value="${esc(p.nome)}"></label>
+<div class="g2"><label class="f">Tipo<select class="in" id="rpT">${Object.entries(TIPOS).map(([k, l]) => `<option value="${k}"${p.tipo === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label class="f">WhatsApp (opcional)<input class="in" id="rpW" inputmode="tel" value="${esc(p.telefone || "")}"></label></div>
+<label class="f">Cupom<input class="in" id="rpC" maxlength="20" style="text-transform:uppercase" value="${esc(p.cupom)}"${id ? " disabled" : ' placeholder="Ex.: SAMUELNUTRI"'}></label>
+<div class="g2"><label class="f">Desconto do cliente (%)<input class="in" id="rpD" inputmode="decimal" value="${fixo ? "" : String(cp ? cp.valor : "").replace(".", ",")}" placeholder="Ex.: 5"${fixo ? " disabled" : ""}></label><label class="f">Crédito do parceiro (%)<input class="in" id="rpP" inputmode="decimal" value="${String(p.pct).replace(".", ",")}"></label></div>
+<p class="tiny">${fixo ? "Esse cupom dá desconto em reais, então o desconto do cliente não muda aqui. " : "O desconto do cliente vai para o site ao salvar. "}Mudar o crédito vale para as próximas vendas; as anteriores não mudam.</p></div>`,
+        `${id && !p.vendas.length && !p.usos.length ? `<button class="btn t" style="color:#b42324" data-rpexc="${id}">Excluir</button>` : ""}<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rpok="${id || 0}">Salvar</button>`);
+    }
+    // cria o cupom ou muda o percentual dele e publica no site; o resto do cupom fica como está
+    async function publicarCupom(codigo, valor) {
+      const cs = CFG?.cupons || [], c = cupomDe(codigo);
+      if (c && (c.tipo !== "percent" || c.valor === valor)) return false;
+      const cupons = c ? cs.map((x) => (x === c ? { ...x, valor } : x)) : [...cs, { codigo, tipo: "percent", valor, min: null, primeira: false, ativo: true }];
+      await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config: { cupons } }) });
+      await carregarConfig();
+      return true;
+    }
+    async function salvar(id) {
+      const g = (s) => document.getElementById(s), codigo = g("rpC").value.trim().toUpperCase(), cli = g("rpD").disabled ? null : nPct(g("rpD").value), par = nPct(g("rpP").value);
+      if (cli !== null && !(cli > 0 && cli <= 90)) return toast("Desconto do cliente: use um número maior que 0 e até 90.");
+      if (!(par > 0 && par <= 40)) return toast("Crédito do parceiro: use um número maior que 0 e até 40.");
+      const cp = cupomDe(codigo), mudaCupom = cli !== null && (!cp || (cp.tipo === "percent" && cp.valor !== cli));
+      if (mudaCupom && !CFG) return toast("As configurações da loja não carregaram. Atualize a página e tente de novo.");
+      if (mudaCupom && !podePublicar) return toast("Para publicar o cupom no site falta a chave do GitHub.");
+      if (mudaCupom && (S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes de mudar o cupom.");
+      if (!id && cp && mudaCupom && !confirm(`O cupom ${codigo} já existe com ${cp.valor}%. Mudar para ${cli}% no site?`)) return;
+      const corpo = { nome: g("rpN").value, tipo: g("rpT").value, telefone: g("rpW").value, cupom: codigo, pct: par };
+      const r = await API("/api/admin/parceiros" + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", body: JSON.stringify(corpo) });
+      let aviso = "";
+      if (mudaCupom) try { await publicarCupom(codigo, cli); } catch (e) { if (e.status === 401) throw e; aviso = "O parceiro foi salvo, mas o cupom não foi para o site: " + e.message + " Abra Editar e salve de novo."; }
+      closeSheet(); await carregarParceiros(); render(); ficha(id || r.id);
+      if (aviso) alert(aviso); else toast(mudaCupom ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
+    }
+    const AC = {
+      rpnovo: () => formulario(0), rpver: (v) => ficha(v), rpedit: (v) => formulario(Number(v)), rpok: (v) => salvar(Number(v)),
+      rpuso: (v) => { const p = achar(v); P.sheet("Crédito usado", `<div class="sbody">${quadro}<p class="sub">${esc(p.nome)} tem <b>${reais(p.saldo)}</b> para gastar na loja.</p><label class="f">Quanto usou (R$)<input class="in" id="rpV" inputmode="decimal" placeholder="0,00"></label><label class="f">Em quê (opcional)<input class="in" id="rpO" maxlength="120" placeholder="Ex.: 1 creatina"></label></div>`, `<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rpusook="${p.id}">Registrar</button>`); },
+      rpusook: async (v) => {
+        const valor = Math.round(window.__qa.num(document.getElementById("rpV").value) * 100);
+        if (!(valor > 0)) return toast("Digite o valor do crédito usado.");
+        await API(`/api/admin/parceiros/${v}/usos`, { method: "POST", body: JSON.stringify({ valor, nota: document.getElementById("rpO").value }) });
+        await carregarParceiros(); ficha(v); toast("Crédito usado registrado.");
+      },
+      rpdesf: async (v) => { if (!confirm("Desfazer esse uso? O valor volta para o crédito do parceiro.")) return; const [id, u] = v.split("/"); await API(`/api/admin/parceiros/${id}/usos/${u}/desfazer`, { method: "POST", body: "{}" }); await carregarParceiros(); ficha(id); },
+      rpexc: async (v) => { const p = achar(v); if (!confirm(`Excluir ${p.nome}? O cupom continua no site; para parar, desligue em Cadastrar > Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); closeSheet(); await carregarParceiros(); },
+    };
+    document.addEventListener("click", async (ev) => {
+      const b = ev.target.closest?.("[data-rpnovo],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
+      if (!b) {
+        // ao voltar para a aba, busca de novo: a situação dos pedidos pode ter mudado o crédito
+        if (ev.target.closest?.('[data-go="parceiros"],[data-tab="parceiros"]')) lista = null;
+        return;
+      }
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      const k = Object.keys(AC).find((x) => b.dataset[x] !== undefined);
+      if (b.disabled) return; b.disabled = true;
+      try { await AC[k](b.dataset[k]); } catch (e) { if (e.status === 401) return location.reload(); toast(e.message); } finally { b.disabled = false; }
+    }, true);
   }
   // ===== Site no ar / em manutenção (aprovado pelo Fernando, 22/12): grava no servidor; a loja segue em até 1 minuto =====
   const SITE = "https://drgiga.github.io/";

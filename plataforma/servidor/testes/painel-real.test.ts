@@ -251,7 +251,7 @@ describe.skipIf(!pronto)("painel real", () => {
     const noBanco = (await env.DB.prepare("SELECT COUNT(*) AS n FROM produtos WHERE preco_promo IS NOT NULL AND preco_promo < preco").first()).n;
     expect(promo).toBe(noBanco);
     // telas com dados de exemplo ficam com aviso; Mensagens automáticas abre; busca e "Sem foto" filtram
-    for (const t of ["parceiros", "lucro", "avaliacoes", "historico"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); expect(await p.textContent("#main")).toContain("Ainda não ligado"); }
+    for (const t of ["lucro", "avaliacoes", "historico"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); expect(await p.textContent("#main")).toContain("Ainda não ligado"); }
     // Financeiro > aba Lucro e estoque, venda no balcão escondida, Início sem avaliação e sem "Exemplo" nos mais vendidos
     await p.evaluate(() => { const P = (window as any).__painel; P.S.finAba = "lucro"; P.S.lcModo = ""; P.go("receber", ""); }); await p.waitForTimeout(150);
     expect(await p.textContent("#main")).toContain("Ainda não ligado"); expect(await p.locator("#main [data-finaba]").count()).toBe(2);

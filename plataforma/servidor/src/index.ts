@@ -11,6 +11,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
+import { listarParceiros, criarParceiro, alterarParceiro, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
@@ -235,6 +236,16 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mvf && req.method === "PUT") { const b = await lerJson(req, 2_200_000); return json(await fotoVariacao(env, Number(mvf[1]), String(b.rotulo ?? ""), b.foto ?? null, por)); }
   const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
   if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
+  // parceiros: vendas pelo cupom e crédito na loja (22/12)
+  if (rota("GET", "/api/admin/parceiros")(c)) return json({ itens: await listarParceiros(env) });
+  if (rota("POST", "/api/admin/parceiros")(c)) return json(await criarParceiro(env, await lerJson(req), por));
+  const mpar = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)(?:\/usos(?:\/(\d+)\/desfazer)?)?$/);
+  if (mpar) {
+    const id = Number(mpar[1]), usos = url.pathname.includes("/usos");
+    if (!usos && req.method === "PATCH") return json(await alterarParceiro(env, id, await lerJson(req), por));
+    if (!usos && req.method === "DELETE") return json(await excluirParceiro(env, id, por));
+    if (usos && req.method === "POST") return json(mpar[2] ? await desfazerUso(env, id, Number(mpar[2]), por) : await usarCredito(env, id, await lerJson(req), por));
+  }
   if (rota("GET", "/api/admin/cupons")(c)) return json({ itens: (await configChave(env, "cupons")) ?? [] });
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
