@@ -29,6 +29,7 @@
 .rl-ol2-cx button{display:block;width:100%;margin-top:10px;padding:12px;font:600 15px Inter,system-ui,sans-serif;border:1px solid #ccc;background:#fff;border-radius:10px}
 .rl-ol2-cx .rl-ol2-pri{background:#111;color:#fff;border-color:#111}.rl-ol2-cx button:disabled{opacity:.6}
 .rl-ol2-cx .rl-ol2-top button{width:auto;margin:0;border:0;background:none;font-size:20px;padding:4px 8px}
+.rl-ol2-nota{margin-top:14px!important;padding-top:10px;border-top:1px solid #eee;font-size:13px;color:#555!important}
 .rl-ol2-auto{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}`;
   document.head.appendChild(css);
 
@@ -73,7 +74,7 @@
       const b = document.createElement("button"); b.id = "rl-ol2"; b.textContent = "Estoque do Olist";
       f.querySelector("#rl-sair").before(b);
       b.onclick = () => olist2Abrir();
-      if (o.donoEstoque === "plataforma" && o.auto) f.querySelector("span b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (vem do Olist a cada 5 min; ajuste no Olist). ";
+      if (o.donoEstoque === "plataforma" && o.auto) f.querySelector("span b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Relatórios e Estoque (vem do Olist na hora; ajuste no Olist). ";
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
     if (q.get("olist")) {
@@ -103,6 +104,13 @@
       d.onclick = (e) => { if (e.target === d) d.remove(); };
     }
     const c = d.querySelector("#rl-ol2-c");
+    // clientes e compras do Olist (CRM): só mostra o andamento; entram sozinhos em Clientes
+    API("/api/admin/olist2/clientes").then((k) => {
+      let el = d.querySelector("#rl-ol2-cli"); if (!el) { el = document.createElement("p"); el.id = "rl-ol2-cli"; el.className = "rl-ol2-nota"; d.querySelector(".rl-ol2-cx").append(el); }
+      el.innerHTML = k.fase === "pronto"
+        ? `<b>Clientes e compras do Olist:</b> ${k.contatos} clientes e ${k.pedidos} pedidos, já em Clientes. Atualiza sozinho.`
+        : `<b>Clientes e compras do Olist:</b> lendo (${k.contatos} clientes, ${k.comItens} de ${k.pedidos} pedidos com itens, ${k.fichas} fichas). Continua sozinho; aparecem em Clientes ao recarregar.${k.erro ? ` <span class="rl-ol2-er">Erro: ${esc(k.erro)}</span>` : ""}`;
+    }).catch(() => {});
     try {
       const o = await API("/api/admin/olist2");
       if (o.fase !== "pronto") {
@@ -110,7 +118,7 @@
         const etapa = { lista: "Lendo a lista de produtos", detalhe: "Lendo os sabores de cada produto", saldo: `Lendo o saldo de cada item (${o.comSaldo} de ${o.vendem}, ${pct}%)` }[o.fase] || o.fase;
         c.innerHTML = `<p>O painel lê o Olist aos poucos, porque o Olist limita as consultas por minuto. Nada muda na loja nesta etapa.</p>
 <p><b>${esc(etapa)}</b>. ${o.itens} itens do Olist lidos até agora.</p>${o.erro ? `<p class="rl-ol2-er">Último erro: ${esc(o.erro)}</p>` : ""}
-<p>Continua sozinho a cada 5 minutos. Com esta janela aberta vai mais rápido.</p><button id="rl-ol2-ler" class="rl-ol2-pri">${ol2Lendo ? "Lendo..." : "Ler agora"}</button>`;
+<p>Continua sozinho a cada minuto. Com esta janela aberta vai mais rápido.</p><button id="rl-ol2-ler" class="rl-ol2-pri">${ol2Lendo ? "Lendo..." : "Ler agora"}</button>`;
         const bl = c.querySelector("#rl-ol2-ler");
         bl.disabled = ol2Lendo;
         bl.onclick = async () => {
@@ -131,14 +139,14 @@
       const linha = (m) => `<li><span>${esc(m.nome)}${m.rotulo ? ` · <i>${esc(m.rotulo)}</i>` : ""}${m.noSite ? "" : ' <small>(fora do site)</small>'}</span><b>${m.antes ?? "–"} → ${m.depois}</b></li>`;
       const sem = (m) => `<li><span>${esc(m.nome)}${m.rotulo ? ` · <i>${esc(m.rotulo)}</i>` : ""} <small>${esc(m.sku)}</small></span><small>${esc(m.motivo)}</small></li>`;
       const dono = o.donoEstoque === "plataforma";
-      c.innerHTML = `<p>Lido do Olist: <b>${hora(k.lidoEm)}</b>. ${dono ? (o.auto ? "A loja segue o Olist sozinha a cada 5 minutos." : "Seguir sozinho está desligado.") : "A loja ainda usa o estoque do outro projeto."}</p>
+      c.innerHTML = `<p>Lido do Olist: <b>${hora(k.lidoEm)}</b>. ${dono ? (o.auto ? "A loja segue o Olist sozinha: na hora, pelo aviso do Olist, e a cada minuto de reserva." : "Seguir sozinho está desligado.") : "A loja ainda usa o estoque do outro projeto."}</p>
 <div class="rl-ol2-res"><span><b>${k.mudancas.length}</b> mudam</span><span><b>${k.iguais}</b> iguais</span><span><b>${k.semPar.length}</b> sem par no Olist</span></div>
 ${k.mudancas.length ? `<details open><summary>O que muda na loja</summary><ul>${k.mudancas.map(linha).join("")}</ul></details>` : "<p>Nada a mudar: o painel está igual ao Olist.</p>"}
 ${k.semPar.length ? `<details><summary>Sem par no Olist (${k.semPar.length}): ficam como estão</summary><ul>${k.semPar.map(sem).join("")}</ul></details>` : ""}
 ${k.mudancas.length || !dono ? `<button id="rl-ol2-ap" class="rl-ol2-pri">${dono ? "Aplicar estas mudanças" : "Aplicar e a loja passar a seguir o Olist"}</button>` : ""}
-${dono ? `<label class="rl-ol2-auto"><input type="checkbox" id="rl-ol2-auto" ${o.auto ? "checked" : ""}> Seguir o Olist sozinho (a cada 5 minutos)</label>` : ""}
+${dono ? `<label class="rl-ol2-auto"><input type="checkbox" id="rl-ol2-auto" ${o.auto ? "checked" : ""}> Seguir o Olist sozinho (na hora e a cada minuto)</label>` : ""}
 ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último aviso do Olist: ${hora(o.avisoEm)})` : "(ainda não ligado no Olist)"}</summary>
-<p>Com isso, o Olist avisa o painel na hora em que o estoque muda, e a loja acompanha em segundos. A leitura a cada 5 minutos continua como reserva.</p>
+<p>Com isso, o Olist avisa o painel na hora em que o estoque muda, e a loja acompanha em segundos. A leitura a cada minuto continua como reserva.</p>
 <p>No Olist: <b>Configurações &gt; Integrações &gt; Webhooks &gt; Novo webhook</b>, tipo <b>Atualização de estoque</b>, e cole o endereço abaixo. Não mande este endereço para ninguém.</p>
 <button id="rl-ol2-url">Copiar endereço do aviso</button></details>` : ""}
 <button id="rl-ol2-ler">Ler de novo agora</button>`;
@@ -159,7 +167,7 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
       if (ap) ap.onclick = async () => {
         const txt = dono
           ? `Aplicar ${k.mudancas.length} mudanças de estoque na loja agora?`
-          : `Aplicar ${k.mudancas.length} mudanças e a loja passar a seguir o Olist?\n\nA partir daqui o estoque da loja vem do Olist a cada 5 minutos, pelo painel. Os ${k.semPar.length} itens sem par ficam como estão. O outro projeto pode parar de gravar o estoque no site.`;
+          : `Aplicar ${k.mudancas.length} mudanças e a loja passar a seguir o Olist?\n\nA partir daqui o estoque da loja vem do Olist na hora (e a cada minuto, de reserva), pelo painel. Os ${k.semPar.length} itens sem par ficam como estão. O outro projeto pode parar de gravar o estoque no site.`;
         if (!confirm(txt)) return;
         ap.disabled = true; ap.textContent = "Aplicando...";
         try { const r = await API("/api/admin/olist2/aplicar", { method: "POST", body: JSON.stringify({ confirmo: true }) }); toast(`${r.aplicadas} itens atualizados do Olist.`); await carregar(); }
@@ -565,8 +573,12 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
       nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
       ped: c.pedidos.length, dias: ult ? dias(ult.em) : null, tot: c.pedidos.reduce((a, p) => a + p.total, 0),
       compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em) }))),
-      site: c.site, optout: false, env: null, orig: c.site ? "Site" : "WhatsApp", real: true,
+      site: c.site, optout: false, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
     };
+    if (c.olist) Object.assign(o, { // ficha do Olist (22/12)
+      doc: c.olist.doc || "", tipo: c.olist.tipo || "Física", fant: c.olist.fant || "", fone: c.olist.fone ? fone(c.olist.fone) : "",
+      nasc: c.olist.nasc || "", sexo: c.olist.sexo || "", vend: c.olist.vend || "", obs: c.olist.obs || "",
+    });
     Object.assign(o, (estado.clExtra || {})[c.id] || {}); // o que você editou na ficha fica por cima
     return o;
   }
@@ -583,7 +595,7 @@ ${dono ? `<details id="rl-ol2-rt"><summary>Tempo real ${o.avisoEm ? `(último av
     estado.clExtra = extra || {};
     S.cl = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
     S.clListas = Array.isArray(estado.clListas) ? estado.clListas : [];
-    S.clSync = { quando: quando(r.agora), n: S.cl.length, fonte: "Pedidos" }; // sem Olist: a base vem dos pedidos
+    S.clSync = { quando: quando(r.agora), n: S.cl.length, fonte: r.fonte || "Pedidos" }; // com o token do Olist: clientes e compras do Olist + pedidos do site
     S.carr = []; // carrinhos abandonados de exemplo: o site ainda não manda carrinho ao painel
     if (estado.rcTaxa) S.rcTaxa = estado.rcTaxa;
     if (estado.fnContas) S.fnContas = estado.fnContas;

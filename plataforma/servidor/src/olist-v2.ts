@@ -42,6 +42,30 @@ export function dataOlist(iso: string) {
   return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
 }
 
+/**
+ * Uma página de uma pesquisa do Olist que pede o campo "pesquisa" (produtos, contatos). Tenta com ele vazio (traz tudo);
+ * se o Olist recusar, passa a pesquisar letra por letra (repete registros; o banco guarda uma vez só).
+ * Guarda no KV onde parou. Devolve os registros da página e se acabou.
+ */
+const LETRAS = "abcdefghijklmnopqrstuvwxyz0123456789";
+export async function paginaPesquisa(env: Env, metodo: string, chave: string, extra: Record<string, string> = {}) {
+  const modo = (await env.KV.get(chave + ":modo")) ?? "tudo";
+  const pagina = Number((await env.KV.get(chave + ":pagina")) ?? "1");
+  const letra = Number((await env.KV.get(chave + ":letra")) ?? "0");
+  let r: Raw;
+  try { r = await v2(env, metodo, { ...extra, pesquisa: modo === "tudo" ? "" : LETRAS[letra], pagina }); }
+  catch (e) {
+    if (modo === "tudo" && pagina === 1 && !(e instanceof OlistLimite) && !(e instanceof ErroUsuario)) { await env.KV.put(chave + ":modo", "letras"); return { itens: [] as Raw[], fim: false }; }
+    throw e;
+  }
+  const ultima = r.vazio || pagina >= Number(r.numero_paginas ?? 1);
+  let fim = false;
+  if (!ultima) await env.KV.put(chave + ":pagina", String(pagina + 1));
+  else if (modo === "letras" && letra + 1 < LETRAS.length) { await env.KV.put(chave + ":pagina", "1"); await env.KV.put(chave + ":letra", String(letra + 1)); }
+  else { fim = true; await Promise.all([env.KV.delete(chave + ":pagina"), env.KV.delete(chave + ":letra")]); }
+  return { itens: (r.vazio ? [] : r[metodo.startsWith("produtos") ? "produtos" : "contatos"] ?? []) as Raw[], fim };
+}
+
 const inteiro = (v: unknown) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? Math.floor(n) : null; };
 
 async function gravarSaldo(env: Env, p: Raw, t: string) {
@@ -59,19 +83,16 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
   try {
     while (chamadas < maxChamadas) {
       if (fase === "lista") {
-        const pagina = Number((await env.KV.get("olist2:pagina")) ?? "1");
-        const r = await v2(env, "produtos.pesquisa", { pesquisa: "", situacao: "A", pagina }); chamadas++;
+        const r = await paginaPesquisa(env, "produtos.pesquisa", "olist2:lista", { situacao: "A" }); chamadas++;
         const st: D1PreparedStatement[] = [];
-        for (const { produto: p } of r.produtos ?? []) {
+        for (const { produto: p } of r.itens) {
           if (!p?.id) continue;
           st.push(env.DB.prepare(`INSERT INTO olist_itens (olist_id, codigo, nome, tipo, lido_em) VALUES (?,?,?,?,?)
             ON CONFLICT(olist_id) DO UPDATE SET codigo=excluded.codigo, nome=excluded.nome, tipo=excluded.tipo, lido_em=excluded.lido_em`)
             .bind(Number(p.id), p.codigo ?? null, p.nome ?? null, p.tipoVariacao ?? "N", t));
         }
         if (st.length) await env.DB.batch(st);
-        const total = Number(r.numero_paginas ?? 1);
-        if (r.vazio || pagina >= total) { fase = "detalhe"; await env.KV.put("olist2:fase", fase); await env.KV.delete("olist2:pagina"); }
-        else await env.KV.put("olist2:pagina", String(pagina + 1));
+        if (r.fim) { fase = "detalhe"; await env.KV.put("olist2:fase", fase); }
       } else if (fase === "detalhe") {
         const pai = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo='P' AND detalhe_ok=0 LIMIT 1").first<Raw>();
         if (!pai) { fase = "saldo"; await env.KV.put("olist2:fase", fase); continue; }
@@ -206,10 +227,11 @@ export async function situacaoOlistV2(env: Env) {
 }
 
 /** Cron (a cada 10 min): lê um pouco; se o automático estiver ligado, aplica. */
-export async function cronOlistV2(env: Env) {
-  if (!env.OLIST_TOKEN) return;
-  const r = await passoOlistV2(env);
+export async function cronOlistV2(env: Env, max = POR_EXECUCAO) {
+  if (!env.OLIST_TOKEN) return { chamadas: 0, pronto: false };
+  const r = await passoOlistV2(env, max);
   if (r.pronto && (await env.KV.get("olist2:auto")) === "1") await aplicarOlistV2(env, "automático (Olist)");
+  return r;
 }
 
 // ---------- Tempo real: aviso "Atualização de estoque" do Olist (Configurações > Integrações > Webhooks) ----------

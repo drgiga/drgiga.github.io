@@ -31,7 +31,7 @@ id = "PREENCHER_NO_DEPLOY"
 # A cada 3 horas: renova o acesso ao Olist (o refresh token dura 1 dia), puxa estoque e preço,
 # e libera reservas de pedidos não pagos.
 [triggers]
-crons = ["17 */3 * * *", "*/5 * * * *"]
+crons = ["17 */3 * * *", "* * * * *"]
 
 # Segredos (wrangler secret put NOME, ou no painel da Cloudflare). NUNCA neste arquivo:
 #   SETUP_TOKEN            código de uso único para criar o login do dono

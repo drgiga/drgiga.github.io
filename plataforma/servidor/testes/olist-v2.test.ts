@@ -111,7 +111,7 @@ describe("estoque do Olist pelo token (API v2)", () => {
     expect(await est(s3)).toBe(2);
     mudouDesde = [];
     const esperas: Promise<any>[] = [];
-    await worker.scheduled!({ cron: "*/5 * * * *" } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
+    await worker.scheduled!({ cron: "* * * * *", scheduledTime: Date.UTC(2026, 0, 1, 0, 5) } as any, env, { waitUntil: (x: Promise<any>) => esperas.push(x) } as any);
     await Promise.all(esperas);
     expect(await est(s3)).toBe(2);
   });
@@ -119,7 +119,7 @@ describe("estoque do Olist pelo token (API v2)", () => {
   it("ajuste manual no painel é recusado (seria desfeito na próxima leitura); \"só no site\" continua valendo", async () => {
     const r1 = await chamar("POST", "/api/admin/estoque", { produtoId: simples.id, modo: "E", quantidade: 1, motivo: "teste" });
     expect(r1.status).toBe(409);
-    expect(((await r1.json()) as any).erro).toMatch(/Olist a cada 5 minutos/);
+    expect(((await r1.json()) as any).erro).toMatch(/vem do Olist/);
     const r2 = await chamar("POST", "/api/admin/estoque", { produtoId: simples.id, modo: "E", quantidade: 1, motivo: "teste", soSite: true });
     expect(r2.status).toBe(200);
     expect(await est(null)).toBe(12);

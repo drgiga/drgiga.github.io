@@ -8,6 +8,7 @@ import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
+import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
@@ -280,6 +281,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/olist2")(c)) return json(await situacaoOlistV2(env));
   if (rota("POST", "/api/admin/olist2/ler")(c)) { const r = await passoOlistV2(env); return json({ ...r, ...(await situacaoOlistV2(env)) }); }
   if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
+  if (rota("GET", "/api/admin/olist2/clientes")(c)) return json(await situacaoClientesOlist(env));
+  if (rota("POST", "/api/admin/olist2/clientes/ler")(c)) { const r = await passoClientesOlist(env, 15); return json({ ...r, ...(await situacaoClientesOlist(env)) }); }
   if (rota("GET", "/api/admin/olist2/conferir")(c)) return json(await conferirOlistV2(env));
   if (rota("POST", "/api/admin/olist2/aplicar")(c)) {
     const b = await lerJson(req);
@@ -293,9 +296,9 @@ async function painel(c: Ctx): Promise<Response | null> {
     // estoque copiado do site: mudar aqui seria apagado na próxima cópia e não chegaria ao site; melhor avisar do que fingir
     if (await espelhoAtivo(env)) throw new ErroUsuario("Por enquanto o estoque vem do Olist para o site. Ajuste no Olist: o painel copia em até 5 minutos.", 409);
     const corpo = await lerJson(req);
-    // estoque lido do Olist pelo token: ajuste normal seria desfeito na próxima leitura (5 min); só "só no site" fica
+    // estoque lido do Olist pelo token: ajuste normal seria desfeito na próxima leitura (1 min); só "só no site" fica
     if (!corpo.soSite && (await env.KV.get("olist2:auto")) === "1" && !(await env.KV.get("olist:tokens")))
-      throw new ErroUsuario("O estoque vem do Olist a cada 5 minutos. Ajuste no Olist, ou marque \"Só no site\" para valer só na loja.", 409);
+      throw new ErroUsuario("O estoque vem do Olist (na hora e a cada minuto). Ajuste no Olist, ou marque \"Só no site\" para valer só na loja.", 409);
     return json(await ajustarEstoque(env, corpo, por));
   }
   if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
@@ -343,9 +346,14 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async () => {
-      try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); }
-      try { await cronOlistV2(env); } catch (e) { console.log("olist v2", e); } // estoque do Olist pelo token (só lê; aplica se o automático estiver ligado)
-      if (ev.cron === "*/5 * * * *") return; // a cada 5 min só a cópia do site e o estoque do Olist; o resto roda no de 3 em 3 horas
+      const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();
+      if (ev.cron !== "* * * * *" || minuto % 5 === 0) { try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); } }
+      // Olist pelo token, só leitura (22/12). Até 15 consultas por minuto no total (o plano do Olist limita 20 a 120/min;
+      // sobra para o aviso em tempo real e o botão do painel): estoque primeiro, clientes e pedidos com o que sobrar.
+      let usadas = 0;
+      try { usadas = (await cronOlistV2(env, 15)).chamadas ?? 0; } catch (e) { console.log("olist v2", e); usadas = 15; }
+      if (usadas < 12) { try { await passoClientesOlist(env, 15 - usadas); } catch (e) { console.log("olist clientes", e); } }
+      if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
       await expirarReservas(env);
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       if (await env.KV.get("olist:tokens")) {
