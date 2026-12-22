@@ -839,6 +839,26 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const prod = V.produtos;
     V.produtos = (...a) => (P.S.pview === "interessados" ? breve("Avise-me", "A lista de quem pediu aviso de volta ao estoque entra quando o site passar a mandar esses pedidos ao painel.") : prod(...a));
   }
+  // ===== Site no ar / em manutenção (aprovado pelo Fernando, 22/12): grava no servidor; a loja segue em até 1 minuto =====
+  const SITE = "https://drgiga.github.io/";
+  async function carregarManutencao() {
+    const r = await API("/api/admin/loja/manutencao");
+    S.lojaSt = r.ligada ? "manut" : "aberta"; S.lojaVer = SITE + "?ver=" + encodeURIComponent(r.ver);
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest?.("[data-lstok]"); if (!b) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    const ligar = b.dataset.lstok === "manut", conf = (document.getElementById("lstConf")?.value || "").trim();
+    if (ligar && conf.toUpperCase() !== "MANUTENÇÃO") { toast("Digite MANUTENÇÃO para confirmar"); document.getElementById("lstConf")?.focus(); return; }
+    b.disabled = true;
+    try {
+      const r = await API("/api/admin/loja/manutencao", { method: "POST", body: JSON.stringify({ ligar, confirmacao: conf }) });
+      S.lojaSt = r.ligada ? "manut" : "aberta"; S.lojaVer = SITE + "?ver=" + encodeURIComponent(r.ver);
+      window.__painel.closeSheet(); render();
+      toast(r.ligada ? "Site em manutenção. Sai do ar em até 1 minuto." : "Site no ar de novo. Volta em até 1 minuto.");
+    } catch (e) { if (e.status === 401) return location.reload(); b.disabled = false; toast("Não mudou: " + e.message); }
+  }, true);
+
   // controle de estoque e histórico de movimentação: o controle é do Olist; o histórico vem do servidor
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest?.("[data-ea]"); if (!b) return;
@@ -868,6 +888,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
+    try { await carregarManutencao(); } catch {}
     try { await carregarConfig(); render(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);

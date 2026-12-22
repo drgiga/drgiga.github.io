@@ -341,6 +341,34 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(erros).toEqual([]);
   }, 90_000);
 
+  it("site em manutenção: painel pede MANUTENÇÃO, grava no servidor, mostra o link do dono e volta ao ar", async () => {
+    const { p, erros } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa");
+    const est = async () => (await (await worker.fetch(new Request(BASE + "/api/loja/estado"), env)).json()).manutencao;
+    expect(await est()).toBe(false);
+    await p.evaluate(() => (window as any).__painel.go("loja", "")); await p.waitForTimeout(200);
+    expect(await p.textContent("#main")).toContain("Site no ar");
+    await p.click('[data-lst="manut"]'); await p.waitForSelector("#lstConf");
+    await p.click("[data-lstok]"); await p.waitForTimeout(300);
+    expect(await est()).toBe(false); // sem digitar, não tira do ar
+    await p.fill("#lstConf", "manutenção"); await p.click("[data-lstok]");
+    await expect.poll(est, { timeout: 10000 }).toBe(true);
+    await p.waitForTimeout(200);
+    const link = await p.locator('#main a[href*="?ver="]').getAttribute("href");
+    expect(link).toMatch(/^https:\/\/drgiga\.github\.io\/\?ver=[0-9a-f]{24}$/);
+    const ver = new URL(link!).searchParams.get("ver");
+    expect((await (await worker.fetch(new Request(BASE + "/api/loja/estado?ver=" + ver), env)).json()).manutencao).toBe(false);
+    // recarregar mostra o estado do servidor
+    await p.reload(); await p.waitForSelector("#rl-faixa");
+    await expect.poll(() => p.evaluate(() => (window as any).__painel.S.lojaSt)).toBe("manut");
+    await p.evaluate(() => (window as any).__painel.go("loja", "")); await p.waitForTimeout(200);
+    await p.click('[data-lst="aberta"]'); await p.click("[data-lstok]");
+    await expect.poll(est, { timeout: 10000 }).toBe(false);
+    expect(erros).toEqual([]);
+  }, 90_000);
+
   it("cupons, frete e loja: mostra o que está no site, publica só o que mudou, descartar volta ao site, sem chave não finge", async () => {
     env.GITHUB_TOKEN = "chave-de-teste"; env.PUBLICAR_SITE = "ligado";
     await (await import("../src/espelho-site")).copiarDoSite(env, "teste", true); // catálogo do site no banco (também roda sozinho)

@@ -90,6 +90,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - (APROVADO 20/12) Tirar o # dos endereços (SEO), links antigos com # continuam abrindo, visual igual. Em andamento.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- 22/12 Site no ar / Em manutenção: Configurar > Dados da loja (só o dono; confirmação digitada MANUTENÇÃO; link "abrir o site" com ?ver= para o dono ver o site normal). Loja: /manutencao.js em todas as páginas; GET /api/loja/estado; só fecha com manutencao:true.
 - Mensagens da entrega por motoboy (cliente e entregador): Configurar > Pedido e checkout (KV ajuste:msgsEntrega, rota /api/admin/ajustes/mensagens-entrega).
 - E-mail no checkout (21/12, NO AR: Pages 67f6bee ?v=ca9c, opcional por escolha do Fernando; cashback futuro vai precisar do e-mail): config.checkoutEmail {ativo, obrigatorio} no dados.json (sem a chave = ligado e opcional). Painel: Configurar > Pedido e checkout ("Pedir e-mail" + "E-mail obrigatório"). Vai na mensagem do WhatsApp ("E-mail: ...") e no placeOrder como customerEmail (servidor ainda precisa gravar esse campo no pedido/cliente).
 - Cupom no link do Compartilhar (21/12, prévia 1797824652-193e): escolhe cupom já cadastrado; mensagem leva o código e o link ganha ?cupom=X antes do #lista- (testado: site de hoje ignora e abre a lista normal). FALTA no site/servidor: ler ?cupom= e aplicar sozinho (validar no servidor).

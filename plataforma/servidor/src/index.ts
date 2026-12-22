@@ -12,6 +12,7 @@ import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
+import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
@@ -91,8 +92,11 @@ async function publicas(c: Ctx): Promise<Response | null> {
     cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p } };
     return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
   }
-  if (rota("POST", "/api/pedido/site")(c)) return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip));
+  // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
+  if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
+  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip)); }
   if (rota("POST", "/api/pedido")(c)) {
+    await recusarSeManutencao(env);
     const inp = await lerJson(req);
     const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
     const repetido = await respostaRepetida(env, chave);
@@ -323,6 +327,12 @@ async function painel(c: Ctx): Promise<Response | null> {
   // Estoque do Olist pela API v2 (token): ler aos poucos, conferir, aplicar (22/12)
   if (rota("GET", "/api/admin/olist2")(c)) return json(await situacaoOlistV2(env));
   if (rota("POST", "/api/admin/olist2/ler")(c)) { const r = await passoOlistV2(env); return json({ ...r, ...(await situacaoOlistV2(env)) }); }
+  if (rota("GET", "/api/admin/loja/manutencao")(c)) return json(await situacaoManutencao(env));
+  if (rota("POST", "/api/admin/loja/manutencao")(c)) {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono tira o site do ar.", 403);
+    const b = await lerJson(req);
+    return json(await mudarManutencao(env, b.ligar === true, b.confirmacao, por));
+  }
   if (rota("GET", "/api/admin/olist2/escrita")(c)) return json({ modo: env.OLIST_ESCRITA || "desligado", teste: JSON.parse((await Est.get(env, "olist2:escritaTeste")) ?? "[]") });
   if (rota("POST", "/api/admin/olist2/escrita")(c)) {
     if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono escolhe isso.", 403);
