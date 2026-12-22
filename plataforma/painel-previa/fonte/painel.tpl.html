@@ -11,7 +11,7 @@
 --okb:#cdfee1;--okt:#0c5132;--wab:#ffeb78;--wat:#4f4700;--erb:#fedad9;--ert:#8e1f0b;--inb:#e0f0ff;--int:#00527c;--neb:#e3e3e3;--net:#4a4a4a;--focus:#005bd3}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01"}
+html{overflow-x:clip;overscroll-behavior-x:none}body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss01"}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--focus);outline-offset:1px}
@@ -420,7 +420,7 @@ nav.bot{display:none}
 .tc.inf .ib{background:var(--inb);color:var(--int)}.tc.wa .ib{background:var(--wab);color:var(--wat)}.tc.er .ib{background:var(--erb);color:var(--ert)}
 .qa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:4px 16px 16px}.qa-i{border:0;background:#f7f7f7;border-radius:12px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);cursor:pointer;text-align:center}.qa-i:hover{background:#efefef}.qa-i .ib{width:34px;height:34px;border-radius:10px;background:#fff;display:grid;place-items:center;box-shadow:0 0 0 1px var(--line) inset}
 @media(max-width:1100px){.todo-c{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:860px){.todo-c{display:flex;overflow-x:auto;scrollbar-width:none;margin:0 -16px 16px;padding:0 16px}.tc{flex:none;width:128px}.hi h1{font-size:20px}}
+@media(max-width:860px){.todo-c{display:flex;overflow-x:auto;scrollbar-width:none;margin:0 -12px 16px;padding:0 12px}.tc{flex:none;width:128px}.hi h1{font-size:20px}}
 .rb{display:flex;align-items:center;gap:10px;padding:2px 16px 8px}.rb .tiny{flex:1;margin:0}.rb .btn{height:30px;font-size:12.5px}
 .mv{display:flex;flex-direction:column;gap:2px;flex:none}.mv button{width:34px;height:24px;border:0;border-radius:7px;background:#f1f1f1;display:grid;place-items:center;cursor:pointer;color:var(--ink)}.mv button:hover{background:#e6e6e6}.mv button:disabled{opacity:.3;cursor:default}
 [data-sort]>.r{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:background .2s}
