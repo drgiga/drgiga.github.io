@@ -10,7 +10,14 @@ const gh = (env: Env, caminho: string, init: RequestInit = {}) =>
   fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/contents/${caminho}`, { ...init, headers: { ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}), Accept: "application/vnd.github+json", "User-Agent": "drgiga-plataforma", "X-GitHub-Api-Version": "2022-11-28", ...(init.headers ?? {}) } });
 
 export async function lerDoSite(env: Env) {
-  // Leitura: o repositório da loja é público, então funciona sem GITHUB_TOKEN (só a escrita, em publicar, exige o token).
+  // Sem GITHUB_TOKEN (só importar): o repositório da loja é público; lê o arquivo cru, que não sofre o limite de 60 chamadas/hora
+  // da API sem login (os IPs da Cloudflare são compartilhados). Publicar continua exigindo o token (e o sha da API).
+  if (!env.GITHUB_TOKEN) {
+    const r = await fetch(`https://raw.githubusercontent.com/${env.GITHUB_REPO}/${encodeURIComponent(env.GITHUB_BRANCH)}/dados.json`, { headers: { "User-Agent": "drgiga-plataforma" } });
+    if (!r.ok) throw new Error(`GitHub ${r.status} ao ler dados.json`);
+    const txt = await r.text();
+    return { sha: "", dados: JSON.parse(txt), txt };
+  }
   const r = await gh(env, `dados.json?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`);
   if (!r.ok) throw new Error(`GitHub ${r.status} ao ler dados.json`);
   const j: Raw = await r.json();
@@ -20,6 +27,7 @@ export async function lerDoSite(env: Env) {
 const b64utf8 = (s: string) => { const b = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(o); };
 
 export async function publicar(env: Env, modo: "simular" | "aplicar", por: string) {
+  if (!env.GITHUB_TOKEN) throw new ErroUsuario("Publicar na loja ainda não está ligado: falta o segredo GITHUB_TOKEN no servidor.", 503);
   const { sha, dados: atual, txt } = await lerDoSite(env);
   const baseTxt = await env.KV.get("publicado:base");
   const base = baseTxt ? JSON.parse(baseTxt) : atual;

@@ -18,6 +18,7 @@ beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste" }));
   const antes = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
+    if (String(url).startsWith("https://raw.githubusercontent.com/") && String(url).endsWith("/dados.json")) return new Response(DADOS);
     if (String(url).includes("api.github.com/repos/") && String(url).includes("/contents/dados.json"))
       return new Response(JSON.stringify({ sha: "abc", content: DADOS.toString("base64") }));
     return antes(url, init);
