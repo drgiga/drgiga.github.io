@@ -194,6 +194,7 @@ export async function conferirOlistV2(env: Env) {
   for (const p of ps.results) {
     const vars = varsDe.get(p.id) ?? [];
     const o = porCodigo.get(String(p.sku).trim().toUpperCase());
+    if (!p.ativo && !o) continue; // escondido do site e sem par no Olist (ex.: doses que ficaram só no Olist): não é pendência
     if (!vars.length) {
       if (!o) { semPar.push({ id: p.id, nome: p.nome, sku: p.sku, motivo: "SKU não encontrado no Olist" }); continue; }
       if (o.tipo === "P") { semPar.push({ id: p.id, nome: p.nome, sku: p.sku, motivo: "no Olist tem variações, no site não" }); continue; }
