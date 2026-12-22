@@ -239,7 +239,7 @@
   const VEL = { Devagar: 35, Normal: 55, "Rápido": 80 };
   const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
   const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
-  const fatias = () => JSON.stringify({ cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores });
+  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr], cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores });
   function aplicarConfig(c) {
     CFG = c;
     if (c.cupons) S.cupons = c.cupons.map((x) => ({ c: x.codigo, tipo: x.tipo === "percent" ? String(x.valor).replace(".", ",") + "% de desconto" : x.tipo === "fixed" ? reais(x.valor) + " de desconto" : "Frete grátis",
@@ -248,12 +248,13 @@
     if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
     if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
     if (c.letreiroTopo) S.letreiro = { on: c.letreiroTopo.visivel !== false, vel: velLabel(c.letreiroTopo.velocidadePxPorSegundo || 55), msgs: [...(c.letreiroTopo.mensagens || [])] };
+    S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio }; // sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     baseCfg = fatias(); baseOutros = outros();
   }
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
-  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", lj: "editor da loja", trans: "transportadoras", ped: "pedido e checkout", msgE: "mensagens de entrega" };
-  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => S[k] ?? null));
+  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", lj: "editor da loja", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail)", msgE: "mensagens de entrega" };
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0 } : S[k] ?? null)));
   let baseOutros = "";
   async function carregarConfig() {
     const r = await API("/api/admin/config");
@@ -298,6 +299,7 @@
     }
     if (mudou("pag") || mudou("pix") || mudou("parc")) out.pagamento = { ...c.pagamento, metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
     if (mudou("letreiro")) out.letreiroTopo = { ...c.letreiroTopo, visivel: !!S.letreiro.on, mensagens: [...S.letreiro.msgs], velocidadePxPorSegundo: S.letreiro.vel === b.letreiro.vel ? c.letreiroTopo.velocidadePxPorSegundo : VEL[S.letreiro.vel] };
+    if (JSON.stringify([S.ped?.email, S.ped?.emailObr]) !== JSON.stringify(b.email)) out.checkoutEmail = { ...(c.checkoutEmail || {}), ativo: !!S.ped.email, obrigatorio: !!S.ped.email && !!S.ped.emailObr };
     if (mudou("cores")) out.aparencia = { ...c.aparencia, corDestaque: S.cores.destaque, corBotaoComprar: S.cores.comprar, corFundoTopo: S.cores.topo };
     return out;
   }
@@ -312,7 +314,7 @@
       aplicarConfig(CFG); S.pend = []; await carregar().catch(() => {}); render(); toast("Alterações descartadas"); return;
     }
     ev.preventDefault(); ev.stopImmediatePropagation();
-    const naoVao = Object.keys(OUTROS).filter((k, i) => JSON.stringify(S[k] ?? null) !== JSON.stringify(JSON.parse(baseOutros)[i])).map((k) => OUTROS[k]);
+    const atuais = JSON.parse(outros()), naoVao = Object.keys(OUTROS).filter((k, i) => JSON.stringify(atuais[i]) !== JSON.stringify(JSON.parse(baseOutros)[i])).map((k) => OUTROS[k]);
     let config;
     try { config = montarConfig(); } catch (e) { return alert(e.message); }
     const mp = montarProdutos(); naoVao.push(...mp.naoVao);
@@ -324,7 +326,7 @@
     try {
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos: mp.produtos }) });
       await carregarConfig(); await carregar(); S.pend = [];
-      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
+      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
       render();
       toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
       if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.join(", ")}.`);

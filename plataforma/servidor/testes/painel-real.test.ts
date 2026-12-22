@@ -259,10 +259,15 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(PUTS.length).toBe(3);
     await p.click("#pubDis");
     await expect.poll(() => p.evaluate((k: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === k).pr, pa.sku), { timeout: 15000 }).toBe(pa.pr);
+    // 2c) e-mail no checkout obrigatório: vira config.checkoutEmail; mensagem final (não vai) avisa
+    await publicar("S.ped.emailObr=true;S.ped.msg='Outra mensagem'");
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(4);
+    expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true });
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail)");
     // 3) cupom de frete grátis (regra R1 não definida) não vai
     await publicar("S.cupons.push({c:'FRETEX',tipo:'Frete grátis',regra:'Todos os clientes',on:true,_raw:{t:'frete',v:0,r:'todos',mn:0,ate:'',lim:''}})");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("frete grátis ainda não existe no site");
-    expect(PUTS.length).toBe(3);
+    expect(PUTS.length).toBe(4);
     // 4) descartar volta ao que está no site
     await p.click("#pubDis");
     await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.some((c: any) => c.c === "FRETEX"))).toBe(false);
@@ -272,7 +277,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.reload(); await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(500);
     await publicar("S.pix=7");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("falta a chave do GitHub");
-    expect(PUTS.length).toBe(3);
+    expect(PUTS.length).toBe(4);
     expect(erros).toEqual([]);
   }, 120_000);
 });
