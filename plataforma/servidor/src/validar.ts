@@ -63,6 +63,34 @@ export function validarAparencia(a: Raw) {
   return a;
 }
 
+const texto = (v: unknown, max: number, onde: string, vazioOk = true) => {
+  if (v == null) return;
+  if (typeof v !== "string" || v.length > max || (!vazioOk && !v.trim())) throw new ErroUsuario(`${onde}: texto inválido (até ${max} letras).`);
+};
+export function validarBanners(b: Raw) {
+  if (!Array.isArray(b?.banners)) throw new ErroUsuario("Banners inválidos.");
+  if (!(typeof b.rotacaoSegundos === "number" && b.rotacaoSegundos >= 2 && b.rotacaoSegundos <= 30)) throw new ErroUsuario("Tempo de troca dos banners entre 2 e 30 segundos.");
+  for (const x of b.banners) {
+    const onde = `Banner "${x.title ?? x.id}"`;
+    texto(x.title, 80, onde, false); texto(x.subtitle, 160, onde); texto(x.buttonText, 40, onde);
+    if (!["produto", "categoria", "ofertas", "objetivo", "objetivos"].includes(x.destinationType)) throw new ErroUsuario(`${onde}: destino inválido.`);
+    if (x.destinationType === "produto" && !/^\d+$/.test(String(x.destinationValue))) throw new ErroUsuario(`${onde}: escolha o produto.`);
+    if (!x.arteDesktop || !x.arteMobile) throw new ErroUsuario(`${onde}: falta a arte do banner.`);
+  }
+  return b;
+}
+export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
+export function validarParcerias(l: Raw) {
+  if (!Array.isArray(l)) throw new ErroUsuario("Parcerias inválidas.");
+  for (const x of l) { const o = `Parceria "${x.titulo ?? x.id}"`; texto(x.titulo, 80, o, false); texto(x.eyebrow, 60, o); texto(x.botao, 40, o, false); texto(x.mensagemWhatsapp, 500, o); }
+  return l;
+}
+export function validarObjetivos(l: Raw) {
+  if (!Array.isArray(l)) throw new ErroUsuario("Objetivos inválidos.");
+  for (const x of l) { const o = `Objetivo "${x.rotulo ?? x.chave}"`; texto(x.rotulo, 40, o, false); texto(x.descricao, 200, o); if (!x.chave) throw new ErroUsuario(`${o}: falta a chave.`); }
+  return l;
+}
+
 /** Campos do produto que o painel pode mudar. Preço e estoque NÃO entram aqui (vêm do Olist). */
 export function validarProdutoPatch(p: Raw, categoriasValidas: Set<string>, precoAtual: number) {
   const out: Raw = {};

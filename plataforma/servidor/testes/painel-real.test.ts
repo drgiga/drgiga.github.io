@@ -264,10 +264,30 @@ describe.skipIf(!pronto)("painel real", () => {
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(4);
     expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true });
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail)");
+    // 2d) editor da loja: abre com os banners, benefícios, parcerias e objetivos do site; muda texto e publica só isso
+    await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400);
+    const lj0 = await p.evaluate(() => { const S = (window as any).__painel.S, h = (t: string) => S.lj.home.find((x: any) => x.tipo === t).cfg; return { b: h("banners").itens.map((x: any) => x.t), pag: h("beneficios").pag, parc: h("parcerias").itens.map((x: any) => x.btn), obj: h("objetivos").itens.map((x: any) => x.l), msgs: S.letreiro.msgs.map((m: any) => m.t ?? m) }; });
+    expect(lj0.b).toEqual(PUTS[3].config.bannersCampanha.banners.map((x: any) => x.title));
+    expect(lj0.pag).toBe(PUTS[3].config.faixaBeneficios.textoPagamento);
+    expect(lj0.parc).toEqual(PUTS[3].config.bannersParceria.map((x: any) => x.botao));
+    expect(lj0.obj).toEqual(PUTS[3].config.objetivos.map((x: any) => x.rotulo));
+    expect(lj0.msgs).toEqual(PUTS[3].config.letreiroTopo.mensagens); // abrir o editor não troca o letreiro
+    await publicar("const h=t=>S.lj.home.find(x=>x.tipo===t).cfg;h('banners').itens[0].t='Banner do teste';h('banners').itens[1].on=false;h('beneficios').pag='Pix com desconto';h('objetivos').itens[0].d='Descrição nova'");
+    await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(5);
+    const e5 = JSON.parse(JSON.stringify(PUTS[3]));
+    e5.config.bannersCampanha.banners[0].title = "Banner do teste"; e5.config.bannersCampanha.banners[1].visible = false;
+    e5.config.faixaBeneficios.textoPagamento = "Pix com desconto"; e5.config.objetivos[0].descricao = "Descrição nova";
+    expect(PUTS[4]).toEqual(e5);
+    // parte do editor que ainda não publica: avisa
+    await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);
+    await publicar("S.lj.tema.fTit='Inter'");
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("outras partes do editor da loja");
+    expect(PUTS.length).toBe(5);
+    await p.click("#pubDis");
     // 3) cupom de frete grátis (regra R1 não definida) não vai
     await publicar("S.cupons.push({c:'FRETEX',tipo:'Frete grátis',regra:'Todos os clientes',on:true,_raw:{t:'frete',v:0,r:'todos',mn:0,ate:'',lim:''}})");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("frete grátis ainda não existe no site");
-    expect(PUTS.length).toBe(4);
+    expect(PUTS.length).toBe(5);
     // 4) descartar volta ao que está no site
     await p.click("#pubDis");
     await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.some((c: any) => c.c === "FRETEX"))).toBe(false);
@@ -277,7 +297,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.reload(); await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(500);
     await publicar("S.pix=7");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("falta a chave do GitHub");
-    expect(PUTS.length).toBe(4);
+    expect(PUTS.length).toBe(5);
     expect(erros).toEqual([]);
   }, 120_000);
 });
