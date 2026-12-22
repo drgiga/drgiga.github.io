@@ -30,6 +30,17 @@ export async function salvarVariacoes(env: Env, id: number, b: Raw, por: string)
 const TIPOS: Record<string, string> = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png" };
 const MAX_FOTO = 1_500_000; // o painel já manda reduzida (1200x1200 webp)
 
+/** Guarda a foto até a próxima publicação e devolve o caminho dela no site (o nome sai do conteúdo). */
+export async function guardarFoto(env: Env, dataUrl: unknown, prefixo: string, max: number) {
+  const m = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl));
+  if (!m) throw new ErroUsuario("Envie uma foto em WebP, JPG ou PNG.", 400, "foto");
+  const b64 = m[2];
+  if (b64.length * 0.75 > max) throw new ErroUsuario(`Foto muito grande (máximo ${max >= 1_000_000 ? `${String(max / 1_000_000).replace(".", ",")} MB` : `${max / 1000} KB`}).`, 400, "foto");
+  const caminho = `${prefixo}${(await sha256Hex(b64)).slice(0, 12)}.${TIPOS[m[1]]}`;
+  await env.KV.put(`arquivo:${caminho}`, b64);
+  return caminho;
+}
+
 /** Guarda a foto do sabor; ela sobe para o site junto com a próxima publicação. dataUrl null = tirar a foto própria. */
 export async function fotoVariacao(env: Env, id: number, rotulo: string, dataUrl: string | null, por: string) {
   const v = await env.DB.prepare("SELECT extra FROM variacoes WHERE produto_id=? AND rotulo=?").bind(id, rotulo).first<Raw>();
@@ -37,12 +48,7 @@ export async function fotoVariacao(env: Env, id: number, rotulo: string, dataUrl
   const extra = JSON.parse(v.extra);
   let caminho: string | null = null;
   if (dataUrl != null) {
-    const m = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl));
-    if (!m) throw new ErroUsuario("Envie uma foto em WebP, JPG ou PNG.", 400, "foto");
-    const b64 = m[2];
-    if (b64.length * 0.75 > MAX_FOTO) throw new ErroUsuario("Foto muito grande (máximo 1,5 MB).", 400, "foto");
-    caminho = `v/${id}-${(await sha256Hex(b64)).slice(0, 12)}.${TIPOS[m[1]]}`;
-    await env.KV.put(`arquivo:${caminho}`, b64);
+    caminho = await guardarFoto(env, dataUrl, `v/${id}-`, MAX_FOTO);
   }
   const antes = extra.img ?? null;
   extra.img = caminho;

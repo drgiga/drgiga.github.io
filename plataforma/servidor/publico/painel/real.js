@@ -876,6 +876,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 .rl-pg{background:#fff;border-radius:16px;padding:16px;margin:0 0 12px}.rl-pg h3{margin:0;font-size:16px}.rl-pg p{margin:3px 0 12px;font-size:13px;color:#55555c;line-height:1.4}.rl-pg .lk{background:#f4f4f5;border-radius:10px;padding:11px 12px;font-size:13px;font-weight:600;margin-bottom:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:all;-webkit-user-select:all}
 .rl-pg .bt{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rl-pg .bt .btn{justify-content:center;width:100%}.rl-pg .wa{grid-column:1/-1;background:#128c4b;border-color:#128c4b;color:#fff}
 .rl-pl{background:#fff;border-radius:12px;padding:4px 12px;margin:0 0 12px;max-height:340px;overflow:auto;-webkit-overflow-scrolling:touch}.rl-pi{display:flex;align-items:center;gap:10px;border-bottom:1px solid #f0f0f1}.rl-pi:last-child{border:0}.rl-pi label{display:flex;align-items:center;gap:10px;min-height:52px;padding:7px 0;flex:1;min-width:0;font-size:14px;line-height:1.3;cursor:pointer}.rl-pi label input{width:20px;height:20px;flex:none;accent-color:#128c4b}.rl-pi label span{flex:1;min-width:0}.rl-pi small{display:block;color:#6b6b72;font-size:12.5px;margin-top:2px}.rl-pq{display:flex;align-items:center;gap:4px;flex:none;font-size:14px;color:#6b6b72}.rl-pq .in{width:56px;min-height:40px;margin:0;padding:6px;text-align:center}.rl-pq .in:disabled{opacity:.35}.rl-pq .in.own{border-color:#128c4b;font-weight:700}
+.rl-pf{display:flex;align-items:center;gap:14px;margin:0 0 14px}.rl-pf canvas,.rl-pf .sem{width:112px;height:112px;border-radius:50%;flex:none;background:#fff;border:4px solid #fff;box-shadow:0 0 0 1px #dcdce0,0 6px 16px -6px rgba(0,0,0,.35)}.rl-pf canvas{touch-action:none;cursor:grab}.rl-pf .sem{display:grid;place-items:center;color:#8a8a92;font-size:12.5px}.rl-pf .cx{flex:1;min-width:0}.rl-pf .cx b{display:block;font-size:14px}.rl-pf .cx small{display:block;color:#6b6b72;font-size:12.5px;line-height:1.35;margin:2px 0 8px}.rl-pf .cx .bt{display:flex;flex-wrap:wrap;gap:8px}.rl-pf input[type=range]{width:100%;margin:0 0 8px;accent-color:#128c4b}
 .rl-pc{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:13px}`; document.head.append(st); }
     async function carregarParceiros() {
       try { const r = await API("/api/admin/parceiros"); lista = r.itens; padroes = r.padroes || {}; falha = ""; } catch (e) { if (e.status === 401) return location.reload(); falha = e.message; }
@@ -916,11 +917,58 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 ${p.usos.length ? `<b class="rl-pt">Crédito usado</b><div class="rows">${p.usos.map((u) => `<div class="r"><div class="t"><b>${reais(u.valor)}${u.desfeito ? " (desfeito)" : ""}</b><small>${dia(u.em)}${u.nota ? " · " + esc(u.nota) : ""}</small></div>${u.desfeito ? "" : `<button class="btn s" data-rpdesf="${p.id}/${u.id}">Desfazer</button>`}</div>`).join("")}</div>` : ""}</div>`,
         `<button class="btn s" data-rpedit="${p.id}">Editar</button><span style="flex:1"></span>${p.saldo > 0 ? `<button class="btn p" data-rpuso="${p.id}">Crédito usado</button>` : `<button class="btn s" data-close>Fechar</button>`}`);
     }
+    // Figurinha do parceiro (Fernando, 22/12): recorte redondo, arrasta para posicionar e aproxima; sem foto fica o desenho.
+    // F = { atual: caminho no site | null, img: foto escolhida agora, x, y, z } ; vai para o servidor só ao salvar.
+    let F = null;
+    const enviadas = {}; // as desta sessão: o site leva alguns minutos para mostrar a foto nova
+    const blocoFoto = () => `<div class="rl-pf" id="rpF">${F.img || F.atual ? '<canvas id="rpFc" width="320" height="320"></canvas>' : '<span class="sem">Sem foto</span>'}<div class="cx"><b>Foto na página (opcional)</b><small>${F.img ? "Arraste para posicionar e use a barra para aproximar." : F.atual ? "Aparece no topo da página." : "Vira uma figurinha redonda no topo. Sem foto, fica o desenho."}</small>${F.img ? `<input type="range" id="rpFz" min="1" max="4" step="0.02" value="${F.z}" aria-label="Aproximar">` : ""}<div class="bt"><button type="button" class="btn s" data-rpfoto="1">${F.img || F.atual ? "Trocar" : "Escolher foto"}</button>${F.img || F.atual ? '<button type="button" class="btn t" data-rpfotox="1">Tirar</button>' : ""}</div></div><input type="file" id="rpFi" accept="image/*" hidden></div>`;
+    function desenharFoto() {
+      const c = document.getElementById("rpFc"); if (!c) return;
+      const x = c.getContext("2d"), im = F.img || F.site; x.fillStyle = "#fff"; x.fillRect(0, 0, 320, 320);
+      if (!im) return;
+      if (!F.img) return x.drawImage(im, 0, 0, 320, 320);
+      const e = (320 / Math.min(im.width, im.height)) * F.z, w = im.width * e, h = im.height * e;
+      F.x = Math.min(0, Math.max(320 - w, F.x)); F.y = Math.min(0, Math.max(320 - h, F.y));
+      x.imageSmoothingQuality = "high"; x.drawImage(im, F.x, F.y, w, h);
+    }
+    const redesenharBloco = () => { document.getElementById("rpF").outerHTML = blocoFoto(); desenharFoto(); };
+    function abrirFoto(atual) {
+      F = { atual: atual || null, img: null, site: null, x: 0, y: 0, z: 1 };
+      if (enviadas[F.atual]) F.site = enviadas[F.atual];
+      else if (F.atual) { const im = new Image(), f = F; im.crossOrigin = "anonymous"; im.onload = () => { f.site = im; if (F === f) desenharFoto(); }; im.src = LOJA + F.atual; }
+    }
+    async function lerFoto(arq) {
+      if (!arq) return;
+      const url = URL.createObjectURL(arq);
+      try {
+        const im = new Image(); im.src = url; await im.decode();
+        const e = 320 / Math.min(im.width, im.height);
+        Object.assign(F, { img: im, z: 1, x: (320 - im.width * e) / 2, y: im.height > im.width ? (320 - im.height * e) / 4 : 0 }); // retrato: o rosto costuma estar mais em cima
+        redesenharBloco();
+      } catch { toast("Não consegui abrir essa foto. Tente outra, em JPG ou PNG."); }
+    }
+    // caminho da foto para o cupom: envia a nova, mantém a atual ou null
+    async function enviarFoto() {
+      if (!F.img) return F.atual;
+      const c = document.getElementById("rpFc"); let d = c.toDataURL("image/webp", 0.9);
+      if (!d.startsWith("data:image/webp")) d = c.toDataURL("image/jpeg", 0.9); // iPhone não grava webp
+      const { foto } = await API("/api/admin/parceiros/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
+      enviadas[foto] = c;
+      Object.assign(F, { atual: foto, site: c, img: null }); // se o resto falhar, salvar de novo não reenvia
+      return foto;
+    }
+    {
+      let ult = null;
+      document.addEventListener("pointerdown", (ev) => { if (ev.target.id === "rpFc" && F?.img) { ult = [ev.clientX, ev.clientY]; ev.target.setPointerCapture(ev.pointerId); } });
+      document.addEventListener("pointermove", (ev) => { if (!ult) return; const k = 320 / ev.target.clientWidth || 1; F.x += (ev.clientX - ult[0]) * k; F.y += (ev.clientY - ult[1]) * k; ult = [ev.clientX, ev.clientY]; desenharFoto(); });
+      for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => { ult = null; });
+      document.addEventListener("input", (ev) => { if (ev.target.id !== "rpFz") return; const z = +ev.target.value, r = z / F.z; F.x = 160 - (160 - F.x) * r; F.y = 160 - (160 - F.y) * r; F.z = z; desenharFoto(); });
+    }
     // onde o cupom vale + produtos + frase da página: o mesmo bloco no cadastro e no padrão
     const blocoLinha = (linha, marca, base, titulo, nome) => `<label class="f">Onde o cupom vale<select class="in" id="rpO1"><option value="linha"${linha ? " selected" : ""}>Só em uma linha de produtos, com página e link</option><option value="loja"${linha ? "" : " selected"}>Na loja toda, sem página</option></select></label>
 <div id="rpLinha"${linha ? "" : " hidden"}><label class="f">Marca<select class="in" id="rpM"><option value="">Escolha a marca</option>${marcas().map((m) => `<option${m === marca ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
 <div id="rpProds">${marca ? listaProds(marca, base) : ""}</div>
-<div class="${nome === null ? "" : "g2"}"><label class="f">Frase em cima do nome<input class="in" id="rpPt" maxlength="40" value="${esc(titulo)}"></label>${nome === null ? "" : `<label class="f">Nome na página<input class="in" id="rpPn" maxlength="40" value="${esc(nome)}" placeholder="Igual ao nome"></label>`}</div></div>`;
+${nome === null ? "" : blocoFoto()}<div class="${nome === null ? "" : "g2"}"><label class="f">Frase em cima do nome<input class="in" id="rpPt" maxlength="40" value="${esc(titulo)}"></label>${nome === null ? "" : `<label class="f">Nome na página<input class="in" id="rpPn" maxlength="40" value="${esc(nome)}" placeholder="Igual ao nome"></label>`}</div></div>`;
     // lê o bloco acima; false = falta algo (já avisou)
     function lerLinha() {
       const g = (s) => document.getElementById(s);
@@ -965,6 +1013,7 @@ ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
       const fixo = cp && cp.tipo !== "percent";
       // parceiro novo: vem com o padrão do tipo (Fernando, 22/12); nutricionista sem padrão começa em "uma linha", sem marca
       const linha = cp ? Array.isArray(cp.skus) : pad ? !!pad.marca : !id && p.tipo === "nutri", marca = cp ? cp.pagina?.marca || "" : pad?.marca || "";
+      if (!novo?.manter) abrirFoto(cp?.pagina?.foto);
       P.sheet(cli ? (id ? "Editar link dos clientes" : "Link para clientes antigos") : id ? "Editar parceiro" : "Novo parceiro", `<div class="sbody"><label class="f">Nome<input class="in" id="rpN" maxlength="60" value="${esc(p.nome)}"></label>
 <div class="g2"${cli ? ' style="display:none"' : ""}><label class="f">Tipo<select class="in" id="rpT">${Object.entries(TIPOS).filter(([k]) => (k === "cli") === cli).map(([k, l]) => `<option value="${k}"${p.tipo === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label class="f">WhatsApp (opcional)<input class="in" id="rpW" inputmode="tel" value="${esc(p.telefone || "")}"></label></div>
 <label class="f">Cupom<input class="in" id="rpC" maxlength="20" style="text-transform:uppercase" value="${esc(p.cupom)}"${id ? " disabled" : ' placeholder="Ex.: SAMUELNUTRI"'}></label>
@@ -972,7 +1021,7 @@ ${blocoLinha(!padroes[tipo] || !!d.marca, d.marca, doPadrao(d), d.titulo, null)}
 ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina?.titulo || pad?.titulo || TITULO[p.tipo] || "", cp?.pagina?.nome || (cli ? padroes.cli?.nome || "Cliente Parceiro" : p.nome))}
 <p class="tiny">${fixo ? "Esse cupom dá desconto em reais, então o desconto do cliente não muda aqui. " : "O desconto do cliente vai para o site ao salvar. "}${cli ? "Esse link não gera crédito para ninguém. O cupom soma com o desconto do Pix e não soma com outro cupom." : "Mudar o crédito vale para as próximas vendas; as anteriores não mudam."}</p></div>`,
         `${id && !p.vendas.length && !p.usos.length ? `<button class="btn t" style="color:#b42324" data-rpexc="${id}">Excluir</button>` : ""}<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn p" data-rpok="${id || 0}">Salvar</button>`);
-      contar();
+      contar(); desenharFoto();
     }
     // produtos da marca, marcados os que entram no cupom (sem escolha anterior = todos)
     function listaProds(m, c) {
@@ -998,8 +1047,9 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     document.addEventListener("change", (ev) => {
       const t = ev.target, g = (s) => document.getElementById(s);
       if (t.id === "rpO1") g("rpLinha").hidden = t.value !== "linha";
+      else if (t.id === "rpFi") lerFoto(t.files[0]);
       else if (t.id === "rpM") g("rpProds").innerHTML = t.value ? listaProds(t.value, doPadrao(padroes[g("rpT")?.value || "nutri"])) : "", contar();
-      else if (t.id === "rpT" && document.querySelector('[data-rpok="0"]')) formulario(0, { tipo: t.value, nome: g("rpN").value, telefone: g("rpW").value, cupom: g("rpC").value.toUpperCase() });
+      else if (t.id === "rpT" && document.querySelector('[data-rpok="0"]')) formulario(0, { manter: true, tipo: t.value, nome: g("rpN").value, telefone: g("rpW").value, cupom: g("rpC").value.toUpperCase() });
       else if (t.id === "rpT" && g("rpPt") && (!g("rpPt").value || Object.values(TITULO).includes(g("rpPt").value))) g("rpPt").value = TITULO[t.value] || "";
       else if (t.dataset?.rpsku !== undefined) contar();
     });
@@ -1023,13 +1073,16 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         escopo = { skus: l.skus, ...(Object.keys(l.pcts).length ? { pcts: l.pcts } : {}), pagina: { nome: g("rpPn").value.trim() || g("rpN").value.trim(), titulo: l.titulo, marca: l.marca, ...(g("rpT").value === "nutri" ? {} : { tipo: g("rpT").value }) } };
         if (!escopo.pagina.nome) return toast("Preencha o nome do parceiro.");
       }
-      const cp = cupomDe(codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, Object.entries(c?.pcts || {}).sort(), c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca, c.pagina.tipo || "nutri"] : null]);
+      const cp = cupomDe(codigo), igual = (c) => JSON.stringify([c?.skus ? [...c.skus].sort() : null, Object.entries(c?.pcts || {}).sort(), c?.pagina ? [c.pagina.nome, c.pagina.titulo || "", c.pagina.marca, c.pagina.tipo || "nutri", c.pagina.foto || ""] : null]);
       if (escopo && cp && (cp.min != null || cp.somaComPix === false)) return toast(`O cupom ${codigo} tem ${cp.min != null ? "pedido mínimo" : "a opção de não somar com o Pix"}. Tire isso em Cadastrar > Cupons antes de criar a página.`);
-      const mudaCupom = cli !== null && (!cp || (cp.tipo === "percent" && (cp.valor !== cli || igual(cp) !== igual(escopo))));
+      const fotoNova = !!(escopo && F.img);
+      if (escopo && F.atual) escopo.pagina.foto = F.atual;
+      const mudaCupom = cli !== null && (!cp || (cp.tipo === "percent" && (cp.valor !== cli || fotoNova || igual(cp) !== igual(escopo))));
       if (mudaCupom && !CFG) return toast("As configurações da loja não carregaram. Atualize a página e tente de novo.");
       if (mudaCupom && !podePublicar) return toast("Para publicar o cupom no site falta a chave do GitHub.");
       if (mudaCupom && (S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes de mudar o cupom.");
       if (!id && cp && mudaCupom && !confirm(`O cupom ${codigo} já existe com ${pct(cp.valor)}${onde(cp)}. Mudar para ${pct(cli)}${escopo ? onde(escopo) : ", na loja toda"}?`)) return;
+      if (fotoNova) escopo.pagina.foto = await enviarFoto();
       const corpo = { nome: g("rpN").value, tipo: g("rpT").value, telefone: g("rpW").value, cupom: codigo, pct: par };
       const r = await API("/api/admin/parceiros" + (id ? "/" + id : ""), { method: id ? "PATCH" : "POST", body: JSON.stringify(corpo) });
       let aviso = "";
@@ -1040,6 +1093,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     const AC = {
       rppad: (v) => formPadrao(v), rppadok: (v) => salvarPadraoTipo(v),
       rptodos: () => { const cx = [...document.querySelectorAll("[data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; contar(); },
+      rpfoto: () => document.getElementById("rpFi").click(), rpfotox: () => { Object.assign(F, { atual: null, img: null, site: null }); redesenharBloco(); },
       rpzap: (v) => { const p = achar(v), c = cupomDe(p.cupom); location.href = "https://wa.me/?text=" + encodeURIComponent(`Oi! Esta é a página da linha ${c.pagina.marca} com o seu desconto de ${maiorPct(c)} já aplicado: ${linkDe(p.cupom)}`); },
       rpcop: async (v) => { const l = linkDe(achar(v).cupom); try { await navigator.clipboard.writeText(l); toast("Link copiado."); } catch { prompt("Copie o link:", l); } },
       rppag: (v) => { location.href = linkDe(achar(v).cupom); },
@@ -1055,7 +1109,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       rpexc: async (v) => { const p = achar(v); if (!confirm(`Excluir ${p.nome}? O cupom continua no site; para parar, desligue em Cadastrar > Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); closeSheet(); await carregarParceiros(); },
     };
     document.addEventListener("click", async (ev) => {
-      const b = ev.target.closest?.("[data-rppad],[data-rppadok],[data-rptodos],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
+      const b = ev.target.closest?.("[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
       if (!b) {
         // ao voltar para a aba, busca de novo: a situação dos pedidos pode ter mudado o crédito
         if (ev.target.closest?.('[data-go="parceiros"],[data-tab="parceiros"]')) lista = null;

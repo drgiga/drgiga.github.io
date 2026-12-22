@@ -34,6 +34,7 @@ export function validarCupons(lista: Raw[]) {
     // cupom só em alguns produtos (lista de SKUs) e página do parceiro (22/12)
     if (c.skus != null && !(Array.isArray(c.skus) && c.skus.length && c.skus.length <= 500 && c.skus.every((s: unknown) => typeof s === "string" && !!s))) throw new ErroUsuario(`${onde}: escolha pelo menos um produto para o cupom.`, 400, "skus");
     if (c.pagina != null && !(typeof c.pagina === "object" && String(c.pagina.nome ?? "").trim() && String(c.pagina.marca ?? "").trim())) throw new ErroUsuario(`${onde}: a página do parceiro precisa de nome e marca.`, 400, "pagina");
+    if (c.pagina?.foto != null && !/^parceiros\/[0-9a-f]{12}\.(webp|jpg|png)$/.test(c.pagina.foto)) throw new ErroUsuario(`${onde}: envie a foto do parceiro de novo.`, 400, "foto");
     if (c.pagina != null && (c.tipo !== "percent" || c.skus == null)) throw new ErroUsuario(`${onde}: a página do parceiro precisa de desconto em % e da lista de produtos.`, 400, "pagina");
     if (c.pagina != null && (c.somaComPix === false || c.min != null)) throw new ErroUsuario(`${onde}: na página do parceiro o preço já aparece com o cupom e o Pix, então ele precisa somar com o Pix e não ter valor mínimo.`, 400, "pagina");
     if (c.pcts != null) {

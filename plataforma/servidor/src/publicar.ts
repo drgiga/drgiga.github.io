@@ -33,6 +33,7 @@ export async function publicar(env: Env, modo: "simular" | "aplicar", por: strin
   const baseTxt = await env.KV.get("publicado:base");
   const base = baseTxt ? JSON.parse(baseTxt) : atual;
   const nosso = await exportar(env);
+  const cuponsAbertos = JSON.stringify(nosso.config?.cupons ?? []); // a foto do parceiro só aparece aqui: no site o cupom dele vai cifrado
   if (Array.isArray(nosso.config?.cupons)) nosso.config.cupons = await selarCupons(nosso.config.cupons); // o de parceiro não fica legível no site
   const estoqueDoOutro = (await env.KV.get("dono:estoque")) !== "plataforma";
   const { dados, conflitos } = mesclar(base, atual, nosso, { estoqueDoOutro });
@@ -41,9 +42,9 @@ export async function publicar(env: Env, modo: "simular" | "aplicar", por: strin
   if (conflitos.length) return { publicado: false, conflitos, muda };
   if (modo === "simular" || !muda) return { publicado: false, conflitos, muda, tamanho: novoTxt.length };
   if (env.PUBLICAR_SITE !== "ligado") throw new ErroUsuario("A publicação no site ainda está desligada (PUBLICAR_SITE).", 503);
-  // fotos novas dos sabores sobem ANTES do dados.json, para o site nunca apontar para foto que não existe
+  // fotos novas (sabores e parceiros) sobem ANTES do dados.json, para o site nunca apontar para foto que não existe
   for (const caminho of await arquivosPendentes(env)) {
-    if (!novoTxt.includes(`"${caminho}"`)) { await env.KV.delete(`arquivo:${caminho}`); continue; } // trocada de novo antes de publicar
+    if (!novoTxt.includes(`"${caminho}"`) && !cuponsAbertos.includes(`"${caminho}"`)) { await env.KV.delete(`arquivo:${caminho}`); continue; } // trocada de novo antes de publicar
     const b64 = await env.KV.get(`arquivo:${caminho}`);
     if (!b64) continue;
     const ex = await gh(env, `${caminho}?ref=${encodeURIComponent(env.GITHUB_BRANCH)}`);
