@@ -127,6 +127,8 @@ function toSettings(c: Raw) {
     qtyDiscount: c.descontoQuantidade ?? null,
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
+    // CPF opcional (23/12/2026): sem a chave = desligado.
+    checkoutCpf: c.checkoutCpf ?? null,
     // Desconto do cupom em cada item do resumo (painel: Configurar > Pedidos; sem a chave = ligado).
     couponPerItem: c.pagamento?.descontoPorItem !== false,
     cartReminder: c.carrinhoEspera ?? null,

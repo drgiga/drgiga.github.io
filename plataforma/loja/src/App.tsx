@@ -353,6 +353,8 @@ type SavedCustomer = {
   name: string;
   phone: string;
   email?: string;
+  // Só a marca de que o CPF já foi informado: o número nunca fica guardado no aparelho.
+  cpfOk?: boolean;
   delivery: "entrega" | "retirada";
   cep: string;
   street: string;
@@ -379,6 +381,7 @@ function readSavedCustomer(): SavedCustomer | null {
       name: c.name,
       phone: c.phone,
       email: str(c.email),
+      cpfOk: c.cpfOk === true,
       delivery: c.delivery === "retirada" ? "retirada" : "entrega",
       cep: str(c.cep),
       street: str(c.street),
@@ -426,6 +429,31 @@ function checkoutEmailConfig(settings: unknown): { on: boolean; required: boolea
     ?.checkoutEmail;
   const on = c?.ativo !== false;
   return { on, required: on && c?.obrigatorio === true };
+}
+// CPF opcional no checkout (Fernando, 23/12): config.checkoutCpf
+// {ativo, dica}. SEM a chave = desligado (a loja fica como era).
+// O CPF vai só para o painel da loja; não entra na mensagem do WhatsApp.
+const CPF_HINT = "Só a loja vê. Ajuda a achar seu cadastro na hora, sem criar outro repetido.";
+function checkoutCpfConfig(settings: unknown): { on: boolean; hint: string } {
+  const c = (settings as { checkoutCpf?: { ativo?: boolean; dica?: string } | null } | undefined)?.checkoutCpf;
+  return { on: c?.ativo === true, hint: (typeof c?.dica === "string" && c.dica.trim()) || CPF_HINT };
+}
+function formatCpf(v: string): string {
+  const d = v.replace(/\D/g, "").slice(0, 11);
+  return d
+    .replace(/^(\d{3})(\d)/, "$1.$2")
+    .replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/^(\d{3})\.(\d{3})\.(\d{3})(\d)/, "$1.$2.$3-$4");
+}
+function isValidCpf(v: string): boolean {
+  const d = v.replace(/\D/g, "");
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  const digit = (n: number) => {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += Number(d[i]) * (n + 1 - i);
+    return ((sum * 10) % 11) % 10;
+  };
+  return digit(9) === Number(d[9]) && digit(10) === Number(d[10]);
 }
 function isValidEmail(v: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
@@ -11073,6 +11101,9 @@ function CartSheet({
   const [phone, setPhone] = useState(draft?.phone || returning?.phone || "");
   const emailCfg = checkoutEmailConfig(settings);
   const [email, setEmail] = useState(draft?.email || returning?.email || "");
+  const cpfCfg = checkoutCpfConfig(settings);
+  // Não entra no rascunho nem nos dados salvos do aparelho (dado pessoal).
+  const [cpf, setCpf] = useState("");
   const [delivery, setDelivery] = useState<"entrega" | "retirada">(() => {
     if (draft?.delivery === "retirada" && settings.pickupEnabled) return "retirada";
     if (draft?.delivery === "entrega") return "entrega";
@@ -11620,6 +11651,13 @@ function CartSheet({
           : "Coloque seu e-mail pra receber o resumo do pedido.",
       };
     }
+    if (cpfCfg.on && cpf && !isValidCpf(cpf)) {
+      return {
+        step: "dados",
+        fieldId: "co-cpf",
+        message: "Esse CPF não confere. Olhe os números ou deixe em branco.",
+      };
+    }
     return null;
   };
 
@@ -11885,6 +11923,7 @@ function CartSheet({
       name: name.trim(),
       phone: phone.trim(),
       email: email.trim(),
+      cpfOk: (cpfCfg.on && isValidCpf(cpf)) || returning?.cpfOk === true,
       delivery,
       cep: cep.trim(),
       street: street.trim(),
@@ -11904,6 +11943,7 @@ function CartSheet({
     setName("");
     setPhone("");
     setEmail("");
+    setCpf("");
     setAddressNumber("");
     setComplement("");
     setReference("");
@@ -11936,6 +11976,7 @@ function CartSheet({
         name: name.trim(),
         phone: phone.trim(),
         email: emailCfg.on ? email.trim() : "",
+        ...(cpfCfg.on && isValidCpf(cpf) ? { cpf: cpf.replace(/\D/g, "") } : {}),
         delivery,
         address:
           delivery === "entrega"
@@ -11995,6 +12036,7 @@ function CartSheet({
           name: name.trim(),
           phone: phone.trim(),
           email: emailCfg.on ? email.trim() : "",
+          ...(cpfCfg.on && isValidCpf(cpf) ? { cpf: cpf.replace(/\D/g, "") } : {}),
           delivery,
           cep: delivery === "entrega" ? cep.trim() : "",
           neighborhood: delivery === "entrega" ? neighborhood.trim() : "",
@@ -12591,7 +12633,7 @@ function CartSheet({
       </li>
       <li className="flex items-center gap-1.5">
         <Lock size={16} className="shrink-0 text-[#128c4b]" aria-hidden />
-        Seus dados ficam só neste aparelho
+        Seus dados ficam só com a loja
       </li>
     </ul>
   );
@@ -12627,6 +12669,23 @@ function CartSheet({
           {emailCfg.on && email.trim() && (
             <span className="block text-[var(--dim)]" style={{ overflowWrap: "anywhere" }}>{email.trim()}</span>
           )}
+          {/* Quem já comprou pula a etapa "Seus dados": sem este atalho nunca veria o campo. */}
+          {cpfCfg.on &&
+            (isValidCpf(cpf) ? (
+              <span className="block text-[var(--dim)]">CPF {formatCpf(cpf)}</span>
+            ) : returning?.cpfOk ? null : (
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError("");
+                  setStep("dados");
+                  window.setTimeout(() => document.getElementById("co-cpf")?.focus(), 350);
+                }}
+                className="block min-h-9 text-sm font-bold text-[#128c4b] underline"
+              >
+                + Informar CPF (opcional)
+              </button>
+            ))}
         </p>
         <button
           type="button"
@@ -13108,6 +13167,27 @@ function CartSheet({
                   <p className="mt-1 text-xs text-[var(--dim)]">
                     Pra receber o resumo do pedido e avisos da sua compra.
                   </p>
+                </div>
+              )}
+              {cpfCfg.on && (
+                <div>
+                  <label htmlFor="co-cpf" className="text-base font-bold">
+                    Seu CPF<span className="font-normal text-[var(--dim)]"> (opcional)</span>
+                  </label>
+                  <input
+                    id="co-cpf"
+                    name="cpf"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={cpf}
+                    onChange={(e) => {
+                      setCpf(formatCpf(e.target.value));
+                      setFormError("");
+                    }}
+                    placeholder={returning?.cpfOk ? "Você já informou" : "000.000.000-00"}
+                    className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
+                  />
+                  <p className="mt-1 text-xs text-[var(--dim)]">{cpfCfg.hint}</p>
                 </div>
               )}
               <button
