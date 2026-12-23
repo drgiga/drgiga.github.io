@@ -294,6 +294,9 @@ describe.skipIf(!pronto)("painel real", () => {
     const alvo: any = await env.DB.prepare("SELECT v.produto_id AS pid, v.rotulo, p.sku FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE (SELECT COUNT(*) FROM variacoes w WHERE w.produto_id=p.id) >= 3 ORDER BY p.id, v.ordem LIMIT 1 OFFSET 1").first();
     const cod = ean("789555000123");
     await env.DB.prepare("UPDATE variacoes SET ean=?, sku='FILHO-TESTE-2' WHERE produto_id=? AND rotulo=?").bind(cod, alvo.pid, alvo.rotulo).run();
+    // repetido no Olist: vem do banco, como na vida real (mudar só na tela seria gravado, recusado e desfeito no meio do teste)
+    const rep = ean("789555000456");
+    await env.DB.prepare("UPDATE variacoes SET ean=? WHERE produto_id=? AND rotulo IN (SELECT rotulo FROM variacoes WHERE produto_id=? AND rotulo<>? LIMIT 2)").bind(rep, alvo.pid, alvo.pid, alvo.rotulo).run();
     const { p, erros } = await abrir();
     await p.waitForSelector("#rl-login");
     await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
@@ -310,13 +313,11 @@ describe.skipIf(!pronto)("painel real", () => {
       }
     }
     // código repetido em 2 sabores no Olist: destaca os dois e avisa
-    await p.evaluate(([s, c]: any) => { const x = (window as any).__painel.S.produtos.find((q: any) => q.sku === s); x.ean[0] = c; }, [alvo.sku, cod]);
     await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "estoque"; P.go("produtos", ""); }); await p.waitForTimeout(150);
-    await p.fill("[data-estq]", cod); await p.press("[data-estq]", "Enter");
+    await p.fill("[data-estq]", rep); await p.press("[data-estq]", "Enter");
     await p.waitForSelector(".achado");
     expect(await p.locator(".achado").count()).toBe(2);
     expect(await p.textContent("body")).toContain("repetido em 2 sabores");
-    await p.evaluate(([s]: any) => { const x = (window as any).__painel.S.produtos.find((q: any) => q.sku === s); x.ean[0] = ""; }, [alvo.sku]);
     await p.evaluate(() => (window as any).__painel.closeSheet()); await p.waitForTimeout(100);
     // a janela da câmera abre (sem câmera no teste, avisa e deixa digitar) e não mostra o botão de simular da prévia
     await p.click('[data-act="scanBusca"]');
