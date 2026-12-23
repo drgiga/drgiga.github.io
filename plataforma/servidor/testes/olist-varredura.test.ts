@@ -2,9 +2,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
-import { minutoOlistV3, voltaOlistV3, voltasPorMinuto } from "../src/olist-v3-varredura";
+import { minutoOlistV3, voltaOlistV3, vigiarVendas, voltasPorMinuto } from "../src/olist-v3-varredura";
 import { releituraOlist } from "../src/olist-v2";
 
+const vendas: any[] = [];
 let env: any, fim: any, N = 250, modo = "normal", chamadas = 0, sobra = 30; const saldo = new Map<number, number>(); const metodos = new Set<string>();
 const no = async (id: number) => (await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=?").bind(id).first()).saldo;
 const por = (k: string, v: string) => env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES (?,?,'x') ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").bind(k, v).run();
@@ -18,6 +19,10 @@ beforeAll(async () => {
     const u = new URL(String(url)); metodos.add((init?.method ?? "GET") + (u.pathname.includes("/api2/") ? " v2" : " v3"));
     if (u.pathname.includes("/api2/")) { const id = Number(new URLSearchParams(init.body).get("id")); return Response.json({ retorno: { status: "OK", produto: { saldo: saldo.get(id) ?? 5, saldoReservado: 0 } } }); }
     chamadas++; sobra--;
+    if (u.pathname.endsWith("/pedidos")) return Response.json({ itens: vendas.map(({ id, situacao, valor }) => ({ id, situacao, valor })) }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
+    const mp = u.pathname.match(/\/pedidos\/(\d+)$/), me = u.pathname.match(/\/estoque\/(\d+)$/);
+    if (mp) return Response.json({ itens: vendas.find((v) => v.id === Number(mp[1]))!.itens.map((id: number) => ({ produto: { id }, quantidade: 1 })) }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
+    if (me) return Response.json({ saldo: modo === "semnumero" ? null : saldo.get(Number(me[1])) ?? 5, reservado: 0 }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
     const off = Number(u.searchParams.get("offset") ?? 0), lim = Number(u.searchParams.get("limit"));
     const h = { "X-RateLimit-Limit": "30", "X-RateLimit-Remaining": String(sobra) };
     if (modo === "vazio") return Response.json({ itens: [], paginacao: { total: 0 } }, { headers: h });
@@ -48,8 +53,7 @@ describe("leitura completa do estoque (v3)", () => {
   });
   it("faz mais de uma volta por minuto quando cabe, e para quando o limite está sendo usado por outro sistema", async () => {
     await por("olist3:leitura", "ligado");
-    const pausas: number[] = [];
-    expect((await minutoOlistV3(env, async (ms) => { pausas.push(ms); })).voltas).toBe(voltasPorMinuto(30, 3)); expect(pausas.length).toBe(5);
+    sobra = 200; expect((await minutoOlistV3(env, async () => {})).voltas).toBe(voltasPorMinuto(30, 3));
     sobra = 9; expect((await minutoOlistV3(env, async () => {})).voltas).toBe(1);
     expect(await no(9)).toBe(1);
     expect(voltasPorMinuto(30, 14)).toBe(1);
@@ -66,6 +70,22 @@ describe("leitura completa do estoque (v3)", () => {
     saldo.set(30, 1); await voltaOlistV3(env, true, 100); expect(await no(30)).toBe(1);
     saldo.set(30, 4); await por("olist2:reler", JSON.stringify(["S30"])); await releituraOlist(env, 1, t); // resposta atrasada
     expect(await no(30)).toBe(1);
+  });
+  it("venda nova: lê só os itens dela na hora; a mesma venda não é lida de novo; sem número não zera", async () => {
+    sobra = 30; await vigiarVendas(env, true, 30); // anota o que já existia
+    saldo.set(40, 3); saldo.set(41, 0); vendas.push({ id: 900, situacao: 0, valor: "10", itens: [40, 41] }); chamadas = 0;
+    expect(await vigiarVendas(env, true, 30)).toMatchObject({ chamadas: 4, vendas: 1, itens: 2, mudou: 2 }); expect([await no(40), await no(41)]).toEqual([3, 0]);
+    expect(await vigiarVendas(env, true, 30)).toMatchObject({ chamadas: 1, vendas: 0 });
+    vendas[0].situacao = 2; saldo.set(40, 4); expect((await vigiarVendas(env, true, 30)).mudou).toBe(1); // cancelou: volta o estoque
+    vendas.push({ id: 901, situacao: 0, valor: "5", itens: [42] }); modo = "semnumero"; await vigiarVendas(env, true, 30); expect(await no(42)).toBe(5);
+  });
+  it("venda sem folga no limite fica para a próxima pergunta, não se perde", async () => {
+    vendas.push({ id: 902, situacao: 0, valor: "7", itens: [43] }); saldo.set(43, 1);
+    sobra = 3; await vigiarVendas(env, true, 3); expect(await no(43)).toBe(5); sobra = 30; await vigiarVendas(env, true, 30); expect(await no(43)).toBe(1);
+  });
+  it("com 14 chamadas por volta: 1 volta + perguntas a cada 10 s, dentro do limite", async () => {
+    const f = N; N = 1355; sobra = 30; chamadas = 0; const r = await minutoOlistV3(env, async () => {}); N = f;
+    expect(r.voltas).toBe(1); expect(r.perguntas).toBeGreaterThanOrEqual(4); expect(chamadas).toBeLessThanOrEqual(20);
   });
   it("só faz GET na v3", () => { expect([...metodos].filter((m) => m.endsWith("v3"))).toEqual(["GET v3"]); });
 });

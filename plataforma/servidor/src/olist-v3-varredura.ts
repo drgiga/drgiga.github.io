@@ -7,6 +7,7 @@
 import { Est } from "./estado-sync";
 import { olist } from "./olist";
 import { aplicarOlistV2 } from "./olist-v2";
+import { horaOlist } from "./olist-v3-prova";
 import { agora } from "./util";
 import type { Env, Raw } from "./tipos";
 
@@ -69,6 +70,40 @@ export function voltasPorMinuto(limite: number | null, chamadasPorVolta: number)
   return Math.max(1, Math.min(6, Math.floor(((limite || 30) * 2) / 3 / Math.max(1, chamadasPorVolta))));
 }
 
+/** Entre uma volta e outra: há venda nova ou alterada (loja, PDV, pedido)? Se houver, lê só os itens dela, na hora.
+ *  Medido em 23/12: 0,2 s por pergunta. O que escapar daqui (ajuste à mão, entrada de nota) a volta completa pega.
+ *  Guarda só número interno do pedido + situação + valor, para saber o que já viu. */
+export async function vigiarVendas(env: Env, gravar: boolean, folga: number | null) {
+  let chamadas = 0, sobra = folga, mudou = 0;
+  const ler = async (cam: string) => { chamadas++; return olist(env, "GET", cam, undefined, (h) => { sobra = num(h.get("x-ratelimit-remaining")) ?? sobra; }); };
+  const antes = await Est.get(env, "olist3:vendas"), vistas: Record<string, string> = JSON.parse(antes ?? "{}");
+  const pg = await ler(`/pedidos?dataAtualizacao=${encodeURIComponent(horaOlist(Date.now() - 15 * 60_000))}&limit=100`);
+  const agoraVistas: Record<string, string> = {}, novas: number[] = [];
+  for (const p of (pg?.itens ?? []) as Raw[]) { const m = `${p.situacao}|${p.valor}`; if (vistas[p.id] !== m) novas.push(Number(p.id)); agoraVistas[p.id] = m; }
+  const res = { chamadas, sobra, vendas: novas.length, itens: 0, mudou };
+  if (antes == null) { await Est.put(env, "olist3:vendas", JSON.stringify(agoraVistas)); return { ...res, vendas: 0 }; } // 1ª vez: só anota
+  if (!novas.length) return res;
+  const ids = new Set<number>();
+  for (const id of novas) {
+    if (sobra != null && sobra < 4) { delete agoraVistas[id]; continue; } // sem folga: fica para a próxima pergunta
+    for (const i of ((await ler(`/pedidos/${id}`))?.itens ?? []) as Raw[]) if (Number(i.produto?.id) > 0) ids.add(Number(i.produto.id));
+  }
+  for (const id of ids) {
+    if (sobra != null && sobra < 3) break; // o resto vem na volta completa
+    const ini = agora(), e = await ler(`/estoque/${id}`), s = inteiro(e?.saldo), rv = inteiro(e?.reservado) ?? 0;
+    if (s == null || !gravar) continue; // sem número não vira zero
+    const u = await env.DB.prepare("UPDATE olist_itens SET saldo=?1, reservado=?2, saldo_em=?3 WHERE olist_id=?4 AND saldo_em<=?5 AND (saldo<>?1 OR COALESCE(reservado,0)<>?2)").bind(s, rv, agora(), id, ini).run();
+    mudou += u.meta.changes;
+  }
+  if (mudou) await Est.put(env, "olist3:aplicar", "1");
+  if (mudou && (await Est.get(env, "olist2:auto")) === "1") { await aplicarOlistV2(env, "automático (venda no Olist)"); await Est.put(env, "olist3:aplicar", "0"); }
+  await Est.put(env, "olist3:vendas", JSON.stringify(agoraVistas));
+  const l = JSON.parse((await Est.get(env, "olist3:vendasLog")) ?? "[]");
+  await Est.put(env, "olist3:vendasLog", JSON.stringify([...l, { em: agora(), vendas: novas.length, itens: ids.size, mudou, gravou: gravar }].slice(-30)));
+  return { chamadas, sobra, vendas: novas.length, itens: ids.size, mudou };
+}
+
+const PERGUNTA_MS = 10_000, FIM_MS = 54_000;
 const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 /** Cron de 1 minuto: faz as voltas do minuto, espaçadas. Uma execução por vez (trava no banco). */
 export async function minutoOlistV3(env: Env, esperar: (ms: number) => Promise<unknown> = dormir) {
@@ -77,7 +112,7 @@ export async function minutoOlistV3(env: Env, esperar: (ms: number) => Promise<u
   const ini = Date.now(), t = new Date(ini).toISOString();
   const tr = await env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:trava','1',?1) ON CONFLICT(chave) DO UPDATE SET valor='1', em=?1 WHERE valor<>'1' OR em<?2").bind(t, new Date(ini - 120_000).toISOString()).run();
   if (!tr.meta.changes) return { voltas: 0, ocupado: true };
-  let feitas = 0, ultima: Raw = {};
+  let feitas = 0, perguntas = 0, ultima: Raw = {};
   try {
     const porPagina = Number((await Est.get(env, "olist3:porPagina")) ?? "100") || 100;
     for (let n = 1; feitas < n; ) {
@@ -86,10 +121,18 @@ export async function minutoOlistV3(env: Env, esperar: (ms: number) => Promise<u
       await Est.put(env, "olist3:volta", JSON.stringify(ultima));
       if (ultima.erro) break; // tenta de novo no próximo minuto; o rodízio da v2 segue cobrindo
       n = voltasPorMinuto(ultima.limite, ultima.chamadas);
-      if (ultima.sobra != null && ultima.sobra < ultima.chamadas + 5) break; // outro sistema está usando o limite: deixa folga
-      const proxima = ini + (feitas * 60_000) / n;
-      if (feitas < n) { if (proxima - ini > 52_000) break; await esperar(Math.max(0, proxima - Date.now())); }
+      if (ultima.sobra != null && ultima.sobra < ultima.chamadas + 5) n = feitas; // sem folga para outra volta completa (ou outro sistema usando o limite)
+      // até a próxima volta (ou o fim do minuto), pergunta por vendas novas a cada 10 s
+      const ate = feitas < n ? (feitas * 60_000) / n : FIM_MS;
+      let folga: number | null = ultima.sobra, relogio = Date.now() - ini;
+      while (relogio + PERGUNTA_MS <= ate) {
+        await esperar(PERGUNTA_MS); relogio = Math.max(relogio + PERGUNTA_MS, Date.now() - ini);
+        if (folga != null && folga < 4) { folga = null; continue; } // pula uma vez: o limite se renova a cada minuto
+        try { const v = await vigiarVendas(env, modo === "ligado", folga); folga = v.sobra; perguntas++; }
+        catch (e: any) { await Est.put(env, "olist3:vendasErro", `${agora()} ${String(e?.message ?? e).slice(0, 200)}`); break; } // a volta completa segue cobrindo
+      }
+      if (feitas < n && relogio < ate) await esperar(ate - relogio);
     }
   } finally { await env.DB.prepare("UPDATE estado_sync SET valor='0' WHERE chave='olist3:trava' AND em=?").bind(t).run(); }
-  return { voltas: feitas, ultima };
+  return { voltas: feitas, perguntas, ultima };
 }
