@@ -56,7 +56,7 @@ export async function combinarVencimento(env: Env, pedidoId: string, vence: unkn
 /** Clientes a partir dos pedidos (cancelados e expirados não contam como compra). */
 export async function clientesCompletos(env: Env) {
   const [cs, ps, its] = await Promise.all([
-    env.DB.prepare("SELECT id, telefone, nome, email, criado_em, primeira_compra_em FROM clientes WHERE apagado_em IS NULL AND NOT (EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=1) AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=0))").all<Raw>(),
+    env.DB.prepare("SELECT id, telefone, nome, email, cpf, cpf_outro, criado_em, primeira_compra_em FROM clientes WHERE apagado_em IS NULL AND NOT (EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=1) AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=0))").all<Raw>(),
     env.DB.prepare("SELECT id, cliente_id, situacao, total, entrega, endereco, criado_em, ref_site FROM pedidos WHERE teste=0 ORDER BY criado_em").all<Raw>(),
     env.DB.prepare("SELECT i.pedido_id, i.produto_id, i.sku, i.nome, i.variacao, i.quantidade, i.unitario FROM pedido_itens i").all<Raw>(),
   ]);
@@ -69,7 +69,7 @@ export async function clientesCompletos(env: Env) {
       const validos = todos.filter((p) => !CANCELADOS.includes(p.situacao));
       const ultEnd = [...todos].reverse().find((p) => p.endereco)?.endereco;
       return {
-        id: c.id, nome: c.nome, telefone: c.telefone, email: c.email, criado_em: c.criado_em,
+        id: c.id, nome: c.nome, telefone: c.telefone, email: c.email, criado_em: c.criado_em, cpf: c.cpf ?? null, cpfOutro: c.cpf_outro ?? null,
         endereco: ultEnd ? JSON.parse(ultEnd) : null,
         site: todos.some((p) => p.ref_site),
         pedidos: validos.map((p) => ({ id: p.id, em: p.criado_em, total: p.total, itens: (itensDe[p.id] ?? []).map((i) => ({ sku: i.sku, nome: i.nome + (i.variacao ? " · " + i.variacao : ""), q: i.quantidade, v: i.unitario })) })),
@@ -80,21 +80,22 @@ export async function clientesCompletos(env: Env) {
   const doOlist = env.OLIST_TOKEN ? await clientesDoOlist(env) : [];
   if (!doOlist.length) return { agora: agora(), fonte: "Pedidos", itens: doSite };
   const chaveFone = (t: unknown) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(-8) : ""; };
-  const porFone = new Map<string, Raw>(), porEmail = new Map<string, Raw>();
+  const porFone = new Map<string, Raw>(), porEmail = new Map<string, Raw>(), porDoc = new Map<string, Raw>();
   for (const o of doOlist) {
+    const d = String(o.olist?.doc ?? "").replace(/\D/g, ""); if (d && !porDoc.has(d)) porDoc.set(d, o);
     const f = chaveFone(o.telefone); if (f && !porFone.has(f)) porFone.set(f, o);
     const e = String(o.email ?? "").toLowerCase(); if (e && !porEmail.has(e)) porEmail.set(e, o);
   }
   const usados = new Set<Raw>();
   const itens = doSite.map((s) => {
-    const o = porFone.get(chaveFone(s.telefone)) ?? (s.email ? porEmail.get(String(s.email).toLowerCase()) : undefined);
+    const o = (s.cpf ? porDoc.get(s.cpf) : undefined) ?? porFone.get(chaveFone(s.telefone)) ?? (s.email ? porEmail.get(String(s.email).toLowerCase()) : undefined);
     if (!o || usados.has(o)) return s;
     usados.add(o);
     // pedido do site que já foi lançado no Olist (mesmo cliente, até 3 dias, valor parecido) conta uma vez só
     const dia = (iso: string) => Date.parse(iso) / 86400000;
     const repetido = (sp: Raw) => o.pedidos.some((op: Raw) => op.em && Math.abs(dia(op.em) - dia(sp.em)) <= 3 && Math.abs(op.total - sp.total) <= Math.max(500, sp.total * 0.05));
     const pedidos = [...o.pedidos, ...s.pedidos.filter((sp: Raw) => !repetido(sp))].sort((a, b) => String(a.em).localeCompare(String(b.em)));
-    return { ...o, id: s.id, telefone: s.telefone || o.telefone, email: s.email || o.email, endereco: s.endereco ?? o.endereco, site: s.site, pedidos, criado_em: [s.criado_em, o.criado_em].filter(Boolean).sort()[0] };
+    return { ...o, cpf: s.cpf, cpfOutro: s.cpfOutro, id: s.id, telefone: s.telefone || o.telefone, email: s.email || o.email, endereco: s.endereco ?? o.endereco, site: s.site, pedidos, criado_em: [s.criado_em, o.criado_em].filter(Boolean).sort()[0] };
   });
   for (const o of doOlist) if (!usados.has(o)) itens.push(o);
   return { agora: agora(), fonte: "Olist", itens };

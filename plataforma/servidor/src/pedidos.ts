@@ -3,6 +3,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, auditar } from "./util";
 import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
 import { exportar } from "./catalogo";
+import { guardarCpf } from "./cpf";
 
 /** Situações e para onde cada uma pode ir. "sistema" = só o servidor muda (pagamento, prazo, rastreio). */
 export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: boolean }> = {
@@ -71,7 +72,7 @@ async function catalogoDisponivel(env: Env) {
   return d;
 }
 
-export interface EntradaPedido extends PedidoEntrada { name: string; online?: boolean; address?: Raw; note?: string; typedCoupon?: string }
+export interface EntradaPedido extends PedidoEntrada { name: string; online?: boolean; address?: Raw; note?: string; typedCoupon?: string; cpf?: string }
 
 /** Chave de idempotência enviada pelo site (cabeçalho Idempotency-Key). Formato livre, 8–100 caracteres seguros. */
 export function chaveIdempotencia(v: string | null) {
@@ -117,6 +118,7 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   // cliente (um por telefone)
   await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES (?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome").bind(tel, nome, t).run();
   const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
+  if (inp.cpf) await guardarCpf(env, cli!.id, inp.cpf);
   // Número sequencial vem de um contador atômico (auditoria 21/12: antes era MAX+1 e dois pedidos simultâneos
   // pegavam o mesmo número; o cliente via "acabou o último item"). Se o número já existir (pedido inserido à mão),
   // o UNIQUE do banco barra e tenta o próximo.
@@ -275,6 +277,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const email = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(String(b.email ?? "").trim()) ? String(b.email).trim().toLowerCase() : null;
   await env.DB.prepare("INSERT INTO clientes (telefone, nome, email, criado_em, primeira_compra_em) VALUES (?,?,?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome, email=COALESCE(excluded.email, clientes.email)").bind(tel, nome, email, t, t).run();
   const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
+  if (b.cpf) await guardarCpf(env, cli!.id, b.cpf);
   const end = entrega === "entrega" && b.address && typeof b.address === "object" ? JSON.stringify(b.address).slice(0, 2000) : null;
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
