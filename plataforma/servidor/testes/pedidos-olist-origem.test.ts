@@ -20,6 +20,7 @@ beforeAll(async () => {
       return Response.json({ itens: [
         { id: 501, numeroPedido: 7831, origemPedido: 1, dataCriacao: `${hoje} 12:10:00` },
         { id: 502, numeroPedido: 7832, origemPedido: 0, dataCriacao: `${hoje} 13:00:00`, ecommerce: { numeroPedidoEcommerce: "1001" } },
+        { id: 506, numeroPedido: 7835, origemPedido: 0, dataCriacao: `${hoje} 15:00:00`, ecommerce: { numeroPedidoEcommerce: "1002" } },
         { id: 503, numeroPedido: 7833, origemPedido: 0, dataCriacao: `${hoje} 14:00:00` },
       ] });
     }
@@ -34,7 +35,7 @@ describe("vendas do Olist na tela Pedidos", () => {
     expect(URLS[0]).toContain(`dataAtualizacao=${hoje}`);
     expect(URLS[1]).toContain("dataInicial=");
     const r = (await env.DB.prepare("SELECT olist_id, origem, ecommerce FROM olist_pedido_origem ORDER BY olist_id").all()).results;
-    expect(r).toEqual([{ olist_id: 501, origem: 1, ecommerce: null }, { olist_id: 502, origem: 0, ecommerce: "1001" }, { olist_id: 503, origem: 0, ecommerce: null }]);
+    expect(r).toEqual([{ olist_id: 501, origem: 1, ecommerce: null }, { olist_id: 502, origem: 0, ecommerce: "1001" }, { olist_id: 503, origem: 0, ecommerce: null }, { olist_id: 506, origem: 0, ecommerce: "1002" }]);
     expect((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='olist3:pedOrigemVolta'").first()).valor).toBe("fim");
     URLS.length = 0;
     expect(await origensPedidosV3(env)).toBe(1); // volta terminada: só os mudados hoje
@@ -44,6 +45,7 @@ describe("vendas do Olist na tela Pedidos", () => {
     await env.DB.batch([
       ins.bind(501, "7831", hoje, "Consumidor final", 8990, "Entregue", null, "Dinheiro", JSON.stringify([{ sku: "NUT013", nome: "Zig Fit", q: 2, v: 4495 }]), 1),
       ins.bind(502, "7832", hoje, "Ana", 15000, "Aprovado", "81999990000", "Pix", null, 0),
+      ins.bind(506, "7835", hoje, "Outro canal", 99000, "Aprovado", null, "Pix", null, 0),
       ins.bind(503, "7833", hoje, "Bia", 20000, "Em aberto", "(81) 98888-7777", "Pix", null, 0),
       ins.bind(504, "7834", hoje, "Caio", 30000, "Em aberto", "81977776666", "Cartão", null, 0),
       ins.bind(505, "7700", "2026-01-01", "Antigo", 100, "Entregue", null, null, null, 0),
@@ -54,7 +56,7 @@ describe("vendas do Olist na tela Pedidos", () => {
       { numero: 1003, ref_site: null, telefone: "81977776666", total: 30000, criado_em: new Date().toISOString(), situacao: "novo", teste: 1 },
     ];
     const v = await vendasOlist(env, site);
-    expect(v.map((o) => [o.numero, o.origem])).toEqual([["7834", "Olist"], ["7831", "PDV"]]);
-    expect(v[1].itens).toEqual([{ sku: "NUT013", nome: "Zig Fit", q: 2, v: 4495 }]);
+    expect(v.map((o) => [o.numero, o.origem])).toEqual([["7835", "Olist"], ["7834", "Olist"], ["7831", "PDV"]]); // 7835: mesmo nº do site 1002, outro valor = outra venda
+    expect(v[2].itens).toEqual([{ sku: "NUT013", nome: "Zig Fit", q: 2, v: 4495 }]);
   });
 });

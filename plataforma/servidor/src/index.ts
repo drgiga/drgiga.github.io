@@ -108,10 +108,11 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
   const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
   const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
   const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
-  const nums = new Set(site.flatMap((p) => [String(p.numero), p.ref_site ? String(p.ref_site) : ""]).filter(Boolean));
-  const mesmo = (o: Raw) => (o.ecommerce && nums.has(String(o.ecommerce).replace(/^#/, ""))) || reais.some((p) => {
-    const t = Number(o.valor ?? 0), v = Number(p.total ?? 0);
-    return f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone) && Math.abs(dia(o.data) - dia(p.criado_em)) <= 3 * 86_400_000 && Math.abs(t - v) <= Math.max(500, v * 0.05);
+  // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir
+  const mesmo = (o: Raw) => reais.some((p) => {
+    const t = Number(o.valor ?? 0), v = Number(p.total ?? 0), perto = Math.abs(dia(o.data) - dia(p.criado_em)) <= 3 * 86_400_000 && Math.abs(t - v) <= Math.max(500, v * 0.05);
+    const num = o.ecommerce && [String(p.numero), String(p.ref_site ?? "")].includes(String(o.ecommerce).replace(/^#/, ""));
+    return perto && (num || (f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone)));
   });
   return r.results.filter((o) => !mesmo(o)).map((o) => ({
     olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
