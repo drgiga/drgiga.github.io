@@ -120,6 +120,14 @@ for(const [vp,W,H] of [['cel',390,844],['pc',1366,800]]){
    for(const k of ['todos','b','f','z']){document.querySelector(`[data-ef="${k}"]`).click();o.grupos.push(+document.querySelector(`[data-ef="${k}"] b`).textContent==L())}
    document.querySelector('[data-ef="todos"]').click();const s=document.querySelector('[data-ecat]');s.value=A[0].cat;s.dispatchEvent(new Event('change',{bubbles:true}));const C=A.filter(x=>x.cat==A[0].cat);o.cat=L()==C.length&&n()==C.reduce((a,x)=>a+st(x),0);return o});
   ok('R24 Totais do estoque: total, grupos e categoria batem com a lista',vp,r.tot&&r.cat&&r.grupos.every(Boolean)&&!p._e.length,JSON.stringify(r))}catch(e){ok('R24 (erro)',vp,false,e.message.split('\n')[0])}await p.close()}
+ // R25 Pedidos com vendas do Olist e do PDV: etiqueta de origem, filtro por origem, só para ver (sem seleção nem botão de mudar)
+ {const p=await P();try{await p.evaluate(()=>go('pedidos'));await p.waitForTimeout(120);
+  const vis=()=>p.evaluate(()=>[...new Set([...document.querySelectorAll('[data-ped],[data-pol]')].filter(e=>e.offsetParent).map(e=>e.dataset.ped||('o'+e.dataset.pol)))]);
+  const tudo=await vis(),orb=await p.evaluate(()=>[...document.querySelectorAll('.orb')].filter(e=>e.offsetParent).map(e=>e.textContent));
+  await p.click('[data-oor="PDV"]');await p.waitForTimeout(80);const pdv=await vis(),sel=await p.$$eval('[data-psel]',e=>e.filter(x=>x.offsetParent).length);
+  await p.locator('[data-pol]:visible').first().click();await p.waitForTimeout(80);const sh=await p.evaluate(()=>document.querySelector('#layer').innerText),setst=await p.$$eval('#layer [data-setst]',e=>e.length);
+  await p.evaluate(()=>closeSheet());await p.click('[data-oor="Site"]');await p.waitForTimeout(80);const site=await vis();await p.click('[data-oor="todas"]');
+  ok('R25 Pedidos: vendas do Olist/PDV com etiqueta, filtro por origem, só para ver',vp,tudo.includes('o9001')&&tudo.includes('o9002')&&orb.some(t=>/PDV/.test(t))&&pdv.join()=='o9001'&&sel==0&&/acompanha o Olist/.test(sh)&&setst==0&&!site.some(x=>x[0]=='o')&&site.length>5&&!p._e.length,JSON.stringify({tudo:tudo.length,pdv,sel,setst,site:site.length,e:p._e}))}catch(e){ok('R25 (erro)',vp,false,'ERRO: '+e.message.split('\n')[0])}await p.close()}
  await ctx.close()}
 await b.close();
 const f=res.filter(r=>r[0]=='FALHOU');console.log(res.map(r=>r.join(' | ')).join('\n'));console.log(`\n${res.length-f.length} de ${res.length} passaram`);process.exit(f.length?1:0)})();

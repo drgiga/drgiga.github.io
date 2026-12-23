@@ -24,7 +24,9 @@ import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOli
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
-import { provaOlistV3, mudancasOlistV3 } from "./olist-v3-prova";
+import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
+import { minutoOlistV3 } from "./olist-v3-varredura";
+import { medirOlist } from "./olist-v3-medir";
 import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
@@ -92,7 +94,29 @@ async function pedidosCompletos(env: Env) {
   ]);
   const porPedido: Record<string, Raw[]> = {};
   for (const i of its.results) (porPedido[i.pedido_id] ??= []).push(i);
-  return { itens: ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] })), situacoes: SITUACOES, agora: agora() };
+  const site = ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] }));
+  return { itens: site, olist: await vendasOlist(env, site), situacoes: SITUACOES, agora: agora() };
+}
+
+/** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
+ *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
+ *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
+export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
+  const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, g.origem, g.ecommerce, g.criado
+    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 400`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
+  const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
+  const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
+  const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
+  const nums = new Set(site.flatMap((p) => [String(p.numero), p.ref_site ? String(p.ref_site) : ""]).filter(Boolean));
+  const mesmo = (o: Raw) => (o.ecommerce && nums.has(String(o.ecommerce).replace(/^#/, ""))) || reais.some((p) => {
+    const t = Number(o.valor ?? 0), v = Number(p.total ?? 0);
+    return f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone) && Math.abs(dia(o.data) - dia(p.criado_em)) <= 3 * 86_400_000 && Math.abs(t - v) <= Math.max(500, v * 0.05);
+  });
+  return r.results.filter((o) => !mesmo(o)).map((o) => ({
+    olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
+    origem: o.origem === 1 ? "PDV" : "Olist", itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
+  }));
 }
 
 async function publicas(c: Ctx): Promise<Response | null> {
@@ -486,6 +510,9 @@ export default {
     }
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
+    if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
+    if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
     ctx.waitUntil((async () => {
       const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();
       if (ev.cron !== "* * * * *" || minuto % 5 === 0) { try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); } }
@@ -506,7 +533,9 @@ export default {
         if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
         // aplicativo do Olist (v3) autorizado: a lista do que mudou põe esses itens na frente da releitura (~1 min)
         if (!cargaEstoque && env.OLIST_CLIENT_ID && (await env.KV.get(chaveTokens(env)))) {
-          try { await mudancasOlistV3(env); } catch (e) { console.log("olist v3 mudanças", e); }
+          // 23/12: a lista "o que mudou" do estoque (v3) não traz movimento de estoque (venda do PDV não apareceu); trocada
+          // pela origem das vendas (pedido de venda x PDV), que a tela Pedidos usa. O estoque segue pela leitura de pedidos.
+          try { await origensPedidosV3(env); } catch (e) { console.log("olist v3 origens", e); }
           // prova de novo uma vez quando ela muda de versão (23/12: sonda do PDV)
           if ((await Est.get(env, "olist3:prova_v")) !== "2") { await Est.put(env, "olist3:prova_v", "2"); try { await provaOlistV3(env); } catch (e) { console.log("olist v3 prova", e); } }
         }

@@ -1,0 +1,95 @@
+// Leitura do estoque INTEIRO do Olist pela API v3, em páginas (23/12). A v2 só lê 1 item por chamada (~40 min a volta
+// completa); aqui a volta completa cabe em poucas chamadas, então qualquer mudança (venda, PDV, ajuste à mão, entrada de
+// nota) aparece na volta seguinte, sem depender de saber "o que mudou".
+// Só lê no Olist e só mexe em saldo: preço, promoção e cadastro não passam por aqui.
+// Liga/desliga pelo banco, sem subir versão: estado_sync "olist3:leitura" = "ligado" | "sombra" (lê e compara, não grava).
+// O rodízio da v2 continua como reserva: desligando aqui, tudo volta a ser como antes.
+import { Est } from "./estado-sync";
+import { olist } from "./olist";
+import { aplicarOlistV2 } from "./olist-v2";
+import { agora } from "./util";
+import type { Env, Raw } from "./tipos";
+
+const inteiro = (v: unknown) => { if (v == null || v === "") return null; const n = Number(v); return Number.isFinite(n) ? Math.floor(n) : null; };
+const num = (v: string | null) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+
+export interface Lida { completa: boolean; motivo?: string; chamadas: number; sobra: number | null; limite: number | null; ini: string; saldos: Map<number, { s: number; r: number }> }
+
+/** Lê todas as páginas. Só é "completa" se veio tudo o que o Olist disse que existe; senão ninguém usa. */
+export async function lerEstoqueV3(env: Env, porPagina: number): Promise<Lida> {
+  const l: Lida = { completa: false, chamadas: 0, sobra: null, limite: null, ini: agora(), saldos: new Map() };
+  let total = -1, recebidos = 0;
+  for (let off = 0; l.chamadas < 40; ) {
+    const pg = await olist(env, "GET", `/estoque?limit=${porPagina}&offset=${off}`, undefined, (h) => { l.sobra = num(h.get("x-ratelimit-remaining")) ?? l.sobra; l.limite = num(h.get("x-ratelimit-limit")) ?? l.limite; });
+    l.chamadas++;
+    const itens = (pg?.itens ?? []) as Raw[], t = Number(pg?.paginacao?.total);
+    if (!Number.isFinite(t) || t <= 0) { l.motivo = "o Olist respondeu vazio"; return l; }
+    if (total >= 0 && t !== total) { l.motivo = "a lista mudou de tamanho durante a leitura"; return l; }
+    total = t; recebidos += itens.length;
+    for (const i of itens) { const id = Number(i.idProduto), s = inteiro(i.saldo); if (id > 0 && s != null) l.saldos.set(id, { s, r: inteiro(i.reservado) ?? 0 }); }
+    if (recebidos >= total) break;
+    if (!itens.length) { l.motivo = `faltaram itens (${recebidos} de ${total})`; return l; }
+    off += itens.length;
+  }
+  l.completa = recebidos >= total;
+  if (!l.completa) l.motivo = `faltaram itens (${recebidos} de ${total})`;
+  return l;
+}
+
+/** Uma volta: lê tudo, compara, grava só o que mudou e atualiza a loja. Item que não veio NUNCA vira zero. */
+export async function voltaOlistV3(env: Env, gravar: boolean, porPagina: number) {
+  const l = await lerEstoqueV3(env, porPagina);
+  const res: Raw = { em: l.ini, chamadas: l.chamadas, sobra: l.sobra, limite: l.limite, mudou: 0, gravou: false };
+  if (!l.completa) return { ...res, erro: l.motivo };
+  const nossos = (await env.DB.prepare("SELECT olist_id, saldo, reservado FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NOT NULL").all<Raw>()).results;
+  const mud: { id: number; s: number; r: number }[] = [];
+  let tinham = 0, zerados = 0, semPar = 0;
+  for (const n of nossos) {
+    const v = l.saldos.get(Number(n.olist_id));
+    if (!v) { semPar++; continue; }
+    if (Number(n.saldo) > 0) { tinham++; if (v.s <= 0) zerados++; }
+    if (v.s !== Number(n.saldo) || v.r !== Number(n.reservado ?? 0)) mud.push({ id: Number(n.olist_id), ...v });
+  }
+  res.mudou = mud.length; res.semPar = semPar;
+  // trava: muita coisa zerando de uma vez é sinal de resposta estranha do Olist, não de venda
+  if (zerados >= 10 && zerados > tinham * 0.05) return { ...res, erro: `${zerados} itens com saldo vieram zerados de uma vez. Nada foi mudado; confira no Olist.` };
+  if (!gravar) return res;
+  // só grava por cima de leitura mais antiga que esta (a v2 roda ao lado e pode ter lido o item depois)
+  const fim = agora(); // marca posterior ao começo de qualquer leitura da v2 em andamento, para ela não devolver o número velho
+  for (let i = 0; i < mud.length; i += 80) await env.DB.batch(mud.slice(i, i + 80).map((m) => env.DB.prepare("UPDATE olist_itens SET saldo=?, reservado=?, saldo_em=? WHERE olist_id=? AND saldo_em<=?").bind(m.s, m.r, fim, m.id, l.ini)));
+  // a marca fica até a loja ser atualizada de fato: se cair no meio, a volta seguinte termina o serviço
+  if (mud.length) await Est.put(env, "olist3:aplicar", "1");
+  if ((mud.length || (await Est.get(env, "olist3:aplicar")) === "1") && (await Est.get(env, "olist2:auto")) === "1") { await aplicarOlistV2(env, "automático (Olist)"); await Est.put(env, "olist3:aplicar", "0"); }
+  await Est.put(env, "olist3:varrido", l.ini); // tudo o que o Olist tinha até esta hora já está no painel
+  return { ...res, gravou: true };
+}
+
+/** Quantas voltas cabem no minuto sem passar de 2/3 do limite da conta (Operizy e TrafegoHub dividem o mesmo limite). */
+export function voltasPorMinuto(limite: number | null, chamadasPorVolta: number) {
+  return Math.max(1, Math.min(6, Math.floor(((limite || 30) * 2) / 3 / Math.max(1, chamadasPorVolta))));
+}
+
+const dormir = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Cron de 1 minuto: faz as voltas do minuto, espaçadas. Uma execução por vez (trava no banco). */
+export async function minutoOlistV3(env: Env, esperar: (ms: number) => Promise<unknown> = dormir) {
+  const modo = await Est.get(env, "olist3:leitura");
+  if (modo !== "ligado" && modo !== "sombra") return { voltas: 0 };
+  const ini = Date.now(), t = new Date(ini).toISOString();
+  const tr = await env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:trava','1',?1) ON CONFLICT(chave) DO UPDATE SET valor='1', em=?1 WHERE valor<>'1' OR em<?2").bind(t, new Date(ini - 120_000).toISOString()).run();
+  if (!tr.meta.changes) return { voltas: 0, ocupado: true };
+  let feitas = 0, ultima: Raw = {};
+  try {
+    const porPagina = Number((await Est.get(env, "olist3:porPagina")) ?? "100") || 100;
+    for (let n = 1; feitas < n; ) {
+      try { ultima = await voltaOlistV3(env, modo === "ligado", porPagina); } catch (e: any) { ultima = { em: agora(), erro: String(e?.message ?? e).slice(0, 250) }; }
+      feitas++;
+      await Est.put(env, "olist3:volta", JSON.stringify(ultima));
+      if (ultima.erro) break; // tenta de novo no próximo minuto; o rodízio da v2 segue cobrindo
+      n = voltasPorMinuto(ultima.limite, ultima.chamadas);
+      if (ultima.sobra != null && ultima.sobra < ultima.chamadas + 5) break; // outro sistema está usando o limite: deixa folga
+      const proxima = ini + (feitas * 60_000) / n;
+      if (feitas < n) { if (proxima - ini > 52_000) break; await esperar(Math.max(0, proxima - Date.now())); }
+    }
+  } finally { await env.DB.prepare("UPDATE estado_sync SET valor='0' WHERE chave='olist3:trava' AND em=?").bind(t).run(); }
+  return { voltas: feitas, ultima };
+}

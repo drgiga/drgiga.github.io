@@ -653,6 +653,7 @@ nav.bot .bnew{color:var(--ink2)}nav.bot .bnew span{width:40px;height:30px;border
 @page{size:80mm auto;margin:0} .pselrow{display:none} .stcod{display:block;font-size:11px;color:var(--ink3);font-weight:400;letter-spacing:.2px} @media print{body.printing>*:not(#printOut){display:none!important}#printOut{display:block!important;border:0;margin:0;padding:2mm 3mm;width:72mm;font:12px/1.3 Arial,sans-serif;color:#000}#printOut small{color:#000}#printOut td{border-top:1px dashed #000}#printOut .prt-p.pg{break-after:page;border-top:0;margin:0;padding:0}#printOut .prt-p.pg:last-child{break-after:auto}} #printOut{display:none}
 @media(max-width:860px){
  .ptbl{display:none}.pcards{display:block}.pselrow{display:flex;align-items:center;gap:10px;padding:10px 14px;font-weight:600;font-size:13.5px;border-top:1px solid var(--line2)}.pselrow input{width:20px;height:20px}
+ .orb{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;letter-spacing:.02em;white-space:nowrap}.orb.s{background:#eef6ff;color:#1d4ed8}.orb.o{background:#f3f0ff;color:#6d28d9}.orb.p{background:#fff4e5;color:#b45309}.orseg{display:flex;gap:6px;margin:10px 0 2px;flex-wrap:wrap}.orseg button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}.orseg button.on{background:#111;color:#fff;border-color:#111}.orseg .n{margin-left:6px;opacity:.6;font-weight:500}.ornote{font-size:12px;color:var(--ink2);margin:6px 0 0}
  .pcard{padding:12px 14px;border-top:1px solid var(--line2);cursor:pointer}.pcard.on{background:#eef4ff}
  .pc-h{display:flex;align-items:center;gap:8px}.pc-h .sub{font-size:12.5px}.pc-t{font-variant-numeric:tabular-nums}
  .pc-c{margin:4px 0 0 26px}.pc-c b{display:block;font-size:14.5px}.pc-c .sub{display:block;font-size:12.5px;margin-top:1px}
@@ -1292,6 +1293,28 @@ const S={
  share:{tab:'loja',sel:{},cats:{},q:'',cf:'',kits:[{nome:'Kit Hipertrofia',itens:[{sku:'BYO10',sab:'Chocolate',q:1},{sku:'ATL17',sab:'',q:1}]}]},pend:[],open:{UND005:1,DEM0203:1,BYO20:1},pcat:'',pfil:'todos',ofil:'todos',sync:'manual',zerado:true,pview:'produtos'
 };
 S.share.kits=S.share.kits.map(k=>({nome:k.nome,itens:k.itens.map(i=>({p:S.produtos.find(x=>x.sku==i.sku),sab:i.sab,q:i.q}))}));
+/* Vendas do Olist e do PDV na tela Pedidos (23/12, imagem aprovada por Fernando): só para ver; a situação acompanha o Olist */
+S.pedOl=[
+ {ol:true,id:9001,n:'7831',or:'PDV',cli:'Consumidor final',tel:'—',quando:'Hoje, 12:10',tot:8990,pag:'Dinheiro',ent:'Balcão',sit:'Entregue',st:3,dias:0,min:610,_em:0,itens:[['Zig Fit Dois Queijos',2,4495]]},
+ {ol:true,id:9002,n:'7829',or:'Olist',cli:'Carlos A.',tel:'(81) 9****-3301',quando:'Ontem, 16:40',tot:21990,pag:'Pix',ent:'Olist',sit:'Aprovado',st:1,dias:1,min:1800,_em:0,itens:[['Whey 2W Byopure · Chocolate',1,21990]]}];
+const OR_L={Site:'Site',Olist:'Olist',PDV:'PDV (balcão)'},OR_C={Site:'s',Olist:'o',PDV:'p'};
+const orB=o=>`<span class="orb ${OR_C[o]||'o'}">${OR_L[o]||esc(o)}</span>`;
+const orOf=p=>p.ol?p.or:'Site';
+const olSt=t=>{t=String(t||'').toLowerCase();return/cancel/.test(t)?5:/n[ãa]o entregue/.test(t)?2:/entregue/.test(t)?3:/enviado|tr[âa]nsito/.test(t)?8:/pronto/.test(t)?2:/aprovad|prepar|faturad|separa/.test(t)?1:0};
+const pedKey=p=>p._em||(+HOJE-((p.min!=null?p.min:(p.dias||0)*1440))*60000);
+function pedBase(o){const ol=S.pedOl||[];o=o||S.oor||'todas';return o=='Site'?S.pedidos:o=='Olist'||o=='PDV'?ol.filter(p=>p.or==o):ol.length?pedJunta(S.pedidos,ol):S.pedidos}
+// junta sem mudar a ordem dos pedidos do site: cada venda do Olist entra antes do 1º pedido do site mais antigo que ela
+function pedJunta(si,ol){const o=ol.slice().sort((a,b)=>pedKey(b)-pedKey(a)),r=[];let j=0;for(const p of si){const k=pedKey(p);while(j<o.length&&pedKey(o[j])>k)r.push(o[j++]);r.push(p)}return r.concat(o.slice(j))}
+const olStB=p=>`<span class="bd ${STAT[p.st][1]}"><i></i>${esc(p.sit||STAT[p.st][0])}</span>`;
+function olCard(p){return`<div class="pcard" data-pol="${p.id}" role="button" tabindex="0"><div class="pc-h"><b>#${esc(p.n)}</b>${orB(p.or)}<span class="sub">${p.quando}</span><span style="flex:1"></span><b class="pc-t">${brl(p.tot)}</b></div>
+ <div class="pc-c"><b>${esc(p.cli)}</b><span class="sub">${esc(p.pag||'')}</span></div><div class="pc-b">${olStB(p)}</div><p class="ornote">Lançada no Olist: a situação acompanha o Olist</p></div>`}
+function olSheet(id){const p=(S.pedOl||[]).find(x=>String(x.id)==String(id));if(!p)return;
+ sheet(`${p.or=='PDV'?'Venda no balcão':'Venda no Olist'} #${esc(p.n)}`,`<div class="sbody">
+ <div class="row" style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">${orB(p.or)}${olStB(p)}<span class="sub">${p.quando}${p.pag?' · '+esc(p.pag):''}</span></div>
+ <p class="ornote" style="margin:0 0 12px">Lançada no Olist: a situação acompanha o Olist. Para mudar, mude lá.</p>
+ ${card('Itens',`<div class="rows">${p.itens.length?p.itens.map(([n,q,v])=>`<div class="r"><div class="t"><b style="font-weight:550">${esc(n)}</b><small>${q} × ${brl(v)}</small></div><b>${brl(q*v)}</b></div>`).join(''):'<div class="r"><div class="t"><span class="sub">Os itens chegam do Olist em alguns minutos.</span></div></div>'}<div class="r"><div class="t"><b>Total</b></div><b>${brl(p.tot)}</b></div></div>`)}
+ ${card('Cliente',`<div class="cb"><b>${esc(p.cli)}</b><p class="sub" style="margin:2px 0">${esc(p.tel)}</p></div>`,/\d{8}/.test(p.tel.replace(/\D/g,''))?`<a class="btn s" href="https://wa.me/55${p.tel.replace(/\D/g,'')}">${I('zap','s')}WhatsApp</a>`:'')}
+ </div>`,`<span style="flex:1"></span><a class="btn s" href="https://erp.olist.com/vendas">${I('olist','s')}Abrir vendas no Olist</a>`)}
 const SNAP=JSON.stringify(S);
 const STAT=[['Novo','inf'],['Separando','wa'],['Saiu p/ entrega','wa'],['Entregue','ok'],['Retirado','ok'],['Cancelado','er'],['Pronto p/ retirar','wa'],['Postado','wa'],['Em trânsito','inf']];
 const isTr=p=>p.ent.startsWith('Transportadora');
@@ -1300,13 +1323,13 @@ const inTab=(p,k)=>k=='todos'||(k=='al'?alertsOf(p).length>0:false)||(k=='f'?[3,
 const isRet=p=>p.ent.startsWith('Retirada');
 const FLOW=p=>isRet(p)?[0,1,6,4]:isTr(p)?[0,1,7,8,3]:[0,1,2,3];
 const stOf=p=>p.st==2&&isRet(p)?6:p.st;
-const nextSt=p=>{const f=FLOW(p),i=f.indexOf(stOf(p));return i>=0&&i<f.length-1?f[i+1]:null};
+const nextSt=p=>{if(p.ol)return null;const f=FLOW(p),i=f.indexOf(stOf(p));return i>=0&&i<f.length-1?f[i+1]:null};
 const NEXTS={1:'Separar',2:'Enviar',6:'Pronto',3:'Entregue',4:'Retirado',7:'Postar'};
 const NEXTL={7:'Postado',1:'Separar',2:'Saiu p/ entrega',6:'Pronto p/ retirar',3:'Entregue',4:'Retirado'};
 
 /* Pedidos: filtros, seleção em massa, alertas e cartões no celular (Fernando escolheu 1, 2, 4 e 7 em 20/12) */
 const hm=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+String(m%60).padStart(2,'0'):'');
-function alertsOf(p){const a=[];if(p.st==5||[3,4].includes(p.st))return a;
+function alertsOf(p){const a=[];if(p.ol||p.st==5||[3,4].includes(p.st))return a;
  if(p.pg=='aguardando'&&/^Pix/.test(p.pag)&&p.min>=120)a.push(['er',`Pix não pago há ${hm(p.min)}`]);
  if(p.pg=='aguardando'&&p.resH!=null&&p.resH<=6)a.push(['wa',`Reserva do estoque vence em ${p.resH} h`]);
  if(p.parado>=1440)a.push(['wa',`Parado em ${STAT[stOf(p)][0]} há ${Math.floor(p.parado/1440)} dia${p.parado>=2880?'s':''}`]);return a}
@@ -1731,14 +1754,14 @@ V.inicio=()=>{const pend=S.pend.length,per=S.iper||'hoje',R=per=='hoje'?rHoje():
  `</div></div>`};
 
 V.pedidos=()=>{const f=[['todos','Todos'],['al','Com alerta'],['0','Novos'],['1','Separando'],['2','Em entrega'],['f','Concluídos']];S.pf=S.pf||PF0();S.psel=S.psel||{};
- const ps=S.pedidos.filter(p=>inTab(p,S.ofil)&&pedMatch(p)),nf=S.pf.pg.length+S.pf.ent.length+(S.pf.per?1:0)+(S.pf.cup?1:0),allOn=ps.length&&ps.every(p=>S.psel[p.n]);
+ const B=pedBase(),OL=(S.pedOl||[]).length,ps=B.filter(p=>inTab(p,S.ofil)&&pedMatch(p)),psS=ps.filter(p=>!p.ol),nf=S.pf.pg.length+S.pf.ent.length+(S.pf.per?1:0)+(S.pf.cup?1:0),allOn=psS.length&&psS.every(p=>S.psel[p.n]);
  return ph('Pedidos','<button class="btn p" data-go="pdv">'+I('bar','s')+'Venda no balcão</button><button class="btn s hm" data-exp1="pedidos">'+I('down','s')+'Exportar</button><button class="btn s hm" data-act="printList">'+I('print','s')+'Imprimir</button>')+pseg('pedidos')+
- card('',`<div class="tabs">${f.map(([k,l])=>`<button data-ofil="${k}" class="${S.ofil==k?'on':''}${k=='al'?' tal':''}">${l}<span class="n">${S.pedidos.filter(p=>inTab(p,k)&&pedMatch(p)).length}</span></button>`).join('')}</div>
+ card('',`<div class="tabs">${f.map(([k,l])=>`<button data-ofil="${k}" class="${S.ofil==k?'on':''}${k=='al'?' tal':''}">${l}<span class="n">${B.filter(p=>inTab(p,k)&&pedMatch(p)).length}</span></button>`).join('')}</div>${OL?`<div class="orseg" role="group" aria-label="Origem">${[['todas','Todas as origens'],['Site','Site'],['Olist','Olist'],['PDV','PDV (balcão)']].map(([k,l])=>`<button data-oor="${k}" class="${(S.oor||'todas')==k?'on':''}">${l}<span class="n">${pedBase(k).filter(p=>inTab(p,S.ofil)&&pedMatch(p)).length}</span></button>`).join('')}</div>`:''}
  <div class="tool"><label class="pre">${I('search','s')}<input data-pq value="${esc(S.pq||'')}" placeholder="Buscar por número, cliente ou telefone" aria-label="buscar pedido"></label><button class="btn s pfbtn ${nf?'on':''}" data-pfopen>${I('mais','s')}Filtrar${nf?`<span class="pfn">${nf}</span>`:''}</button></div>${pfChips()}
  ${ps.length?'':`<p class="sub pempty">Nenhum pedido ${S.pq?'com essa busca':'com esses filtros'}. <button class="btn lk" data-pfclear>Limpar</button></p>`}
- ${ps.length?`<label class="pselrow"><input type="checkbox" data-pselall ${allOn?'checked':''}> Selecionar todos (${ps.length})</label>`:''}<div class="pcards">${ps.map(pedCard).join('')}</div>
+ ${psS.length?`<label class="pselrow"><input type="checkbox" data-pselall ${allOn?'checked':''}> Selecionar todos (${psS.length})</label>`:''}<div class="pcards">${ps.map(p=>p.ol?olCard(p):pedCard(p)).join('')}</div>
  <div class="ptbl" style="overflow-x:auto"><table class="tbl"><thead><tr><th class="ckc"><input type="checkbox" data-pselall ${allOn?'checked':''} aria-label="Selecionar todos"></th><th>Pedido</th><th class="hm">Data</th><th>Cliente</th><th class="hm">Entrega</th><th>Situação</th><th class="num hm">Total</th><th class="num"><span class="hm">Próximo passo</span></th></tr></thead><tbody>
- ${ps.map(p=>`<tr data-ped="${p.n}" tabindex="0" class="${S.psel[p.n]?'sel':''}"><td class="ckc"><input type="checkbox" data-psel="${p.n}" ${S.psel[p.n]?'checked':''} aria-label="Selecionar pedido ${p.n}"></td><td><b>#${p.n}</b></td><td class="hm">${p.quando}</td><td>${esc(p.cli)}<small class="om">${brl(p.tot)}</small>${alertsOf(p).map(([c,t])=>`<small class="palert ${c}">${I('alert','s')}${t}</small>`).join('')}</td><td class="hm">${p.ent}</td><td><span class="bd ${STAT[stOf(p)][1]}"><i></i>${STAT[stOf(p)][0]}</span></td><td class="num hm">${brl(p.tot)}</td><td class="num">${nextSt(p)!=null&&p.st!=5&&isAuto(p,nextSt(p))?'<span class="tiny" title="Muda sozinho pelo rastreio">Automático</span>':nextSt(p)!=null&&p.st!=5?`<button class="btn s nx" data-setst="${p.n}|${nextSt(p)}" aria-label="Mudar pedido ${p.n} para ${NEXTL[nextSt(p)]}">${I('check','s')}<span class="nl">${NEXTL[nextSt(p)]}</span><span class="ns">${NEXTS[nextSt(p)]}</span></button>`:''}</td></tr>`).join('')}
+ ${ps.map(p=>p.ol?`<tr data-pol="${p.id}" tabindex="0"><td class="ckc"></td><td><b>#${esc(p.n)}</b> ${orB(p.or)}</td><td class="hm">${p.quando}</td><td>${esc(p.cli)}<small class="om">${brl(p.tot)}</small></td><td class="hm">${esc(p.ent)}</td><td>${olStB(p)}</td><td class="num hm">${brl(p.tot)}</td><td class="num"><span class="tiny">Pelo Olist</span></td></tr>`:`<tr data-ped="${p.n}" tabindex="0" class="${S.psel[p.n]?'sel':''}"><td class="ckc"><input type="checkbox" data-psel="${p.n}" ${S.psel[p.n]?'checked':''} aria-label="Selecionar pedido ${p.n}"></td><td><b>#${p.n}</b></td><td class="hm">${p.quando}</td><td>${esc(p.cli)}<small class="om">${brl(p.tot)}</small>${alertsOf(p).map(([c,t])=>`<small class="palert ${c}">${I('alert','s')}${t}</small>`).join('')}</td><td class="hm">${p.ent}</td><td><span class="bd ${STAT[stOf(p)][1]}"><i></i>${STAT[stOf(p)][0]}</span></td><td class="num hm">${brl(p.tot)}</td><td class="num">${nextSt(p)!=null&&p.st!=5&&isAuto(p,nextSt(p))?'<span class="tiny" title="Muda sozinho pelo rastreio">Automático</span>':nextSt(p)!=null&&p.st!=5?`<button class="btn s nx" data-setst="${p.n}|${nextSt(p)}" aria-label="Mudar pedido ${p.n} para ${NEXTL[nextSt(p)]}">${I('check','s')}<span class="nl">${NEXTL[nextSt(p)]}</span><span class="ns">${NEXTS[nextSt(p)]}</span></button>`:''}</td></tr>`).join('')}
  </tbody></table></div>`)+bulkBar()+`<p class="tiny">Pedidos de exemplo. Com o servidor, cada pedido do site entra aqui na hora, com aviso sonoro, além de ir para o WhatsApp.</p>`};
 
 const isMoto=p=>p.ent.startsWith('Entrega');
@@ -2970,9 +2993,9 @@ document.addEventListener('click',e=>{
  if(e.target.closest?.('[data-gdrop]')){closeSheet();return}
  if(guardDirty()&&(e.target.matches?.('.sheet[data-bg]')||e.target.closest?.('[data-close],[data-grab]'))){guardAsk();return}
  if(e.target.matches?.('.sheet[data-bg]')){closeSheet();return}
- const t=e.target.closest('button,[data-prod],[data-go],[data-ped],[data-ez],[data-ljsel],[data-act],[data-pctipo],a');if(!t)return;const d=t.dataset;
+ const t=e.target.closest('button,[data-prod],[data-go],[data-ped],[data-pol],[data-ez],[data-ljsel],[data-act],[data-pctipo],a');if(!t)return;const d=t.dataset;
  if(d.grab!==undefined){if(!window.__dragged?.())closeSheet();return}
- if(d.close!==undefined){closeSheet();if(!(d.go||d.ped||d.prod||d.act||d.estoq))return}
+ if(d.close!==undefined){closeSheet();if(!(d.go||d.ped||d.pol||d.prod||d.act||d.estoq))return}
  if(ljClick(t,d))return;
  if(nfClick(t,d))return;
  if(pcClick(t,d))return;
@@ -3052,7 +3075,9 @@ document.addEventListener('click',e=>{
  if(d.mbpick){const [n,nm]=d.mbpick.split('|'),p=S.pedidos.find(x=>x.n==n),m=p.mb=p.mb||{},o=S.mbs.find(x=>x[0]==nm);if(o){m.nome=o[0];m.tel=o[1]}else{m.nome='';m.tel=''}pedSheet(+n);if(!o)setTimeout(()=>$('[data-mbf$="|nome"]')?.focus(),60);return}
  if(d.mbsend){const p=S.pedidos.find(x=>x.n==d.mbsend),m=p.mb||{};if(!m.nome){e.preventDefault();return fieldErr('[data-mbf$="|nome"]','Escolha ou digite quem vai entregar')}if(m.app&&!/^https:\/\/\S+$/.test(m.app)){e.preventDefault();return fieldErr('[data-mbf$="|app"]','Cole o link completo do app, começando com https://')}m.env=1;if(m.tel&&!S.mbs.some(x=>x[0]==m.nome))S.mbs.push([m.nome,m.tel.replace(/\D/g,'')]);S.hist.unshift({o:'Pedido #'+p.n+': link enviado ao entregador '+m.nome,q:'agora',por:'Fernando'});setTimeout(()=>{pedSheet(p.n);render()},50);return}
  if(d.ped){pedSheet(+d.ped);return}
+ if(d.pol){olSheet(d.pol);return}
  if(d.ofil){S.ofil=d.ofil;render();return}
+ if(d.oor){S.oor=d.oor;render();return}
  if(d.selp){S.sel[d.selp]?delete S.sel[d.selp]:S.sel[d.selp]=1;const y=scrollY;render();scrollTo(0,y);return}
  if(d.selall!==undefined){const L=S._selL||[],all=L.length&&L.every(k=>S.sel[k]);L.forEach(k=>all?delete S.sel[k]:S.sel[k]=1);const y=scrollY;render();scrollTo(0,y);return}
  if(d.selclr!==undefined){S.sel={};const y=scrollY;render();scrollTo(0,y);return}
@@ -3142,7 +3167,7 @@ document.addEventListener('click',e=>{
  if(a=='printQR')return toast('Na versão final, abre um cartaz com o QR para imprimir');
  if(a=='soon')return toast('Ainda não funciona: fica pronto quando o servidor estiver no ar');
 });
-document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='pdvq'){const v=e.target.value.trim();if(pdvFind(v)){pdvAddEan(v);setTimeout(()=>$('#pdvq')?.focus(),30)}else{const b=$('#pdvsug [data-padd]');if(b)b.click()}return}if(e.key=='Enter'){const t=e.target.closest?.('[data-prod],[data-ped],[data-ez],.r[data-go],.r[data-act]');if(t&&e.target==t)t.click()}if(e.key=='Escape'){if($('#layer .gask'))$('#layer .gask').remove();else if(guardDirty())guardAsk();else closeSheet()}});
+document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='pdvq'){const v=e.target.value.trim();if(pdvFind(v)){pdvAddEan(v);setTimeout(()=>$('#pdvq')?.focus(),30)}else{const b=$('#pdvsug [data-padd]');if(b)b.click()}return}if(e.key=='Enter'){const t=e.target.closest?.('[data-prod],[data-ped],[data-pol],[data-ez],.r[data-go],.r[data-act]');if(t&&e.target==t)t.click()}if(e.key=='Escape'){if($('#layer .gask'))$('#layer .gask').remove();else if(guardDirty())guardAsk();else closeSheet()}});
 document.addEventListener('change',e=>{
  const t=e.target,d=t.dataset;
  if(d.setq){const[sku,i]=d.setq.split('|'),p=S.produtos.find(x=>x.sku==sku),q=Math.max(0,parseInt(t.value)||0);if(p.v)p.v[+i][1]=q;else p.st=q;S.hist.unshift({o:'Estoque '+sku+(p.v?' · '+p.v[+i][0]:'')+' = '+q,q:'agora',por:'Fernando'});const y=scrollY,inS=t.closest('.sheet'),sc=inS?.firstElementChild.scrollTop;render();scrollTo(0,y);if(inS){(inS.querySelector('[aria-label="Ajuste rápido"]')?qeSheet:inS.querySelector('[aria-label="Estoque por sabor"],[aria-label="Alterar estoque"]')?flavSheet:prodSheet)(sku);$('.sheet>div').scrollTop=sc}toast('Estoque salvo: '+q);return}
