@@ -38,7 +38,7 @@ jobs:
           npx wrangler d1 execute drgiga --remote --command "SELECT chave, valor, em FROM estado_sync WHERE chave IN ('d1:gasto','olist2:espera','olist2:erro','olist2:lido','olist2:reler','olist2:releituraFalhas')"
           npx wrangler d1 execute drgiga --remote --command "SELECT codigo, saldo, reservado, saldo_em FROM olist_itens WHERE codigo='DRG01'"
           echo "=== BANNERS DO MEIO (0029) ==="
-          npx wrangler d1 execute drgiga --remote --command "SELECT chave, json_array_length(valor) n, json_extract(valor,'$[0].id') b1, json_extract(valor,'$[1].id') b2, json_extract(valor,'$[1].arteDesktop') arte2, atualizado_por FROM config WHERE chave='bannersMeio'"
+          npx wrangler d1 execute drgiga --remote --command "SELECT chave, json_array_length(valor) n, json_extract(valor,'\$[0].id') b1, json_extract(valor,'\$[1].id') b2, json_extract(valor,'\$[1].arteDesktop') arte2, atualizado_por FROM config WHERE chave='bannersMeio'"
           echo "=== PROVA DO RODÍZIO ==="
           npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(*) itens, MIN(saldo_em) mais_antigo, SUM(CASE WHEN saldo_em < strftime('%Y-%m-%dT%H:%M:%fZ','now','-60 minutes') THEN 1 ELSE 0 END) mais_de_1h, SUM(CASE WHEN saldo_em >= '2026-12-23T00:30' THEN 1 ELSE 0 END) desde_2130 FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NOT NULL"
           npx wrangler d1 execute drgiga --remote --command "SELECT substr(saldo_em,1,15) dez_min, COUNT(*) n FROM olist_itens WHERE tipo<>'P' AND saldo_em >= '2026-12-23T00:00' GROUP BY 1 ORDER BY 1"
