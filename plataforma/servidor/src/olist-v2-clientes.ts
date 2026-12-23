@@ -139,9 +139,14 @@ export async function clientesDoOlist(env: Env) {
     env.DB.prepare("SELECT * FROM olist_contatos WHERE COALESCE(situacao,'') NOT LIKE 'E%'").all<Raw>(),
     env.DB.prepare("SELECT olist_id, numero, data, nome, valor, situacao, cliente_codigo, cliente_doc, cliente_fone, cliente_email, forma, canal, itens FROM olist_pedidos ORDER BY data").all<Raw>(),
   ]);
-  const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-  const porDoc = new Map<string, Raw>(), porCod = new Map<string, Raw>(), porNome = new Map<string, Raw>();
-  const out = new Map<number, Raw>();
+  // 23/12 (Fernando): nunca juntar só pelo nome. Pedido -> contato por CPF, código do contato, celular (últimos 8 dígitos,
+  // só se um único contato tem esse celular) ou e-mail (idem). Sem nada disso, o pedido vira ficha própria pelo celular ou
+  // e-mail do pedido; sem nenhum dos dois, fica fora do CRM (não dá para saber quem é). Nada é gravado: é só a leitura do painel.
+  const fone8 = (v: unknown) => { const d = digitos(v); return d.length >= 8 ? d.slice(-8) : ""; };
+  const mail = (v: unknown) => String(v ?? "").trim().toLowerCase();
+  const porDoc = new Map<string, Raw>(), porCod = new Map<string, Raw>(), porFone = new Map<string, Raw | null>(), porEmail = new Map<string, Raw | null>();
+  const unico = (m: Map<string, Raw | null>, k: string, item: Raw) => { if (k) m.set(k, m.has(k) && m.get(k) !== item ? null : item); };
+  const out = new Map<number | string, Raw>();
   for (const c of cs.results) {
     const item = {
       id: c.olist_id, nome: c.nome, telefone: digitos(c.celular || c.fone) || null, email: c.email, criado_em: c.criado ?? c.lido_em,
@@ -152,14 +157,22 @@ export async function clientesDoOlist(env: Env) {
     out.set(c.olist_id, item);
     const d = digitos(c.cpf_cnpj); if (d) porDoc.set(d, item);
     if (c.codigo) porCod.set(String(c.codigo), item);
-    if (c.nome) porNome.set(norm(c.nome), item);
+    unico(porFone, fone8(c.celular), item); unico(porFone, fone8(c.fone), item);
+    unico(porEmail, mail(c.email), item);
   }
+  const avulsos = new Map<string, Raw>();
   for (const p of ps.results) {
     if (CANCELADO.test(p.situacao ?? "")) continue;
-    let c = (p.cliente_doc && porDoc.get(p.cliente_doc)) || (p.cliente_codigo && porCod.get(String(p.cliente_codigo))) || porNome.get(norm(p.nome));
-    if (!c) { // comprou sem cadastro achado: vira cliente pelo nome do pedido
-      c = { id: p.olist_id, nome: p.nome ?? "Sem nome", telefone: p.cliente_fone, email: p.cliente_email, criado_em: p.data, endereco: null, site: false, pedidos: [], olist: { doc: p.cliente_doc ?? "" } };
-      out.set(p.olist_id, c); porNome.set(norm(p.nome), c);
+    const f = fone8(p.cliente_fone), e = mail(p.cliente_email);
+    let c = (p.cliente_doc && porDoc.get(digitos(p.cliente_doc))) || (p.cliente_codigo && porCod.get(String(p.cliente_codigo))) || (f && porFone.get(f)) || (e && porEmail.get(e)) || undefined;
+    if (!c) {
+      const k = f ? "f:" + f : e ? "e:" + e : "";
+      if (!k) continue; // sem CPF, código, celular nem e-mail: não dá para saber quem é
+      c = avulsos.get(k);
+      if (!c) { // comprou sem cadastro achado: ficha própria pelo celular/e-mail do pedido
+        c = { id: p.olist_id, nome: p.nome ?? "Sem nome", telefone: p.cliente_fone, email: p.cliente_email, criado_em: p.data, endereco: null, site: false, pedidos: [], olist: { doc: p.cliente_doc ?? "" }, ...(f && porFone.get(f) === null ? { duvida: "mesmo celular de mais de um cadastro no Olist" } : {}) };
+        avulsos.set(k, c); out.set("a" + p.olist_id, c);
+      }
     }
     c.pedidos.push({ id: p.olist_id, numero: p.numero, em: p.data ? p.data + "T12:00:00.000Z" : null, total: p.valor ?? 0, canal: p.canal, forma: p.forma, itens: p.itens ? JSON.parse(p.itens) : [] });
   }

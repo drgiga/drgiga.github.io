@@ -16,6 +16,8 @@ const pedidos = [
   { id: 9002, numero: "2", data_pedido: "20/12/2026", nome: "Ana Souza", valor: "89.90", situacao: "Aprovado" },
   { id: 9003, numero: "3", data_pedido: "21/12/2026", nome: "Ana Souza", valor: "500.00", situacao: "Cancelado" },
   { id: 9004, numero: "4", data_pedido: "01/12/2026", nome: "Carlos Sem Cadastro", valor: "50,00", situacao: "Entregue" },
+  // 23/12: mesmo nome de um cadastro (Bruno Lima), mas outra pessoa (outro celular, sem código): não pode juntar pelo nome
+  { id: 9005, numero: "5", data_pedido: "02/12/2026", nome: "Bruno Lima", valor: "30,00", situacao: "Entregue" },
 ];
 
 beforeAll(async () => {
@@ -31,7 +33,7 @@ beforeAll(async () => {
     if (m === "pedidos.pesquisa") return b.get("dataInicial") ? resp({ numero_paginas: 1, pedidos: pedidos.map((pedido) => ({ pedido })) }) : resp({ status: "Erro", codigo_erro: 20 });
     if (m === "pedido.obter") {
       const id = b.get("id"); if (id === "9003") throw new Error("cancelado não deveria ser lido");
-      const cli = id === "9004" ? { nome: "Carlos Sem Cadastro", fone: "81 97777-6666" } : { nome: "Ana Souza", codigo: "C1", cpf_cnpj: "111.222.333-44" };
+      const cli = id === "9004" ? { nome: "Carlos Sem Cadastro", fone: "81 97777-6666" } : id === "9005" ? { nome: "Bruno Lima", fone: "81 95555-4444" } : { nome: "Ana Souza", codigo: "C1", cpf_cnpj: "111.222.333-44" };
       return resp({ pedido: { id, total_pedido: id === "9002" ? "89.90" : id === "9004" ? "50.00" : "199.90", forma_pagamento: "pix", cliente: cli, itens: [{ item: { codigo: "WHEY1", descricao: "Whey Chocolate", quantidade: "1.00", valor_unitario: "89.90" } }] } });
     }
     if (m === "contato.obter") return resp({ contato: { id: b.get("id"), celular: b.get("id") === "501" ? "(81) 99999-1234" : "", data_nascimento: b.get("id") === "501" ? "15/12/1990" : "", sexo: "F" } });
@@ -50,7 +52,7 @@ describe("clientes e compras do Olist", () => {
     do { r = await passoClientesOlist(env, 3); voltas++; } while (!r.pronto && voltas < 40);
     expect(r.pronto).toBe(true);
     const s = await situacaoClientesOlist(env);
-    expect(s).toMatchObject({ fase: "pronto", contatos: 2, pedidos: 4, fichas: 2 });
+    expect(s).toMatchObject({ fase: "pronto", contatos: 2, pedidos: 5, fichas: 2 });
   });
 
   it("monta a base do CRM: compras sem cancelado, aniversário, cliente sem cadastro, e junta com o do site sem duplicar", async () => {
@@ -66,6 +68,8 @@ describe("clientes e compras do Olist", () => {
     expect(carlos.pedidos.length).toBe(1);
     expect(carlos.telefone).toBe("81977776666");
     const bruno = r.itens.find((c: any) => c.nome === "Bruno Lima");
-    expect(bruno.pedidos).toEqual([]); // "nunca comprou"
+    expect(bruno.pedidos).toEqual([]); // "nunca comprou": o pedido do outro Bruno não entra pelo nome
+    const outro = r.itens.filter((c: any) => c.nome === "Bruno Lima" && c.pedidos.length);
+    expect(outro.map((c: any) => c.telefone)).toEqual(["81955554444"]);
   });
 });
