@@ -39,7 +39,7 @@ jobs:
           npx wrangler d1 execute drgiga --remote --command "SELECT codigo, saldo, reservado, saldo_em FROM olist_itens WHERE codigo='DRG01'"
           echo "=== APLICATIVO OLIST v3 (em teste; só contagens) ==="
           npx wrangler secret list --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=JSON.parse(s).map(x=>x.name);console.log("segredos OLIST no servidor:",n.filter(x=>x.startsWith("OLIST")).join(", "))})'
-          npx wrangler d1 execute drgiga --remote --command "SELECT valor, em FROM estado_sync WHERE chave='olist3:prova'"
+          npx wrangler d1 execute drgiga --remote --command "SELECT valor, em FROM estado_sync WHERE chave IN ('olist3:prova','olist3:ultima','olist3:desde','olist2:reler')"
           echo "=== BANNERS DO MEIO (0029) ==="
           npx wrangler d1 execute drgiga --remote --command "SELECT chave, json_array_length(valor) n, json_extract(valor,'\$[0].id') b1, json_extract(valor,'\$[1].id') b2, json_extract(valor,'\$[1].arteDesktop') arte2, atualizado_por FROM config WHERE chave='bannersMeio'"
           echo "=== PROVA DO RODÍZIO ==="

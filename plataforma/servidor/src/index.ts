@@ -23,7 +23,7 @@ import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOli
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
-import { provaOlistV3 } from "./olist-v3-prova";
+import { provaOlistV3, mudancasOlistV3 } from "./olist-v3-prova";
 import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
@@ -500,6 +500,8 @@ export default {
         let usadas = 0;
         // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
         if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
+        // aplicativo do Olist (v3) autorizado: a lista do que mudou põe esses itens na frente da releitura (~1 min)
+        if (!cargaEstoque && env.OLIST_CLIENT_ID && (await env.KV.get(chaveTokens(env)))) { try { await mudancasOlistV3(env); } catch (e) { console.log("olist v3 mudanças", e); } }
         if (await podeGastar(env, LIMITE_ESTOQUE)) try { const r = await cronOlistV2(env, cargaEstoque ? orc : Math.min(orc, 18)); usadas += r.chamadas ?? 0; await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist v2", e); usadas = orc; }
         // tarefas de fundo só com folga no banco grátis (trava do limite diário, src/gasto-d1.ts)
         const folga = await podeGastar(env, LIMITE_FUNDO);

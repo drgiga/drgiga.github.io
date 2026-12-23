@@ -256,7 +256,9 @@ export async function releituraOlist(env: Env, max: number, t: string) {
   const ids: number[] = [];
   if (fila.length) {
     const ph = fila.map(() => "?").join(",");
-    const r = await env.DB.prepare(`SELECT i.olist_id FROM olist_itens i WHERE i.tipo<>'P' AND (UPPER(i.codigo) IN (${ph}) OR i.pai_id IN (SELECT olist_id FROM olist_itens WHERE tipo='P' AND UPPER(codigo) IN (${ph})))`).bind(...fila, ...fila).all<Raw>();
+    // "#123" = id do Olist (vem da lista do que mudou, API v3); o resto é código (SKU) do item ou do pai
+    const nums = fila.filter((c) => /^#\d+$/.test(c)).map((c) => Number(c.slice(1)));
+    const r = await env.DB.prepare(`SELECT i.olist_id FROM olist_itens i WHERE i.tipo<>'P' AND (UPPER(i.codigo) IN (${ph}) OR i.olist_id IN (${nums.map(() => "?").join(",") || "NULL"}) OR i.pai_id IN (${nums.map(() => "?").join(",") || "NULL"}) OR i.pai_id IN (SELECT olist_id FROM olist_itens WHERE tipo='P' AND UPPER(codigo) IN (${ph})))`).bind(...fila, ...nums, ...nums, ...fila).all<Raw>();
     for (const x of r.results) ids.push(Number(x.olist_id));
   }
   const daFila = ids.length;

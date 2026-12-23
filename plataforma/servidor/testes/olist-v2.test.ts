@@ -138,6 +138,14 @@ describe("estoque do Olist pelo token (API v2)", () => {
     expect(chamadas.length).toBe(3);
     expect(await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=912").first()).toMatchObject({ saldo: 6 });
     expect(JSON.parse((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='olist2:reler'").first() as any).valor)).toEqual([]);
+    // 23/12: a lista do que mudou (API v3) entra na fila pelo id do Olist ("#900") e vem antes do rodízio
+    saldo[900] = { s: 9, r: 0 };
+    await env.DB.prepare("UPDATE olist_itens SET saldo_em=? WHERE olist_id=900").bind(new Date().toISOString()).run();
+    await pedirReleitura(env, ["#900"]);
+    chamadas = [];
+    await releituraOlist(env, 1, new Date().toISOString());
+    expect(chamadas).toEqual(["produto.obter.estoque"]);
+    expect(await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=900").first()).toMatchObject({ saldo: 9 });
     // resposta vazia do Olist para um item: o saldo antigo fica (não zera)
     const antes = (await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=900").first() as any).saldo;
     expect(antes).toBeGreaterThan(0);

@@ -4,6 +4,7 @@
 // (nenhum nome, preço ou cliente) em estado_sync "olist3:prova", para conferir antes de trocar a leitura.
 import { Est } from "./estado-sync";
 import { olist } from "./olist";
+import { pedirReleitura } from "./olist-v2";
 import type { Env, Raw } from "./tipos";
 
 /** "Y-m-d H:i:s" no horário de Recife (o Olist trabalha no horário local). */
@@ -37,4 +38,27 @@ export async function provaOlistV3(env: Env): Promise<Raw> {
   }
   await Est.put(env, "olist3:prova", JSON.stringify(r));
   return r;
+}
+
+/** A cada minuto (23/12): pergunta à API v3 o que mudou desde a última vez (com 2 min de folga) e põe esses itens na
+ *  frente da releitura da v2, que continua sendo quem grava o saldo (caminho já provado: vazio nunca zera etc.).
+ *  Só leitura. Erro aqui não para nada: a releitura em rodízio segue cobrindo tudo. */
+export async function mudancasOlistV3(env: Env): Promise<number> {
+  const inicio = Date.now();
+  const desde = Date.parse((await Est.get(env, "olist3:desde")) ?? "") || inicio - 10 * 60_000;
+  let chamadas = 0;
+  try {
+    const ids: string[] = [];
+    for (let offset = 0; offset < 300; offset += 100) {
+      const pg = await olist(env, "GET", `/estoque?dataAlteracao=${encodeURIComponent(horaOlist(desde - 2 * 60_000))}&limit=100&offset=${offset}`); chamadas++;
+      for (const i of (pg?.itens ?? []) as Raw[]) if (Number(i.idProduto) > 0) ids.push("#" + Number(i.idProduto));
+      if ((pg?.itens ?? []).length < 100) break;
+    }
+    if (ids.length) await pedirReleitura(env, ids);
+    await Est.put(env, "olist3:desde", new Date(inicio).toISOString());
+    await Est.put(env, "olist3:ultima", JSON.stringify({ em: new Date(inicio).toISOString(), mudados: ids.length }));
+  } catch (e: any) {
+    await Est.put(env, "olist3:ultima", JSON.stringify({ em: new Date(inicio).toISOString(), erro: String(e?.message ?? e).slice(0, 200) }));
+  }
+  return chamadas;
 }

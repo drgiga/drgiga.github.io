@@ -49,4 +49,15 @@ describe("conectar o Olist pelo painel", () => {
     expect(p).toMatchObject({ ok: true, totalSemFiltro: 763, mudados24h: 3, mudados2h: 3, comDepositos: 1, conferidos: 3, iguaisV2: 1, diferentesV2: 1, semParV2: 1 });
     for (const d of DATAS) expect(d).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
   });
+  it("a cada minuto: o que mudou no Olist (v3) vai para a frente da releitura, com 2 min de folga", async () => {
+    const { mudancasOlistV3, horaOlist } = await import("../src/olist-v3-prova");
+    const desde = Date.now() - 60_000;
+    await env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:desde', ?, 'x') ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").bind(new Date(desde).toISOString()).run();
+    DATAS.length = 0;
+    expect(await mudancasOlistV3(env)).toBe(1);
+    expect(DATAS).toEqual([horaOlist(desde - 120_000)]);
+    const fila = JSON.parse((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='olist2:reler'").first()).valor);
+    expect(fila).toEqual(["#11", "#12", "#99"]);
+    expect(Date.parse((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='olist3:desde'").first()).valor)).toBeGreaterThan(desde);
+  });
 });
