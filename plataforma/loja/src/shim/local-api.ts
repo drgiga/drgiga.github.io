@@ -1,4 +1,5 @@
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
+import { definirRegrasClube } from "./clube";
 // "Servidor" do Muse rodando dentro do próprio site: lê dados.json e
 // descricoes.json (publicados junto do site) e refaz no navegador as
 // contas que o servidor fazia (cupom, Pix, frete por faixas, pedido).
@@ -51,7 +52,10 @@ function loadData(): Promise<Raw> {
       }),
       estoqueAoVivo(),
     ])
-      .then(([d, vivo]) => aplicarEstoqueAoVivo(d, vivo))
+      .then(([d, vivo]) => {
+        definirRegrasClube(vivo?.clube);
+        return aplicarEstoqueAoVivo(d, vivo);
+      })
       .then(async (d) => {
         for (const codigo of codigosDoAparelho()) await abrirCupomReservado(d.config?.cupons, codigo);
         return d;
@@ -688,9 +692,11 @@ const actions: Record<string, (args: any) => Promise<any>> = {
       }
     }
     const after = Math.max(0, subtotalCents - discountCents);
-    const pixDiscountCents = pixBlocked ? 0 : cashDiscount(after);
+    // crédito do clube: conferido na tela e, de novo, no painel; sai antes do Pix e não muda o frete grátis
+    const pay = Math.max(0, after - Math.max(0, args.clubCreditCents ?? 0));
+    const pixDiscountCents = pixBlocked ? 0 : cashDiscount(pay);
     const installments = method === "cartao" ? Math.min(Math.max(1, args.installments ?? 1), cond.visible ? cond.maxInstallments : 1) : 1;
-    let totalCents = after - pixDiscountCents;
+    let totalCents = pay - pixDiscountCents;
     const isDelivery = args.delivery === "entrega";
     let dist: number | null = isDelivery ? (args.shippingDistanceKm ?? null) : null;
     if (isDelivery && dist === null && String(args.cep ?? "").replace(/\D/g, "").length === 8 && settings.shipping.originLat !== null) {

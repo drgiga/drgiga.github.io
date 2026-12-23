@@ -49,3 +49,5 @@ CREATE INDEX clube_pedidos_abertos ON clube_pedidos(resolvido);
 CREATE INDEX clube_pedidos_membro ON clube_pedidos(membro_id);
 -- Crédito do clube mostrado ao cliente neste pedido, em centavos (total = subtotal - desconto - credito_clube - desconto_pix + frete).
 ALTER TABLE pedidos ADD COLUMN credito_clube INTEGER NOT NULL DEFAULT 0;
+-- O nome do clube desta loja (muda no painel); o resto vem do padrão do código, desligado.
+INSERT INTO clube_regras (id, valor, atualizado_em, por) VALUES (1, '{"modo":"desligado","nome":"Clube Dr. Giga"}', '2026-12-23T17:00:00.000Z', 'sistema');

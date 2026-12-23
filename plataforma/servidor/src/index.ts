@@ -126,7 +126,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
-    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false }, 200, { "Cache-Control": "public, max-age=60" });
+    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env) }, 200, { "Cache-Control": "public, max-age=60" });
     if (cacheEstoque && Date.now() - cacheEstoque.t < 15_000) return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
     const [ps, vs] = await Promise.all([
       env.DB.prepare("SELECT id, estoque, reservado FROM produtos").all<Raw>(),
@@ -136,16 +136,14 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const p: Record<number, Raw> = {};
     for (const x of ps.results) p[x.id] = { st: livre(x.estoque, x.reservado) };
     for (const v of vs.results) ((p[v.produto_id] ??= {}).v ??= {})[v.rotulo] = livre(v.estoque, v.reservado);
-    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p } };
+    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env) } }; // clube: uma consulta só para a loja saber das duas coisas
     return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
   }
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
-  // Clube de pontos (23/12): quem tem o link pessoal vê a própria conta; sem ele, só as regras
+  // Clube de pontos (23/12): quem tem o link pessoal vê a própria conta (as regras vão junto do estoque ao vivo)
   if (url.pathname.startsWith("/api/clube/")) {
     const b = req.method === "POST" ? await lerJson(req, 2_000) : {};
-    if (rota("GET", "/api/clube/regras")(c)) return json(await regrasPublicas(env), 200, { "Cache-Control": "public, max-age=60" });
-    if (rota("POST", "/api/clube/regras")(c)) return json(await regrasPublicas(env, b.token)); // com o link: vale também no teste
     if (rota("POST", "/api/clube/conta")(c)) return json(await contaClube(env, b.token));
     if (rota("POST", "/api/clube/visto")(c)) return json(await vistoClube(env, b.token, b.ate));
     if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));

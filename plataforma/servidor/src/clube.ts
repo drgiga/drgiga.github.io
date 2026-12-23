@@ -10,12 +10,13 @@ import { cpfValido } from "./cpf";
 
 export interface Regras {
   modo: "desligado" | "teste" | "ligado";
+  nome: string; // como o clube aparece para o cliente
   meta: number; valor: number; validade: number; maxPct: number; carencia: number;
   extras: { entrada: number; aniversario: number; indicacao: number; indicacaoMin: number; indicacaoMes: number; teto: number };
   dobro: { skus: string[]; dias: number[] }; // dias: 0 = domingo
 }
 export const PADRAO: Regras = {
-  modo: "desligado", meta: 200, valor: 600, validade: 90, maxPct: 20, carencia: 7,
+  modo: "desligado", nome: "Clube de pontos", meta: 200, valor: 600, validade: 90, maxPct: 20, carencia: 7,
   extras: { entrada: 100, aniversario: 100, indicacao: 200, indicacaoMin: 10_000, indicacaoMes: 3, teto: 20_000 },
   dobro: { skus: [], dias: [] },
 };
@@ -38,12 +39,14 @@ export function validarRegras(b: Raw): Regras {
   const n = (v: unknown, min: number, max: number, nome: string) => { const x = Number(v); if (!Number.isInteger(x) || x < min || x > max) throw new ErroUsuario(`${nome}: use um número inteiro de ${min} a ${max}.`); return x; };
   if (!["desligado", "teste", "ligado"].includes(b?.modo)) throw new ErroUsuario("Situação do clube inválida.");
   const e = b.extras ?? {}, d = b.dobro ?? {};
+  const nome = String(b.nome ?? "").trim();
+  if (nome.length < 3 || nome.length > 40) throw new ErroUsuario("Nome do clube: de 3 a 40 letras.");
   const r: Regras = {
-    modo: b.modo, meta: n(b.meta, 10, 10_000, "Meta de pontos"), valor: n(b.valor, 100, 100_000, "Valor do crédito (centavos)"),
+    modo: b.modo, nome, meta: n(b.meta, 10, 10_000, "Meta de pontos"), valor: n(b.valor, 100, 100_000, "Valor do crédito (centavos)"),
     validade: n(b.validade, 7, 730, "Validade em dias"), maxPct: n(b.maxPct, 1, 100, "Limite de uso por pedido (%)"), carencia: n(b.carencia, 0, 60, "Dias para liberar"),
     extras: { entrada: n(e.entrada, 0, 5000, "Pontos de entrada"), aniversario: n(e.aniversario, 0, 5000, "Pontos de aniversário"), indicacao: n(e.indicacao, 0, 5000, "Pontos por indicação"),
       indicacaoMin: n(e.indicacaoMin, 0, 1_000_000, "Compra mínima do amigo (centavos)"), indicacaoMes: n(e.indicacaoMes, 0, 50, "Amigos por mês"), teto: n(e.teto, 0, 10_000_000, "Teto dos extras no mês (centavos)") },
-    dobro: { skus: [...new Set((Array.isArray(d.skus) ? d.skus : []).map((x: unknown) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 200) as string[], dias: [...new Set((Array.isArray(d.dias) ? d.dias : []).map(Number))].filter((x) => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 6).sort() as number[] },
+    dobro: { skus: [...new Set((Array.isArray(d.skus) ? d.skus : []).map((x: unknown) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 600) as string[], dias: [...new Set((Array.isArray(d.dias) ? d.dias : []).map(Number))].filter((x) => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 6).sort() as number[] },
   };
   // trava de margem: mais de 10% de volta quase sempre é erro de digitação
   if (r.valor / r.meta > 10) throw new ErroUsuario(`Essas regras devolvem ${((r.valor / r.meta)).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% ao cliente. O máximo aceito é 10%.`);
@@ -284,6 +287,7 @@ export async function contaClube(env: Env, token: unknown) {
   const novos = await env.DB.prepare("SELECT COALESCE(SUM(pontos),0) AS n, COALESCE(MAX(id),0) AS id FROM clube_lancamentos WHERE membro_id=?1 AND id>?2 AND libera_em<=?3 AND tipo NOT IN ('uso','estorno','expira')").bind(m.id, m.credito_visto, t).first<{ n: number; id: number }>();
   const metas = Math.floor(Math.max(0, saldo) / r.meta), ganhou = Math.max(0, metas - Math.floor(Math.max(0, saldo - (novos?.n ?? 0)) / r.meta));
   return {
+    regras: await regrasPublicas(env, token),
     nome: String(m.nome).trim().split(/\s+/)[0], final: String(m.telefone).slice(-4), estado: m.estado, codigo: m.codigo, aniversario: !!m.nascimento,
     saldo, credito: metas * r.valor, aCaminho: presos + Math.max(0, Math.floor(caminho?.n ?? 0)), falta: r.meta - (((saldo % r.meta) + r.meta) % r.meta),
     vence: saldo > 0 && vence?.em ? recife(vence.em.replace(" ", "T") + "Z").slice(0, 10) : null,
