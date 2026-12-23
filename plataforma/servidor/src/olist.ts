@@ -81,7 +81,7 @@ export async function tokenAcesso(env: Env, forcarRenovar = false): Promise<stri
 /** Erro em que NÃO dá para saber se o Olist gravou (timeout, queda, 5xx num POST). Não pode ser reenviado sozinho. */
 export class OlistIncerto extends Error {}
 
-export async function olist(env: Env, metodo: string, caminho: string, corpo?: unknown): Promise<Raw> {
+export async function olist(env: Env, metodo: string, caminho: string, corpo?: unknown, aoResponder?: (h: Headers, status: number) => void): Promise<Raw> {
   let tentativa = 0, renovou = false;
   // POST (lançamento de estoque) não é idempotente: um 5xx ou queda de conexão pode ter sido gravado lá.
   // Repetir sozinho duplicaria a entrada/saída (auditoria 21/12, F-019). GET e PUT podem repetir.
@@ -95,6 +95,7 @@ export async function olist(env: Env, metodo: string, caminho: string, corpo?: u
       if (!repetivel) throw new OlistIncerto(`Olist ${metodo} ${caminho}: sem resposta (${String(e).slice(0, 120)})`);
       throw e;
     }
+    aoResponder?.(r.headers, r.status); // limite que sobra (X-RateLimit-*), para a medição e a varredura
     if (r.status === 401 && !renovou) { renovou = true; await tokenAcesso(env, true); continue; }
     // 429 = recusado por limite (não gravou): sempre pode repetir. 5xx só se a operação for repetível.
     if ((r.status === 429 || (r.status >= 500 && repetivel)) && tentativa < 3) { tentativa++; await new Promise((ok) => setTimeout(ok, 800 * 2 ** tentativa)); continue; }

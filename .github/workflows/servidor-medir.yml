@@ -1,0 +1,35 @@
+# Mede a velocidade de leitura do Olist (23/12). SÓ LÊ o Olist: o servidor faz as leituras dentro da janela marcada em
+# estado_sync "olist3:medir"; aqui só se marca a janela e se imprimem tempos e contagens (nenhum pedido, nome ou valor).
+# Roda quando plataforma/servidor/.medir muda (1ª linha = minutos de medição, no máximo 20).
+name: Servidor (medir Olist)
+on:
+  push:
+    branches: [claude/project-thread-llowre]
+    paths: ["plataforma/servidor/.medir"]
+permissions:
+  contents: read
+concurrency: servidor-medir
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Medir
+        run: |
+          MIN=$(head -1 .medir | tr -dc '0-9'); [ "${MIN:-0}" -ge 1 ] && [ "$MIN" -le 20 ] || { echo "minutos inválidos"; exit 1; }
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          ATE=$(date -u -d "+$MIN minutes" +%Y-%m-%dT%H:%M:%SZ)
+          npx wrangler d1 execute drgiga --remote --command "DELETE FROM estado_sync WHERE chave IN ('olist3:medidaUma','olist3:medidas','olist3:medidaErro'); INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:medir','$ATE',datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em" > /dev/null
+          echo "medindo até $ATE"; sleep $((MIN * 60 + 45))
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT chave, valor FROM estado_sync WHERE chave IN ('olist3:medidaUma','olist3:medidas','olist3:medidaErro','olist2:limite','olist2:espera')" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results){let v;try{v=JSON.parse(x.valor)}catch{v=x.valor}console.log("==",x.chave);if(Array.isArray(v))v.forEach(y=>console.log(JSON.stringify(y)));else if(v&&typeof v==="object")for(const[k,y]of Object.entries(v))console.log(k,JSON.stringify(y));else console.log(v)}})'
