@@ -1,7 +1,7 @@
 # Mede a velocidade de leitura do Olist (23/12). SÓ LÊ o Olist: o servidor faz as leituras dentro da janela marcada em
 # estado_sync "olist3:medir"; aqui só se marca a janela e se imprimem tempos e contagens (nenhum pedido, nome ou valor).
-# 2ª linha opcional = modo da leitura completa a gravar em olist3:leitura: sombra (só compara) ou desligado.
-# "ligado" não é aceito aqui: ligar de verdade é decisão combinada, por outro caminho.
+# 2ª linha opcional = modo da leitura completa a gravar em olist3:leitura: sombra (só compara), ligado (grava o saldo no
+# painel; ligado em 23/12 com o ok da thread do servidor) ou desligado (volta ao rodízio da v2, sem subir versão).
 # Roda quando plataforma/servidor/.medir muda (1ª linha = minutos de medição, no máximo 20).
 name: Servidor (medir Olist)
 on:
@@ -32,8 +32,17 @@ jobs:
           ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
           sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
           MODO=$(sed -n 2p .medir | tr -dc 'a-z')
-          if [ "$MODO" = sombra ] || [ "$MODO" = desligado ]; then npx wrangler d1 execute drgiga --remote --command "INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:leitura','$MODO',datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em" > /dev/null; echo "leitura completa: $MODO"; fi
-          if [ "$MODO" != sombra ]; then ATE=$(date -u -d "+$MIN minutes" +%Y-%m-%dT%H:%M:%SZ)
+          if [ "$MODO" = sombra ] || [ "$MODO" = ligado ] || [ "$MODO" = desligado ]; then npx wrangler d1 execute drgiga --remote --command "INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:leitura','$MODO',datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em" > /dev/null; echo "leitura completa: $MODO"; fi
+          if [ -z "$MODO" ]; then ATE=$(date -u -d "+$MIN minutes" +%Y-%m-%dT%H:%M:%SZ)
           npx wrangler d1 execute drgiga --remote --command "DELETE FROM estado_sync WHERE chave IN ('olist3:medidaUma','olist3:medidas','olist3:medidaErro'); INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:medir','$ATE',datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em" > /dev/null
           echo "medindo até $ATE"; fi; sleep $((MIN * 60 + 45))
           npx wrangler d1 execute drgiga --remote --json --command "SELECT chave, valor FROM estado_sync WHERE chave IN ('olist3:medidaUma','olist3:medidas','olist3:medidaErro','olist2:limite','olist2:espera','olist3:leitura','olist3:volta','olist3:vendasLog','olist3:vendasErro')" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results){let v;try{v=JSON.parse(x.valor)}catch{v=x.valor}console.log("==",x.chave);if(Array.isArray(v))v.forEach(y=>console.log(JSON.stringify(y)));else if(v&&typeof v==="object")for(const[k,y]of Object.entries(v))console.log(k,JSON.stringify(y));else console.log(v)}})'
+          echo "== quando cada parte rodou por último (agora: $(date -u +%H:%M:%S))"
+          Q(){ npx wrangler d1 execute drgiga --remote --json --command "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results)console.log(JSON.stringify(x))})'; }
+          Q "SELECT chave, em, CASE WHEN chave='olist3:varrido' THEN valor END v FROM estado_sync WHERE chave IN ('olist3:varrido','olist3:volta','olist3:vendas','olist3:trava','olist2:lido','olist2:aplicado')"
+          echo "== reserva (v2) relidos nos últimos 5 min"
+          Q "SELECT COUNT(*) n FROM olist_itens WHERE saldo_em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes')"
+          echo "== estoque aplicado na loja nos últimos 30 min (só quantidades)"
+          Q "SELECT em, por, COUNT(*) itens, SUM(delta) soma FROM movimentos_estoque WHERE olist_status='do_olist' AND em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 minutes') GROUP BY em, por ORDER BY em"
+          echo "== preços mudados na última hora (tem que ser 0)"
+          Q "SELECT COUNT(*) n FROM auditoria WHERE em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') AND entidade='produto' AND acao LIKE '%pre%'"
