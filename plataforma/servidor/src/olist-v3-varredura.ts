@@ -7,7 +7,7 @@
 import { Est } from "./estado-sync";
 import { olist } from "./olist";
 import { aplicarOlistV2 } from "./olist-v2";
-import { horaOlist } from "./olist-v3-prova";
+import { completarOrigens, gravarOrigens, horaOlist } from "./olist-v3-prova";
 import { agora } from "./util";
 import type { Env, Raw } from "./tipos";
 
@@ -98,6 +98,8 @@ export async function vigiarVendas(env: Env, gravar: boolean, folga: number | nu
   if (mudou) await Est.put(env, "olist3:aplicar", "1");
   if (mudou && (await Est.get(env, "olist2:auto")) === "1") { await aplicarOlistV2(env, "automático (venda no Olist)"); await Est.put(env, "olist3:aplicar", "0"); }
   await Est.put(env, "olist3:vendas", JSON.stringify(agoraVistas));
+  // etiqueta PDV/Olist da tela Pedidos: já veio nesta mesma resposta, sem chamada a mais. Depois do estoque, para não atrasá-lo
+  try { await gravarOrigens(env, (pg?.itens ?? []) as Raw[]); } catch (e) { console.log("olist v3 origens", e); }
   const l = JSON.parse((await Est.get(env, "olist3:vendasLog")) ?? "[]");
   await Est.put(env, "olist3:vendasLog", JSON.stringify([...l, { em: agora(), vendas: novas.length, itens: ids.size, mudou, gravou: gravar }].slice(-30)));
   return { chamadas, sobra, vendas: novas.length, itens: ids.size, mudou };
@@ -122,6 +124,10 @@ export async function minutoOlistV3(env: Env, esperar: (ms: number) => Promise<u
       if (ultima.erro) break; // tenta de novo no próximo minuto; o rodízio da v2 segue cobrindo
       n = voltasPorMinuto(ultima.limite, ultima.chamadas);
       if (ultima.sobra != null && ultima.sobra < ultima.chamadas + 5) n = feitas; // sem folga para outra volta completa (ou outro sistema usando o limite)
+      // a cada 5 min, completa a origem das vendas que ficaram sem etiqueta (no máximo 1 chamada, e só se faltar)
+      if (feitas === 1 && new Date(ini).getUTCMinutes() % 5 === 0 && (ultima.sobra == null || ultima.sobra > 6)) {
+        try { if (await completarOrigens(env) && ultima.sobra != null) ultima.sobra--; } catch (e) { console.log("olist v3 origens", e); }
+      }
       // até a próxima volta (ou o fim do minuto), pergunta por vendas novas a cada 10 s
       const ate = feitas < n ? (feitas * 60_000) / n : FIM_MS;
       let folga: number | null = ultima.sobra, relogio = Date.now() - ini;

@@ -82,28 +82,38 @@ async function sondarPdv(env: Env): Promise<Raw> {
   return out;
 }
 
+export async function gravarOrigens(env: Env, l: Raw[]) {
+  const t = new Date().toISOString();
+  const st = l.filter((p) => Number(p.id) > 0).map((p) => env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, ecommerce, criado, em) VALUES (?,?,?,?,?,?) ON CONFLICT(olist_id) DO UPDATE SET numero=excluded.numero, origem=COALESCE(excluded.origem, origem), ecommerce=COALESCE(excluded.ecommerce, ecommerce), criado=COALESCE(excluded.criado, criado), em=excluded.em")
+    .bind(Number(p.id), p.numeroPedido != null ? String(p.numeroPedido) : null, p.origemPedido != null ? Number(p.origemPedido) : null, p.ecommerce?.numeroPedidoEcommerce ? String(p.ecommerce.numeroPedidoEcommerce) : null, p.dataCriacao ? String(p.dataCriacao) : null, t));
+  for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
+}
+
+/** Vendas dos últimos 7 dias que ficaram sem origem (23/12): 1 chamada, e só quando falta alguma. Devolve as chamadas. */
+export async function completarOrigens(env: Env): Promise<number> {
+  const de = horaOlist(Date.now() - 7 * 86_400_000).slice(0, 10), hoje = horaOlist(Date.now()).slice(0, 10);
+  const f = await env.DB.prepare("SELECT MIN(o.data) d FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data>=? AND g.olist_id IS NULL").bind(de).first<Raw>();
+  if (!f?.d) return 0;
+  await gravarOrigens(env, (await olist(env, "GET", `/pedidos?dataInicial=${f.d}&dataFinal=${hoje}&limit=100`))?.itens ?? []);
+  return 1;
+}
+
 /** Origem das vendas do Olist (23/12): a cada minuto, os pedidos mudados hoje; até terminar, 1 página por minuto dos
  *  últimos 90 dias. Guarda id, número, origem (0 pedido de venda, 1 PDV), nº do e-commerce e hora. Só leitura. */
 export async function origensPedidosV3(env: Env): Promise<number> {
   let chamadas = 0;
-  const gravar = async (l: Raw[]) => {
-    const t = new Date().toISOString();
-    const st = l.filter((p) => Number(p.id) > 0).map((p) => env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, ecommerce, criado, em) VALUES (?,?,?,?,?,?) ON CONFLICT(olist_id) DO UPDATE SET numero=excluded.numero, origem=excluded.origem, ecommerce=excluded.ecommerce, criado=COALESCE(excluded.criado, criado), em=excluded.em")
-      .bind(Number(p.id), p.numeroPedido != null ? String(p.numeroPedido) : null, p.origemPedido != null ? Number(p.origemPedido) : null, p.ecommerce?.numeroPedidoEcommerce ? String(p.ecommerce.numeroPedidoEcommerce) : null, p.dataCriacao ? String(p.dataCriacao) : null, t));
-    for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
-  };
   try {
     const hoje = horaOlist(Date.now()).slice(0, 10);
     for (let offset = 0; offset < 300; offset += 100) {
       const pg = await olist(env, "GET", `/pedidos?dataAtualizacao=${hoje}&limit=100&offset=${offset}`); chamadas++;
-      await gravar(pg?.itens ?? []);
+      await gravarOrigens(env, pg?.itens ?? []);
       if ((pg?.itens ?? []).length < 100) break;
     }
     const v = await Est.get(env, "olist3:pedOrigemVolta");
     if (v !== "fim") {
       const off = Number(v ?? 0) || 0, de = horaOlist(Date.now() - 90 * 86_400_000).slice(0, 10);
       const pg = await olist(env, "GET", `/pedidos?dataInicial=${de}&dataFinal=${hoje}&limit=100&offset=${off}`); chamadas++;
-      await gravar(pg?.itens ?? []);
+      await gravarOrigens(env, pg?.itens ?? []);
       await Est.put(env, "olist3:pedOrigemVolta", (pg?.itens ?? []).length < 100 ? "fim" : String(off + 100));
     }
   } catch (e: any) {

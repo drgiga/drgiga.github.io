@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
 import { minutoOlistV3, voltaOlistV3, vigiarVendas, voltasPorMinuto } from "../src/olist-v3-varredura";
+import { completarOrigens } from "../src/olist-v3-prova";
 import { releituraOlist } from "../src/olist-v2";
 
 const vendas: any[] = [];
@@ -19,7 +20,7 @@ beforeAll(async () => {
     const u = new URL(String(url)); metodos.add((init?.method ?? "GET") + (u.pathname.includes("/api2/") ? " v2" : " v3"));
     if (u.pathname.includes("/api2/")) { const id = Number(new URLSearchParams(init.body).get("id")); return Response.json({ retorno: { status: "OK", produto: { saldo: saldo.get(id) ?? 5, saldoReservado: 0 } } }); }
     chamadas++; sobra--;
-    if (u.pathname.endsWith("/pedidos")) return Response.json({ itens: vendas.map(({ id, situacao, valor }) => ({ id, situacao, valor })) }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
+    if (u.pathname.endsWith("/pedidos")) return Response.json({ itens: vendas.map(({ id, situacao, valor, origemPedido }) => ({ id, situacao, valor, origemPedido })) }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
     const mp = u.pathname.match(/\/pedidos\/(\d+)$/), me = u.pathname.match(/\/estoque\/(\d+)$/);
     if (mp) return Response.json({ itens: vendas.find((v) => v.id === Number(mp[1]))!.itens.map((id: number) => ({ produto: { id }, quantidade: 1 })) }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
     if (me) return Response.json({ saldo: modo === "semnumero" ? null : saldo.get(Number(me[1])) ?? 5, reservado: 0 }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
@@ -86,6 +87,16 @@ describe("leitura completa do estoque (v3)", () => {
   it("com 14 chamadas por volta: 1 volta + perguntas a cada 10 s, dentro do limite", async () => {
     const f = N; N = 1355; sobra = 30; chamadas = 0; const r = await minutoOlistV3(env, async () => {}); N = f;
     expect(r.voltas).toBe(1); expect(r.perguntas).toBeGreaterThanOrEqual(4); expect(chamadas).toBeLessThanOrEqual(20);
+  });
+  it("venda nova já entra com a origem (PDV); a que ficou sem etiqueta é completada, e sem falta não gasta chamada", async () => {
+    const origem = async (id: number) => (await env.DB.prepare("SELECT origem FROM olist_pedido_origem WHERE olist_id=?").bind(id).first())?.origem ?? null;
+    vendas.length = 0; await por("olist3:vendas", "{}");
+    vendas.push({ id: 950, situacao: 1, valor: 100, itens: [12], origemPedido: 1 });
+    expect(await vigiarVendas(env, true, 30)).toMatchObject({ vendas: 1, chamadas: 3 }); expect(await origem(950)).toBe(1);
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, lido_em) VALUES (951, '951', ?, 'x')").bind(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)).run();
+    vendas.push({ id: 951, situacao: 1, valor: 100, itens: [12], origemPedido: 1 });
+    expect(await completarOrigens(env)).toBe(1); expect(await origem(951)).toBe(1);
+    expect(await completarOrigens(env)).toBe(0);
   });
   it("só faz GET na v3", () => { expect([...metodos].filter((m) => m.endsWith("v3"))).toEqual(["GET v3"]); });
 });
