@@ -9,6 +9,7 @@ import { startBannerFx } from "./shim/banner-fx";
 import { startDelightUi } from "./shim/delight-ui";
 import { startNovidades } from "./shim/novidades";
 import { startNovidades2 } from "./shim/novidades2";
+import { startClube } from "./shim/clube";
 import { PagamentoRetorno } from "./shim/pagamento-retorno";
 
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
@@ -29,6 +30,7 @@ startBannerFx();
 startDelightUi();
 startNovidades();
 startNovidades2();
+startClube();
 createRoot(rootEl).render(
   <StrictMode>
     <QueryClientProvider client={spaceQueryClient}>

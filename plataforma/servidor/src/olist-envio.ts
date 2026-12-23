@@ -61,7 +61,7 @@ export async function montarPedidoOlist(env: Env, pedidoId: string, ref: string)
     if (!o) throw new PrecisaDecidir(`"${i.nome}${i.variacao ? " - " + i.variacao : ""}" não tem par no Olist.`);
     itens.push({ produto: { id: Number(o.olist_id), tipo: "P" }, quantidade: i.quantidade, valorUnitario: i.unitario / 100 });
   }
-  const soma = its.reduce((s, i) => s + i.quantidade * i.unitario, 0), desc = (p.desconto ?? 0) + (p.desconto_pix ?? 0);
+  const soma = its.reduce((s, i) => s + i.quantidade * i.unitario, 0), desc = (p.desconto ?? 0) + (p.desconto_pix ?? 0) + (p.credito_clube ?? 0);
   if (soma - desc + p.frete !== p.total) throw new PrecisaDecidir(`A conta não fecha: itens ${soma}, descontos ${desc}, frete ${p.frete}, total ${p.total} (centavos).`);
   const idContato = await contatoNoOlist(env, p);
   if (!idContato) throw new PrecisaDecidir("Cliente ainda sem cadastro no Olist.");

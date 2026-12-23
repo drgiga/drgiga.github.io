@@ -248,6 +248,8 @@ import {
   SlidersHorizontal,
   ArrowUpDown,
 } from "lucide-react";
+import { BannerClube, ClubeSheet, QueroParticipar, RendePontos, UsarCredito } from "./Clube";
+import { abrirClube, amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube, useClube } from "./shim/clube";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
 import { fileToBase64, setFailureNoticeText, actionFields } from "./shim/sdk-client";
 import type { Actions } from "../../server/src/actions";
@@ -2691,6 +2693,7 @@ function CategoryDrawer({
     onClose();
     return false;
   });
+  const { regras: clube, conta: contaClube } = useClube();
   const active = products.filter((p) => inStorefront(p, settings));
   const closeRef = useRef<HTMLButtonElement | null>(null);
   // Abre já com a categoria atual expandida, pra pessoa se localizar.
@@ -2970,6 +2973,30 @@ function CategoryDrawer({
                     })}
                   </ul>
                 )}
+              </li>
+            )}
+            {clube && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    window.setTimeout(() => abrirClube(), 60);
+                  }}
+                  className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2 text-left active:bg-[var(--space-surface-alt)]"
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black text-white">
+                    <Star size={20} aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-bold leading-tight">{contaClube ? "Meus pontos" : clube.nome}</span>
+                    <span className="block text-[12px] font-medium text-[var(--dim)]">
+                      {contaClube
+                        ? `${contaClube.saldo.toLocaleString("pt-BR")} pontos${contaClube.credito > 0 ? ` · ${brl(contaClube.credito)} de crédito` : ""}`
+                        : "Suas compras viram crédito"}
+                    </span>
+                  </span>
+                </button>
               </li>
             )}
             <li>
@@ -5293,6 +5320,20 @@ export function App() {
           settings={settings}
           onClose={() => setCartOpen(false)}
           onDone={() => setCart([])}
+        />
+      )}
+      {settings && (
+        <ClubeJanela
+          products={products}
+          settings={settings}
+          onComprar={() => {
+            abrirClube(false);
+            if (cart.length) window.setTimeout(() => setCartOpen(true), 60);
+          }}
+          onProduto={(p) => {
+            abrirClube(false);
+            window.setTimeout(() => openProduct(p), 60);
+          }}
         />
       )}
     </div>
@@ -8851,6 +8892,8 @@ function CatalogView({
         />
       )}
 
+      {isHome && <BannerClube />}
+
       {isHome && showcaseBanners.length > 0 && (
         <CategoryShowcase
           banners={showcaseBanners}
@@ -11039,6 +11082,29 @@ function SwipeRow({
   );
 }
 
+// Janela "Meus pontos" do clube: o VOLTAR do celular fecha a janela, como nas outras.
+function ClubeJanela(props: { products: Product[]; settings: Settings; onComprar: () => void; onProduto: (p: Product) => void }) {
+  return useClube().aberto ? <ClubeAberto {...props} /> : null;
+}
+function ClubeAberto({ products, settings, onComprar, onProduto }: { products: Product[]; settings: Settings; onComprar: () => void; onProduto: (p: Product) => void }) {
+  useBackLayer(() => {
+    abrirClube(false);
+    return false;
+  });
+  const doSku = (s: string) => products.find((p) => inStorefront(p, settings) && skuCovered(p, [s]));
+  return (
+    <ClubeSheet
+      mascaras={{ fone: formatPhoneBR, cpf: formatCpf, cpfOk: isValidCpf }}
+      whats={(t) => whatsappUrl(settings.whatsappNumber, t)}
+      nomeDoSku={(s) => doSku(s)?.name ?? null}
+      onComprar={onComprar}
+      onDobro={(s) => {
+        const p = doSku(s);
+        if (p) onProduto(p);
+      }}
+    />
+  );
+}
 function CartSheet({
   products,
   cart,
@@ -11104,6 +11170,16 @@ function CartSheet({
   const cpfCfg = checkoutCpfConfig(settings);
   // Não entra no rascunho nem nos dados salvos do aparelho (dado pessoal).
   const [cpf, setCpf] = useState("");
+  // Clube de pontos (Fernando, 23/12): só aparece com o clube ligado no painel (ou no aparelho de teste).
+  const { regras: clube, conta: contaClube } = useClube();
+  const [querClube, setQuerClube] = useState(false);
+  const [usaCredito, setUsaCredito] = useState(false);
+  // Lido uma vez ao abrir: marcar no toque do ENVIAR não pode mudar a mensagem que está saindo.
+  const [jaPediu] = useState(jaPediuClube);
+  const clubePediu = !contaClube && jaPediu;
+  const convidaClube = !!clube && !contaClube && !clubePediu;
+  const cpfOn = cpfCfg.on || convidaClube;
+  const cpfEnvio = cpfOn && isValidCpf(cpf) ? { cpf: cpf.replace(/\D/g, "") } : {};
   const [delivery, setDelivery] = useState<"entrega" | "retirada">(() => {
     if (draft?.delivery === "retirada" && settings.pickupEnabled) return "retirada";
     if (draft?.delivery === "entrega") return "entrega";
@@ -11431,11 +11507,23 @@ function CartSheet({
   const payableCents = Math.max(0, subtotalCents - discountCents);
   const cardPayableCents = couponWinsCard ? withCouponCents : totalCents;
   const cashPayableCents = couponWinsCash ? withCouponCents : totalCents;
-  const pixDiscountCents = couponBlocksPix ? 0 : pixDiscountFor(cashPayableCents, settings);
-  const pixFinalCents = cashPayableCents - pixDiscountCents;
+  // Crédito do clube: sai antes do Pix; não soma com cupom nem com o leve mais. O painel confere de novo.
+  const leveMais = items.some((i) => !(couponWins && couponCovers(i.product)) && qtyPercentFor(i.product, productUnitsInCart(cart, i.product.id), i.line.flavor) > 0);
+  const creditoPode = clube && contaClube?.estado === "ativo" ? creditoPara(clube, contaClube.saldo, totalCents) : { pontos: 0, centavos: 0 };
+  const creditoMotivo = !clube || !contaClube ? "" : appliedCoupon ? "Com cupom o crédito não entra. Tire o cupom para usar."
+    : leveMais ? "O crédito não soma com o desconto leve mais, pague menos."
+    : phone.replace(/\D/g, "").slice(-4) !== contaClube.final ? `Vale só com o celular do seu cadastro, final ${contaClube.final}.`
+    : creditoPode.centavos === 0 ? `Vale em pedidos a partir de ${brl(Math.ceil((clube.valor * 100) / clube.maxPct))} em produtos.` : "";
+  const clubeCents = usaCredito && step !== "pedido" && step !== "dados" && step !== "entrega" && !creditoMotivo ? creditoPode.centavos : 0;
+  const pixDiscountCents = couponBlocksPix ? 0 : pixDiscountFor(cashPayableCents - clubeCents, settings);
+  const pixFinalCents = cashPayableCents - clubeCents - pixDiscountCents;
   // Quanto o Pix/dinheiro economiza em relação ao cartão (igual ao desconto do Pix, menos quando o cupom fica de fora).
-  const pixSavesCents = Math.max(0, cardPayableCents - pixFinalCents);
-  const finalPayableCents = hasCashDiscount(payment) ? pixFinalCents : cardPayableCents;
+  const pixSavesCents = Math.max(0, cardPayableCents - clubeCents - pixFinalCents);
+  const finalPayableCents = hasCashDiscount(payment) ? pixFinalCents : cardPayableCents - clubeCents;
+  const pontosPedido = clube && !appliedCoupon
+    ? pontosDaCompra(clube, finalPayableCents, items.map((i) => ({ skus: [i.product.sku, ...i.product.variants.map((v) => (v as { sku?: string }).sku)], total: linePrice(i.product, i.line.flavor) * i.line.qty })))
+    : 0;
+  const noClube = !!contaClube || clubePediu || (querClube && isValidCpf(cpf));
   const maxInstallments = settings.paymentConditions.visible
     ? settings.paymentConditions.maxInstallments
     : 1;
@@ -11576,6 +11664,7 @@ function CartSheet({
         changeForCents: payment === "dinheiro" ? inputToCents(changeFor) : null,
         notes: notes.trim(),
         couponCode: appliedCoupon?.code ?? "",
+        clubCreditCents: clubeCents,
         shippingDistanceKm: delivery === "entrega" ? distanceKm : null,
         channel: "whatsapp",
         _message: orderMessage,
@@ -11598,6 +11687,7 @@ function CartSheet({
       setResult(data);
       setStep("pronto");
       confetti("Pedido enviado!");
+      if (tokenClube()) window.setTimeout(() => void carregarConta(), 2500);
       onDone();
     },
     onError: (error) => {
@@ -11651,7 +11741,10 @@ function CartSheet({
           : "Coloque seu e-mail pra receber o resumo do pedido.",
       };
     }
-    if (cpfCfg.on && cpf && !isValidCpf(cpf)) {
+    if (convidaClube && querClube && !cpf) {
+      return { step: "dados", fieldId: "co-cpf", message: "Para entrar no clube, coloque seu CPF. Ou desmarque a opção do clube." };
+    }
+    if (cpfOn && cpf && !isValidCpf(cpf)) {
       return {
         step: "dados",
         fieldId: "co-cpf",
@@ -11865,6 +11958,7 @@ function CartSheet({
       })),
       subtotalCents,
       coupon: appliedCoupon && discountCents > 0 ? { code: appliedCoupon.code, cents: discountCents } : null,
+      club: clube && (clubeCents > 0 || (convidaClube && querClube)) ? { name: clube.nome, cents: clubeCents, join: convidaClube && querClube } : null,
       pix:
         hasCashDiscount(payment) && pixDiscountCents > 0
           ? {
@@ -11918,12 +12012,13 @@ function CartSheet({
   // preventDefault: o WhatsApp abre pelo link de verdade). Se o
   // registro falhar, libera pra tentar de novo no próximo toque —
   // a mensagem já foi, a loja confirma por lá de qualquer jeito.
-  const rememberCustomer = () =>
+  const rememberCustomer = () => {
+    if (convidaClube && querClube) marcarPediuClube();
     writeSavedCustomer({
       name: name.trim(),
       phone: phone.trim(),
       email: email.trim(),
-      cpfOk: (cpfCfg.on && isValidCpf(cpf)) || returning?.cpfOk === true,
+      cpfOk: (cpfOn && isValidCpf(cpf)) || returning?.cpfOk === true,
       delivery,
       cep: cep.trim(),
       street: street.trim(),
@@ -11935,6 +12030,9 @@ function CartSheet({
       reference: reference.trim(),
       payment,
     });
+  };
+  const clubeEnvio =
+    clube || tokenClube() ? { clube: { token: tokenClube(), credito: clubeCents, leveMais, entrar: convidaClube && querClube, amigo: amigoClube(), previa: previaClube() } } : {};
 
   // "Não é você?": apaga os dados guardados e começa do zero.
   const forgetCustomer = () => {
@@ -11976,7 +12074,8 @@ function CartSheet({
         name: name.trim(),
         phone: phone.trim(),
         email: emailCfg.on ? email.trim() : "",
-        ...(cpfCfg.on && isValidCpf(cpf) ? { cpf: cpf.replace(/\D/g, "") } : {}),
+        ...cpfEnvio,
+        ...clubeEnvio,
         delivery,
         address:
           delivery === "entrega"
@@ -12036,7 +12135,8 @@ function CartSheet({
           name: name.trim(),
           phone: phone.trim(),
           email: emailCfg.on ? email.trim() : "",
-          ...(cpfCfg.on && isValidCpf(cpf) ? { cpf: cpf.replace(/\D/g, "") } : {}),
+          ...cpfEnvio,
+        ...clubeEnvio,
           delivery,
           cep: delivery === "entrega" ? cep.trim() : "",
           neighborhood: delivery === "entrega" ? neighborhood.trim() : "",
@@ -12394,6 +12494,12 @@ function CartSheet({
             <span className="shrink-0 whitespace-nowrap">-{brl(discountCents)}</span>
           </p>
         )}
+        {clube && clubeCents > 0 && (
+          <p className="flex justify-between font-semibold text-[#128c4b]">
+            <span>Crédito do {clube.nome}</span>
+            <span className="shrink-0 whitespace-nowrap">-{brl(clubeCents)}</span>
+          </p>
+        )}
         {hasCashDiscount(payment) && pixDiscountCents > 0 && (
           <p className="flex justify-between font-semibold text-[#128c4b]">
             <span>
@@ -12453,7 +12559,7 @@ function CartSheet({
   // frete grátis vale sobre o valor final, então Pix e cartão podem
   // cair em situações diferentes): cada opção mostra quanto fica.
   const totalForMethod = (method: PaymentMethod) => {
-    const base = hasCashDiscount(method) ? pixFinalCents : cardPayableCents;
+    const base = hasCashDiscount(method) ? pixFinalCents : cardPayableCents - clubeCents;
     const quote =
       delivery === "entrega"
         ? quoteShippingClient(settings, neighborhood, distanceKm, hasCashDiscount(method) ? cashPayableCents : cardPayableCents)
@@ -12670,10 +12776,10 @@ function CartSheet({
             <span className="block text-[var(--dim)]" style={{ overflowWrap: "anywhere" }}>{email.trim()}</span>
           )}
           {/* Quem já comprou pula a etapa "Seus dados": sem este atalho nunca veria o campo. */}
-          {cpfCfg.on &&
+          {cpfOn &&
             (isValidCpf(cpf) ? (
               <span className="block text-[var(--dim)]">CPF {formatCpf(cpf)}</span>
-            ) : returning?.cpfOk ? null : (
+            ) : returning?.cpfOk && !convidaClube ? null : (
               <button
                 type="button"
                 onClick={() => {
@@ -12683,7 +12789,7 @@ function CartSheet({
                 }}
                 className="block min-h-9 text-sm font-bold text-[#128c4b] underline"
               >
-                + Informar CPF (opcional)
+                {convidaClube && pontosPedido > 0 ? `+ Entrar no clube e ganhar ${pontosPedido.toLocaleString("pt-BR")} pontos` : convidaClube ? "+ Entrar no clube de pontos" : "+ Informar CPF (opcional)"}
               </button>
             ))}
         </p>
@@ -13169,7 +13275,7 @@ function CartSheet({
                   </p>
                 </div>
               )}
-              {cpfCfg.on && (
+              {cpfOn && (
                 <div>
                   <label htmlFor="co-cpf" className="text-base font-bold">
                     Seu CPF<span className="font-normal text-[var(--dim)]"> (opcional)</span>
@@ -13187,9 +13293,12 @@ function CartSheet({
                     placeholder={returning?.cpfOk ? "Você já informou" : "000.000.000-00"}
                     className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
                   />
-                  <p className="mt-1 text-xs text-[var(--dim)]">{cpfCfg.hint}</p>
+                  <p className="mt-1 text-xs text-[var(--dim)]">
+                    {convidaClube && pontosPedido > 0 ? `Entre no ${clube!.nome}: esta compra já rende ${pontosPedido.toLocaleString("pt-BR")} pontos.` : cpfCfg.hint}
+                  </p>
                 </div>
               )}
+              {convidaClube && <QueroParticipar r={clube!} marcado={querClube} onChange={(v) => { setQuerClube(v); setFormError(""); }} />}
               <button
                 type="submit"
                 className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-full bg-[var(--button)] font-display text-base font-extrabold uppercase text-white"
@@ -13493,6 +13602,9 @@ function CartSheet({
                   chegava a sugerir whey de R$ 256 pra poupar R$ 30 de
                   frete, e empurrava o ENVIAR pra baixo. */}
               {delivery === "entrega" && shipTarget && missingPixFinal > 0 && missingPixFinal <= 6000 && completeOrderRail(true)}
+              {clube && contaClube && contaClube.credito > 0 && (
+                <UsarCredito r={clube} usa={usaCredito && !creditoMotivo} onChange={setUsaCredito} pontos={creditoPode.pontos} centavos={creditoPode.centavos} saldo={contaClube.saldo} motivo={creditoMotivo} />
+              )}
               <fieldset>
                 <legend className="text-base font-bold">Como você quer pagar?</legend>
                 <div className="mt-2 flex flex-col gap-2">
@@ -13663,6 +13775,8 @@ function CartSheet({
               {couponField("pagamento")}
 
               <div className="lg:hidden">{summary}</div>
+
+              {clube && noClube && pontosPedido > 0 && <RendePontos pontos={pontosPedido} carencia={clube.carencia} retirada={delivery === "retirada"} />}
 
               {orderWhatsappUrl && payOnline ? payButton() : orderWhatsappUrl ? (
                 // Link de verdade, com a mensagem do pedido já na
