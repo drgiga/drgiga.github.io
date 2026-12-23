@@ -46,3 +46,7 @@ jobs:
           Q "SELECT em, por, COUNT(*) itens, SUM(delta) soma FROM movimentos_estoque WHERE olist_status='do_olist' AND em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 minutes') GROUP BY em, por ORDER BY em"
           echo "== preços mudados na última hora (tem que ser 0)"
           Q "SELECT COUNT(*) n FROM auditoria WHERE em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') AND entidade='produto' AND acao LIKE '%pre%'"
+          echo "== pedidos do Olist que a v2 viu novos ou alterados nas últimas 3 h (só contagem e hora)"
+          Q "SELECT lido_em, COUNT(*) n, GROUP_CONCAT(DISTINCT data) datas FROM olist_pedidos WHERE lido_em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours') GROUP BY lido_em ORDER BY lido_em LIMIT 30"
+          echo "== estoque aplicado nas últimas 3 h (só quantidades)"
+          Q "SELECT em, por, COUNT(*) itens, SUM(delta) soma FROM movimentos_estoque WHERE olist_status='do_olist' AND em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours') GROUP BY em, por ORDER BY em"
