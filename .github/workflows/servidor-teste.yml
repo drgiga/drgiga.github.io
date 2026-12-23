@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-9thjkr]
-    paths: ["plataforma/servidor/**", "!plataforma/servidor/.conferir", "plataforma/painel-previa/fonte/**", ".github/workflows/servidor-teste.yml"]
+    paths: ["plataforma/servidor/**", "!plataforma/servidor/.conferir", "plataforma/painel-previa/fonte/**", "plataforma/loja/src/shim/**", ".github/workflows/servidor-teste.yml"]
 permissions:
   contents: read
 concurrency: servidor-teste
