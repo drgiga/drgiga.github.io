@@ -6,7 +6,7 @@ import { resolve, join } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
-import { lerRegras } from "../src/clube";
+import { cadastrarClube, lerRegras } from "../src/clube";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", FOTOS = process.env.FOTOS;
@@ -36,7 +36,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("tela Clube", ()
   it("nasce desligado; põe em teste, cadastra o teste, manda o link, ajusta pontos, muda regras e dobro; abrir ao público pede confirmação", async () => {
     const { p, erros, zap, foto } = await abrir(390);
     expect(await p.innerText("[data-cbmodo]")).toContain("Desligado"); await foto("p1-inicio");
-    await p.click("[data-cbmodo]"); await p.click("[data-cbescolhe=ligado]"); await foto("p2-situacao"); await p.click("[data-cbmodook]"); await p.waitForTimeout(400); expect((await lerRegras(env)).modo).toBe("desligado");
+    await p.click("[data-cbmodo]"); await p.click("[data-cbescolhe=ligado]"); await foto("p2-situacao"); await p.click("[data-cbmodook]"); await p.waitForSelector("text=Coloque o endereço da política"); await p.fill("#cbUrl", "https://loja.exemplo/privacidade"); await p.click("[data-cbmodook]"); await p.waitForSelector("text=Marque a confirmação"); expect((await lerRegras(env)).modo).toBe("desligado");
     await p.click("[data-cbescolhe=teste]"); await p.click("[data-cbmodook=teste]"); await expect.poll(async () => (await lerRegras(env)).modo).toBe("teste");
     await p.waitForSelector("text=Em teste"); await p.click("[data-cbnovo]"); await p.fill("#cbN", "Fulano de Teste"); await p.fill("#cbT", "(81) 90000-1111"); await p.fill("#cbC", "529.982.247-24"); await p.check("#cbX");
     await p.click("[data-cbnovook]"); await p.waitForSelector("text=CPF não confere"); await p.fill("#cbC", "529.982.247-25"); await foto("p3-cadastro"); await p.click("[data-cbnovook]");
@@ -48,7 +48,14 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("tela Clube", ()
     await p.waitForTimeout(500); await p.click("[data-cbdobro]"); await p.fill("#cbP", "whey 2w concentrado e isolado 907g"); await p.locator("[data-cbsku]").first().check(); await p.locator(".cb-ds label").nth(3).click(); await foto("p6-dobro"); await p.click("[data-cbdobrook]");
     await expect.poll(async () => (await lerRegras(env)).dobro.dias).toEqual([3]); expect((await lerRegras(env)).dobro.skus).toEqual(["BYO10"]);
     await p.waitForTimeout(500); await p.click("[data-cbapurar]"); await p.waitForSelector("text=Pontos atualizados"); await foto("p7-lista");
-    await p.click("[data-cbver]"); await p.waitForSelector("[data-cbzap]"); await p.click("[data-cbzap]"); await expect.poll(() => zap.length).toBe(1); expect(zap[0]).toMatch(/wa\.me\/5581900001111\?text=Oi, Fulano! .*\?clube=[\w-]{43}/);
+    // banner, link de prévia e quem se cadastrou pela página
+    await p.click("[data-cbbanner]"); await p.fill("#cbBT", "Junte pontos e ganhe crédito"); await foto("p9-banner"); await p.click("[data-cbbanok]"); await expect.poll(async () => (await lerRegras(env)).banner.titulo).toBe("Junte pontos e ganhe crédito");
+    await p.waitForTimeout(500); await p.click("[data-cbmodo]"); await p.waitForSelector("[data-cbprev]"); await foto("p10-previa"); await p.click("[data-close]"); await p.waitForTimeout(400);
+    await cadastrarClube(env, { nome: "Rita Alves", telefone: "81966660001", cpf: "11144477735", nascimento: "05/08/1991", email: "rita@exemplo.com", regras: true, promo: true, previa: (await lerRegras(env)).previa }, "ip"); const rita = (await env.DB.prepare("SELECT id FROM clube_membros WHERE telefone='81966660001'").first()).id;
+    await env.DB.batch([env.DB.prepare("INSERT INTO olist_pedidos (olist_id, data, valor, situacao, cliente_doc, cliente_fone, lido_em) VALUES (77,?,5000,'Entregue','11144477735','8133334444','x')").bind(new Date().toISOString().slice(0, 10)), env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, origem, em) VALUES (77,1,'x')")]);
+    await p.click("[data-cbapurar]"); await p.waitForSelector(`[data-cbver="${rita}"]`); await p.click(`[data-cbver="${rita}"]`); await p.waitForSelector("text=Confira o CPF deste cliente"); expect(await p.innerText(".sbody")).toMatch(/Nasceu em 05\/08\/1991 · rita@exemplo\.com[\s\S]*Aceitou receber promoções/); await foto("p11-ficha-site");
+    await p.click(`[data-cbac="${rita}/cpf"]`); await p.waitForSelector("text=Confira o CPF deste cliente", { state: "detached" });
+    await p.click("[data-close]"); await p.waitForTimeout(400); await p.locator("[data-cbver]", { hasText: "Fulano" }).click(); await p.waitForSelector("[data-cbzap]"); await p.click("[data-cbzap]"); await expect.poll(() => zap.length).toBe(1); expect(zap[0]).toMatch(/wa\.me\/5581900001111\?text=Oi, Fulano! .*\?clube=[\w-]{43}/);
     expect(erros).toEqual([]);
   }, 90_000);
   it("no computador: aparece no menu ao lado, sem barra de rolagem de lado", async () => {

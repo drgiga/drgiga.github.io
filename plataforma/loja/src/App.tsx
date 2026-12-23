@@ -248,8 +248,8 @@ import {
   SlidersHorizontal,
   ArrowUpDown,
 } from "lucide-react";
-import { ClubeSheet, QueroParticipar, RendePontos, UsarCredito } from "./Clube";
-import { abrirClube, amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, tokenClube, useClube } from "./shim/clube";
+import { BannerClube, ClubeSheet, QueroParticipar, RendePontos, UsarCredito } from "./Clube";
+import { abrirClube, amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube, useClube } from "./shim/clube";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
 import { fileToBase64, setFailureNoticeText, actionFields } from "./shim/sdk-client";
 import type { Actions } from "../../server/src/actions";
@@ -8892,6 +8892,8 @@ function CatalogView({
         />
       )}
 
+      {isHome && <BannerClube />}
+
       {isHome && showcaseBanners.length > 0 && (
         <CategoryShowcase
           banners={showcaseBanners}
@@ -11092,6 +11094,7 @@ function ClubeAberto({ products, settings, onComprar, onProduto }: { products: P
   const doSku = (s: string) => products.find((p) => inStorefront(p, settings) && skuCovered(p, [s]));
   return (
     <ClubeSheet
+      mascaras={{ fone: formatPhoneBR, cpf: formatCpf, cpfOk: isValidCpf }}
       whats={(t) => whatsappUrl(settings.whatsappNumber, t)}
       nomeDoSku={(s) => doSku(s)?.name ?? null}
       onComprar={onComprar}
@@ -12029,7 +12032,7 @@ function CartSheet({
     });
   };
   const clubeEnvio =
-    clube || tokenClube() ? { clube: { token: tokenClube(), credito: clubeCents, leveMais, entrar: convidaClube && querClube, amigo: amigoClube() } } : {};
+    clube || tokenClube() ? { clube: { token: tokenClube(), credito: clubeCents, leveMais, entrar: convidaClube && querClube, amigo: amigoClube(), previa: previaClube() } } : {};
 
   // "Não é você?": apaga os dados guardados e começa do zero.
   const forgetCustomer = () => {
