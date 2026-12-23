@@ -6,6 +6,7 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   ASAAS_ENV: string;              // sandbox | producao
   PAGAMENTO_ONLINE: string;       // desligado | ligado
+  OLIST_V3?: string;              // "ligado" = a conexão do aplicativo (v3) passa a valer; senão fica só em teste (23/12)
   OLIST_ESCRITA: string;          // desligado | ligado (enviar pedidos/estoque ao Olist)
   PUBLICAR_SITE: string;          // desligado | ligado (gravar dados.json no GitHub)
   GITHUB_REPO: string;            // ex.: drgiga/drgiga.github.io

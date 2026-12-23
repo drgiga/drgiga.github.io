@@ -15,7 +15,7 @@ let posts = 0, respostaPost = 502, getsFalhos = 0;
 const puts: any[] = [];
 
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y", OLIST_ESCRITA: "ligado" }));
+  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y", OLIST_V3: "ligado", OLIST_ESCRITA: "ligado" }));
   await importar(env, dados, "teste");
   await env.KV.put("olist:tokens", await cifrar(env, JSON.stringify({ access: "tok", refresh: "r", expira: Date.now() + 3600_000 })));
   vi.stubGlobal("fetch", async (url: any, init?: any) => {

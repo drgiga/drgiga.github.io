@@ -41,12 +41,17 @@ export async function linkConectar(env: Env) {
   return u.toString();
 }
 
+/** Onde ficam os tokens do aplicativo (API v3). Enquanto OLIST_V3 não está "ligado" (23/12), a conexão fica EM TESTE numa chave
+ * separada: só a prova de leitura usa o token, e nada do caminho antigo da v3 (sincronizar preço/estoque, fila de envio) acorda.
+ * Motivo: com "olist:tokens" presente, o cron de 3 h aplicaria preços do Olist na loja (Byopure tem preço cheio só no site). */
+export const chaveTokens = (env: Env) => (env.OLIST_V3 === "ligado" ? "olist:tokens" : "olist3:teste");
+
 async function pedirToken(env: Env, form: Record<string, string>) {
   const r = await fetch(`${AUTH}/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: env.OLIST_CLIENT_ID!, client_secret: env.OLIST_CLIENT_SECRET!, ...form }) });
   const t: Raw = await r.json().catch(() => ({}));
   if (!r.ok || !t.access_token) throw new Error(`Olist recusou o token (${r.status}): ${t.error_description ?? t.error ?? ""}`);
   const dados = { access: t.access_token, refresh: t.refresh_token, expira: Date.now() + (Number(t.expires_in ?? 14400) - 120) * 1000 };
-  await env.KV.put("olist:tokens", await cifrar(env, JSON.stringify(dados)));
+  await env.KV.put(chaveTokens(env), await cifrar(env, JSON.stringify(dados)));
   return dados;
 }
 
@@ -62,7 +67,7 @@ export async function retornoOAuth(env: Env, url: URL) {
 }
 
 export async function tokenAcesso(env: Env, forcarRenovar = false): Promise<string> {
-  const raw = await env.KV.get("olist:tokens");
+  const raw = await env.KV.get(chaveTokens(env));
   if (!raw) throw new ErroUsuario("O Olist ainda não foi conectado ao painel.", 503);
   let t = JSON.parse(await decifrar(env, raw));
   if (forcarRenovar || Date.now() > t.expira) {

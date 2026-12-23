@@ -37,6 +37,8 @@ jobs:
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM produtos p WHERE NOT EXISTS (SELECT 1 FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(p.sku)))) AS prod_sem_sku, (SELECT COUNT(*) FROM produtos) AS prod_total, (SELECT COUNT(*) FROM variacoes v JOIN produtos p ON p.id=v.produto_id JOIN olist_itens pai ON UPPER(TRIM(pai.codigo))=UPPER(TRIM(p.sku)) WHERE NOT EXISTS (SELECT 1 FROM olist_itens f WHERE f.pai_id=pai.olist_id AND LOWER(f.grade)=LOWER(v.rotulo))) AS sabor_sem_par, (SELECT COUNT(*) FROM variacoes) AS sabores_total"
           npx wrangler d1 execute drgiga --remote --command "SELECT chave, valor, em FROM estado_sync WHERE chave IN ('d1:gasto','olist2:espera','olist2:erro','olist2:lido','olist2:reler','olist2:releituraFalhas')"
           npx wrangler d1 execute drgiga --remote --command "SELECT codigo, saldo, reservado, saldo_em FROM olist_itens WHERE codigo='DRG01'"
+          echo "=== APLICATIVO OLIST v3 (em teste; só contagens) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT valor, em FROM estado_sync WHERE chave='olist3:prova'"
           echo "=== BANNERS DO MEIO (0029) ==="
           npx wrangler d1 execute drgiga --remote --command "SELECT chave, json_array_length(valor) n, json_extract(valor,'\$[0].id') b1, json_extract(valor,'\$[1].id') b2, json_extract(valor,'\$[1].arteDesktop') arte2, atualizado_por FROM config WHERE chave='bannersMeio'"
           echo "=== PROVA DO RODÍZIO ==="

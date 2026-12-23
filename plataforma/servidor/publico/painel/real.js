@@ -108,7 +108,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
     if (q.get("olist")) {
-      setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
+      setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : q.get("olist") === "teste" ? toast("Olist autorizado (em teste, só leitura). A loja continua como está.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
       history.replaceState(null, "", location.pathname);
     }
     f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };

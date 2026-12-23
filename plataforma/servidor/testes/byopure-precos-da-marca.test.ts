@@ -15,7 +15,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("migração 0017: preços da marca Byopure", () => {
   it("deixa o banco igual ao site, sem conflito ao publicar, e o Olist não traz o preço antigo", async () => {
     expect(linhas.length).toBe(32);
-    const { env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" });
+    const { env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y", OLIST_V3: "ligado" });
     try {
       const antes = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
       for (const l of linhas) { const p = antes.produtos.find((x: any) => x.sku === l.sku); p.pr = l.antes; p.pp = null; }

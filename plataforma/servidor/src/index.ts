@@ -22,7 +22,8 @@ import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } fro
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
-import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso } from "./olist";
+import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
+import { provaOlistV3 } from "./olist-v3-prova";
 import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
@@ -193,7 +194,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/olist/retorno")(c)) {
     // volta direto para o painel, que mostra o resultado (22/12)
     let destino = "/painel/?olist=ok";
-    try { await retornoOAuth(env, url); } catch (e: any) { console.log("olist retorno", e?.message); destino = "/painel/?olist=erro&m=" + encodeURIComponent(String(e?.message ?? "erro").slice(0, 160)); }
+    try { await retornoOAuth(env, url); if (env.OLIST_V3 !== "ligado") { await provaOlistV3(env); destino = "/painel/?olist=teste"; } } catch (e: any) { console.log("olist retorno", e?.message); destino = "/painel/?olist=erro&m=" + encodeURIComponent(String(e?.message ?? "erro").slice(0, 160)); }
     return new Response(null, { status: 302, headers: { Location: new URL(destino, url.origin).toString(), "Cache-Control": "no-store" } });
   }
   // painel do parceiro (22/12): só da própria página do servidor, nunca de outro site
@@ -379,7 +380,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     const est = Object.fromEntries((await env.DB.prepare("SELECT nome, estado, detalhe, ultima_execucao FROM integracoes").all<Raw>()).results.map((r) => [r.nome, r]));
     return json({
       asaas: { ambiente: env.ASAAS_ENV, chave: !!env.ASAAS_API_KEY, webhook: !!env.ASAAS_WEBHOOK_TOKEN, ligado: pagamentoOnlineAtivo(env) },
-      olist: { app: !!(env.OLIST_CLIENT_ID && env.OLIST_CLIENT_SECRET), conectado: !!(await env.KV.get("olist:tokens")), escrita: env.OLIST_ESCRITA === "ligado", ...(est.olist ?? {}) },
+      olist: { app: !!(env.OLIST_CLIENT_ID && env.OLIST_CLIENT_SECRET), conectado: !!(await env.KV.get(chaveTokens(env))), v3: env.OLIST_V3 === "ligado" ? "ligado" : "teste", escrita: env.OLIST_ESCRITA === "ligado", ...(est.olist ?? {}) },
       site: { token: !!env.GITHUB_TOKEN, publicar: env.PUBLICAR_SITE === "ligado", repo: env.GITHUB_REPO, donoEstoque: (await env.KV.get("dono:estoque")) ?? "outro_projeto" },
     });
   }
@@ -510,6 +511,10 @@ export default {
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
       await expirarReservas(env);
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
+      // aplicativo em teste (23/12): só renova o token (o de renovação vence em 1 dia) e refaz a prova de leitura
+      if (env.OLIST_V3 !== "ligado" && (await env.KV.get(chaveTokens(env)))) {
+        try { await tokenAcesso(env, true); await provaOlistV3(env); } catch (e) { console.log("olist v3 teste", e); }
+      }
       if (await env.KV.get("olist:tokens")) {
         try { await tokenAcesso(env, true); } catch (e) { console.log("olist renovar", e); }
         // dois sentidos: manda os ajustes do painel (estoque e promoção) e traz estoque, preço e promoção do Olist

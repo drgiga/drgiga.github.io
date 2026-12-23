@@ -18,7 +18,7 @@ const olistProdutos = [{ id: 501, sku: simples.sku, tipoVariacao: "N", precos: {
 const est = async (id: number) => (await env.DB.prepare("SELECT estoque, ajuste_local, olist_estoque FROM produtos WHERE id=?").bind(id).first());
 
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" }));
+  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y", OLIST_V3: "ligado" }));
   await importar(env, dados, "teste");
   // antes de conectar o Olist (antes do balanço): ajuste vale só na loja e nunca entra na fila
   const r0 = await ajustarEstoque(env, { produtoId: simples.id, modo: "E", quantidade: 1, motivo: "antes do Olist" }, "dono");
