@@ -14,6 +14,10 @@ CREATE TABLE clube_membros (
   estado TEXT NOT NULL DEFAULT 'pendente', -- pendente (até a loja confirmar o 1º pedido) | ativo | bloqueado | saiu
   teste INTEGER NOT NULL DEFAULT 0,       -- 1 = participa mesmo com o clube em modo de teste
   nascimento TEXT, nascimento_em TEXT,    -- 'MM-DD' e quando foi informado
+  nascimento_ano INTEGER, email TEXT,     -- só de quem se cadastrou pela página do clube
+  promo_em TEXT,                          -- quando aceitou receber promoções (vazio = não aceitou)
+  origem TEXT NOT NULL DEFAULT 'pedido',  -- pedido | site (página do clube) | loja (cadastrado no painel)
+  cpf_ok INTEGER NOT NULL DEFAULT 0,      -- 1 = a loja conferiu o CPF; sem isso, venda do balcão só conta se o celular bater
   entrada_extra INTEGER NOT NULL DEFAULT 0, -- os pontos de entrada foram oferecidos quando entrou
   credito_visto INTEGER NOT NULL DEFAULT 0, -- metas já comemoradas (id do último lançamento visto)
   aceite_em TEXT NOT NULL,

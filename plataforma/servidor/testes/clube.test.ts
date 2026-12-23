@@ -6,7 +6,7 @@ import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { mudarSituacao, criarPedido } from "../src/pedidos";
-import { PADRAO, apurarClube, contaClube, creditoPara, mudarMembro, novoMembro, painelClube, pontosEmDobro, regrasPublicas, sairClube, saldoDe, salvarRegras, validarRegras, aniversarioClube, vistoClube } from "../src/clube";
+import { PADRAO, apurarClube, cadastrarClube, contaClube, creditoPara, mudarMembro, novoMembro, painelClube, pontosEmDobro, regrasPublicas, sairClube, saldoDe, salvarRegras, validarRegras, aniversarioClube, vistoClube } from "../src/clube";
 
 const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
 const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length && p.st > 5 && p.pr > 5000 && !p.pp);
@@ -145,7 +145,7 @@ describe("ligado", () => {
   });
   it("loja física: venda do PDV com o CPF conta; pedido de venda do Olist e venda do site relançada não", async () => {
     const m = await membro(F), hoje = dias(0).slice(0, 10), v = async (id: number, valor: number, origem: number, sit = "Entregue") => {
-      await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, data, valor, situacao, cliente_doc, lido_em) VALUES (?,?,?,?,?,'x')").bind(id, hoje, valor, sit, CPF).run();
+      await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, data, valor, situacao, cliente_doc, cliente_fone, lido_em) VALUES (?,?,?,?,?,?,'x')").bind(id, hoje, valor, sit, CPF, F).run();
       await env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, origem, em) VALUES (?,?,'x')").bind(id, origem).run(); };
     const n = (await tipos(m.id)).length;
     await v(11, 7050, 1); await v(12, 8000, 0); await v(13, 9000, 1, "Cancelado"); await v(14, 31_000, 1); // 14 = valor igual ao de um pedido do site
@@ -202,6 +202,42 @@ describe("ligado", () => {
     expect(t).not.toMatch(/81944445555|cpf|Lima/i); expect(t).not.toContain(k);
     expect((await worker.fetch(new Request("https://srv/api/clube/conta", { method: "POST", body: '{"token":"x"}' }), env)).status).toBe(404);
     const p = await painelClube(env); expect(p.itens.length).toBeGreaterThan(2); expect(JSON.stringify(p)).not.toContain('"cpf"');
+  });
+  it("cadastro pela página: mesma resposta para todos, fica pendente e as boas-vindas saem só com a compra", async () => {
+    let ip = 0; const cad = async (o: any, i = "c" + ++ip) => { const r = await worker.fetch(new Request("https://srv/api/clube/cadastro", { method: "POST", headers: { "CF-Connecting-IP": i }, body: JSON.stringify({ nome: "Rita Alves", telefone: "(81) 96666-0001", cpf: c1, nascimento: "29/02/2000", regras: true, ...o }) }), env); return [r.status, await r.text()] as const; };
+    const c1 = cpfs(), c2 = cpfs(), T = "81966660001";
+    for (const [o, campo] of [[{ nome: "" }, "nome"], [{ telefone: "123" }, "telefone"], [{ cpf: "11111111111" }, "cpf"], [{ nascimento: "29/02/2001" }, "nascimento"], [{ nascimento: "01/01/2090" }, "nascimento"], [{ email: "x@" }, "email"], [{ regras: false }, "regras"]] as const) { const [st, t] = await cad(o); expect(st).toBe(400); expect(JSON.parse(t).campo).toBe(campo); }
+    const nova = await cad({ email: "RITA@exemplo.com", promo: true }); expect(nova).toEqual([200, '{"ok":true}']);
+    let m = await membro(T); expect(m).toMatchObject({ estado: "pendente", cpf: c1, nascimento: "02-29", nascimento_ano: 2000, email: "rita@exemplo.com", origem: "site", entrada_extra: 1, cpf_ok: 0 }); expect(m.promo_em).toBeTruthy();
+    // quem já participa de verdade: resposta igual e nada muda
+    const antes = await membro(F); expect(await cad({ telefone: F })).toEqual(nova); expect(await cad({ cpf: antes.cpf, telefone: "81966660009" })).toEqual(nova);
+    expect(await membro(F)).toEqual(antes); expect(await membro("81966660009")).toBeNull();
+    // cadastro que ninguém confirmou não prende o celular nem o CPF; repetir o próprio só atualiza
+    await cad({ cpf: c2 }); expect((await membro(T)).cpf).toBe(c2); await cad({ cpf: c1 }); await cad({ nome: "Rita A. Lima" }); m = await membro(T); expect(m).toMatchObject({ cpf: c1, nome: "Rita A. Lima", promo_em: null });
+    expect(await tipos(m.id)).toEqual([]);
+    // compra sem falar do clube, só com o mesmo celular
+    const id = await pedir(T, { cpf: c1 }); await entregar(id); await apurarClube(env); expect((await membro(T)).estado).toBe("ativo"); expect(await tipos(m.id)).toEqual(["compra:300", "entrada:100"]);
+    await cad({ cpf: c2 }); expect((await membro(T)).cpf).toBe(c1); // agora é de verdade: ninguém troca
+    const d = await pedir(T, { cpf: c2 }); expect((await doPedido(d)).aviso).toMatch(/CPF do pedido é diferente/);
+    await sairClube(env, m.token); expect(await membro(T)).toMatchObject({ estado: "saiu", email: null, nascimento: null, promo_em: null }); await cad({}); expect(await membro(T)).toMatchObject({ estado: "pendente", entrada_extra: 0 });
+    let st = 200; for (let i = 0; i < 11; i++) st = (await cad({}, "mesmo"))[0]; expect(st).toBe(429);
+  });
+  it("CPF de outra pessoa: venda do balcão só conta se o celular bater ou a loja conferir", async () => {
+    const c = cpfs(), T = "81966661111"; await cadastrarClube(env, { nome: "Leo", telefone: T, cpf: c, nascimento: "10/05/1990", regras: true }, "leo"); const m = await membro(T), hoje = dias(0).slice(0, 10);
+    const v = async (id: number, fone: string | null) => { await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, data, valor, situacao, cliente_doc, cliente_fone, lido_em) VALUES (?,?,5000,'Entregue',?,?,'x')").bind(id, hoje, c, fone).run(); await env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, origem, em) VALUES (?,1,'x')").bind(id).run(); await apurarClube(env); };
+    await v(901, "8133334444"); await v(902, null); expect(await tipos(m.id)).toEqual([]);
+    const linha = async () => (await painelClube(env)).itens.find((x) => x.id === m.id)!; expect(await linha()).toMatchObject({ conferir: true, site: true, nascimento: "10/05/1990" });
+    await v(903, T); expect(await tipos(m.id)).toEqual(["compra:50", "entrada:100"]); expect((await membro(T)).estado).toBe("ativo");
+    await mudarMembro(env, m.id, { acao: "cpf" }, "dono"); await apurarClube(env); expect((await tipos(m.id)).filter((x: string) => x === "compra:50").length).toBe(3); expect((await linha()).conferir).toBe(false);
+  });
+  it("link de prévia: com o clube em teste, mostra tudo como cliente novo; sem ele, nada", async () => {
+    const ler = async (previa?: string) => (await worker.fetch(new Request("https://srv/api/clube/regras", { method: "POST", body: JSON.stringify({ previa }) }), env)).json() as any;
+    await modo("teste"); const p = (await painelClube(env)).previa!.split("clube-teste=")[1]; expect(p.length).toBeGreaterThan(20);
+    expect(await ler()).toEqual({ ativo: false }); expect(await ler("errado")).toEqual({ ativo: false }); const r = await ler(p); expect(r.ativo).toBe(true); expect(r.banner.titulo).toBe("Suas compras viram crédito"); expect(JSON.stringify(r)).not.toContain(p);
+    const b = { nome: "Teste", telefone: "81966662222", cpf: cpfs(), nascimento: "01/01/1990", regras: true };
+    await expect(cadastrarClube(env, b, "z")).rejects.toThrow(/não está aberto/); await cadastrarClube(env, { ...b, previa: p }, "z"); expect((await membro("81966662222")).teste).toBe(1);
+    const id = await pedir("81966663333", { cpf: cpfs(), clube: { entrar: true, previa: p } }); expect((await membro("81966663333")).teste).toBe(1); expect((await env.DB.prepare("SELECT teste FROM pedidos WHERE id=?").bind(id).first()).teste).toBe(1);
+    await modo("ligado"); expect((await painelClube(env)).previa).toBeNull(); expect((await regrasPublicas(env, null, p) as any).previa).toBeUndefined();
   });
   it("sem as tabelas do clube, o pedido entra do mesmo jeito", async () => {
     await env.DB.prepare("ALTER TABLE clube_regras RENAME TO zz").run();

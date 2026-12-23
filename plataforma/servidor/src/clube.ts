@@ -14,11 +14,14 @@ export interface Regras {
   meta: number; valor: number; validade: number; maxPct: number; carencia: number;
   extras: { entrada: number; aniversario: number; indicacao: number; indicacaoMin: number; indicacaoMes: number; teto: number };
   dobro: { skus: string[]; dias: number[] }; // dias: 0 = domingo
+  banner: { ativo: boolean; titulo: string }; // convite na página inicial, para quem ainda não participa
+  politica: string; // endereço da política de privacidade: sem ele o clube não abre ao público
+  previa?: string; // segredo do link que mostra o clube em teste como um cliente novo veria
 }
 export const PADRAO: Regras = {
   modo: "desligado", nome: "Clube de pontos", meta: 200, valor: 600, validade: 90, maxPct: 20, carencia: 7,
   extras: { entrada: 100, aniversario: 100, indicacao: 200, indicacaoMin: 10_000, indicacaoMes: 3, teto: 20_000 },
-  dobro: { skus: [], dias: [] },
+  dobro: { skus: [], dias: [] }, banner: { ativo: true, titulo: "Suas compras viram crédito" }, politica: "",
 };
 const DIA = 864e5;
 const FINAIS = "('entregue','retirado')", CANCELADOS = "('cancelado','expirado')";
@@ -32,7 +35,7 @@ export async function lerRegras(env: Env): Promise<Regras> {
     const r = await env.DB.prepare("SELECT valor FROM clube_regras WHERE id=1").first<{ valor: string }>();
     if (!r) return PADRAO;
     const v = JSON.parse(r.valor);
-    return { ...PADRAO, ...v, extras: { ...PADRAO.extras, ...v.extras }, dobro: { ...PADRAO.dobro, ...v.dobro } };
+    return { ...PADRAO, ...v, extras: { ...PADRAO.extras, ...v.extras }, dobro: { ...PADRAO.dobro, ...v.dobro }, banner: { ...PADRAO.banner, ...v.banner } };
   } catch { return PADRAO; } // sem a migração, o clube não existe
 }
 export function validarRegras(b: Raw): Regras {
@@ -41,7 +44,11 @@ export function validarRegras(b: Raw): Regras {
   const e = b.extras ?? {}, d = b.dobro ?? {};
   const nome = String(b.nome ?? "").trim();
   if (nome.length < 3 || nome.length > 40) throw new ErroUsuario("Nome do clube: de 3 a 40 letras.");
+  const titulo = String(b.banner?.titulo ?? PADRAO.banner.titulo).trim(), politica = String(b.politica ?? "").trim();
+  if (titulo.length < 3 || titulo.length > 50) throw new ErroUsuario("Frase do banner: de 3 a 50 letras.");
+  if (politica && !/^https:\/\/[^\s"'<>]{4,300}$/.test(politica)) throw new ErroUsuario("Endereço da política de privacidade: comece com https://.");
   const r: Regras = {
+    banner: { ativo: b.banner?.ativo !== false, titulo }, politica,
     modo: b.modo, nome, meta: n(b.meta, 10, 10_000, "Meta de pontos"), valor: n(b.valor, 100, 100_000, "Valor do crédito (centavos)"),
     validade: n(b.validade, 7, 730, "Validade em dias"), maxPct: n(b.maxPct, 1, 100, "Limite de uso por pedido (%)"), carencia: n(b.carencia, 0, 60, "Dias para liberar"),
     extras: { entrada: n(e.entrada, 0, 5000, "Pontos de entrada"), aniversario: n(e.aniversario, 0, 5000, "Pontos de aniversário"), indicacao: n(e.indicacao, 0, 5000, "Pontos por indicação"),
@@ -83,11 +90,22 @@ export async function extrasDoMes(env: Env, r: Regras, t = agora()) {
 
 const CODIGO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const codigoNovo = () => [...crypto.getRandomValues(new Uint8Array(7))].map((b) => CODIGO[b % CODIGO.length]).join("");
-async function criarMembro(env: Env, a: { nome: string; telefone: string; cpf: string; teste?: boolean; ativo?: boolean; entrada: boolean }) {
+async function criarMembro(env: Env, a: { nome: string; telefone: string; cpf: string; teste?: boolean; ativo?: boolean; entrada: boolean; origem?: string; cpfOk?: boolean }) {
   const t = agora();
-  return env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, estado, teste, entrada_extra, aceite_em, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *")
-    .bind(a.nome.slice(0, 80), a.telefone, a.cpf, tokenAleatorio(), codigoNovo(), a.ativo ? "ativo" : "pendente", a.teste ? 1 : 0, a.entrada ? 1 : 0, t, t).first<Raw>();
+  return env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, estado, teste, entrada_extra, aceite_em, criado_em, origem, cpf_ok) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *")
+    .bind(a.nome.slice(0, 80), a.telefone, a.cpf, tokenAleatorio(), codigoNovo(), a.ativo ? "ativo" : "pendente", a.teste ? 1 : 0, a.entrada ? 1 : 0, t, t, a.origem ?? "pedido", a.cpfOk ? 1 : 0).first<Raw>();
 }
+/** Cadastro da página do clube que ninguém confirmou (sem pedido, sem pontos, sem a loja) não prende o celular nem o CPF de
+ *  outra pessoa: sai da frente de um cadastro novo. Devolve os que continuam valendo. */
+async function abrirVaga(env: Env, fone: string, cpf: string, teste: boolean) {
+  const ja = (await env.DB.prepare(`SELECT m.*, (m.origem='site' AND m.estado='pendente' AND m.teste=?3 AND NOT EXISTS (SELECT 1 FROM clube_pedidos c WHERE c.membro_id=m.id)
+    AND NOT EXISTS (SELECT 1 FROM clube_lancamentos l WHERE l.membro_id=m.id)) AS solto FROM clube_membros m WHERE m.telefone=?1 OR m.cpf=?2`).bind(fone, cpf, teste ? 1 : 0).all<Raw>()).results;
+  const mesmo = (x: Raw) => x.telefone === fone && x.cpf === cpf, sair = ja.filter((x) => x.solto && !mesmo(x));
+  if (ja.some((x) => !x.solto)) return ja; // há um cadastro de verdade no caminho: nada muda
+  if (sair.length) await env.DB.batch(sair.map((x) => env.DB.prepare("DELETE FROM clube_membros WHERE id=?").bind(x.id)));
+  return ja.filter(mesmo);
+}
+const ehPrevia = (r: Regras, v: unknown) => r.modo === "teste" && !!r.previa && v === r.previa;
 const porToken = async (env: Env, token: unknown) => { const t = String(token ?? ""); return /^[\w-]{40,50}$/.test(t) ? env.DB.prepare("SELECT * FROM clube_membros WHERE token=? AND estado IN ('ativo','pendente')").bind(t).first<Raw>() : null; };
 const participa = (r: Regras, m: Raw | null | undefined) => !!m && (r.modo === "ligado" || (r.modo === "teste" && !!m.teste));
 
@@ -115,13 +133,15 @@ export async function clubeNoPedido(env: Env, b: Raw | null | undefined, p: Pedi
     let m = await porToken(env, b?.token);
     if (m && m.telefone !== fone) { avisos.push("O link do clube é de outro celular: confira quem está comprando."); m = null; }
     m ??= await env.DB.prepare("SELECT * FROM clube_membros WHERE telefone=? AND estado IN ('ativo','pendente')").bind(fone).first<Raw>();
-    if (!m && b?.entrar === true && cpf && r.modo === "ligado") {
-      const ja = await env.DB.prepare("SELECT id, telefone, cpf, estado FROM clube_membros WHERE telefone=? OR cpf=?").bind(fone, cpf).all<Raw>();
+    if (m && cpf && m.cpf !== cpf) avisos.push("O CPF do pedido é diferente do CPF do cadastro no clube: confira antes de confirmar.");
+    const previa = ehPrevia(r, b?.previa);
+    if (!m && b?.entrar === true && cpf && (r.modo === "ligado" || previa)) {
+      const ja = { results: await abrirVaga(env, fone, cpf, previa) };
       if (ja.results.some((x) => x.estado === "bloqueado")) avisos.push("Este cliente está bloqueado no clube.");
       else if (ja.results.length === 1 && ja.results[0].telefone === fone && ja.results[0].cpf === cpf) // tinha saído e voltou: recomeça do zero, sem o ponto de entrada de novo
         m = await env.DB.prepare("UPDATE clube_membros SET estado='pendente', aceite_em=?, entrada_extra=0 WHERE id=? RETURNING *").bind(t, ja.results[0].id).first<Raw>();
       else if (ja.results.length) avisos.push("O CPF ou o celular já está no clube com outro cadastro: confira antes de confirmar.");
-      else m = (await criarMembro(env, { nome: p.nome, telefone: fone, cpf, entrada: r.extras.entrada > 0 && (await extrasDoMes(env, r)).aberto })) ?? null;
+      else m = (await criarMembro(env, { nome: p.nome, telefone: fone, cpf, teste: previa, entrada: r.extras.entrada > 0 && (await extrasDoMes(env, r)).aberto })) ?? null;
     }
     if (m && !participa(r, m)) m = null;
 
@@ -220,12 +240,15 @@ async function indicacao(env: Env, r: Regras, p: Raw, fim: string) {
   return lancar(env, amigo.id, "indicacao", r.extras.indicacao, "amigo:" + fone, fim, amigo.teste ? fim : mais(fim, r.carencia), "Amigo indicado");
 }
 
+// O CPF sozinho não prova quem é: sem a loja ter conferido, a venda do balcão só conta se o celular do cadastro no Olist for o mesmo.
+// Sem isso, quem soubesse o CPF de outra pessoa ficaria com os pontos dela e veria quando ela compra.
+const MESMO_FONE = "(length(COALESCE(o.cliente_fone,''))>=8 AND substr(o.cliente_fone,-8)=substr(m.telefone,-8))";
 /** Vendas do balcão (PDV do Olist) com o CPF de quem participa. Só leitura do que o painel já guardou do Olist. */
 async function lojaFisica(env: Env, r: Regras, t: string) {
   let vs: Raw[] = [];
   try {
     vs = (await env.DB.prepare(`SELECT o.olist_id, o.data, o.valor, o.itens, m.id, m.teste, m.entrada_extra FROM clube_membros m JOIN olist_pedidos o ON o.cliente_doc=m.cpf JOIN olist_pedido_origem g ON g.olist_id=o.olist_id
-      WHERE g.origem=1 AND m.estado='ativo' ${r.modo === "teste" ? "AND m.teste=1" : ""} AND o.data>=substr(datetime(m.aceite_em,'-3 hours'),1,10) AND o.valor>=100
+      WHERE g.origem=1 AND ((m.estado='ativo' AND m.cpf_ok=1) OR (m.estado IN ('ativo','pendente') AND ${MESMO_FONE})) ${r.modo === "teste" ? "AND m.teste=1" : ""} AND o.data>=substr(datetime(m.aceite_em,'-3 hours'),1,10) AND o.valor>=100
         AND COALESCE(o.situacao,'') NOT LIKE 'Cancel%' AND COALESCE(o.situacao,'') NOT LIKE 'Em aberto%' AND COALESCE(o.situacao,'') NOT LIKE 'Dados incompletos%'
         AND NOT EXISTS (SELECT 1 FROM clube_lancamentos l WHERE l.membro_id=m.id AND l.tipo='compra' AND l.ref='pdv:'||o.olist_id)
         AND NOT EXISTS (SELECT 1 FROM clube_pedidos c JOIN pedidos p ON p.id=c.pedido_id WHERE c.membro_id=m.id AND p.situacao NOT IN ${CANCELADOS} AND ABS(p.total-o.valor)<=MAX(500,p.total*0.05) AND ABS(julianday(o.data)-julianday(substr(p.criado_em,1,10)))<=3)
@@ -235,7 +258,7 @@ async function lojaFisica(env: Env, r: Regras, t: string) {
     const em = v.data + "T15:00:00.000Z", l = v.teste ? t : mais(em, r.carencia), pts = Math.floor(v.valor / 100);
     const itens = (v.itens ? JSON.parse(v.itens) : []).map((i: Raw) => ({ skus: [i.sku, String(i.sku ?? "").replace(/-\d+$/, "")], total: (i.v ?? 0) * (i.q ?? 1) }));
     const dobro = (await extrasDoMes(env, r, t)).aberto ? pontosEmDobro(r, pts, itens, em) : 0;
-    await env.DB.batch([lancar(env, v.id, "compra", pts, "pdv:" + v.olist_id, em, l, "Compra na loja"),
+    await env.DB.batch([env.DB.prepare("UPDATE clube_membros SET estado='ativo' WHERE id=? AND estado='pendente'").bind(v.id), lancar(env, v.id, "compra", pts, "pdv:" + v.olist_id, em, l, "Compra na loja"),
       ...(dobro ? [lancar(env, v.id, "dobro", dobro, "pdv:" + v.olist_id, em, l, "Pontos em dobro")] : []),
       ...(v.entrada_extra ? [lancar(env, v.id, "entrada", r.extras.entrada, "entrada", em, l, "Boas-vindas ao clube")] : [])]);
   }
@@ -266,10 +289,10 @@ async function expirar(env: Env, r: Regras, t: string) {
 
 // ---------- lado do cliente (link pessoal) ----------
 const semLink = () => new ErroUsuario("Este link do clube não está funcionando. Peça outro para a loja.", 404);
-export async function regrasPublicas(env: Env, token?: unknown) {
+export async function regrasPublicas(env: Env, token?: unknown, previa?: unknown) {
   const r = await lerRegras(env), m = token ? await porToken(env, token) : null;
-  if (r.modo !== "ligado" && !participa(r, m)) return { ativo: false };
-  const { modo: _, extras, ...resto } = r, ab = (await extrasDoMes(env, r)).aberto;
+  if (r.modo !== "ligado" && !participa(r, m) && !ehPrevia(r, previa)) return { ativo: false };
+  const { modo: _, previa: _p, extras, ...resto } = r, ab = (await extrasDoMes(env, r)).aberto;
   return { ativo: true, ...resto, extras: ab ? { entrada: extras.entrada, aniversario: extras.aniversario, indicacao: extras.indicacao, indicacaoMin: extras.indicacaoMin, indicacaoMes: extras.indicacaoMes } : null, dobro: ab ? r.dobro : { skus: [], dias: [] } };
 }
 export async function contaClube(env: Env, token: unknown) {
@@ -300,6 +323,35 @@ export async function vistoClube(env: Env, token: unknown, ate: unknown) {
   await env.DB.prepare("UPDATE clube_membros SET credito_visto=MAX(credito_visto, MIN(?1, (SELECT COALESCE(MAX(id),0) FROM clube_lancamentos WHERE membro_id=?2))) WHERE id=?2").bind(Math.max(0, Math.floor(Number(ate) || 0)), m.id).run();
   return { ok: true };
 }
+/**
+ * Cadastro pela página do clube. A resposta é SEMPRE a mesma, exista ou não um cadastro com esse celular ou CPF: ninguém descobre
+ * por aqui quem é cliente. O link pessoal também não volta; ele só sai pelo WhatsApp da loja, para o celular do cadastro.
+ * Fica pendente até a primeira compra (ou até a loja liberar), e os pontos de boas-vindas só saem com ela.
+ */
+export async function cadastrarClube(env: Env, b: Raw, ip: string) {
+  const r = await lerRegras(env), previa = ehPrevia(r, b.previa);
+  if (r.modo !== "ligado" && !previa) throw new ErroUsuario("O clube não está aberto agora.", 409);
+  const nome = String(b.nome ?? "").trim().replace(/\s+/g, " "), fone = foneClube(b.telefone), cpf = cpfValido(b.cpf), email = String(b.email ?? "").trim().toLowerCase();
+  if (nome.length < 3 || !/\p{L}/u.test(nome)) throw new ErroUsuario("Escreva seu nome.", 400, "nome");
+  if (!/^[1-9]\d9?\d{8}$/.test(fone)) throw new ErroUsuario("Confira o WhatsApp, com DDD.", 400, "telefone");
+  if (!cpf) throw new ErroUsuario("Esse CPF não confere. Digite de novo.", 400, "cpf");
+  const d = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(b.nascimento ?? "")), hoje = recife(agora()).slice(0, 10);
+  const nasc = d && `${d[3]}-${d[2]}-${d[1]}`;
+  if (!d || +d[3] < 1900 || nasc! > hoje || new Date(nasc + "T00:00:00Z").toISOString().slice(0, 10) !== nasc) throw new ErroUsuario("Confira a data de nascimento: dia, mês e ano.", 400, "nascimento");
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new ErroUsuario("Confira o e-mail, ou deixe em branco.", 400, "email");
+  if (b.regras !== true) throw new ErroUsuario("Para entrar, aceite as regras do clube.", 400, "regras");
+  const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas").bind(`rl:clube:${ip}:${agora().slice(0, 13)}`).first<{ falhas: number }>();
+  if ((n?.falhas ?? 0) > 10) throw new ErroUsuario("Muitos cadastros agora. Tente de novo daqui a uma hora.", 429);
+  const t = agora(), ja = await abrirVaga(env, fone, cpf, previa), um = ja.length === 1 && ja[0].telefone === fone && ja[0].cpf === cpf ? ja[0] : null;
+  let id: number | null = null;
+  try {
+    if (!ja.length) id = (await criarMembro(env, { nome, telefone: fone, cpf, teste: previa, origem: "site", entrada: r.extras.entrada > 0 && (await extrasDoMes(env, r)).aberto }))!.id;
+    else if (um?.estado === "saiu") id = (await env.DB.prepare("UPDATE clube_membros SET estado='pendente', aceite_em=?, entrada_extra=0, cpf_ok=0 WHERE id=? RETURNING id").bind(t, um.id).first<Raw>())!.id;
+    else if (um?.solto) id = um.id; // repetiu o próprio cadastro antes de comprar: vale o que escreveu por último
+  } catch (e: any) { if (!/UNIQUE/.test(String(e?.message))) throw e; } // dois envios juntos: o primeiro valeu
+  if (id) await env.DB.prepare("UPDATE clube_membros SET nome=?, email=?, nascimento=?, nascimento_ano=?, nascimento_em=?, promo_em=? WHERE id=?").bind(nome.slice(0, 80), email.slice(0, 120) || null, nasc!.slice(5), +d[3], t, b.promo === true ? t : null, id).run();
+  return { ok: true };
+}
 /** Dia e mês, uma vez só (depois, só a loja muda). O ano não é pedido: não é preciso para o presente. */
 export async function aniversarioClube(env: Env, token: unknown, dia: unknown, mes: unknown) {
   const m = await porToken(env, token); if (!m) throw semLink();
@@ -325,7 +377,7 @@ async function sairDe(env: Env, id: number, por: string) {
     env.DB.prepare(`INSERT INTO clube_lancamentos (membro_id, tipo, pontos, ref, nota, em, libera_em, por) SELECT membro_id,'expira',-SUM(pontos),'saiu:'||?1,'Saiu do clube',?1,?1,?3 FROM clube_lancamentos WHERE membro_id=?2 GROUP BY membro_id HAVING SUM(pontos)<>0`).bind(t, id, por),
     // o que estava para liberar é zerado junto: passa a contar hoje, anulado pelo lançamento acima
     env.DB.prepare("UPDATE clube_lancamentos SET libera_em=?1 WHERE membro_id=?2 AND libera_em>?1").bind(t, id),
-    env.DB.prepare("UPDATE clube_membros SET estado='saiu', nascimento=NULL, nascimento_em=NULL, token=? WHERE id=?").bind(tokenAleatorio(), id),
+    env.DB.prepare("UPDATE clube_membros SET estado='saiu', nascimento=NULL, nascimento_em=NULL, nascimento_ano=NULL, email=NULL, promo_em=NULL, token=? WHERE id=?").bind(tokenAleatorio(), id),
   ]);
 }
 
@@ -339,15 +391,21 @@ export async function painelClube(env: Env) {
     extrasDoMes(env, r, t),
     env.DB.prepare("SELECT c.pedido_id, c.aviso FROM clube_pedidos c JOIN pedidos p ON p.id=c.pedido_id WHERE c.aviso IS NOT NULL AND p.situacao IN ('novo','aguardando_pagamento','pago') ORDER BY c.em DESC LIMIT 50").all<Raw>(),
   ]);
-  const itens = ms.results.map((m) => ({ id: m.id, nome: m.nome, telefone: m.telefone, estado: m.estado, teste: !!m.teste, saldo: m.saldo, credito: Math.floor(Math.max(0, m.saldo) / r.meta) * r.valor, presos: m.presos, usado: valorPontos(r, m.usou), desde: m.aceite_em, link: m.estado === "saiu" ? null : linkDe(env, m) }));
+  let conferir = new Set<number>(); // comprou na loja com o CPF do cadastro, mas o celular do Olist é outro
+  try {
+    conferir = new Set((await env.DB.prepare(`SELECT DISTINCT m.id FROM clube_membros m JOIN olist_pedidos o ON o.cliente_doc=m.cpf JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE g.origem=1 AND m.cpf_ok=0 AND m.estado IN ('ativo','pendente')
+      AND o.data>=substr(datetime(m.aceite_em,'-3 hours'),1,10) AND COALESCE(o.situacao,'') NOT LIKE 'Cancel%' AND NOT ${MESMO_FONE}`).all<{ id: number }>()).results.map((x) => x.id));
+  } catch { /* sem as tabelas do Olist */ }
+  const itens = ms.results.map((m) => ({ conferir: conferir.has(m.id), site: m.origem === "site", promo: !!m.promo_em, email: m.email, nascimento: m.nascimento ? m.nascimento.split("-").reverse().join("/") + (m.nascimento_ano ? "/" + m.nascimento_ano : "") : null, id: m.id, nome: m.nome, telefone: m.telefone, estado: m.estado, teste: !!m.teste, saldo: m.saldo, credito: Math.floor(Math.max(0, m.saldo) / r.meta) * r.valor, presos: m.presos, usado: valorPontos(r, m.usou), desde: m.aceite_em, link: m.estado === "saiu" ? null : linkDe(env, m) }));
   const reais = itens.filter((m) => !m.teste && m.estado !== "saiu");
-  return { regras: r, extras: ex, avisos: av.results, itens, total: { membros: reais.length, pontos: reais.reduce((a, m) => a + Math.max(0, m.saldo) + m.presos, 0), devendo: valorPontos(r, reais.reduce((a, m) => a + Math.max(0, m.saldo) + m.presos, 0)), usado: reais.reduce((a, m) => a + m.usado, 0) } };
+  return { regras: r, previa: r.modo === "teste" && r.previa ? `${env.SITE_URL}/?clube-teste=${r.previa}` : null, extras: ex, avisos: av.results, itens, total: { membros: reais.length, pontos: reais.reduce((a, m) => a + Math.max(0, m.saldo) + m.presos, 0), devendo: valorPontos(r, reais.reduce((a, m) => a + Math.max(0, m.saldo) + m.presos, 0)), usado: reais.reduce((a, m) => a + m.usado, 0) } };
 }
 export async function extratoClube(env: Env, id: number) {
   return { itens: (await env.DB.prepare("SELECT id, tipo, pontos, ref, nota, em, libera_em, por FROM clube_lancamentos WHERE membro_id=? ORDER BY em DESC, id DESC LIMIT 100").bind(id).all<Raw>()).results };
 }
 export async function salvarRegras(env: Env, b: Raw, por: string) {
   const r = validarRegras(b), antes = await lerRegras(env);
+  r.previa = antes.previa ?? tokenAleatorio(18);
   await env.DB.prepare("INSERT INTO clube_regras (id, valor, atualizado_em, por) VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, por=excluded.por").bind(JSON.stringify(r), agora(), por).run();
   await auditar(env, por, "clube", "regras", "alterar", antes, r);
   return { ok: true, regras: r };
@@ -361,7 +419,7 @@ export async function novoMembro(env: Env, b: Raw, por: string) {
   if (!b.teste && b.aceitou !== true) throw new ErroUsuario("Confirme que o cliente aceitou participar.", 400, "aceitou");
   const r = await lerRegras(env);
   try {
-    const m = await criarMembro(env, { nome, telefone: fone, cpf, teste: !!b.teste, ativo: true, entrada: r.extras.entrada > 0 && (!!b.teste || (await extrasDoMes(env, r)).aberto) });
+    const m = await criarMembro(env, { nome, telefone: fone, cpf, teste: !!b.teste, ativo: true, origem: "loja", cpfOk: true, entrada: r.extras.entrada > 0 && (!!b.teste || (await extrasDoMes(env, r)).aberto) });
     await auditar(env, por, "clube", String(m!.id), b.teste ? "cadastrar teste" : "cadastrar", null, null);
     return { ok: true, id: m!.id, link: linkDe(env, m!) };
   } catch (e: any) { if (/UNIQUE/.test(String(e?.message))) throw new ErroUsuario("Esse CPF ou celular já está no clube.", 409); throw e; }
@@ -374,6 +432,7 @@ export async function mudarMembro(env: Env, id: number, b: Raw, por: string) {
   if (b.acao === "link") await env.DB.prepare("UPDATE clube_membros SET token=? WHERE id=?").bind(tokenAleatorio(), id).run();
   else if (b.acao === "bloquear") await env.DB.prepare("UPDATE clube_membros SET estado='bloqueado' WHERE id=? AND estado<>'saiu'").bind(id).run();
   else if (b.acao === "liberar") await env.DB.prepare("UPDATE clube_membros SET estado='ativo' WHERE id=? AND estado IN ('bloqueado','pendente')").bind(id).run();
+  else if (b.acao === "cpf") await env.DB.prepare("UPDATE clube_membros SET cpf_ok=1, estado=CASE WHEN estado='pendente' THEN 'ativo' ELSE estado END WHERE id=? AND estado<>'saiu'").bind(id).run();
   else if (b.acao === "sair") await sairDe(env, id, por);
   else if (b.acao === "aniversario") await env.DB.prepare("UPDATE clube_membros SET nascimento=?, nascimento_em=? WHERE id=?").bind(diaMes(b.dia, b.mes), t, id).run();
   else if (b.acao === "ajuste") {

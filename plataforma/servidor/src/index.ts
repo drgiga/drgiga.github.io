@@ -9,7 +9,7 @@ import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
-import { apurarClube, aniversarioClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
+import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
@@ -145,6 +145,8 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (url.pathname.startsWith("/api/clube/")) {
     const b = req.method === "POST" ? await lerJson(req, 2_000) : {};
     if (rota("POST", "/api/clube/conta")(c)) return json(await contaClube(env, b.token));
+    if (rota("POST", "/api/clube/regras")(c)) return json(await regrasPublicas(env, null, b.previa));
+    if (rota("POST", "/api/clube/cadastro")(c)) return json(await cadastrarClube(env, b, c.ip));
     if (rota("POST", "/api/clube/visto")(c)) return json(await vistoClube(env, b.token, b.ate));
     if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
     if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
@@ -263,7 +265,9 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/clube")(c)) return json(await painelClube(env));
   if (rota("PUT", "/api/admin/clube/regras")(c)) {
     if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono muda as regras do clube.", 403);
-    return json(await salvarRegras(env, await lerJson(req), por));
+    const b = await lerJson(req);
+    if (b.modo === "ligado" && !String(b.politica ?? "").trim()) throw new ErroUsuario("Para abrir ao público, coloque o endereço da política de privacidade.");
+    return json(await salvarRegras(env, b, por));
   }
   if (rota("POST", "/api/admin/clube/membros")(c)) return json(await novoMembro(env, await lerJson(req), por));
   if (rota("POST", "/api/admin/clube/apurar")(c)) { await apurarClube(env); return json(await painelClube(env)); }
