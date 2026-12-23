@@ -532,7 +532,8 @@ export default {
         // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
         if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
         // aplicativo do Olist (v3) autorizado: a lista do que mudou põe esses itens na frente da releitura (~1 min)
-        if (!cargaEstoque && env.OLIST_CLIENT_ID && (await env.KV.get(chaveTokens(env)))) {
+        // (23/12: o filtro de data não vê venda nem ajuste; com a leitura completa ligada, essa pergunta só gastaria limite)
+        if (!cargaEstoque && env.OLIST_CLIENT_ID && (await Est.get(env, "olist3:leitura")) !== "ligado" && (await env.KV.get(chaveTokens(env)))) {
           // 23/12: a lista "o que mudou" do estoque (v3) não traz movimento de estoque (venda do PDV não apareceu); trocada
           // pela origem das vendas (pedido de venda x PDV), que a tela Pedidos usa. O estoque segue pela leitura de pedidos.
           try { await origensPedidosV3(env); } catch (e) { console.log("olist v3 origens", e); }
