@@ -88,6 +88,9 @@ jobs:
           fi
           node conferir-parceiros.mjs
           rm -f c_*.json
+          echo "=== CÓDIGOS DE BARRAS (só catálogo) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT x.*, (SELECT o.gtin FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(x.sku)) AND o.tipo<>'P' LIMIT 1) gtin FROM (SELECT p.sku sku, substr(p.nome,1,45) nome, NULL rotulo, p.ean ean, p.estoque estoque FROM produtos p WHERE p.ativo=1 AND NOT EXISTS (SELECT 1 FROM variacoes v WHERE v.produto_id=p.id) UNION ALL SELECT COALESCE(v.sku, p.sku), substr(p.nome,1,45), v.rotulo, v.ean, v.estoque FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE p.ativo=1 AND v.ativo=1) x ORDER BY x.nome" > codigos.json
+          node conferir/codigos-barras.mjs codigos.json
           echo "=== CATEGORIA POR PRODUTO (só catálogo) ==="
           npx wrangler d1 execute drgiga --remote --json --command "SELECT o.codigo AS sku, o.nome AS nome, o.tipo AS tipo, COALESCE(o.categoria,'') AS olist, COALESCE(p.categoria,'') AS loja FROM olist_itens o LEFT JOIN produtos p ON UPPER(TRIM(p.sku))=UPPER(TRIM(o.codigo)) WHERE o.tipo IN ('N','P') ORDER BY o.categoria, o.codigo" > cats.json
           node -e 'const r=JSON.parse(require("fs").readFileSync("cats.json","utf8"))[0].results;for(const x of r)console.log(["C",x.sku,x.nome,x.tipo,x.olist,x.loja].join(" | "))'
