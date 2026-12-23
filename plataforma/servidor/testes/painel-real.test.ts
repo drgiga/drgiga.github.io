@@ -12,7 +12,7 @@ const PUB = resolve(__dirname, "../publico");
 const DADOS = readFileSync(resolve(__dirname, "../../../dados.json"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
 let env: any, fim: any, nav: any;
-let NO_SITE: Buffer = DADOS; const PUTS: any[] = []; // dados.json "no GitHub" e cada publicação feita
+let NO_SITE: Buffer = DADOS; const PUTS: any[] = [], IMAGENS: string[] = []; // dados.json "no GitHub" e cada publicação feita
 const BASE = "https://drgiga-plataforma.teste";
 
 beforeAll(async () => {
@@ -24,6 +24,8 @@ beforeAll(async () => {
       if (init?.method === "PUT") { const b = JSON.parse(init.body); NO_SITE = Buffer.from(b.content, "base64"); PUTS.push(JSON.parse(NO_SITE.toString())); return new Response(JSON.stringify({ content: { sha: "s" + PUTS.length } })); }
       return new Response(JSON.stringify({ sha: "abc" + PUTS.length, content: NO_SITE.toString("base64") }));
     }
+    const im = /\/contents\/(banners\/[^?]+)/.exec(String(url)); // imagem de banner: não existe até ser enviada
+    if (im && String(url).includes("api.github.com/repos/")) { if (init?.method === "PUT") { IMAGENS.push(im[1]); return new Response("{}", { status: 201 }); } return new Response("{}", { status: IMAGENS.includes(im[1]) ? 200 : 404 }); }
     return antes(url, init);
   });
   nav = await chromium.launch();
@@ -474,6 +476,48 @@ describe.skipIf(!pronto)("painel real", () => {
     e5.config.bannersCampanha.banners[0].title = "Banner do teste"; e5.config.bannersCampanha.banners[1].visible = false;
     e5.config.faixaBeneficios.textoPagamento = "Pix com desconto"; e5.config.objetivos[0].descricao = "Descrição nova";
     expect(PUTS[4]).toEqual(e5);
+    // 2e) banner novo pela tela: imagem do computador e do celular, produto e sabor; a imagem sobe antes do dados.json
+    {
+      const nAntes = PUTS.length, comSabor = orig.produtos.find((x: any) => x.v?.length > 1);
+      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400);
+      await p.evaluate(() => { const P = (window as any).__painel; P.S.ljSel = P.S.lj.home.find((x: any) => x.tipo === "banners").id; P.S.ljBlk = -1; P.S.vmode = "edit"; P.render(); });
+      await p.locator('[data-ljadd="banner"]').evaluate((e: any) => e.click());
+      const i = await p.evaluate(() => (window as any).__painel.S.ljBlk), h = await p.evaluate(() => (window as any).__painel.S.lj.home.findIndex((x: any) => x.tipo === "banners")), base = `home.${h}.cfg.itens.${i}`;
+      const png = Buffer.from(await p.evaluate(() => { const c = document.createElement("canvas"); c.width = 300; c.height = 106; c.getContext("2d")!.fillRect(0, 0, 90, 90); return c.toDataURL("image/png").split(",")[1]; }), "base64");
+      for (const k of ["img", "imgCel"]) { await p.setInputFiles(`[data-ljimg="${base}.${k}"]`, { name: k + ".png", mimeType: "image/png", buffer: k === "img" ? png : Buffer.concat([png, Buffer.from([0])]) }); await expect.poll(() => p.evaluate(([b, k]: any) => { const S = (window as any).__painel.S; return !!b.split(".").reduce((o: any, x: string) => o[x], S.lj)[k]; }, [base, k])).toBe(true); }
+      await p.fill(`[data-lj="${base}.t"]`, "Banner com sabor");
+      await p.selectOption(`[data-lj="${base}.dt"]`, "produto"); await p.selectOption(`[data-lj="${base}.dv"]`, comSabor.sku);
+      await p.selectOption(`[data-lj="${base}.sab"]`, comSabor.v[1].l);
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/banner-novo.png" });
+      await p.evaluate((b: string) => { const P = (window as any).__painel; b.split(".").reduce((o: any, x) => o[x], P.S.lj).on = true; }, base);
+      await p.click("#pubGo");
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 1);
+      expect(IMAGENS.length).toBe(1); // a mesma imagem nos dois lugares sobe uma vez só
+      const novo = PUTS[nAntes].config.bannersCampanha.banners.at(-1);
+      expect(novo).toMatchObject({ title: "Banner com sabor", visible: true, destinationType: "produto", destinationValue: String(comSabor.id), destinationFlavor: comSabor.v[1].l, imageArt: "arte-pronta", showText: false });
+      expect(novo.arteDesktop).toMatch(/^banners\/[0-9a-f]{12}\.webp$/);
+      expect(PUTS[nAntes].config.bannersCampanha.banners.slice(0, -1)).toEqual(e5.config.bannersCampanha.banners); // os outros iguais
+      // 2f) banners do meio da página: mostra os do site; desliga o primeiro, troca a ordem e a imagem do segundo
+      const antesM = PUTS[nAntes], meioSite = antesM.config.bannersMeio ?? [{ id: "meio-whey-2w" }];
+      await p.waitForTimeout(500);
+      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400);
+      const vis = await p.evaluate(() => { const P = (window as any).__painel; P.S.ljSel = P.S.lj.home.find((x: any) => x.tipo === "explorar").id; P.S.ljBlk = -1; P.render(); return [P.S.lj.home.find((x: any) => x.tipo === "explorar").cfg.itens.map((x: any) => x.id), document.querySelectorAll(".ljin img.thumb.bn").length]; });
+      expect(vis).toEqual([meioSite.map((x: any) => x.id), meioSite.length]);
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/banners-meio.png" });
+      await p.locator('[data-ljadd="meio"]').evaluate((e: any) => e.click());
+      const hm = await p.evaluate(() => (window as any).__painel.S.lj.home.findIndex((x: any) => x.tipo === "explorar")), bm = `home.${hm}.cfg.itens.${meioSite.length}`;
+      await p.setInputFiles(`[data-ljimg="${bm}.img"]`, { name: "m.png", mimeType: "image/png", buffer: png });
+      await expect.poll(() => p.evaluate((b: string) => !!b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).img, bm)).toBe(true);
+      await p.fill(`[data-lj="${bm}.t"]`, "Banner do meio");
+      await p.evaluate((b: string) => { const S = (window as any).__painel.S; b.split(".").reduce((o: any, x) => o[x], S.lj).on = true; S.lj.home.find((x: any) => x.tipo === "explorar").cfg.itens[0].on = false; }, bm);
+      await p.click("#pubGo");
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 2);
+      const M = PUTS[nAntes + 1].config.bannersMeio;
+      expect(M.length).toBe(meioSite.length + 1); expect(M[0]).toMatchObject({ id: "meio-whey-2w", visible: false, destinationValue: "7", arteDesktop: "c/380.webp" });
+      expect(M.at(-1)).toMatchObject({ title: "Banner do meio", visible: true, destinationType: "ofertas" }); expect(M.at(-1).arteDesktop).toMatch(/^banners\/[0-9a-f]{12}\.webp$/);
+      expect({ ...PUTS[nAntes + 1], config: { ...PUTS[nAntes + 1].config, bannersMeio: 0 } }).toEqual({ ...antesM, config: { ...antesM.config, bannersMeio: 0 } }); // o resto igual
+      PUTS.splice(nAntes, 2);
+    }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);
     await publicar("S.lj.tema.fTit='Inter'");

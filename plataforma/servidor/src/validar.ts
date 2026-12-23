@@ -93,14 +93,22 @@ const texto = (v: unknown, max: number, onde: string, vazioOk = true) => {
 export function validarBanners(b: Raw) {
   if (!Array.isArray(b?.banners)) throw new ErroUsuario("Banners inválidos.");
   if (!(typeof b.rotacaoSegundos === "number" && b.rotacaoSegundos >= 2 && b.rotacaoSegundos <= 30)) throw new ErroUsuario("Tempo de troca dos banners entre 2 e 30 segundos.");
+  if (new Set(b.banners.map((x: Raw) => x.id)).size !== b.banners.length) throw new ErroUsuario("Dois banners com o mesmo código. Atualize a página e tente de novo.");
   for (const x of b.banners) {
     const onde = `Banner "${x.title ?? x.id}"`;
     texto(x.title, 80, onde, false); texto(x.subtitle, 160, onde); texto(x.buttonText, 40, onde);
     if (!["produto", "categoria", "ofertas", "objetivo", "objetivos"].includes(x.destinationType)) throw new ErroUsuario(`${onde}: destino inválido.`);
     if (x.destinationType === "produto" && !/^\d+$/.test(String(x.destinationValue))) throw new ErroUsuario(`${onde}: escolha o produto.`);
     if (!x.arteDesktop || !x.arteMobile) throw new ErroUsuario(`${onde}: falta a arte do banner.`);
+    for (const a of [x.arteDesktop, x.arteMobile]) if (!/^(c|banners)\/[\w-]+\.(webp|jpg|png)$/.test(String(a))) throw new ErroUsuario(`${onde}: imagem inválida.`);
+    texto(x.destinationFlavor, 80, onde);
   }
   return b;
+}
+/** Banners no meio do "Continue explorando": lista simples, até 4. */
+export function validarBannersMeio(l: Raw) {
+  if (!Array.isArray(l) || l.length > 4) throw new ErroUsuario("Banners do meio da página: no máximo 4.");
+  return validarBanners({ rotacaoSegundos: 5, banners: l }).banners;
 }
 export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
 export function validarParcerias(l: Raw) {

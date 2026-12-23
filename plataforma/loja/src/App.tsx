@@ -5311,7 +5311,9 @@ const CAMPAIGN_ARTS: Record<
 // recebem título sobreposto, mesmo se o showText guardado nas
 // settings estiver ligado — foi isso que fez a arte nova da
 // Protein Crush não aparecer limpa no celular dele.
+// "arte-pronta" = imagem enviada pelo painel que já traz o texto.
 const EMBEDDED_TEXT_ARTS: CampaignBanner["imageArt"][] = [
+  "arte-pronta",
   "byopure-whey",
   "byopure-salgado",
   "protein-crush",
@@ -5515,7 +5517,11 @@ function CampaignCarousel({
         }}
       >
         {slides.map((banner, index) => {
-          const art = CAMPAIGN_ARTS[banner.imageArt];
+          // A imagem vem da configuração (o painel troca); sem ela,
+          // vale a arte fixa.
+          const art = banner.artDesktop
+            ? { desktop: banner.artDesktop, mobile: banner.artMobile || undefined }
+            : CAMPAIGN_ARTS[banner.imageArt];
           // Arte do motoqueiro: personagem inteiro à direita, então
           // o texto mora numa coluna mais estreita à esquerda e o
           // véu é mais leve pra não apagar a arte.
@@ -5844,14 +5850,7 @@ function LaunchesCarousel({
 // verde — só ganham largura fixa de prateleira.
 // Banners de marca no meio do "Continue explorando" da home (por SKU).
 const MID_BANNER_AFTER = 4;
-// imgCel = arte própria do celular (até 639px de largura).
-const MID_BANNERS: { sku: string; img: string; imgCel?: string; alt: string }[] = [
-  {
-    sku: "BYO10",
-    img: "c/380.webp",
-    alt: "Conheça o Whey 2W da Byopure: fórmula clínica com enzima lactase, 12 sabores",
-  },
-];
+// Quais são, a ordem e a imagem vêm da configuração (config.bannersMeio, ajustada no painel).
 
 function BestSellersCarousel({
   products,
@@ -7793,7 +7792,11 @@ function CatalogView({
       const product = active.find((p) => p.id === Number(banner.destinationValue));
       if (product) {
         // Banner abre direto a página do produto (sabor, quantidade,
-        // comprar), com voltar pra home.
+        // comprar), com voltar pra home. Sabor escolhido no painel já
+        // vem marcado, se ainda tiver estoque.
+        const flavor = banner.destinationFlavor;
+        if (flavor && flavorOptions(product).includes(flavor) && flavorStock(product, flavor) !== 0)
+          setPreselect(product.id, flavor);
         onOpenProduct(product);
         return;
       }
@@ -8268,11 +8271,11 @@ function CatalogView({
   // Banners no meio do "Continue explorando" (18/12/2026, pedido do
   // Fernando): por SKU; some sozinho se o produto sair/esgotar.
   const midBanners = isHome
-    ? MID_BANNERS.flatMap((b) => {
-        const product = active.find((p) => p.sku === b.sku);
-        return product
-          ? [{ ...b, product, href: routeUrl(`#produto-${productSlug(product)}`) }]
-          : [];
+    ? settings.midBanners.flatMap((b: CampaignBanner) => {
+        if (!b.visible || !b.artDesktop) return [];
+        if (b.destinationType !== "produto") return [{ ...b, href: undefined }];
+        const product = active.find((p) => p.id === Number(b.destinationValue));
+        return product ? [{ ...b, href: routeUrl(`#produto-${productSlug(product)}`) }] : [];
       })
     : [];
 
@@ -8918,13 +8921,13 @@ function CatalogView({
               <Fragment key={p.id}>
               {i === MID_BANNER_AFTER && midBanners.map((b) => (
                 <a
-                  key={b.sku}
-                  href={b.href}
+                  key={b.id}
+                  href={b.href ?? "#"}
                   onClick={(e) => {
                     e.preventDefault();
-                    onOpenProduct(b.product);
+                    openCampaign(b);
                   }}
-                  aria-label={b.alt}
+                  aria-label={b.title}
                   data-bfx="lift"
                   className="block overflow-hidden rounded-2xl ring-1 ring-black/10 transition-transform active:scale-[0.98]"
                   style={{
@@ -8937,12 +8940,12 @@ function CatalogView({
                   }}
                 >
                   <picture>
-                    {b.imgCel && (
-                      <source media="(max-width: 639px)" srcSet={b.imgCel} />
+                    {b.artMobile && (
+                      <source media="(max-width: 639px)" srcSet={b.artMobile} />
                     )}
                     <img
-                      src={b.img}
-                      alt={b.alt}
+                      src={b.artDesktop}
+                      alt={b.title}
                       loading="lazy"
                       width={1400}
                       height={1000}

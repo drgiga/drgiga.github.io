@@ -604,9 +604,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
     const bt = document.getElementById("pubGo"); bt.disabled = true; const txt = bt.textContent; bt.textContent = "Publicando..."; publicando = true;
     try {
+      await enviarArtes(config);
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos: mp.produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
       await carregarConfig(); await carregar(); S.pend = [];
-      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", bannersCampanha: "banners", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
+      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", bannersCampanha: "banners", bannersMeio: "banners do meio da página", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
       render();
       toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
       if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.join(", ")}.`);
@@ -620,15 +621,32 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   // O resto do editor (tema, efeitos, seções, rodapé, páginas) ainda é prévia: o painel avisa se mudar.
   const idDeSku = (sku) => real[sku]?.id;
   const skuDeId = (id) => (S.produtos || []).find((p) => real[p.sku]?.id === Number(id))?.sku || "";
+  // imagem de banner: a recém-enviada aparece na hora (o GitHub leva alguns minutos para servir o arquivo)
+  const artesEnviadas = {};
+  const arteDe = (c) => (c ? artesEnviadas[c] || LOJA + c : "");
+  // imagem nova entra na configuração como data:; sobe antes de publicar e vira o caminho do arquivo no site
+  async function enviarArtes(config) {
+    const subiu = {};
+    for (const b of [...(config.bannersCampanha?.banners ?? []), ...(config.bannersMeio ?? [])]) for (const k of ["arteDesktop", "arteMobile"]) {
+      const d = b[k]; if (!String(d).startsWith("data:")) continue;
+      if (subiu[d]) { b[k] = subiu[d]; continue; }
+      const { foto } = await API("/api/admin/banners/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
+      artesEnviadas[foto] = d; subiu[d] = b[k] = foto;
+    }
+  }
+  const lerBanner = (b) => ({ id: b.id, t: b.title || "", sub: b.subtitle || "", btn: b.buttonText || "", txt: !!b.showText, dt: b.destinationType || "ofertas",
+        dv: b.destinationType === "produto" ? skuDeId(b.destinationValue) : b.destinationValue || "", sab: b.destinationFlavor || "", ini: "", fim: "", on: b.visible !== false, img: "", imgCel: "", _cfg: b });
+  // banners do meio da página (23/12). Sem a chave no site, a loja mostra só o Whey 2W: o painel mostra o mesmo.
+  const MEIO_PADRAO = [{ id: "meio-whey-2w", visible: true, title: "Conheça o Whey 2W da Byopure: fórmula clínica com enzima lactase, 12 sabores", destinationType: "produto", destinationValue: "7", arteDesktop: "c/380.webp", arteMobile: "c/380.webp" }];
   const MAPA_LJ = (lj) => {
     const sec = (t) => lj.home.find((x) => x.tipo === t);
-    return JSON.stringify({ b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, on, ini, fim, img, imgCel }))],
+    return JSON.stringify({ m: (sec("explorar")?.cfg.itens || []).map(({ id, t, dt, dv, sab, on, img }) => ({ id, t, dt, dv, sab, on, img })), b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }))],
       f: sec("beneficios") && [sec("beneficios").on, sec("beneficios").cfg.ent, sec("beneficios").cfg.pag, sec("beneficios").cfg.ret],
       p: sec("parcerias")?.cfg.itens.map(({ id, eb, tit, btn, msg, on, img }) => ({ id, eb, tit, btn, msg, on, img })),
       o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })) });
   };
   // o resto do editor, sem as partes que publicam (para saber se mudou algo que ainda não vai)
-  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; return JSON.stringify(c); };
+  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; return JSON.stringify(c); };
   let baseLj = "", baseLjResto = "";
   window.__ljReal = (lj) => {
     if (!CFG) return;
@@ -636,9 +654,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const bc = CFG.bannersCampanha, fb = CFG.faixaBeneficios, bp = CFG.bannersParceria, ob = CFG.objetivos;
     if (bc && sec("banners")) {
       sec("banners").cfg.rot = bc.rotacaoSegundos || 5;
-      sec("banners").cfg.itens = bc.banners.map((b) => ({ id: b.id, t: b.title || "", sub: b.subtitle || "", btn: b.buttonText || "", txt: !!b.showText, dt: b.destinationType || "ofertas",
-        dv: b.destinationType === "produto" ? skuDeId(b.destinationValue) : b.destinationValue || "", ini: "", fim: "", on: b.visible !== false, img: "", imgCel: "", _cfg: b }));
+      sec("banners").cfg.itens = bc.banners.map(lerBanner);
     }
+    const meio = CFG.bannersMeio || MEIO_PADRAO;
+    if (sec("explorar")) sec("explorar").cfg.itens = meio.map(lerBanner);
+    if (IMG) for (const b of [...(bc?.banners || []), ...meio]) { IMG[b.id] = arteDe(b.arteDesktop); IMG[b.id + "-cel"] = arteDe(b.arteMobile); } // a imagem que está no site
     if (fb && sec("beneficios")) { const s = sec("beneficios"); s.on = fb.visivel !== false; Object.assign(s.cfg, { ent: fb.textoEntrega || "", pag: fb.textoPagamento || "", ret: fb.textoRetirada || "" }); }
     if (bp && sec("parcerias")) sec("parcerias").cfg.itens = bp.map((x) => ({ id: x.id, eb: x.eyebrow || "", tit: x.titulo || "", btn: x.botao || "", msg: x.mensagemWhatsapp || "", img: "", on: x.visivel !== false, _cfg: x }));
     if (ob && sec("objetivos")) sec("objetivos").cfg.itens = ob.map((x) => ({ l: x.rotulo, d: x.descricao || "", img: "", on: true, _cfg: x }));
@@ -648,17 +668,26 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const lj = S.lj; if (!lj || !baseLj) return;
     if (RESTO_LJ(lj) !== baseLjResto) naoVao.push("outras partes do editor da loja (tema, seções, rodapé, páginas)");
     const atual = JSON.parse(MAPA_LJ(lj)), base = JSON.parse(baseLj), sec = (t) => lj.home.find((x) => x.tipo === t);
-    if (JSON.stringify(atual.b) !== JSON.stringify(base.b)) {
-      const s = sec("banners");
-      out.bannersCampanha = { ...CFG.bannersCampanha, rotacaoSegundos: +s.cfg.rot, banners: s.cfg.itens.map((b) => {
-        if (!b._cfg) erro(`Banner "${b.t}": banner novo precisa da arte (imagem), que o painel ainda não envia. Tire esse banner para publicar.`);
-        if (b.img || b.imgCel) erro(`Banner "${b.t}": trocar a imagem pelo painel ainda não está ligado. Desfaça a troca para publicar.`);
+    const gravarBanner = (b) => {
+        if (!b._cfg && !b.img) erro(`Banner "${b.t}": escolha a imagem do computador.`);
         if (b.ini || b.fim) erro(`Banner "${b.t}": o site ainda não agenda banner por data. Tire as datas para publicar.`);
         if (!["produto", "categoria", "ofertas", "objetivo", "objetivos"].includes(b.dt)) erro(`Banner "${b.t}": esse destino ainda não existe no site. Escolha produto, categoria ou ofertas.`);
         const dv = b.dt === "produto" ? String(idDeSku(b.dv) ?? "") : b.dv || "";
         if (b.dt === "produto" && !dv) erro(`Banner "${b.t}": escolha o produto.`);
-        return { ...b._cfg, visible: !!b.on, title: b.t, subtitle: b.sub, buttonText: b.btn, showText: !!b.txt, destinationType: b.dt, destinationValue: dv };
-      }) };
+        const { destinationFlavor, ...antes } = b._cfg || {};
+        const sab = b.dt === "produto" && b.sab && (S.produtos.find((p) => p.sku === b.dv)?.v || []).some((x) => x[0] === b.sab) ? { destinationFlavor: b.sab } : {};
+        const art = { arteDesktop: b.img || antes.arteDesktop, arteMobile: b.imgCel || antes.arteMobile || b.img };
+        // imagem do painel: com texto por cima ("campanha") ou já com o texto desenhado ("arte-pronta")
+        const propria = b.img || ["arte-pronta", "campanha"].includes(antes.imageArt) || !antes.imageArt;
+        return { ...antes, id: b.id, visible: !!b.on, title: b.t, subtitle: b.sub, buttonText: b.btn, showText: !!b.txt, destinationType: b.dt, destinationValue: dv, ...sab, imageArt: propria ? (b.txt ? "campanha" : "arte-pronta") : antes.imageArt, ...art };
+      };
+    if (JSON.stringify(atual.m) !== JSON.stringify(base.m)) out.bannersMeio = sec("explorar").cfg.itens.map((b) => {
+      const { id, visible, title, destinationType, destinationValue, destinationFlavor, arteDesktop } = gravarBanner(b);
+      return { id, visible, title, destinationType, destinationValue, ...(destinationFlavor ? { destinationFlavor } : {}), arteDesktop, arteMobile: arteDesktop }; // uma imagem só
+    });
+    if (JSON.stringify(atual.b) !== JSON.stringify(base.b)) {
+      const s = sec("banners");
+      out.bannersCampanha = { ...CFG.bannersCampanha, rotacaoSegundos: +s.cfg.rot, banners: s.cfg.itens.map(gravarBanner) };
     }
     if (JSON.stringify(atual.f) !== JSON.stringify(base.f)) { const s = sec("beneficios"); out.faixaBeneficios = { ...CFG.faixaBeneficios, visivel: !!s.on, textoEntrega: s.cfg.ent, textoPagamento: s.cfg.pag, textoRetirada: s.cfg.ret }; }
     if (JSON.stringify(atual.p) !== JSON.stringify(base.p)) out.bannersParceria = sec("parcerias").cfg.itens.map((x) => {

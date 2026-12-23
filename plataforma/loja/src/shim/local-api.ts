@@ -166,6 +166,27 @@ function toSettings(c: Raw) {
       destinationValue: String(b.destinationValue ?? ""),
       imageArt: b.imageArt ?? "nenhuma",
       showText: !!b.showText,
+      // Imagem escolhida no painel (vazio = arte fixa do imageArt) e sabor que o banner já abre escolhido.
+      artDesktop: b.arteDesktop ? String(b.arteDesktop) : "",
+      artMobile: b.arteMobile ? String(b.arteMobile) : "",
+      destinationFlavor: b.destinationType === "produto" ? String(b.destinationFlavor ?? "") : "",
+    })),
+    // Banners grandes no meio do "Continue explorando", um embaixo do outro (sem a chave = o Whey 2W de sempre).
+    midBanners: (c.bannersMeio ?? [
+      { id: "meio-whey-2w", visible: true, title: "Conheça o Whey 2W da Byopure: fórmula clínica com enzima lactase, 12 sabores", destinationType: "produto", destinationValue: "7", arteDesktop: "c/380.webp" },
+    ]).map((b: Raw) => ({
+      id: String(b.id),
+      visible: b.visible !== false,
+      title: b.title ?? "",
+      subtitle: "",
+      buttonText: "",
+      destinationType: b.destinationType,
+      destinationValue: String(b.destinationValue ?? ""),
+      imageArt: "arte-pronta",
+      showText: false,
+      artDesktop: String(b.arteDesktop ?? ""),
+      artMobile: b.arteMobile && b.arteMobile !== b.arteDesktop ? String(b.arteMobile) : "",
+      destinationFlavor: b.destinationType === "produto" ? String(b.destinationFlavor ?? "") : "",
     })),
     campaignRotationSeconds: c.bannersCampanha?.rotacaoSegundos ?? 5,
     benefits: {
