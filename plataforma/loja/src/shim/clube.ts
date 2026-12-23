@@ -1,7 +1,7 @@
 // Clube de pontos na loja (23/12): regras, conta de quem tem o link pessoal e as contas do checkout.
 // As regras vêm do painel junto do estoque ao vivo; sem resposta ou com o clube desligado, nada aparece na loja.
 // O link pessoal (?clube=...) fica só neste aparelho. CPF nunca é guardado aqui.
-import { useSyncExternalStore } from "react";
+// O gancho do React fica em clube-react.ts: este arquivo é lido também pelos testes do servidor (sem React instalado).
 
 export type RegrasClube = {
   ativo: true; nome: string; meta: number; valor: number; validade: number; maxPct: number; carencia: number;
@@ -14,15 +14,14 @@ export type ContaClube = {
   vence: string | null; comemora: { centavos: number; ate: number } | null;
   extrato: { tipo: string; pontos: number; nota: string | null; dia: string; libera: string | null }[];
 };
-type Estado = { regras: RegrasClube | null; conta: ContaClube | null; aberto: boolean; erro: string; pediu: boolean; soRegras: boolean };
+export type Estado = { regras: RegrasClube | null; conta: ContaClube | null; aberto: boolean; erro: string; pediu: boolean; soRegras: boolean };
 
 const TOKEN_KEY = "drgiga-clube", AMIGO_KEY = "drgiga-amigo", PEDIU_KEY = "drgiga-clube-pediu", PREVIA_KEY = "drgiga-clube-previa";
 let estado: Estado = { regras: null, conta: null, aberto: false, erro: "", pediu: false, soRegras: false };
 const ouvintes = new Set<() => void>();
 function mudar(p: Partial<Estado>) { estado = { ...estado, ...p }; ouvintes.forEach((f) => f()); }
-export function useClube(): Estado {
-  return useSyncExternalStore((f) => { ouvintes.add(f); return () => ouvintes.delete(f); }, () => estado);
-}
+export const ouvirClube = (f: () => void) => { ouvintes.add(f); return () => { ouvintes.delete(f); }; };
+export const estadoClube = (): Estado => estado;
 const ler = (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } };
 const gravar = (k: string, v: string | null) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
 

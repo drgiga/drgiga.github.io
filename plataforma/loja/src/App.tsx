@@ -249,7 +249,8 @@ import {
   ArrowUpDown,
 } from "lucide-react";
 import { BannerClube, ClubeSheet, QueroParticipar, RendePontos, UsarCredito } from "./Clube";
-import { abrirClube, amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube, useClube } from "./shim/clube";
+import { abrirClube, amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube } from "./shim/clube";
+import { useClube } from "./shim/clube-react";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
 import { fileToBase64, setFailureNoticeText, actionFields } from "./shim/sdk-client";
 import type { Actions } from "../../server/src/actions";

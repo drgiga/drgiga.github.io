@@ -2,7 +2,8 @@
 // O app.css publicado não é gerado de novo a cada versão, por isso o estilo vai junto daqui.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronLeft, Gift, ShoppingBag, Star, UserPlus, X, Zap } from "lucide-react";
-import { abrirClube, cadastrarNoClube, esquecerClube, guardarAniversario, sairDoClube, tokenClube, useClube, vistoClube, type RegrasClube } from "./shim/clube";
+import { abrirClube, cadastrarNoClube, esquecerClube, guardarAniversario, sairDoClube, tokenClube, vistoClube, type RegrasClube } from "./shim/clube";
+import { useClube } from "./shim/clube-react";
 
 const CSS = `
 .clb{position:fixed;inset:0;z-index:70;display:flex;justify-content:center;align-items:flex-end;background:rgba(0,0,0,.55)}
