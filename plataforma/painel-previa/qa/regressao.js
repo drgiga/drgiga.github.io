@@ -114,6 +114,12 @@ for(const [vp,W,H] of [['cel',390,844],['pc',1366,800]]){
   await cl('[data-ljsel="s_combo"]');await cl('[data-ljsecm="s_combo"]');await cl('[data-ljsec="del|s_combo"]');const cf=await p.$eval('.sheet h2',e=>e.textContent);await cl('[data-ljsec="delok|s_combo"]');
   await cl('#pubDis');const back=await p.evaluate(()=>[window.__qa.S.lj.home[0].id,window.__qa.S.lj.home.some(s=>s.id=='s_combo'),window.__qa.S.lj.home.find(s=>s.id=='s_mv').cfg.fonte]);
   ok('R23 Editor da loja: cada parte com sua configuração, ao vivo, desfazer, ordem, excluir c/ confirmação, publicar barrado, descartar',vp,tits.size==ids.length&&vivo&&und=='Mais vendidos'&&/escolha os produtos/.test(bl)&&ord=='s_benef'&&cf=='Excluir seção?'&&back[0]=='s_banners'&&back[1]&&back[2]=='maisvendidos'&&!p._e.length,JSON.stringify({n:tits.size,vivo,und,bl,ord,cf,back,e:p._e}))}catch(e){ok('R23 Editor da loja',vp,false,e.message)}await p.close()}
+ // R24 Totais do estoque: número grande, 4 grupos batem com a lista, escondido fora da conta, marca/categoria acompanham
+ {const p=await P();try{const r=await p.evaluate(()=>{const S=window.__qa.S,st=x=>x.v?x.v.reduce((a,v)=>a+v[1],0):x.st;S.produtos[0].site=false;S.pview='estoque';S.ecat='';S.ef='todos';go('produtos');
+   const n=()=>+document.querySelector('.estt-h b').firstChild.textContent.replace(/\D/g,''),L=()=>document.querySelectorAll('.er2').length,A=S.produtos.filter(x=>x.site),o={tot:n()==A.reduce((a,x)=>a+st(x),0),grupos:[]};
+   for(const k of ['todos','b','f','z']){document.querySelector(`[data-ef="${k}"]`).click();o.grupos.push(+document.querySelector(`[data-ef="${k}"] b`).textContent==L())}
+   document.querySelector('[data-ef="todos"]').click();const s=document.querySelector('[data-ecat]');s.value=A[0].cat;s.dispatchEvent(new Event('change',{bubbles:true}));const C=A.filter(x=>x.cat==A[0].cat);o.cat=L()==C.length&&n()==C.reduce((a,x)=>a+st(x),0);return o});
+  ok('R24 Totais do estoque: total, grupos e categoria batem com a lista',vp,r.tot&&r.cat&&r.grupos.every(Boolean)&&!p._e.length,JSON.stringify(r))}catch(e){ok('R24 (erro)',vp,false,e.message.split('\n')[0])}await p.close()}
  await ctx.close()}
 await b.close();
 const f=res.filter(r=>r[0]=='FALHOU');console.log(res.map(r=>r.join(' | ')).join('\n'));console.log(`\n${res.length-f.length} de ${res.length} passaram`);process.exit(f.length?1:0)})();

@@ -125,6 +125,7 @@ Toda mudança da loja precisa de um controle no painel. Pendentes:
 - Rastreio de transportadora (20/12): no pedido, ao marcar Postado, campos "Transportadora" e "Link de rastreio" + botão "Lançar rastreio" (rotas prontas no servidor; falta a prévia/painel).
 - Endereços sem # (20/12): nada a ajustar pelo painel; ao publicar dados.json com produto novo, o servidor deve rodar a geração das páginas (_ferramentas/gerar-paginas.mjs) ou o produto fica só no 404.html até a próxima geração.
 - Estoque do Olist (22/12): faixa do painel > "Estoque do Olist" (ler agora, conferir, aplicar, seguir sozinho liga/desliga; KV olist2:auto).
+- Totais do estoque (23/12, aprovado pelo Fernando): Gerenciar > Estoque mostra unidades e os grupos Todos, Acabando (1 a 3), Falta sabor e Esgotados; acompanham categoria e marca. Escondidos do site ficam fora da conta. Teste R24.
 - Central do estoque (Olist / Este sistema) e Entrada por nota: Configurar > Estoque e integração; Gerenciar > Estoque > Dar entrada.
 
 ## Dependências externas
