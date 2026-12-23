@@ -392,12 +392,24 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     o._itens = p.itens.map((i) => ({ nome: i.nome, sab: i.variacao || "", q: i.quantidade, sku: i.sku || "" }));
     return o;
   }
+  function converterOlist(o, agoraMs) {
+    const em = o.criado ? Date.parse(String(o.criado).replace(" ", "T") + "-03:00") : Date.parse(o.data + "T12:00:00-03:00");
+    const min = Math.max(0, Math.round((agoraMs - em) / 60000));
+    return {
+      ol: true, id: o.olist_id, n: String(o.numero ?? o.olist_id), or: o.origem === "PDV" ? "PDV" : "Olist", cli: o.nome || "Consumidor final", tel: o.telefone || "—",
+      quando: o.criado ? quando(new Date(em).toISOString()) : new Date(em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
+      tot: Number(o.total || 0), pag: o.forma || "", ent: o.origem === "PDV" ? "Balcão" : "Olist", sit: o.situacao || "", st: olSt(o.situacao),
+      dias: Math.floor(min / 1440), min, _em: em, itens: (o.itens || []).map((i) => [i.nome || i.sku || "Item", Number(i.q || 0), Number(i.v || 0)]),
+    };
+  }
   let notasPed = {}, fotoNotas = "{}";
   async function carregarPedidos() {
     try { const e = await API("/api/admin/estado"); notasPed = e.pedNotas || {}; fotoNotas = JSON.stringify(notasPed); prodExtra = e.prodExtra || {}; } catch {}
     const r = await API("/api/admin/pedidos?completo=1");
     const agoraMs = Date.parse(r.agora) || Date.now();
     S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
+    // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
+    S.pedOl = (r.olist || []).map((o) => converterOlist(o, agoraMs));
     await carregarRecebimentos(); // o "a receber" de exemplo não vale no modo real
     render();
   }
