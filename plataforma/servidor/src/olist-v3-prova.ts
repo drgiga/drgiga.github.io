@@ -33,6 +33,8 @@ export async function provaOlistV3(env: Env): Promise<Raw> {
       if (!v2) semPar++; else if (Number(i.saldo) === Number(v2.saldo)) iguais++; else diferentes++;
     }
     Object.assign(r, { conferidos: dia.itens.length, iguaisV2: iguais, diferentesV2: diferentes, semParV2: semPar, ok: true });
+    // 23/12: onde aparecem as vendas do PDV? (a v2 não tem pesquisa de PDV). Só nomes de campos, contagens e campos de origem.
+    r.pdv = await sondarPdv(env);
   } catch (e: any) {
     r.erro = String(e?.message ?? e).slice(0, 300);
   }
@@ -61,4 +63,21 @@ export async function mudancasOlistV3(env: Env): Promise<number> {
     await Est.put(env, "olist3:ultima", JSON.stringify({ em: new Date(inicio).toISOString(), erro: String(e?.message ?? e).slice(0, 200) }));
   }
   return chamadas;
+}
+
+const chaves = (x: unknown) => (x && typeof x === "object" ? Object.keys(x as object).join(",") : typeof x);
+const origem = (x: Raw) => Object.fromEntries(Object.entries(x ?? {}).filter(([k, v]) => /origem|tipo|modulo|canal|situacao|ecommerce/i.test(k) && (typeof v !== "object" || v === null)));
+async function sondarPdv(env: Env): Promise<Raw> {
+  const out: Raw = {};
+  const hoje = horaOlist(Date.now()).slice(0, 10);
+  for (const [nome, cam] of [["pedidos", `/pedidos?dataInicial=${hoje}&dataFinal=${hoje}&limit=10`], ["pdv", `/pdv/pedidos?dataInicial=${hoje}&limit=10`]] as const) {
+    try { const pg = await olist(env, "GET", cam); const l = (pg?.itens ?? []) as Raw[]; out[nome] = { total: pg?.paginacao?.total ?? l.length, campos: chaves(l[0]), origens: l.map(origem) }; }
+    catch (e: any) { out[nome] = { erro: String(e?.message ?? e).slice(0, 120) }; }
+  }
+  // movimentos de estoque de hoje de um item vendido no PDV hoje (Zig Fit Dois Queijos): mostra de onde veio a baixa
+  try {
+    const it = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE UPPER(codigo) LIKE 'NUT013%' AND LOWER(grade) LIKE '%dois queijos%' LIMIT 1").first<Raw>();
+    if (it) { const pg = await olist(env, "GET", `/estoque/${it.olist_id}/logs-movimentacao?dataInicio=${hoje}&dataFim=${hoje}&limit=5`); const l = (pg?.itens ?? pg?.registros ?? []) as Raw[]; out.logs = { total: pg?.paginacao?.total ?? l.length, chavesResposta: chaves(pg), campos: chaves(l[0]), origens: l.map(origem) }; }
+  } catch (e: any) { out.logs = { erro: String(e?.message ?? e).slice(0, 120) }; }
+  return out;
 }

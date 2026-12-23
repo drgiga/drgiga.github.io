@@ -505,7 +505,11 @@ export default {
         // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
         if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
         // aplicativo do Olist (v3) autorizado: a lista do que mudou põe esses itens na frente da releitura (~1 min)
-        if (!cargaEstoque && env.OLIST_CLIENT_ID && (await env.KV.get(chaveTokens(env)))) { try { await mudancasOlistV3(env); } catch (e) { console.log("olist v3 mudanças", e); } }
+        if (!cargaEstoque && env.OLIST_CLIENT_ID && (await env.KV.get(chaveTokens(env)))) {
+          try { await mudancasOlistV3(env); } catch (e) { console.log("olist v3 mudanças", e); }
+          // prova de novo uma vez quando ela muda de versão (23/12: sonda do PDV)
+          if ((await Est.get(env, "olist3:prova_v")) !== "2") { await Est.put(env, "olist3:prova_v", "2"); try { await provaOlistV3(env); } catch (e) { console.log("olist v3 prova", e); } }
+        }
         if (await podeGastar(env, LIMITE_ESTOQUE)) try { const r = await cronOlistV2(env, cargaEstoque ? orc : Math.min(orc, 18)); usadas += r.chamadas ?? 0; await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist v2", e); usadas = orc; }
         // tarefas de fundo só com folga no banco grátis (trava do limite diário, src/gasto-d1.ts)
         const folga = await podeGastar(env, LIMITE_FUNDO);
