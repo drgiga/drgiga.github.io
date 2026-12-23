@@ -388,7 +388,7 @@ export async function situacaoOlistV2(env: Env) {
   const avisoEm = await Est.get(env, "olist2:avisoEm");
   // 22/12: a leitura rodava a cada minuto sem erro, mas não trazia nada; o alerta agora olha o saldo lido há mais tempo
   const velho = fase === "pronto" ? (await env.DB.prepare("SELECT MIN(saldo_em) AS m FROM olist_itens WHERE saldo_em IS NOT NULL AND tipo<>'P'").first<Raw>())?.m : null;
-  const parado = velho && Date.now() - Date.parse(velho) > 2 * 3600_000 ? `estoque sem reler desde ${velho}` : null;
+  const parado = velho && Date.now() - Date.parse(velho) > 60 * 60_000 ? `há saldo sem reler desde ${new Date(velho).toLocaleTimeString("pt-BR", { timeZone: "America/Recife", hour: "2-digit", minute: "2-digit" })} (a volta completa leva ~40 min)` : null;
   return { avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro: erro || parado, saldoMaisAntigo: velho ?? null, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
 }
 

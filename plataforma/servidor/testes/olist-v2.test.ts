@@ -155,8 +155,12 @@ describe("estoque do Olist pelo token (API v2)", () => {
     expect((await situacaoOlistV2(env)).erro).toMatch(/zerados/);
     vi.stubGlobal("fetch", f0);
     await env.DB.prepare("DELETE FROM estado_sync WHERE chave='olist2:erro'").run();
-    // o alerta acende quando o saldo lido há mais tempo passa de 2 horas (a leitura "rodava" sem trazer nada)
-    expect((await situacaoOlistV2(env)).erro).toMatch(/sem reler desde 2000/);
+    // o alerta acende quando o saldo lido há mais tempo passa de 1 hora (a volta completa leva ~38 min) (a leitura "rodava" sem trazer nada)
+    expect((await situacaoOlistV2(env)).erro).toMatch(/sem reler desde \d\d:\d\d/);
+    await env.DB.prepare("UPDATE olist_itens SET saldo_em=? WHERE saldo_em='2000-01-01T00:00:00Z'").bind(new Date(Date.now() - 61 * 60_000).toISOString()).run();
+    expect((await situacaoOlistV2(env)).erro).toMatch(/sem reler desde/); // 61 min: já acende
+    await env.DB.prepare("UPDATE olist_itens SET saldo_em=? WHERE saldo_em < ?").bind(new Date(Date.now() - 50 * 60_000).toISOString(), new Date(Date.now() - 55 * 60_000).toISOString()).run();
+    expect((await situacaoOlistV2(env)).erro ?? null).toBeNull(); // 50 min: dentro da volta normal
     await env.DB.prepare("DELETE FROM olist_itens WHERE olist_id IN (914, 915)").run();
     for (const [id, x] of Object.entries(saldo)) await env.DB.prepare("UPDATE olist_itens SET saldo=?, reservado=?, saldo_em=? WHERE olist_id=?").bind(x.s, x.r, new Date().toISOString(), Number(id)).run();
     expect((await situacaoOlistV2(env)).erro ?? null).toBeNull();
