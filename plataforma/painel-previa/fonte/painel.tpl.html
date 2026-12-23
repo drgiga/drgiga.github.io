@@ -1237,14 +1237,14 @@ const P={power:'<path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/>',automa
 };
 const I=(k,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24">${P[k]}</svg>`;
 // Menu reorganizado (Fernando 21/12): PC com itens diretos; celular com Vendas / Clientes / Loja.
-const tabsAll=[['inicio','Início'],['pedidos','Pedidos'],['receber','Financeiro'],['clientes','Clientes'],['parceiros','Parceiros'],['relatorios','Relatórios'],['vitrine','Loja'],['cadastrar','Cadastrar'],['produtos','Gerenciar'],['compartilhar','Compartilhar'],['mais','Configurar']];
-const NAVIC={receber:'money',parceiros:'star'};
-const NAVG={pedidos:'pedidos',pdv:'pedidos',receber:'pedidos',lucro:'pedidos',relatorios:'pedidos',clientes:'clientes',parceiros:'clientes'};
+const tabsAll=[['inicio','Início'],['pedidos','Pedidos'],['receber','Financeiro'],['clientes','Clientes'],['parceiros','Parceiros'],['clube','Clube'],['relatorios','Relatórios'],['vitrine','Loja'],['cadastrar','Cadastrar'],['produtos','Gerenciar'],['compartilhar','Compartilhar'],['mais','Configurar']];
+const NAVIC={receber:'money',parceiros:'star',clube:'check'};
+const NAVG={pedidos:'pedidos',pdv:'pedidos',receber:'pedidos',lucro:'pedidos',relatorios:'pedidos',clientes:'clientes',parceiros:'clientes',clube:'clientes'};
 const tabsBot=[['inicio','Início'],['pedidos','Vendas'],['_new','Criar'],['clientes','Clientes'],['vitrine','Loja']];
 const LTABS=[['vitrine','Loja'],['cadastrar','Cadastrar'],['produtos','Gerenciar'],['compartilhar','Compartilhar'],['mais','Configurar']];
 function ltabs(){if(innerWidth>860)return '';const c=tab=='mais'&&SUBTOP.includes(sub)?sub:tab,k=(GRP[c]||c);if(!(['vitrine','cadastrar','produtos','compartilhar'].includes(k)||(tab=='mais'&&!sub)))return '';return `<nav class="ptiles ptm p5" aria-label="Seções da loja">${LTABS.map(([g,l])=>`<button data-go="${g}" class="ptile ${k==g?'on':''}"><span class="pi">${I(g)}</span>${l}</button>`).join('')}</nav>`}
 const subMais=[['entrega','Entrega e retirada',''],['pagamento','Pagamento e recebimento',''],['pedido','Pedido e checkout','Pedido mínimo, campos e mensagem final'],['loja','Dados da loja','Situação, endereço, WhatsApp, horário e redes'],['estoque','Estoque e integração','Central do estoque: Olist ou este sistema'],['avaliacoes','Avaliações',''],['acesso','Equipe e login','Usuários e permissões'],['automaticas','Mensagens automáticas','Carrinho abandonado: aviso, e-mail e WhatsApp'],['historico','Histórico de alterações','Veja e desfaça mudanças']];
-const SUBTOP=['vitrine','vendas','clientes','receber','lucro','compartilhar','cadastrar','parceiros'];
+const SUBTOP=['vitrine','vendas','clientes','receber','lucro','compartilhar','cadastrar','parceiros','clube'];
 const GRP={pdv:'pedidos',lucro:'receber',vendas:'cadastrar'};
 
 const S={
@@ -1403,7 +1403,7 @@ const phx=(title,act='',bk=null)=>`<div class="ph">${bk?`<button class="back" da
 const card=(h,body,act='',foot='')=>`<section class="card">${h?`<div class="ch"><h2>${h}</h2>${act}</div>`:''}${body}${foot?`<div class="cf">${foot}</div>`:''}</section>`;
 /* Financeiro, ex-A receber (Fernando 21/12: nome Financeiro, abas em blocos com ícone, filtros do Olist; 20/12: contas a receber num lugar separado; 21/12 completo: parcial, data combinada, entregador, taxas, recebidos, desfazer) */
 const aReceber=()=>S.pedidos.filter(p=>p.pg=='aguardando'&&p.st!=5);
-const pseg=k=>{rcInit();if(innerWidth>860)return '';const L=NAVG[k]=='clientes'?[['clientes','Clientes','clientes'],['parceiros','Parceiros','star']]:[['pedidos','Pedidos','pedidos'],['receber','Financeiro','money'],['relatorios','Relatórios','relatorios']];
+const pseg=k=>{rcInit();if(innerWidth>860)return '';const L=NAVG[k]=='clientes'?[['clientes','Clientes','clientes'],['parceiros','Parceiros','star'],['clube','Clube','check']]:[['pedidos','Pedidos','pedidos'],['receber','Financeiro','money'],['relatorios','Relatórios','relatorios']];
  return `<nav class="ptiles pg${L.length}" role="tablist">${L.map(([a,l,ic])=>`<button role="tab" aria-selected="${k==a}" data-go="${a}" class="ptile ${k==a?'on':''}"><span class="pi">${I(ic)}</span>${l}${a=='receber'&&aReceber().length?`<span class="segn">${aReceber().length}</span>`:''}</button>`).join('')}</nav>`};
 const rcFm=p=>/^Pix/.test(p.pag)?'Pix':/^Dinheiro/.test(p.pag)?'Dinheiro':'Cartão';
 const rcPago=p=>(S.recs||[]).filter(r=>r.n==p.n&&!r.desf).reduce((a,r)=>a+r.v,0);
@@ -1725,13 +1725,13 @@ const novos=()=>S.pedidos.filter(p=>p.st==0).length;
 
 function navs(){rcInit();
  let cur=tab=='mais'&&SUBTOP.includes(sub)?sub:tab;cur=GRP[cur]||cur;
- $('#side').innerHTML=tabsAll.map(([k,l],i)=>(i==6?'<div class="sep"></div><div class="lbl">Loja online</div>':'')+(i==10?'<div class="sep"></div>':'')+`<button data-go="${k}" class="${cur==k?'on':''}">${I(NAVIC[k]||k)}${l}${k=='pedidos'&&novos()?`<span class="cnt">${novos()}</span>`:''}</button>`).join('');
+ $('#side').innerHTML=tabsAll.map(([k,l],i)=>(i==7?'<div class="sep"></div><div class="lbl">Loja online</div>':'')+(i==11?'<div class="sep"></div>':'')+`<button data-go="${k}" class="${cur==k?'on':''}">${I(NAVIC[k]||k)}${l}${k=='pedidos'&&novos()?`<span class="cnt">${novos()}</span>`:''}</button>`).join('');
  const bc=cur=='inicio'?'inicio':NAVG[cur]||'vitrine';
  document.body.classList.toggle('nobot',cur=='compartilhar'&&['produtos','categorias'].includes(S.share.tab));
  $('#bot').innerHTML=tabsBot.map(([k,l])=>k=='_new'?`<button class="bnew" data-act="criar" aria-label="Criar"><span>${I('plus')}</span>${l}</button>`:`<button data-go="${k}" class="${bc==k?'on':''}">${I(k)}${l}${k=='pedidos'&&novos()?`<span class="cnt">${novos()}</span>`:''}</button>`).join('');
 }
 
-const V={};V.receber=()=>vReceber();V.parceiros=()=>vParceiros();V.lucro=()=>{S.finAba='lucro';return vReceber()};
+const V={};V.receber=()=>vReceber();V.parceiros=()=>vParceiros();V.clube=()=>ph('Clube')+pseg('clube')+card('','<p class="sub" style="padding:18px 16px;margin:0">O clube de pontos funciona no painel ligado ao servidor.</p>');V.lucro=()=>{S.finAba='lucro';return vReceber()};
 function rHoje(){if(S.relReal)return S.relReal('hoje');const H=['8h','10h','12h','14h','16h','18h','20h','22h'],V=[0,8990,24990,6500,0,31480,5979,0],PV=[0,0,14990,24990,8990,12990,24990,6500],P=[0,1,1,1,0,1,1,0],PP=[0,0,1,1,1,1,1,1],VI=[12,31,44,38,29,61,72,31],VIP=[10,26,40,41,33,55,58,22];
  const mk=(v,p,vi)=>H.map((h,i)=>({lb:h,vendas:v[i],pedidos:p[i],vis:vi[i],ticket:p[i]?Math.round(v[i]/p[i]):0,conv:vi[i]?p[i]/vi[i]*100:0}));const cur=mk(V,P,VI),prev=mk(PV,PP,VIP);
  const tot=a=>{const v=a.reduce((x,r)=>x+r.vendas,0),p=a.reduce((x,r)=>x+r.pedidos,0),vi=a.reduce((x,r)=>x+r.vis,0);return{vendas:v,pedidos:p,vis:vi,ticket:p?Math.round(v/p):0,conv:p/vi*100}};

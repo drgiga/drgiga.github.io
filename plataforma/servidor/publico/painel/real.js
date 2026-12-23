@@ -106,7 +106,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       setInterval(() => API("/api/admin/olist2").then(alerta).catch(() => {}), 120_000);
       // entrada pelo leitor: com o Olist mandando no estoque, cada leitura seria recusada; avisa antes de ler tudo
       if (o.donoEstoque === "plataforma" && o.auto) API("/api/admin/olist2/escrita").then((w) => { S.entradaBloq = w.modo === "ligado" ? "" : "O estoque vem do Olist e o painel ainda não envia entradas para lá. O que você lançar no Olist aparece aqui e na loja em poucos minutos."; }).catch(() => {});
-      if (o.donoEstoque === "plataforma" && o.auto) f.querySelector(".mn p b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Relatórios e Estoque (vem do Olist na hora; ajuste no Olist). As outras telas ainda usam dados de exemplo e não salvam.";
+      if (o.donoEstoque === "plataforma" && o.auto) f.querySelector(".mn p b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Clube, Relatórios e Estoque (vem do Olist na hora; ajuste no Olist). As outras telas ainda usam dados de exemplo e não salvam.";
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
     if (q.get("olist")) {
@@ -382,6 +382,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const r$ = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     o.vals = [["Subtotal", r$(p.subtotal || 0)]];
     if (p.desconto) o.vals.push([p.cupom ? `Desconto (cupom ${p.cupom})` : "Desconto", "− " + r$(p.desconto)]);
+    if (p.credito_clube) o.vals.push(["Crédito do clube", "− " + r$(p.credito_clube)]);
     if (p.desconto_pix) o.vals.push(["Desconto Pix/dinheiro", "− " + r$(p.desconto_pix)]);
     o.vals.push(["Frete", p.entrega === "retirada" ? "Retirada" : p.frete ? r$(p.frete) : "Grátis"]);
     if (notasPed[p.numero]) o.nota = notasPed[p.numero];

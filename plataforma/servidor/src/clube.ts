@@ -233,7 +233,7 @@ async function lojaFisica(env: Env, r: Regras, t: string) {
   } catch { return; } // sem as tabelas do Olist: o clube vale só para o site
   for (const v of vs) {
     const em = v.data + "T15:00:00.000Z", l = v.teste ? t : mais(em, r.carencia), pts = Math.floor(v.valor / 100);
-    const itens = (v.itens ? JSON.parse(v.itens) : []).map((i: Raw) => ({ skus: [i.sku], total: (i.v ?? 0) * (i.q ?? 1) }));
+    const itens = (v.itens ? JSON.parse(v.itens) : []).map((i: Raw) => ({ skus: [i.sku, String(i.sku ?? "").replace(/-\d+$/, "")], total: (i.v ?? 0) * (i.q ?? 1) }));
     const dobro = (await extrasDoMes(env, r, t)).aberto ? pontosEmDobro(r, pts, itens, em) : 0;
     await env.DB.batch([lancar(env, v.id, "compra", pts, "pdv:" + v.olist_id, em, l, "Compra na loja"),
       ...(dobro ? [lancar(env, v.id, "dobro", dobro, "pdv:" + v.olist_id, em, l, "Pontos em dobro")] : []),
