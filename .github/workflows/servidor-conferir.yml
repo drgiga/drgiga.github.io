@@ -36,6 +36,9 @@ jobs:
           echo "--- produtos do site sem SKU no Olist / sabores do site sem par (aproximado, sem acento) ---"
           npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM produtos p WHERE NOT EXISTS (SELECT 1 FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(p.sku)))) AS prod_sem_sku, (SELECT COUNT(*) FROM produtos) AS prod_total, (SELECT COUNT(*) FROM variacoes v JOIN produtos p ON p.id=v.produto_id JOIN olist_itens pai ON UPPER(TRIM(pai.codigo))=UPPER(TRIM(p.sku)) WHERE NOT EXISTS (SELECT 1 FROM olist_itens f WHERE f.pai_id=pai.olist_id AND LOWER(f.grade)=LOWER(v.rotulo))) AS sabor_sem_par, (SELECT COUNT(*) FROM variacoes) AS sabores_total"
           npx wrangler d1 execute drgiga --remote --command "SELECT chave, valor, em FROM estado_sync WHERE chave IN ('d1:gasto','olist2:espera','olist2:erro','olist2:lido','olist2:reler','olist2:releituraFalhas')"
+          echo "=== religa o aplicar automático (releitura conferida: só baixas de venda, nada zerado em massa) ==="
+          npx wrangler d1 execute drgiga --remote --command "UPDATE estado_sync SET valor='1', em=datetime('now') WHERE chave='olist2:auto'" >/dev/null
+          npx wrangler d1 execute drgiga --remote --command "SELECT codigo, saldo, reservado, saldo_em FROM olist_itens WHERE codigo='DRG01'"
           echo "=== RELEITURA DO ESTOQUE: andamento ==="
           npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(*) total, SUM(CASE WHEN saldo_em >= '2026-12-22T23:40' THEN 1 ELSE 0 END) relidos, MIN(saldo_em) mais_antigo FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NOT NULL"
           echo "=== itens do Olist que mudaram desde a 1ª leitura (disponível antes x agora) ==="
