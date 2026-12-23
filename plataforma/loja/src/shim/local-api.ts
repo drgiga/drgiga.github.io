@@ -34,6 +34,8 @@ function aplicarEstoqueAoVivo(d: Raw, vivo: Raw): Raw {
     if (!x) continue;
     if (Array.isArray(p.v) && x.v) {
       for (const v of p.v) if (typeof x.v[v.l] === "number") v.st = x.v[v.l];
+      // 23/12: com sabores, o total do produto é a soma deles (o selo "Últimas N unidades" do cartão usa p.st)
+      if (p.v.length && p.v.every((v: Raw) => typeof v.st === "number")) p.st = p.v.reduce((s: number, v: Raw) => s + v.st, 0);
     } else if (typeof x.st === "number") p.st = x.st;
   }
   return d;
