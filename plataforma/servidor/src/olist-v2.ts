@@ -91,24 +91,33 @@ function extrasDaPesquisa(env: Env, p: Raw) {
  * Complemento (22/12, só leitura): código de barras, custo e categoria de TODOS os itens, inclusive os já lidos antes disso.
  * 1) a pesquisa de produtos de novo (poucas páginas: traz gtin/preço/custo de pais, filhos e simples);
  * 2) produto.obter de cada pai/simples ainda sem categoria (traz a categoria do Olist e o gtin dos filhos).
+ * 23/12: não é mais uma vez só. Código cadastrado ou corrigido no Olist depois da 1ª leitura nunca chegava ao painel. Agora a
+ * pesquisa volta a cada hora (código novo ou trocado) e cada produto é aberto de novo uma vez por dia (código dos sabores e categoria). Resposta sem código nunca apaga o que já tinha.
  * Usa só o que sobra do limite depois do estoque; os clientes ficam com o resto.
  */
 export async function passoComplementoOlist(env: Env, max: number) {
   let chamadas = 0;
   if ((await Est.get(env, "olist2:fase")) !== "pronto") return 0;
+  const feitoEm = Date.parse((await Est.get(env, "olist2:extraEm")) ?? "") || 0, voltaEm = Date.parse((await Est.get(env, "olist2:catVolta")) ?? "") || 0;
+  if (Date.now() - feitoEm > 3600_000 && (await Est.get(env, "olist2:extra")) === "feito") await Est.delete(env, "olist2:extra");
+  if (Date.now() - voltaEm > 24 * 3600_000 && !(await env.DB.prepare("SELECT 1 FROM olist_itens WHERE tipo IN ('N','P') AND cat_ok=0 LIMIT 1").first())) {
+    await env.DB.prepare("UPDATE olist_itens SET cat_ok=0 WHERE tipo IN ('N','P')").run();
+    await Est.put(env, "olist2:catVolta", agora());
+  }
   while (chamadas < max) {
     if ((await Est.get(env, "olist2:extra")) !== "feito") {
       const r = await paginaPesquisa(env, "produtos.pesquisa", "olist2:extraLista", { situacao: "A" }); chamadas++;
       const st = r.itens.filter((x) => x?.produto?.id).map(({ produto: p }) => extrasDaPesquisa(env, p));
       if (st.length) await env.DB.batch(st);
-      if (r.fim) await Est.put(env, "olist2:extra", "feito");
+      if (r.fim) { await Est.put(env, "olist2:extra", "feito"); await Est.put(env, "olist2:extraEm", agora()); }
       continue;
     }
     const it = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo IN ('N','P') AND cat_ok=0 LIMIT 1").first<Raw>();
     if (!it) break;
     const r = await v2(env, "produto.obter", { id: it.olist_id }); chamadas++;
     const p = r.produto ?? {};
-    const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET cat_ok=1, categoria=?, gtin=COALESCE(?, gtin) WHERE olist_id=?").bind(p.categoria ? String(p.categoria) : null, limpaGtin(p.gtin), it.olist_id)];
+    const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET cat_ok=1, categoria=CASE WHEN ? THEN ? ELSE categoria END, gtin=COALESCE(?, gtin) WHERE olist_id=?")
+      .bind(r.produto ? 1 : 0, p.categoria ? String(p.categoria) : null, limpaGtin(p.gtin), it.olist_id)];
     for (const { variacao: v } of p.variacoes ?? []) if (v?.id) st.push(env.DB.prepare("UPDATE olist_itens SET gtin=COALESCE(?, gtin) WHERE olist_id=?").bind(limpaGtin(v.gtin), Number(v.id)));
     await env.DB.batch(st);
   }

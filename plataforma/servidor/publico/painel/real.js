@@ -104,6 +104,8 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       };
       alerta(o);
       setInterval(() => API("/api/admin/olist2").then(alerta).catch(() => {}), 120_000);
+      // entrada pelo leitor: com o Olist mandando no estoque, cada leitura seria recusada; avisa antes de ler tudo
+      if (o.donoEstoque === "plataforma" && o.auto) API("/api/admin/olist2/escrita").then((w) => { S.entradaBloq = w.modo === "ligado" ? "" : "O estoque vem do Olist e o painel ainda não envia entradas para lá. O que você lançar no Olist aparece aqui e na loja em poucos minutos."; }).catch(() => {});
       if (o.donoEstoque === "plataforma" && o.auto) f.querySelector(".mn p b").nextSibling.textContent = " Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Relatórios e Estoque (vem do Olist na hora; ajuste no Olist). As outras telas ainda usam dados de exemplo e não salvam.";
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
@@ -337,7 +339,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; } catch {}
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
-    fotoEst = mapaEstoque(); fotoProdEx = JSON.stringify(mapaProdEx());
+    fotoEst = mapaEstoque(); fotoCod = mapaCodigos(); fotoProdEx = JSON.stringify(mapaProdEx());
     baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat, fdesc: p.f?.desc }]));
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
@@ -500,6 +502,27 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       } catch (e) { if (e.status === 401) throw e; erro = e; }
     }
     if (erro) { toast("Não salvou o estoque: " + erro.message); await carregar().catch(() => {}); }
+  }
+  // Código de barras (23/12): antes "Salvar" mudava só a tela e sumia ao recarregar. Agora grava no servidor, por cima do Olist.
+  let fotoCod = {};
+  function mapaCodigos() {
+    const m = {};
+    for (const p of S.produtos || []) if (real[p.sku]) { const c = {}; if (p.v) p.v.forEach((v, i) => { c[v[0]] = String((p.ean || [])[i] || ""); }); else c[""] = String(p.ean || ""); m[p.sku] = c; }
+    return m;
+  }
+  async function gravarCodigosDaTela() {
+    let erro = null;
+    for (const [sku, c] of Object.entries(mapaCodigos())) {
+      const antes = fotoCod[sku]; if (!antes) continue;
+      const mud = Object.fromEntries(Object.entries(c).filter(([r, x]) => r in antes && antes[r] !== x));
+      if (!Object.keys(mud).length) continue;
+      try {
+        const r = await API(`/api/admin/produtos/${real[sku].id}/codigos`, { method: "PUT", body: JSON.stringify({ codigos: mud }) });
+        const p = S.produtos.find((x) => x.sku === sku);
+        for (const [rot, x] of Object.entries(r.codigos)) { fotoCod[sku][rot] = x; if (p.v) p.ean[p.v.findIndex((v) => v[0] === rot)] = x; else p.ean = x; }
+      } catch (e) { if (e.status === 401) throw e; erro = e; }
+    }
+    if (erro) { toast("Não salvou o código: " + erro.message); await carregar().catch(() => {}); }
   }
   // não deixa fechar a página com alteração ainda não enviada
   addEventListener("beforeunload", (e) => { if (Object.keys(pend).length) { e.preventDefault(); e.returnValue = ""; } });
@@ -806,6 +829,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     gravando = gravando.then(async () => {
       try {
         await gravarEstoqueDaTela();
+        await gravarCodigosDaTela();
         await gravarFichasENotas();
         // recebimentos novos
         for (const r of (S.recs || []).filter((r) => !recSrv.has(r.id) && pedReal[r.n])) {
