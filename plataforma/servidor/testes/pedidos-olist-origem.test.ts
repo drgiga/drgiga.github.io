@@ -56,7 +56,28 @@ describe("vendas do Olist na tela Pedidos", () => {
       { numero: 1003, ref_site: null, telefone: "81977776666", total: 30000, criado_em: new Date().toISOString(), situacao: "novo", teste: 1 },
     ];
     const v = await vendasOlist(env, site);
+    // venda do site lançada à mão com desconto no frete (total menor) e o nº do site nas observações
+    const ins2 = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, obs_nums, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,?,1,'x')");
+    await env.DB.batch([
+      ins2.bind(507, "7901", hoje, "Cliente", 27990, "Aprovado", "81966665555", " 1004 30 "),
+      ins2.bind(508, "7902", hoje, "Cliente", 10000, "Aprovado", "81966665555", null), // outra compra do mesmo cliente
+    ]);
+    const site2 = [...site, { numero: 1004, ref_site: "555001", telefone: "81966665555", total: 30990, frete: 3000, criado_em: new Date().toISOString(), situacao: "novo" }];
+    const v2 = (await vendasOlist(env, site2)).map((o) => o.numero);
+    expect(v2).not.toContain("7901");
+    expect(v2).toContain("7902");
+    await env.DB.prepare("UPDATE olist_pedidos SET obs_nums=NULL WHERE olist_id=507").run(); // sem observação: o frete explica a diferença
+    expect((await vendasOlist(env, site2)).map((o) => o.numero)).not.toContain("7901");
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id IN (507,508)").run();
     expect(v.map((o) => [o.numero, o.origem])).toEqual([["7835", "Olist"], ["7834", "Olist"], ["7831", "PDV"]]); // 7835: mesmo nº do site 1002, outro valor = outra venda
     expect(v[2].itens).toEqual([{ sku: "NUT013", nome: "Zig Fit", q: 2, v: 4495 }]);
+  });
+});
+
+describe("números das observações do Olist", () => {
+  it("guarda só os números", async () => {
+    const { numerosObs } = await import("../src/olist-v2-clientes");
+    expect(numerosObs({ obs: "Pedido do site #555001, desconto de 30 no frete", obs_interna: "nº 1004" })).toBe(" 555001 1004 ");
+    expect(numerosObs({ obs: "" })).toBeNull();
   });
 });

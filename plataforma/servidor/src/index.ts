@@ -104,16 +104,23 @@ async function pedidosCompletos(env: Env) {
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
 export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
-  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, g.origem, g.ecommerce, g.criado
+  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 400`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
   const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
   const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
   const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
   // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir
+  // 23/12 : venda do site lançada à mão com R$ 30 de desconto no frete, o total muda; o nº do site nas observações junta
   const mesmo = (o: Raw) => reais.some((p) => {
-    const t = Number(o.valor ?? 0), v = Number(p.total ?? 0), perto = Math.abs(dia(o.data) - dia(p.criado_em)) <= 3 * 86_400_000 && Math.abs(t - v) <= Math.max(500, v * 0.05);
-    const num = o.ecommerce && [String(p.numero), String(p.ref_site ?? "")].includes(String(o.ecommerce).replace(/^#/, ""));
-    return perto && (num || (f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone)));
+    const t = Number(o.valor ?? 0), v = Number(p.total ?? 0), dias = Math.abs(dia(o.data) - dia(p.criado_em));
+    const nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3);
+    const fone = f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone);
+    if (fone && dias <= 7 * 86_400_000 && o.obs_nums && nums.some((n) => String(o.obs_nums).includes(" " + n + " "))) return true;
+    // total igual (até 5% ou R$ 5) ou menor só no valor do frete do site (desconto no frete ao lançar)
+    const valor = Math.abs(t - v) <= Math.max(500, v * 0.05) || (t < v && v - t <= Number(p.frete ?? 0) + Math.max(500, v * 0.05));
+    if (dias > 3 * 86_400_000 || !valor) return false;
+    const num = o.ecommerce && nums.includes(String(o.ecommerce).replace(/^#/, ""));
+    return !!num || fone;
   });
   return r.results.filter((o) => !mesmo(o)).map((o) => ({
     olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
