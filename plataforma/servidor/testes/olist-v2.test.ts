@@ -19,6 +19,7 @@ let cookie = "", env: any;
 const chamar = (metodo: string, caminho: string, corpo?: unknown) => worker.fetch(new Request("https://srv" + caminho, { method: metodo, headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io", Cookie: cookie }, body: corpo === undefined ? undefined : JSON.stringify(corpo) }), env);
 const resp = (retorno: any) => new Response(JSON.stringify({ retorno: { status_processamento: 3, status: "OK", ...retorno } }));
 
+let gtin900 = "7890000000900"; // código que o Olist devolve na pesquisa
 beforeAll(async () => {
   ({ env } = await ambiente({ OLIST_TOKEN: "token-de-teste", SETUP_TOKEN: "codigo-setup" }));
   await importar(env, dados, "teste");
@@ -33,7 +34,7 @@ beforeAll(async () => {
     expect(b.get("token")).toBe("token-de-teste");
     if (limite) return resp({ status: "Erro", codigo_erro: 6, erros: [{ erro: "API Bloqueada - Excedido o número de acessos a API" }] });
     if (metodo === "produtos.pesquisa") return resp({ pagina: 1, numero_paginas: 1, produtos: [
-      { produto: { id: 900, codigo: simples.sku, nome: simples.n, tipoVariacao: "N", gtin: "7890000000900", preco_custo: "50.00" } },
+      { produto: { id: 900, codigo: simples.sku, nome: simples.n, tipoVariacao: "N", gtin: gtin900, preco_custo: "50.00" } },
       { produto: { id: 911, codigo: comSabor.sku + "-1", nome: comSabor.n + " - " + s1, tipoVariacao: "V", gtin: "7890000000911" } },
       { produto: { id: 910, codigo: comSabor.sku, nome: comSabor.n, tipoVariacao: "P" } },
       { produto: { id: 999, codigo: "SO-NO-OLIST", nome: "Outro", tipoVariacao: "N" } },
@@ -269,5 +270,36 @@ describe("estoque do Olist pelo token (API v2)", () => {
     expect(JSON.stringify(depois.config)).toBe(JSON.stringify(antes.config));
     expect(JSON.stringify(depois)).not.toContain("Suplementos >>");
     expect(JSON.stringify(depois)).not.toContain("7890000000913");
+  });
+
+  it("código trocado no Olist depois da 1ª leitura chega ao painel (antes: nunca) e resposta sem código não apaga", async () => {
+    const { passoComplementoOlist, codigosDoOlist } = await import("../src/olist-v2");
+    const { Est } = await import("../src/estado-sync") as any;
+    const ean = async () => (await env.DB.prepare("SELECT ean FROM produtos WHERE id=?").bind(simples.id).first() as any).ean;
+    const rodar = async () => { for (let i = 0; i < 20 && (await passoComplementoOlist(env, 5)) > 0; i++); await codigosDoOlist(env); };
+    gtin900 = "7891000100103";
+    await rodar(); expect(await ean()).toBe("7890000000900"); // menos de 1 hora: não pesquisa de novo
+    await Est.put(env, "olist2:extraEm", new Date(Date.now() - 2 * 3600_000).toISOString());
+    await rodar(); expect(await ean()).toBe("7891000100103");
+    gtin900 = "";
+    await Est.put(env, "olist2:extraEm", new Date(Date.now() - 2 * 3600_000).toISOString());
+    await rodar(); expect(await ean()).toBe("7891000100103");
+  });
+
+  it("código cadastrado no painel: grava por cima do Olist, recusa errado e repetido, vazio volta ao do Olist, loja não muda", async () => {
+    const { exportar } = await import("../src/catalogo");
+    const antes = JSON.stringify(await exportar(env));
+    const put = async (id: number, codigos: any) => { const r = await chamar("PUT", `/api/admin/produtos/${id}/codigos`, { codigos }); return { s: r.status, ...(await r.json() as any) }; };
+    const visto = async (id: number, r?: string) => { const p = (await (await chamar("GET", "/api/admin/produtos?completo=1")).json() as any).itens.find((x: any) => x.id === id); return r ? p.variacoes.find((v: any) => v.rotulo === r).ean : p.ean; };
+    expect((await put(comSabor.id, { [s1]: "7891000100104" })).s).toBe(400); // verificador errado
+    expect((await put(comSabor.id, { [s1]: "7891000100103" })).s).toBe(409); // já é de outro produto
+    expect((await put(comSabor.id, { [s1]: "0680193736445" })).s).toBe(200);
+    expect((await put(comSabor.id, { [s2]: "680193736445" })).s).toBe(409); // o mesmo código sem o zero da frente
+    expect(await visto(comSabor.id, s1)).toBe("0680193736445");
+    const { codigosDoOlist } = await import("../src/olist-v2"); await codigosDoOlist(env);
+    expect(await visto(comSabor.id, s1)).toBe("0680193736445"); // a releitura do Olist não desfaz
+    await put(comSabor.id, { [s1]: "" });
+    expect(await visto(comSabor.id, s1)).toBe("7890000000911");
+    expect(JSON.stringify(await exportar(env))).toBe(antes);
   });
 });

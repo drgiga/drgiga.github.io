@@ -19,6 +19,7 @@ import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
+import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
@@ -61,7 +62,8 @@ function recusarConflito(r: { conflitos?: string[] }) {
 
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
 async function produtosCompletos(env: Env) {
-  const [ps, vs, cs] = await Promise.all([
+  const [cod, ps, vs, cs] = await Promise.all([
+    codigosDoPainel(env),
     env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
     env.DB.prepare("SELECT chave, nome, pai FROM categorias").all<Raw>(),
@@ -69,12 +71,12 @@ async function produtosCompletos(env: Env) {
   const pai: Record<string, string> = {};
   for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
   const porProduto: Record<number, Raw[]> = {};
-  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: v.ean ?? null });
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean) });
   const itens = ps.results.map((p) => {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
     return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
-      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: p.ean ?? null, img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [] };
+      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [] };
   });
   return { itens, categorias: cs.results };
 }
@@ -258,6 +260,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     await auditar(env, por, "produto", String(id), "alterar", Object.fromEntries(cols.map((k) => [k, atual[k]])), mud);
     return json({ ok: true, promocao: promo });
   }
+  const mco = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/codigos$/);
+  if (mco && req.method === "PUT") return json(await salvarCodigos(env, Number(mco[1]), await lerJson(req), por));
   const mvs = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes$/);
   if (mvs && req.method === "PATCH") return json(await salvarVariacoes(env, Number(mvs[1]), await lerJson(req), por));
   const mvf = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes\/foto$/);
