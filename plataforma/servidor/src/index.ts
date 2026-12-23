@@ -9,6 +9,7 @@ import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
+import { apurarClube, aniversarioClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
@@ -87,8 +88,8 @@ async function produtosCompletos(env: Env) {
 async function pedidosCompletos(env: Env) {
   const [ps, its] = await Promise.all([
     env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, c.nome, c.telefone
-      FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, k.aviso AS clube_aviso, c.nome, c.telefone
+      FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
   ]);
@@ -140,6 +141,16 @@ async function publicas(c: Ctx): Promise<Response | null> {
   }
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
+  // Clube de pontos (23/12): quem tem o link pessoal vê a própria conta; sem ele, só as regras
+  if (url.pathname.startsWith("/api/clube/")) {
+    const b = req.method === "POST" ? await lerJson(req, 2_000) : {};
+    if (rota("GET", "/api/clube/regras")(c)) return json(await regrasPublicas(env), 200, { "Cache-Control": "public, max-age=60" });
+    if (rota("POST", "/api/clube/regras")(c)) return json(await regrasPublicas(env, b.token)); // com o link: vale também no teste
+    if (rota("POST", "/api/clube/conta")(c)) return json(await contaClube(env, b.token));
+    if (rota("POST", "/api/clube/visto")(c)) return json(await vistoClube(env, b.token, b.ate));
+    if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
+    if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
+  }
   if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip)); }
   if (rota("POST", "/api/pedido")(c)) {
     await recusarSeManutencao(env);
@@ -251,6 +262,16 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ produtos: r.produtos });
   }
   if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
+  if (rota("GET", "/api/admin/clube")(c)) return json(await painelClube(env));
+  if (rota("PUT", "/api/admin/clube/regras")(c)) {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono muda as regras do clube.", 403);
+    return json(await salvarRegras(env, await lerJson(req), por));
+  }
+  if (rota("POST", "/api/admin/clube/membros")(c)) return json(await novoMembro(env, await lerJson(req), por));
+  if (rota("POST", "/api/admin/clube/apurar")(c)) { await apurarClube(env); return json(await painelClube(env)); }
+  const mcl = url.pathname.match(/^\/api\/admin\/clube\/membros\/(\d+)$/);
+  if (mcl && req.method === "GET") return json(await extratoClube(env, Number(mcl[1])));
+  if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
   if (rota("POST", "/api/admin/recebimentos")(c)) return json(await registrarRecebimento(env, await lerJson(req), por));
@@ -547,6 +568,8 @@ export default {
         if (folga && temPend && usadas < orc) { try { const r = await passoClientesOlist(env, orc - usadas); await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist clientes", e); } }
         await limiteOlist(env);
       }
+      // clube de pontos: pedidos a cada 5 min; balcão, aniversário e validade de hora em hora (não faz nada desligado)
+      if (minuto % 5 === 0 && ev.cron === "* * * * *") { try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarClube(env, undefined, minuto === 0); } catch (e) { console.log("clube", e); } }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
       await expirarReservas(env);
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }

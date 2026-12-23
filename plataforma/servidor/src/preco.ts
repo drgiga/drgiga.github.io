@@ -8,6 +8,7 @@ export interface ItemEntrada { productId: number; flavor?: string | null; qty: n
 export interface PedidoEntrada {
   items: ItemEntrada[];
   couponCode?: string;
+  creditoClube?: number; // centavos; quem confere saldo e limite é src/clube.ts
   delivery: "entrega" | "retirada";
   cep?: string;
   neighborhood?: string;
@@ -121,6 +122,7 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
   let cheioCupom = 0, subtotalCupom = 0; // só os produtos que o cupom cobre (sem lista = todos)
   const grupos = new Map<number, number>();
   const linhas: Linha[] = [];
+  let leveMais = false;
   for (const it of args.items) {
     const p = (dados.produtos as Raw[]).find((x) => x.id === it.productId);
     if (!p || p.at === false || p.pc) throw new ErroUsuario("Um dos produtos do carrinho não está mais disponível.");
@@ -132,6 +134,7 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
     if (st != null && it.qty > st) throw new ErroUsuario(`Só restam ${st} un. de ${nome}. Ajusta a quantidade pra fechar o pedido.`);
     const unit = v?.pp ?? v?.pr ?? p.pp ?? p.pr;
     const pct = pctQtd(p, v, unidades[it.productId] ?? it.qty);
+    if (pct > 0) leveMais = true;
     const u = pct > 0 ? Math.round(unit * (1 - pct / 100)) : unit;
     subtotal += u * it.qty;
     if (cobre(p)) {
@@ -159,6 +162,7 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
         const p = (dados.produtos as Raw[]).find((x) => x.id === l.productId);
         if (!cobre(p)) continue;
         const v = (p.v ?? []).find((x: Raw) => x.l === l.flavor);
+        leveMais = false; // só há cupom ou leve mais: aqui venceu o cupom
         l.unit = v?.pp ?? v?.pr ?? p.pp ?? p.pr;
       }
       discountCents = ck.discountCents;
@@ -166,9 +170,12 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
     }
   }
   const after = Math.max(0, subtotal - discountCents);
-  const pixDiscountCents = pixBloqueado ? 0 : descontoAVista(after);
+  // crédito do clube sai antes do Pix; como o Pix, não muda a conta do frete grátis
+  const creditoClubeCents = Math.max(0, Math.min(Math.floor(Number(args.creditoClube) || 0), after));
+  const pagar = after - creditoClubeCents;
+  const pixDiscountCents = pixBloqueado ? 0 : descontoAVista(pagar);
   const installments = method === "cartao" ? Math.min(Math.max(1, Math.floor(args.installments ?? 1)), cond.visivel ? cond.parcelas : 1) : 1;
-  let total = after - pixDiscountCents;
+  let total = pagar - pixDiscountCents;
   let frete = { status: "pickup" as string, feeCents: 0 as number | null, distanciaKm: null as number | null };
   if (args.delivery === "entrega") {
     const f = c.frete ?? {};
@@ -184,7 +191,7 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
   const shippingFeeCents = frete.status === "fee" ? (frete.feeCents ?? 0) : 0;
   total += shippingFeeCents;
   return {
-    linhas, subtotalCents: subtotal, discountCents, couponCode, pixDiscountCents,
+    linhas, subtotalCents: subtotal, discountCents, couponCode, creditoClubeCents, leveMais, pixDiscountCents,
     pixDiscountPercent: pixDiscountCents > 0 ? cond.pix : 0, installments,
     installmentCents: installments > 1 ? Math.round(total / installments) : total,
     shippingFeeCents, shippingStatus: frete.status, shippingDistanceKm: frete.distanciaKm, totalCents: total,
