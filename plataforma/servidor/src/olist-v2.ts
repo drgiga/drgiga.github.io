@@ -302,7 +302,7 @@ export async function releituraOlist(env: Env, max: number, t: string) {
 }
 async function gravarReleitura(env: Env, lidos: { id: number; saldo: number; reservado: number }[], tocar: number[], t: string) {
   const st = [
-    ...lidos.map((x) => env.DB.prepare("UPDATE olist_itens SET saldo=?, reservado=?, saldo_em=? WHERE olist_id=?").bind(x.saldo, x.reservado, t, x.id)),
+    ...lidos.map((x) => env.DB.prepare("UPDATE olist_itens SET saldo=?, reservado=?, saldo_em=? WHERE olist_id=? AND (saldo_em IS NULL OR saldo_em<=?)").bind(x.saldo, x.reservado, t, x.id, t)),
     ...tocar.map((id) => env.DB.prepare("UPDATE olist_itens SET saldo_em=? WHERE olist_id=?").bind(t, id)), // só vai para o fim da fila
   ];
   if (st.length) await env.DB.batch(st);
@@ -400,7 +400,10 @@ export async function situacaoOlistV2(env: Env) {
   // 22/12: a leitura rodava a cada minuto sem erro, mas não trazia nada; o alerta agora olha o saldo lido há mais tempo
   const velho = fase === "pronto" ? (await env.DB.prepare("SELECT MIN(saldo_em) AS m FROM olist_itens WHERE saldo_em IS NOT NULL AND tipo<>'P'").first<Raw>())?.m : null;
   const parado = velho && Date.now() - Date.parse(velho) > 60 * 60_000 ? `há saldo sem reler desde ${new Date(velho).toLocaleTimeString("pt-BR", { timeZone: "America/Recife", hour: "2-digit", minute: "2-digit" })} (a volta completa leva ~40 min)` : null;
-  return { avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro: erro || parado, saldoMaisAntigo: velho ?? null, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
+  // leitura completa pela v3 (23/12): avisa se está ligada e parou de completar voltas
+  const v3 = (await Est.get(env, "olist3:leitura")) === "ligado" ? { em: await Est.get(env, "olist3:varrido"), volta: JSON.parse((await Est.get(env, "olist3:volta")) ?? "{}") } : null;
+  const v3Parada = v3 && (!v3.em || Date.now() - Date.parse(v3.em) > 10 * 60_000) ? `a leitura completa do Olist não termina há mais de 10 minutos${v3.volta.erro ? " (" + v3.volta.erro + ")" : ""}` : null;
+  return { completaEm: v3?.em ?? null, avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro: erro || v3Parada || parado, saldoMaisAntigo: velho ?? null, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
 }
 
 /** Cron (a cada 10 min): lê um pouco; se o automático estiver ligado, aplica. */
