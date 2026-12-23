@@ -35,6 +35,7 @@ export type ReceiptData = {
   items: ReceiptItem[];
   subtotalCents: number;
   coupon: { code: string; cents: number } | null;
+  club?: { name: string; cents: number; join: boolean } | null; // clube de pontos: crédito usado e pedido para entrar
   pix: { percent: number; cents: number; label?: string } | null; // desconto à vista (Pix ou dinheiro)
   freightCents: number; // só quando há taxa
   freightToConfirm: boolean;
@@ -182,6 +183,7 @@ export function buildReceiptMessage(d: ReceiptData): string {
     extras.push(`Subtotal: ${brl(d.subtotalCents)}`);
   }
   if (d.coupon) extras.push(`Cupom ${d.coupon.code}: -${brl(d.coupon.cents)}`);
+  if (d.club?.cents) extras.push(`Crédito ${d.club.name}: -${brl(d.club.cents)}`);
   if (d.pix) extras.push(`Desconto ${d.pix.label ?? "Pix"} (${d.pix.percent}%): -${brl(d.pix.cents)}`);
   if (d.delivery === "entrega") {
     extras.push(
@@ -189,11 +191,12 @@ export function buildReceiptMessage(d: ReceiptData): string {
     );
   }
   lines.push(...extras);
-  const savedCents = Math.max(promoCents, 0) + (d.coupon?.cents ?? 0) + (d.pix?.cents ?? 0);
+  const savedCents = Math.max(promoCents, 0) + (d.coupon?.cents ?? 0) + (d.club?.cents ?? 0) + (d.pix?.cents ?? 0);
   if (savedCents > 0) lines.push(`_Desconto total do cliente: ${brl(savedCents)}_`);
   lines.push(RULE);
   lines.push(`*Pagamento:* ${d.payment}${d.paymentNote ? ` (${d.paymentNote})` : ""}`);
   if (d.notes) lines.push(`*Obs.:* ${d.notes}`);
+  if (d.club?.join) lines.push(`Quero participar do ${d.club.name}`);
   lines.push(RULE);
   // Total sempre por último (pedido do Fernando).
   lines.push(`*TOTAL: ${brl(d.totalCents)}${d.freightToConfirm ? " + frete" : ""}*`);

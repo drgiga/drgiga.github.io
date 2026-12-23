@@ -85,8 +85,8 @@ export async function passoClientesOlist(env: Env, maxChamadas = 20) {
           const r = await v2(env, "pedido.obter", { id: ped.olist_id }); chamadas++;
           const p = r.pedido ?? {}, c = p.cliente ?? {};
           const itens = (p.itens ?? []).map(({ item: i }: Raw) => ({ sku: txt(i?.codigo) ?? "", nome: txt(i?.descricao) ?? "", q: Number(String(i?.quantidade ?? 0).replace(",", ".")) || 0, v: centavos(i?.valor_unitario) }));
-          await env.DB.prepare(`UPDATE olist_pedidos SET itens=?, itens_ok=1, cliente_codigo=?, cliente_doc=?, cliente_fone=?, cliente_email=?, forma=?, canal=?, valor=COALESCE(?, valor), situacao=COALESCE(?, situacao) WHERE olist_id=?`)
-            .bind(JSON.stringify(itens), txt(c.codigo), digitos(c.cpf_cnpj) || null, digitos(c.fone) || null, txt(c.email), txt(p.forma_pagamento), txt(p.ecommerce?.nomeEcommerce ?? p.ecommerce?.canalVenda), p.total_pedido != null ? centavos(p.total_pedido) : null, txt(p.situacao), ped.olist_id).run();
+          await env.DB.prepare(`UPDATE olist_pedidos SET itens=?, itens_ok=1, cliente_codigo=?, cliente_doc=?, cliente_fone=?, cliente_email=?, forma=?, canal=?, valor=COALESCE(?, valor), situacao=COALESCE(?, situacao), obs_nums=? WHERE olist_id=?`)
+            .bind(JSON.stringify(itens), txt(c.codigo), digitos(c.cpf_cnpj) || null, digitos(c.fone) || null, txt(c.email), txt(p.forma_pagamento), txt(p.ecommerce?.nomeEcommerce ?? p.ecommerce?.canalVenda), p.total_pedido != null ? centavos(p.total_pedido) : null, txt(p.situacao), numerosObs(p), ped.olist_id).run();
           // venda recente: o estoque desses itens é relido no Olist na próxima volta (a lista de "o que mudou" vem vazia)
           if (ped.data && Date.now() - Date.parse(String(ped.data)) < 3 * 86_400_000) await pedirReleitura(env, itens.map((i: Raw) => i.sku));
           continue;
@@ -177,4 +177,11 @@ export async function clientesDoOlist(env: Env) {
     c.pedidos.push({ id: p.olist_id, numero: p.numero, em: p.data ? p.data + "T12:00:00.000Z" : null, total: p.valor ?? 0, canal: p.canal, forma: p.forma, itens: p.itens ? JSON.parse(p.itens) : [] });
   }
   return [...out.values()];
+}
+
+/** Números de 3 a 8 dígitos das observações do pedido no Olist (ex.: "Pedido do site #123456"), para juntar com o pedido do site. */
+export function numerosObs(p: Raw): string | null {
+  const t = [p?.obs, p?.obs_interna, p?.observacoes, p?.observacoes_internas].filter((x) => typeof x === "string").join(" ");
+  const n = [...new Set(t.match(/(?<!\d)\d{3,8}(?!\d)/g) ?? [])].slice(0, 20);
+  return n.length ? " " + n.join(" ") + " " : null;
 }
