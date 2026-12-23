@@ -56,7 +56,7 @@ describe("cópia do site para o painel", () => {
 describe("estoque ao vivo para a loja", () => {
   it("só responde estoque quando o painel é o dono; desconta o reservado", async () => {
     const pedir = async () => (await worker.fetch(new Request("https://srv/api/estoque", { headers: { Origin: "https://drgiga.github.io" } }), env)).json() as any;
-    expect(await pedir()).toEqual({ ativo: false });
+    expect(await pedir()).toEqual({ ativo: false, clube: { ativo: false } });
     await env.KV.put("dono:estoque", "plataforma");
     const v = await env.DB.prepare("SELECT produto_id, rotulo, estoque FROM variacoes WHERE estoque>=3 LIMIT 1").first();
     await env.DB.prepare("UPDATE variacoes SET reservado=2 WHERE produto_id=? AND rotulo=?").bind(v.produto_id, v.rotulo).run();
