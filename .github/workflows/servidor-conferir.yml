@@ -40,6 +40,8 @@ jobs:
           echo "=== APLICATIVO OLIST v3 (em teste; só contagens) ==="
           npx wrangler secret list --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=JSON.parse(s).map(x=>x.name);console.log("segredos OLIST no servidor:",n.filter(x=>x.startsWith("OLIST")).join(", "))})'
           npx wrangler d1 execute drgiga --remote --command "SELECT valor, em FROM estado_sync WHERE chave IN ('olist3:prova','olist3:ultima','olist3:desde','olist2:reler')"
+          echo "=== MUDANÇAS DO OLIST APLICADAS NA LOJA (últimos 30 min) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT m.em, p.sku, substr(p.nome,1,40) nome, m.rotulo, m.antes, m.depois FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE m.olist_status='do_olist' AND m.em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 minutes') ORDER BY m.em"
           echo "=== BANNERS DO MEIO (0029) ==="
           npx wrangler d1 execute drgiga --remote --command "SELECT chave, json_array_length(valor) n, json_extract(valor,'\$[0].id') b1, json_extract(valor,'\$[1].id') b2, json_extract(valor,'\$[1].arteDesktop') arte2, atualizado_por FROM config WHERE chave='bannersMeio'"
           echo "=== PROVA DO RODÍZIO ==="
