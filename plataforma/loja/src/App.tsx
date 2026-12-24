@@ -7904,6 +7904,35 @@ function CatalogView({
     onNavStateChange({ tab, subcategory, goalKey });
   }, [tab, subcategory, goalKey, onNavStateChange]);
 
+  // Barra de endereço acompanha a categoria aberta (Fernando, 24/12:
+  // ao compartilhar pela barra do navegador ia só a página inicial).
+  // Troca o endereço sem criar entrada nova no histórico, pra o voltar
+  // continuar igual. Produto e seção têm rota própria e mandam no
+  // endereço; busca e objetivo não têm, ficam no endereço do início.
+  // Endereço com # que não é rota da vitrine (link de lista, retorno de
+  // pagamento) fica como veio: quem lê esse # o tira depois.
+  useEffect(() => {
+    if (productPage || sectionPage) return;
+    const h = window.location.hash;
+    if (h && !/^#(inicio$|categoria-)/.test(h)) return;
+    const key =
+      !searching && !currentGoal && tab !== "geral"
+        ? subcategory !== "todas"
+          ? subcategory
+          : tab
+        : null;
+    const next = routeUrl(key ? `#categoria-${key}` : "#inicio");
+    const here = PATH_ROUTES
+      ? window.location.pathname + window.location.search
+      : window.location.hash;
+    if (here === next || (!PATH_ROUTES && !key && !here)) return;
+    try {
+      window.history.replaceState(window.history.state, "", next);
+    } catch {
+      // Sem histórico disponível, a navegação continua pelo estado.
+    }
+  }, [tab, subcategory, goalKey, searching, productPage, sectionPage]);
+
   // Começa marcando o pedido atual como já tratado: se a vitrine
   // remontar (logo voltando ao início, ida e volta do Gerenciar), o
   // último destino da gaveta não pode se reaplicar sozinho.
