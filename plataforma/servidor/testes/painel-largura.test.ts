@@ -76,4 +76,25 @@ describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
       expect({ t, sw: r.sw, out: r.out }).toEqual({ t, sw: 390, out: [] });
     }
   }, 120000);
+
+  // 24/12 (Fernando): em Loja > Ver loja, a prévia abria na largura do texto do letreiro (1.292 px) e aparecia ampliada e cortada.
+  it("a prévia da loja cabe na tela em Celular e Computador, no iPhone e no PC", async () => {
+    const { p } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa");
+    await p.waitForTimeout(1500);
+    for (const W of [390, 1100, 1440]) {
+      await p.setViewportSize({ width: W, height: 844 });
+      await p.evaluate(() => { const q = (window as any).__painel; q.S.vmode = "loja"; q.go("vitrine", ""); q.S.lj.cab.letreiro.msgs = [{ t: "Mensagem comprida do letreiro da loja ".repeat(8) }]; });
+      for (const d of ["cel", "pc"]) {
+        await p.click(`[data-vdev=${d}]`);
+        const r = await p.evaluate(() => {
+          const m = document.querySelector("#ljPrev .mk")!.getBoundingClientRect(), c = document.querySelector(".mk-wrap")!.getBoundingClientRect();
+          return { dentro: m.left >= c.left - 1 && m.right <= c.right + 1, meio: Math.abs(m.left + m.right - c.left - c.right) < 3, larga: m.width >= 290 };
+        });
+        expect({ W, d, ...r }).toEqual({ W, d, dentro: true, meio: true, larga: true });
+      }
+    }
+  }, 120000);
 });
