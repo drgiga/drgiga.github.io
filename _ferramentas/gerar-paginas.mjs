@@ -3,7 +3,7 @@
 // só com título, descrição e endereço certos no <head>. O app lê o caminho e abre a tela.
 // Rodar depois de mudar index.html ou dados.json (produto novo):  node _ferramentas/gerar-paginas.mjs
 // Produto novo sem página ainda abre pelo 404.html (mesmo app), então nada quebra.
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 // RAIZ_SITE=<pasta>: gera na cópia montada para publicar (com o dados.json do ar), em vez de na raiz deste repositório.
@@ -43,16 +43,17 @@ rmSync(join(RAIZ, "produto"), { recursive: true, force: true });
 rmSync(join(RAIZ, "categoria"), { recursive: true, force: true });
 const urls = ["/"];
 let np = 0, nc = 0;
-// Mesma regra da vitrine do app (storefrontBlockReason no App.tsx): produto sem foto, sem categoria (pc) ou de categoria
+// Mesma regra da vitrine do app (storefrontBlockReason no comum.tsx): produto sem foto, sem categoria (pc) ou de categoria
 // oculta abre "Produto não encontrado". A página continua existindo (link antigo abre o app), mas fica fora do Google
 // (noindex) e do sitemap — antes o Google recebia ~100 páginas "não encontrado" (auditoria 21/12, F-013).
-// Fotos embutidas no app (PRODUCT_IMAGES do App.tsx) contam como foto.
+// Fotos embutidas no app (PRODUCT_IMAGES do comum.tsx) contam como foto.
 let fotosEmbutidas = new Set();
-try {
-  const app = readFileSync(join(CODIGO, "plataforma/loja/src/App.tsx"), "utf8");
-  const bloco = app.slice(app.indexOf("const PRODUCT_IMAGES"), app.indexOf("};", app.indexOf("const PRODUCT_IMAGES")));
-  fotosEmbutidas = new Set([...bloco.matchAll(/^\s+([A-Za-z0-9_-]+):/gm)].map((m) => m[1]));
-} catch { /* sem o fonte: só conta a foto do dados.json */ }
+const FONTE = join(CODIGO, "plataforma/loja/src/comum.tsx");
+if (existsSync(FONTE)) { // sem o fonte: só conta a foto do dados.json
+  const app = readFileSync(FONTE, "utf8"), i = app.indexOf("const PRODUCT_IMAGES");
+  if (i < 0) throw new Error("PRODUCT_IMAGES não está mais em comum.tsx: aponte aqui o arquivo novo, senão produto só com foto embutida sai do Google");
+  fotosEmbutidas = new Set([...app.slice(i, app.indexOf("};", i)).matchAll(/^\s+([A-Za-z0-9_-]+):/gm)].map((m) => m[1]));
+}
 const ocultas = new Set(dados.config.categoriasOcultas ?? []);
 const principal = (chave) => (dados.config.categorias ?? []).find((c) => c.chave === chave || (c.subcategorias ?? []).some((s) => s.chave === chave))?.chave;
 const naVitrine = (p) => p.at !== false && !p.pc && !!(p.img || fotosEmbutidas.has(p.sku)) && !ocultas.has(p.c) && !ocultas.has(principal(p.c));

@@ -155,6 +155,7 @@ async function rodar(b, app, qual, nome, vp) {
     passo: async (n, { pedido } = {}) => {
       if (pedido) { passos.push({ n, html: semNumero(JSON.stringify({ zap, painel }, null, 1)), pedido: true }); zap = []; painel = []; return; }
       await espera(2400); // números que sobem e janelas que deslizam terminam
+      await p.screenshot(); await new Promise((ok) => setTimeout(ok, 150)); // o aviso de "botão apareceu na tela" vem no relógio de verdade, depois de desenhar
       const html = semNumero(await p.evaluate(() => location.pathname + location.search + location.hash + "\n" + document.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g, "").replace(/ data-(dl-seen|nx-fade)="[^"]*"/g, ""))); // essas marcas só dizem que um efeito já passou
       // só as fotos que estão na tela: as de baixo têm loading="lazy" e não carregam enquanto ninguém rola
       for (let i = 0; i < 40 && (await p.evaluate(() => [...document.images].some((i) => { const c = i.getBoundingClientRect(); return !i.complete && c.bottom > 0 && c.top < innerHeight && c.right > 0 && c.left < innerWidth; }))); i++) await new Promise((ok) => setTimeout(ok, 50));

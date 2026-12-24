@@ -29,7 +29,7 @@ describe("montar e conferir", () => {
     dir = mkdtempSync(join(tmpdir(), "trava-")); of = join(dir, "of"); ar = join(dir, "ar");
     const amostra = readFileSync(resolve(__dirname, "amostra/dados.json"), "utf8");
     for (const r of [of, ar]) { mkdirSync(r); git(r, "init", "-q"); for (const f of ["index.html", "descricoes.json"]) cpSync(join(RAIZ, f), join(r, f)); grava(r, "dados.json", amostra); grava(r, "app.js", "1"); }
-    for (const f of ["_ferramentas/gerar-paginas.mjs", "plataforma/loja/src/App.tsx"]) cpSync(join(RAIZ, f), join(of, f), { recursive: true });
+    for (const f of ["_ferramentas/gerar-paginas.mjs", "plataforma/loja/src/comum.tsx"]) cpSync(join(RAIZ, f), join(of, f), { recursive: true });
     cpSync(join(LOJA, "publicar"), join(of, "plataforma/loja/publicar"), { recursive: true });
     commit(of); commit(ar);
   });
