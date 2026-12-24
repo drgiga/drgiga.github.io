@@ -761,8 +761,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const MEIO_PADRAO = [{ id: "meio-whey-2w", visible: true, title: "Conheça o Whey 2W da Byopure: fórmula clínica com enzima lactase, 12 sabores", destinationType: "produto", destinationValue: "7", arteDesktop: "c/380.webp", arteMobile: "c/380.webp" }];
   // marcas (24/12). Sem a chave no site, a loja usa esta mesma lista (MARCAS_PADRAO do local-api.ts); teste em marcas.test.ts.
   const MARCAS_PADRAO = { carrossel: true, menu: true, titulo: "Compre por marca", esconder: ["Genérica"], itens: [
-    ["Byopure", "byopure", "#ffffff"], ["Under Labz", "under-labz", "#111111"], ["Max Titanium", "max-titanium", "#ffffff"], ["Atlhetica", "atlhetica", "#111111"], ["Vindix", "vindix", "#00cfc4"],
-    ["Nutrata", "nutrata", "#e8381b"], ["Dynamo Labz", "dynamo-labz", "#8a3fb5"], ["Adaptogen", "adaptogen", "#0c0b52"], ["GNC", "gnc", "#161616"], ["Now Foods", "now-foods", "#ffffff"],
+    ["Byopure", "byopure", "#ffffff"], ["Under Labz", "under-labz", "#111111"], ["Max Titanium", "max-titanium", "#ffffff"], ["Atlhetica", "atlhetica", "#111111"], ["Vindix", "vindix", "#1b1717"],
+    ["Nutrata", "nutrata", "#ffffff"], ["Dynamo Labz", "dynamo-labz", "#000000"], ["Adaptogen", "adaptogen", "#ffffff"], ["GNC", "gnc", "#161616"], ["Now Foods", "now-foods", "#ffffff"],
   ].map(([marca, arq, fundo]) => ({ marca, visivel: true, logo: `banners/marca-${arq}.webp`, fundo })) };
   const MAPA_LJ = (lj) => {
     const sec = (t) => lj.home.find((x) => x.tipo === t);

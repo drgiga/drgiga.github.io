@@ -7,7 +7,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Busca por marcas (24/12)
 Pronta e testada, esperando o ok do Fernando na imagem; fora do ar. Menu lateral com "Marcas" (todas), carrossel com as 10 principais na página inicial, páginas `/marca/<nome>/` e `/marcas/`.
 - Não mexe em produto, preço nem marca do cadastro: lê o campo de marca que já existe. "Genérica" e marca vazia não aparecem (35 produtos).
-- Logos em `banners/marca-*.webp`, tirados dos rótulos nas fotos do catálogo; dá para trocar pelo painel.
+- Logos em `banners/marca-*.webp`: oficiais dos sites das marcas em Byopure, Under Labz, Vindix, Nutrata, Dynamo Labz e Adaptogen; Max Titanium de um site de logos; Atlhetica, GNC e Now Foods recortados do rótulo (os sites recusaram o acesso). Dá para trocar pelo painel.
 - Código: `loja/src/Marcas.tsx`; padrão em `shim/local-api.ts` (`MARCAS_PADRAO`). Testes: `loja/testes/marcas.cjs`, `servidor/testes/marcas.test.ts`. Para voltar atrás: 88d9fe15.
 
 ## Lista de produtos do cupom do parceiro (24/12)
