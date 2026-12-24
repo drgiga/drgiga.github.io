@@ -75,7 +75,7 @@ describe("anotações gravadas por item", () => {
 
 describe.skipIf(!pronto)("telas do painel real", () => {
   it("nenhuma tela mostra exemplo, 'versão final' ou botão que não faz nada", async () => {
-    for (const t of ["inicio", "pedidos", "receber", "relatorios", "clientes", "produtos", "vendas", "cadastrar", "compartilhar", "estoque", "pedido", "pagamento", "loja", "entrega", "automaticas", "acesso"]) {
+    for (const t of ["inicio", "pedidos", "receber", "relatorios", "clientes", "produtos", "vendas", "compartilhar", "estoque", "pedido", "pagamento", "loja", "entrega", "acesso", "mais"]) {
       await ir(t);
       const r = await p.evaluate(() => ({ t: (document.querySelector("#main") as HTMLElement).innerText, b: [...document.querySelectorAll('#main [data-act="soon"], #main [data-act="novoProd"], #main [data-act="novaOferta"], #main [data-exp1], #main [data-act="printQR"]')].filter((e: any) => e.offsetParent).length }));
       expect(r.b, t).toBe(0);
@@ -195,12 +195,29 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     await recarregar(); await ir("produtos"); await p.click("[data-pview=produtos]"); expect(await p.textContent('[data-prod="TSH02"]')).toContain("4 modelos");
     await escolhe(""); expect(await p.textContent('[data-prod="TSH02"]')).toContain("4 cores"); expect((await lerEstado(env)).prodExtra?.TSH02).toBeUndefined();
   }, 30_000);
-  it("Categorias mostra a conta de verdade e Avise-me não prende a pessoa fora do Gerenciar", async () => {
-    await ir("produtos"); await p.click("[data-pview=categorias]");
-    const n = (await env.DB.prepare("SELECT COUNT(*) n FROM produtos p LEFT JOIN categorias c ON c.chave=p.categoria AND c.pai<>'' WHERE p.ativo=1 AND COALESCE(c.pai, p.categoria)='acessorios'").first()).n;
-    expect(await p.textContent('[data-pcatgo="acessorios"]')).toContain(`${n} produtos no site`); expect(await p.locator("[data-catnew],[data-catmenu],[data-catedit]").count()).toBe(0);
-    await p.click("[data-pview=interessados]"); await p.click("[data-pview=categorias]"); await p.click('[data-pcatgo="acessorios"]');
-    expect(await p.locator("[data-busca]").count()).toBe(n); await p.evaluate(() => { (window as any).__painel.S.pcat = ""; });
+  it("menus enxutos (Fernando 24/12): só o que funciona, nada repetido, e atalho antigo cai na tela certa", async () => {
+    const menu = () => p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go));
+    await ir("mais"); expect(await menu()).toEqual(["inicio", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
+    expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "estoque", "acesso"]);
+    for (const [velho, titulo] of [["cadastrar", "Cupons"], ["avaliacoes", "Configurar"], ["automaticas", "Configurar"], ["historico", "Configurar"], ["lucro", "Financeiro"]]) {
+      await ir(velho); expect(await p.textContent("#main h1"), velho).toBe(titulo);
+      await p.evaluate((h: string) => { location.hash = "inicio"; location.hash = h; }, velho); await p.waitForTimeout(150); expect(await p.textContent("#main h1"), "#" + velho).toBe(titulo);
+    }
+    await ir("vendas"); expect(await p.locator('#main [data-act="novoCupom"]').count()).toBe(1); expect(await p.locator('#main [data-num="pix"]').count()).toBe(0); expect(await p.locator("#side .on").getAttribute("data-go")).toBe("vendas");
+    await ir("pagamento"); expect(await p.locator('#main [data-num="pix"]').count()).toBe(1);
+    await ir("produtos"); expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-pview]")].map((b: any) => b.dataset.pview))).toEqual(["produtos", "estoque"]);
+    await p.click("[data-pview=produtos]"); expect(await p.locator('#main .tabs [data-fil="zerado"]').count()).toBe(0);
+  });
+  it("atalhos do Início abrem a lista certa, mesmo com outra aba e busca de antes", async () => {
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.pview = "estoque"; S.prq = "zzz"; S.estq = "zzz"; S.pcat = "whey"; });
+    for (const [fil, aba] of [["semfoto", "produtos"], ["semdesc", "produtos"], ["zerado", "estoque"]]) {
+      await ir("inicio"); const b = p.locator(`#main [data-fil="${fil}"]`); if (!(await b.count())) continue;
+      const n = Number((await b.first().innerText()).match(/\d+/)![0]); await b.first().click(); await p.waitForTimeout(150);
+      expect(await p.locator("#main .ptile.on[data-pview]").getAttribute("data-pview"), fil).toBe(aba);
+      expect(await p.locator("#main [data-busca]:visible").count(), fil).toBe(n);
+      await p.evaluate(() => { const S = (window as any).__painel.S; S.pview = "estoque"; S.prq = "zzz"; S.estq = "zzz"; });
+    }
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.prq = S.estq = S.pcat = ""; S.pfil = "todos"; S.ef = "todos"; S.pview = "produtos"; });
   });
   it("sem erro de tela em nada disso", () => { expect(erros).toEqual([]); expect(alertas).toEqual([]); });
 });

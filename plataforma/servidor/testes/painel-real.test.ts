@@ -274,11 +274,11 @@ describe.skipIf(!pronto)("painel real", () => {
     const promo = await p.evaluate(() => (window as any).__painel.S.produtos.filter((q: any) => q.pp > 0 && q.pp < q.pr).length);
     const noBanco = (await env.DB.prepare("SELECT COUNT(*) AS n FROM produtos WHERE preco_promo IS NOT NULL AND preco_promo < preco").first()).n;
     expect(promo).toBe(noBanco);
-    // telas com dados de exemplo ficam com aviso; Mensagens automáticas abre; busca e "Sem foto" filtram
-    for (const t of ["lucro", "avaliacoes", "historico"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); expect(await p.textContent("#main")).toContain("Ainda não ligado"); }
+    // telas que não existem de verdade não abrem; busca e "Sem foto" filtram
+    for (const t of ["lucro", "avaliacoes", "historico", "automaticas"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(150); expect(await p.textContent("#main h1")).toBe(t === "lucro" ? "Financeiro" : "Configurar"); } // 24/12: fora do menu até ficarem prontas
     // Financeiro > aba Lucro e estoque, venda no balcão escondida, Início sem avaliação e sem "Exemplo" nos mais vendidos
     await p.evaluate(() => { const P = (window as any).__painel; P.S.finAba = "lucro"; P.S.lcModo = ""; P.go("receber", ""); }); await p.waitForTimeout(150);
-    expect(await p.textContent("#main")).toContain("Ainda não ligado"); expect(await p.locator("#main [data-finaba]").count()).toBe(2);
+    expect(await p.textContent("#main")).not.toContain("Ainda não ligado"); expect(await p.locator("#main [data-finaba]").count()).toBe(0);
     expect(await p.textContent("#main")).not.toContain("57.656");
     await p.evaluate(() => { const P = (window as any).__painel; P.S.finAba = "rec"; P.go("receber", ""); }); await p.waitForTimeout(150);
     expect(await p.textContent("#main")).not.toContain("Ainda não ligado");
@@ -301,8 +301,6 @@ describe.skipIf(!pronto)("painel real", () => {
     let alerta = ""; p.once("dialog", (d) => { alerta = d.message(); d.dismiss(); });
     await p.evaluate(() => { const b = document.createElement("button"); b.id = "pubGo"; document.body.appendChild(b); b.click(); b.remove(); });
     await expect.poll(() => alerta).toContain("descrição");
-    await p.evaluate(() => (window as any).__painel.go("automaticas", "")); await p.waitForTimeout(150);
-    expect(await p.textContent("#main")).toContain("Ainda não está pronto"); // 24/12: a tela deixava ligar avisos que não existem
     await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "produtos"; P.go("produtos", ""); }); await p.waitForTimeout(150);
     const total = await p.locator("[data-prq]").count(); expect(total).toBe(1);
     const sku0 = await p.evaluate(() => (window as any).__painel.S.produtos[5].sku);
@@ -453,7 +451,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.fill('[data-num="pix"]', ""); await p.press('[data-num="pix"]', "Tab");
     expect(await p.evaluate(() => (window as any).__painel.S.pix)).toBe(orig.config.pagamento.condicoes.descontoPixPercentual); // vazio não vira 0
     await p.fill('[data-num="pix"]', "0"); await p.press('[data-num="pix"]', "Tab");
-    await p.evaluate(() => (window as any).__painel.go("cadastrar", "")); await p.click('[data-cad="cupons"]');
+    await p.evaluate(() => (window as any).__painel.go("vendas", ""));
     await p.click('[data-cppx="0"]'); await p.click('[data-cppxok="0|0"]');
     await p.locator('[data-sw="cp1"]').evaluate((e: any) => e.click());
     await p.evaluate(() => (window as any).__painel.closeSheet()); await p.click("#pubGo");

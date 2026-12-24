@@ -73,7 +73,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
     const f = document.createElement("div"); f.id = "rl-faixa";
     // faixa fina (Fernando, 22/12: painel mais organizado): na barra só o Atualizar; o resto fica no Mais
     f.innerHTML = `<span class="st"><i></i>Ligado à loja</span><span style="flex:1"></span><button id="rl-atualizar">↻ Atualizar</button><button id="rl-mais" aria-expanded="false">⋯ Mais</button>
-<div class="mn" hidden>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button><p><b>Real:</b> Início, Produtos, Pedidos, Financeiro, Clientes, Parceiros, Relatórios e Estoque (copiado do site a cada 5 min; ajuste no Olist). As outras telas ainda usam dados de exemplo e não salvam.</p></div>`;
+<div class="mn" hidden>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button><p><b>Dados de verdade.</b> O que você muda na aparência da loja, nos cupons e nas promoções só vai para o site quando toca em Publicar.</p></div>`;
     f.querySelector("#rl-atualizar").onclick = () => atualizarPainel();
     { const mn = f.querySelector(".mn"), mais = f.querySelector("#rl-mais"), abrir = (v) => { mn.hidden = !v; mais.setAttribute("aria-expanded", v); };
       mais.onclick = () => abrir(mn.hidden);
@@ -994,21 +994,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("input", (e) => { if (e.target.closest?.("[data-pnota]")) { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 1200); } });
   window.__painelReal = { conferirMudancas, espera: () => gravando };
 
-  // ===== Telas que ainda mostram dados de exemplo (22/12, Fernando: "conserte tudo"): ficam com aviso até ficarem reais =====
+  // ===== O que ainda não é de verdade fica escondido (22/12, Fernando: "conserte tudo"). As telas fora do menu estão em NAO_PRONTAS, na prévia =====
   {
     const P = window.__painel, V = P.V;
     const breve = (titulo, txt) => P.ph(titulo, "", ["mais", "Configurar"]) + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">${txt}</p></div>`);
-    if (V.avaliacoes) V.avaliacoes = () => breve("Avaliações", "As avaliações de clientes entram quando o site passar a recebê-las. Até lá não há o que aprovar.");
-    if (V.historico) V.historico = () => breve("Histórico de alterações", "O histórico real (quem mudou o quê) está sendo ligado. Os exemplos foram tirados para não confundir.");
-    if (V.lucro) V.lucro = () => breve("Lucro e estoque", "O custo de cada produto está chegando do Olist agora. Quando terminar, esta tela mostra o lucro e o valor do estoque com os números reais.");
-    // Financeiro > aba "Lucro e estoque" (a tela de Contas a receber é real; a aba de lucro ainda é exemplo)
-    const rec = V.receber;
-    if (rec) V.receber = (...a) => {
-      const h = rec(...a);
-      if (P.S.finAba !== "lucro") return h;
-      const topo = (h.match(/^[\s\S]*?<div class="fnsub"[\s\S]*?<\/button><\/div>/) || [""])[0].replace(/<button class="btn t ic" data-exp1="dre"[\s\S]*?<\/button>/, "");
-      return topo + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">O custo de cada produto está chegando do Olist. Quando terminar, esta aba mostra o lucro e o valor do estoque com os números reais.</p></div>`);
-    };
     // Venda no balcão (PDV): baixa o estoque mas ainda não cria o pedido, o que deixaria caixa e relatórios errados. Fica guardada.
     if (V.pdv) V.pdv = () => breve("Venda no balcão", "A venda no balcão volta quando passar a registrar o pedido junto com a baixa do estoque. Até lá, lance a venda no Olist.");
     { const st = document.createElement("style"); st.textContent = '[data-go="pdv"],[data-act="scanSim"]{display:none!important}'; document.head.append(st); }
@@ -1454,7 +1443,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         await carregarParceiros(); ficha(v); toast(x ? "Pagamento registrado." : "Crédito usado registrado.");
       },
       rpdesf: async (v) => { if (!confirm("Desfazer esse registro? O valor volta para o saldo do parceiro.")) return; const [id, u] = v.split("/"); await API(`/api/admin/parceiros/${id}/usos/${u}/desfazer`, { method: "POST", body: "{}" }); await carregarParceiros(); ficha(id); },
-      rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(cupomDe(p.cupom)?.pagina ? `Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.` : `Excluir ${p.nome}? O cupom ${p.cupom} continua na loja. Para tirar também, use Cadastrar > Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); toast("Parceiro excluído."); },
+      rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(cupomDe(p.cupom)?.pagina ? `Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.` : `Excluir ${p.nome}? O cupom ${p.cupom} continua na loja. Para tirar também, use Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); toast("Parceiro excluído."); },
     };
     document.addEventListener("click", async (ev) => {
       const b = ev.target.closest?.("[data-rpac],[data-rpchave],[data-rplig],[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
