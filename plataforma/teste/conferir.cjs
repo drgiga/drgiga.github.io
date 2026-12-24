@@ -6,7 +6,7 @@ const { chromium, devices } = require("playwright");
 const BASE = (process.argv[2] ?? "http://localhost:8787").replace(/\/+$/, ""), { SENHA, FOTOS } = process.env;
 const PERMITIDOS = /^(fonts\.(googleapis|gstatic)\.com|viacep\.com\.br|brasilapi\.com\.br|tile\.openstreetmap\.org)$/;
 let falhas = 0;
-const confere = (ok, n, extra = "") => { if (!ok) falhas++; console.log(`${ok ? "ok   " : "FALHA"} ${n}${ok ? "" : " " + String(extra).slice(0, 300)}`); };
+const confere = (ok, n, extra = "") => { if (!ok) falhas++; console.log(`${ok ? "ok   " : "FALHA"} ${n}${ok ? "" : " " + String(extra).slice(0, 1200)}`); };
 
 (async () => {
   const b = await chromium.launch(), { defaultBrowserType, ...cel } = devices["iPhone 13"];
@@ -16,7 +16,9 @@ const confere = (ok, n, extra = "") => { if (!ok) falhas++; console.log(`${ok ? 
   const foto = async (n) => { if (FOTOS) await p.screenshot({ path: `${FOTOS}/${n}.png` }); };
   const api = (m, c, corpo) => p.evaluate(async ([m, c, corpo]) => { const r = await fetch(c, { method: m, headers: { "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }); return { st: r.status, j: await r.json().catch(() => null) }; }, [m, c, corpo]);
   try {
-    const dados = await (await ctx.request.get(BASE + "/dados.json")).json();
+    const rd = await ctx.request.get(BASE + "/dados.json"), txt = await rd.text();
+    if (!txt.startsWith("{")) throw new Error(`/dados.json devolveu ${rd.status()} ${JSON.stringify(rd.headers()).slice(0, 400)} ${txt.replace(/\s+/g, " ").slice(0, 600)}`);
+    const dados = JSON.parse(txt);
     const ocultas = new Set(dados.config.categoriasOcultas ?? []);
     const prod = dados.produtos.find((x) => x.at !== false && !x.pc && x.img && !ocultas.has(x.c) && !(x.v ?? []).length && x.st > 1);
 

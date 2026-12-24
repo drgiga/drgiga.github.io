@@ -63,5 +63,7 @@ jobs:
         run: |
           for i in $(seq 1 20); do C=$(curl -sS -o /tmp/r.txt -w '%{http_code}' -X POST "$URL/api/teste/preparar" || echo 000); echo "tentativa $i: $C $(head -c 200 /tmp/r.txt)"; [ "$C" = 200 ] && break; sleep 10; done
           [ "$C" = 200 ] || { echo "::error::o ambiente de teste não respondeu"; exit 1; }
+          # endereço recém-criado: a Cloudflare leva um pouco para responder igual em todos os pontos
+          bons=0; for i in $(seq 1 30); do if curl -sS "$URL/dados.json" | head -c 1 | grep -q '{'; then bons=$((bons+1)); else bons=0; echo "tentativa $i: ainda não"; fi; [ $bons -ge 5 ] && break; sleep 4; done
           node plataforma/teste/conferir.cjs "$URL"
           echo "Ambiente de teste: $URL/teste/ (${GITHUB_SHA::8}, $GITHUB_REF_NAME)" >> $GITHUB_STEP_SUMMARY
