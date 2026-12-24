@@ -40,6 +40,8 @@ jobs:
           echo "== quando cada parte rodou por último (agora: $(date -u +%H:%M:%S))"
           Q(){ npx wrangler d1 execute drgiga --remote --json --command "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results)console.log(JSON.stringify(x))})'; }
           Q "SELECT chave, em, CASE WHEN chave='olist3:varrido' THEN valor END v FROM estado_sync WHERE chave IN ('olist3:varrido','olist3:volta','olist3:vendas','olist3:trava','olist2:lido','olist2:aplicado')"
+          echo "== pedidos segurando estoque agora (só contagem)"
+          Q "SELECT COUNT(*) n FROM pedidos WHERE controla_estoque=1 AND reserva_ativa=1 AND teste=0"
           echo "== reserva (v2) relidos nos últimos 5 min"
           Q "SELECT COUNT(*) n FROM olist_itens WHERE saldo_em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes')"
           echo "== estoque aplicado na loja nos últimos 30 min (só quantidades)"
