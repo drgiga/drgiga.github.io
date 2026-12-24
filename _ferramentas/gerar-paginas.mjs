@@ -6,7 +6,9 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const RAIZ = new URL("..", import.meta.url).pathname;
+// RAIZ_SITE=<pasta>: gera na cópia montada para publicar (com o dados.json do ar), em vez de na raiz deste repositório.
+const CODIGO = new URL("..", import.meta.url).pathname;
+const RAIZ = process.env.RAIZ_SITE ?? CODIGO;
 const SITE = "https://drgiga.github.io";
 const LOJA = "Dr. Giga Suplementos";
 const base = readFileSync(join(RAIZ, "index.html"), "utf8");
@@ -47,7 +49,7 @@ let np = 0, nc = 0;
 // Fotos embutidas no app (PRODUCT_IMAGES do App.tsx) contam como foto.
 let fotosEmbutidas = new Set();
 try {
-  const app = readFileSync(join(RAIZ, "plataforma/loja/src/App.tsx"), "utf8");
+  const app = readFileSync(join(CODIGO, "plataforma/loja/src/App.tsx"), "utf8");
   const bloco = app.slice(app.indexOf("const PRODUCT_IMAGES"), app.indexOf("};", app.indexOf("const PRODUCT_IMAGES")));
   fotosEmbutidas = new Set([...bloco.matchAll(/^\s+([A-Za-z0-9_-]+):/gm)].map((m) => m[1]));
 } catch { /* sem o fonte: só conta a foto do dados.json */ }
