@@ -4,7 +4,7 @@ import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
 import { minutoOlistV3, voltaOlistV3, vigiarVendas, voltasPorMinuto } from "../src/olist-v3-varredura";
 import { completarOrigens } from "../src/olist-v3-prova";
-import { releituraOlist, situacaoOlistV2 } from "../src/olist-v2";
+import { conferirOlistV2, releituraOlist, situacaoOlistV2 } from "../src/olist-v2";
 
 const vendas: any[] = []; let lista: any[] | null = null;
 let env: any, fim: any, N = 250, modo = "normal", chamadas = 0, sobra = 30; const saldo = new Map<number, number>(); const metodos = new Set<string>();
@@ -59,6 +59,10 @@ describe("leitura completa do estoque (v3)", () => {
     await voltas(1); expect(await avisa()).toEqual([["Item sumido", 5]]); // o escondido do site não entra
     expect([await no(249), await no(250)]).toEqual([5, 5]);
     await por("olist3:leitura", "desligado"); expect(await avisa()).toEqual([]);
+    await por("olist3:leitura", "ligado"); // recriado lá com o mesmo código: vale o cadastro novo e o aviso some
+    await env.DB.prepare("INSERT INTO olist_itens (olist_id, codigo, tipo, saldo, reservado, saldo_em, lido_em) VALUES (9999,'S249','N',2,0,'2026-12-24T10:00:00.000Z','x')").run();
+    expect((await conferirOlistV2(env)).mudancas.find((x: any) => x.id === 9001)).toMatchObject({ olistId: 9999, antes: 5, depois: 2 }); expect(await avisa()).toEqual([]);
+    await env.DB.prepare("DELETE FROM olist_itens WHERE olist_id=9999").run();
     await por("olist3:leitura", "ligado"); N = total; await voltas(1); expect(await avisa()).toEqual([]);
     await env.DB.prepare("DELETE FROM produtos WHERE id IN (9001,9002)").run();
   });

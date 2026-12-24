@@ -316,7 +316,7 @@ const chaveSabor = (s: unknown) => norm(s).replace(/ /g, "");
 /** Compara o estoque do Olist (lido) com o do painel. Não muda nada. */
 export async function conferirOlistV2(env: Env) {
   const [its, ps, vs, pend] = await Promise.all([
-    env.DB.prepare("SELECT * FROM olist_itens").all<Raw>(),
+    env.DB.prepare("SELECT * FROM olist_itens ORDER BY olist_id").all<Raw>(), // recriado no Olist com o mesmo código: o último cadastro (número maior) é o que vale
     env.DB.prepare("SELECT id, sku, nome, ativo, categoria, estoque, reservado, ajuste_local FROM produtos").all<Raw>(),
     env.DB.prepare("SELECT produto_id, rotulo, sku, estoque, reservado, ajuste_local, ativo FROM variacoes").all<Raw>(),
     pendentesPorItem(env),
