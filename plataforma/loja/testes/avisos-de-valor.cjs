@@ -33,7 +33,11 @@ const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?
     await toca(p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last());
     const texto = async () => { await p.waitForTimeout(1500); return limpa(await D.first().innerText()); }, carrinho = await texto();
     await seguir(); await D.locator("input[name=customerName]").fill("Teste da Loja"); await D.locator("input[name=customerPhone]").fill("81999998888"); await seguir();
-    return { p, D, toca, seguir, texto, carrinho, dados, preco: produto.pp ?? produto.pr, zap: () => zap, fim: () => ctx.close() };
+    const cupom = async (codigo) => {
+      const campo = D.locator('input[placeholder="Ex.: PRIMEIRA10"]'); if (!(await campo.count())) await toca(D.locator("button:visible", { hasText: /cupom/i }).first());
+      await campo.fill(codigo); await toca(D.locator('button[aria-label="Aplicar cupom de desconto"]')); await p.waitForTimeout(800);
+    };
+    return { p, D, cupom, toca, seguir, texto, carrinho, dados, preco: produto.pp ?? produto.pr, zap: () => zap, fim: () => ctx.close() };
   };
 
   for (const pixLigado of [false, true]) {
@@ -47,13 +51,19 @@ const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?
     confere(`${nome}: mensagem do pedido com ${certo}`, t.zap().includes(certo) && /Desconto em dinheiro \(5%\)/.test(t.zap()), t.zap()); await t.fim();
   }
 
+  // cupom de 10% que não soma com o desconto à vista de 5%: vale o cupom, e o aviso só fala em Pix se a loja aceita Pix
+  for (const pixLigado of [false, true]) {
+    const t = await ate((c) => { c.pagamento.metodosAceitos = { pix: pixLigado, dinheiro: true, cartao: true, online: false }; c.cupons = [{ codigo: "TESTE10", tipo: "percent", valor: 10, min: null, ativo: true, somaComPix: false }]; }, 1);
+    await t.toca(t.D.locator("button:visible", { hasText: /Retirada/ }).first()); await t.seguir(); await t.cupom("TESTE10");
+    await t.toca(t.D.locator("button:visible", { hasText: /Dinheiro/ }).first()); const tela = await t.texto(), aviso = `não soma com o desconto ${pixLigado ? "do Pix e do dinheiro" : "do dinheiro"}.`;
+    confere(`cupom que não soma, Pix ${pixLigado ? "ligado" : "desligado"}: "${aviso}"`, tela.includes(aviso), tela.slice(0, 900)); await t.fim();
+  }
+
   // 3 creatinas: o leve mais dá 8% e o cupom 10%. Vale só o cupom, sobre o preço cheio. O frete grátis vai a R$ 1.000 para sempre faltar.
   const t = await ate((c) => { c.descontoQuantidade = { ativo: true, faixas: [{ min: 2, pct: 5 }, { min: 3, pct: 8 }], skus: [SKU], acumulaComPromocao: true }; c.cupons = [{ codigo: "TESTE10", tipo: "percent", valor: 10, min: null, ativo: true }]; for (const f of c.frete.faixasKm) f.freteGratisAPartirDeCentavos = 100000; }, 3);
   const cep = t.D.locator("input[name=cep]"); await cep.pressSequentially("54430050"); await t.p.waitForTimeout(2000);
   for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Bairro Teste"], ["city", "Cidade Teste"], ["state", "PE"], ["addressNumber", "100"]]) { const i = t.D.locator(`input[name=${n}]:visible`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v); }
-  await t.seguir(); const campo = t.D.locator('input[placeholder="Ex.: PRIMEIRA10"]');
-  if (!(await campo.count())) await t.toca(t.D.locator("button:visible", { hasText: /cupom/i }).first());
-  await campo.fill("TESTE10"); await t.toca(t.D.locator('button[aria-label="Aplicar cupom de desconto"]')); await t.p.waitForTimeout(800);
+  await t.seguir(); await t.cupom("TESTE10");
   await t.p.goto(BASE + "/"); await t.p.locator("main article").first().waitFor(); await t.p.waitForTimeout(1500);
   const cheio = t.preco * 3, falta = real(100000 - (cheio - Math.round(cheio * 0.1))), topo = limpa(await t.p.locator("body").innerText()).match(/Faltam R\$ [\d.,]+/)?.[0] ?? "sem aviso";
   confere(`faixa do topo: faltam ${falta}`, topo === "Faltam " + falta, topo); await t.fim();
