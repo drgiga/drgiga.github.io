@@ -102,14 +102,14 @@ export async function clientesCompletos(env: Env) {
 }
 
 // preferências do painel: só estas chaves, até 200 KB cada
-const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra", "kits"];
+const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa"];
 export async function lerEstado(env: Env) {
   const rows = (await env.DB.prepare("SELECT chave, valor FROM painel_estado").all<{ chave: string; valor: string }>()).results;
   return Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)]));
 }
 /** Muda só os itens informados de uma anotação do painel ({ item: valor }, null apaga). O resto fica como está,
  *  então pedido antigo que o painel não carregou, ou outro aparelho aberto, não perde nada (24/12). */
-const POR_ITEM = ["clExtra", "pedNotas", "prodExtra", "kits"];
+const POR_ITEM = ["clExtra", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa"];
 export async function mudarEstado(env: Env, chave: string, itens: unknown, por: string) {
   if (!POR_ITEM.includes(chave)) throw new ErroUsuario("Ajuste desconhecido.", 404);
   if (!itens || typeof itens !== "object" || Array.isArray(itens)) throw new ErroUsuario("Dados inválidos.");

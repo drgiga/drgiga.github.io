@@ -327,9 +327,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const real = {}; // sku -> { id, rotulos[] }
   let prodExtra = {}, fotoProdEx = "{}";
   // kits de Compartilhar (24/12): antes só existiam na tela e sumiam ao recarregar
-  let fotoKits = null;
   const mapaKits = () => Object.fromEntries((S.share?.kits || []).filter((k) => k.id).map((k) => [k.id, { nome: k.nome, cup: k.cup || "", itens: k.itens.map((i) => ({ sku: i.p.sku, sab: i.sab || "", q: i.q })) }]));
   S.share.kits = []; // o kit da prévia é exemplo
+  // entrada por nota: as notas que já entraram (para não somar duas vezes) e o que você ligou a cada código do fornecedor
+  const limpo = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k && k.length <= 80 && !/["\\]/.test(k)));
+  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}) };
+  let fotoItens = null; // como estão no servidor; null = ainda não carregou, então não grava
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
@@ -349,13 +352,15 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   new MutationObserver(() => limparAvisos()).observe(document.getElementById("main"), { childList: true, subtree: true });
   async function carregar() {
-    let kits = null;
-    try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; kits = e.kits || {}; } catch {}
+    let est = null;
+    try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; est = e; } catch {}
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
     fotoEst = mapaEstoque(); fotoCod = mapaCodigos(); fotoProdEx = JSON.stringify(mapaProdEx());
     baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat, fdesc: p.f?.desc, ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
-    if (kits) { S.share.kits = Object.entries(kits).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); fotoKits = mapaKits(); }
+    if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
+      S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
+      fotoItens = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(POR_ITEM).map(([k, f]) => [k, f()])))); }
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
     return r.itens.length;
@@ -612,6 +617,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     aplicarConfig(r.config);
     if (res) S.ped.resh = fotoResh = String(res.horas);
     S.pgOnline = !!int?.asaas?.ligado; situInt = { int, ol2 };
+    S.temOl = !!(ol2?.token || int?.olist?.conectado); S.olEsc = !!int?.olist?.escrita;
   }
   // produtos: mostrar/esconder e promoção vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
   function montarProdutos() {
@@ -898,7 +904,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         await gravarEstoqueDaTela();
         await gravarCodigosDaTela();
         await gravarFichasENotas();
-        if (fotoKits) { const k = mapaKits(), d = diferenca(fotoKits, k); if (Object.keys(d).length) { await mudarItens("kits", d); fotoKits = k; } }
+        if (fotoItens) for (const [chave, f] of Object.entries(POR_ITEM)) {
+          const m = JSON.parse(JSON.stringify(f())), d = diferenca(fotoItens[chave], m);
+          if (Object.keys(d).length) { await mudarItens(chave, d); fotoItens[chave] = m; }
+        }
         if (fotoResh && S.ped?.resh !== fotoResh) {
           const antes = fotoResh; fotoResh = S.ped.resh;
           try { await API("/api/admin/ajustes/reserva", { method: "PUT", body: JSON.stringify({ horas: +S.ped.resh }) }); toast(`Salvo: pedido pelo WhatsApp segura o estoque por ${S.ped.resh} h`); }

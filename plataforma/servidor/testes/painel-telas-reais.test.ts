@@ -1,0 +1,134 @@
+// 24/12 (Fernando: "navegue e teste todas as etapas"): o que o painel mostra tem de ser verdade e o que ele grava tem de voltar.
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { importar } from "../src/catalogo";
+import { lerEstado, mudarEstado } from "../src/financeiro";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PUB = resolve(__dirname, "../publico"), DADOS = readFileSync(resolve(__dirname, "./amostra/dados.json"));
+const pronto = existsSync(resolve(PUB, "painel/index.html")), BASE = "https://painel.teste";
+let env: any, fim: any, nav: any, p: any, cookie = "", site: any = JSON.parse(DADOS.toString()), githubFora = false, sha = 0;
+const erros: string[] = [], alertas: string[] = [];
+const api = async (m: string, r: string, b?: any) => { const x = await worker.fetch(new Request(BASE + r, { method: m, headers: { "Content-Type": "application/json", Cookie: cookie, Origin: BASE }, body: b ? JSON.stringify(b) : undefined }), env); return { st: x.status, j: (await x.json().catch(() => null)) as any, r: x }; };
+const pedido = async (ref: number, delivery: string, cupom?: string) => {
+  const pr = site.produtos.find((q: any) => q.at !== false && !q.v?.length && q.st > 3);
+  const x = await worker.fetch(new Request(BASE + "/api/pedido/site", { method: "POST", headers: { "CF-Connecting-IP": "ip" + ref }, body: JSON.stringify({ ref: String(ref), name: "Maria Souza", phone: "8198888" + ref, delivery, ...(delivery === "retirada" ? {} : { address: { cep: "54430050", street: "Rua A", number: "10", neighborhood: "Candeias", city: "Jaboatão", state: "PE" } }), paymentMethod: "dinheiro", couponCode: cupom, items: [{ productId: pr.id, qty: 1, unitCents: 1000, name: "x" }], subtotalCents: 1000, discountCents: 0, pixDiscountCents: 50, shippingFeeCents: 0, totalCents: 950 }) }), env);
+  expect(x.status, await x.clone().text()).toBeLessThan(300);
+};
+
+beforeAll(async () => {
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", GITHUB_TOKEN: "x", PUBLICAR_SITE: "ligado" }));
+  const antes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (u: any, i?: any) => {
+    if (String(u).startsWith("https://raw.githubusercontent.com/")) return new Response(JSON.stringify(site));
+    if (String(u).includes("/contents/dados.json")) {
+      if (i?.method === "PUT") { if (githubFora) return new Response("{}", { status: 401 }); site = JSON.parse(Buffer.from(JSON.parse(i.body).content, "base64").toString()); return new Response(JSON.stringify({ content: { sha: "s" + ++sha } })); }
+      return new Response(JSON.stringify({ sha: "s" + sha, content: Buffer.from(JSON.stringify(site)).toString("base64") }));
+    }
+    return antes(u, i);
+  });
+  await importar(env, site, "teste"); await env.KV.put("dono:estoque", "plataforma");
+  await api("POST", "/api/admin/instalar", { setup: "codigo-de-instalacao-teste", nome: "Dono", email: "dono@exemplo.com", senha: "Senha-forte-123" });
+  cookie = (await api("POST", "/api/admin/entrar", { email: "dono@exemplo.com", senha: "Senha-forte-123" })).r.headers.get("set-cookie")!.split(";")[0];
+  await pedido(1001, "entrega"); await pedido(1002, "retirada");
+  nav = await chromium.launch();
+  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } }); p = await ctx.newPage();
+  await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: BASE }]);
+  p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { alertas.push(d.message()); d.accept(); });
+  await p.route("**/*", async (rt: any) => {
+    const q = rt.request(), u = new URL(q.url());
+    if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+    if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); if (u.pathname.endsWith("undefined")) erros.push("404 " + u.pathname); return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" }); }
+    const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
+    await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+  });
+  if (pronto) await recarregar();
+}, 90_000);
+afterAll(async () => { await nav?.close(); await fim?.(); });
+
+async function recarregar() { await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.waitForFunction(() => { const S = (window as any).__painel.S; return S.produtos.some((x: any) => x.real) && S.cl?.length && S.pedidos.length; }); await p.waitForTimeout(300); }
+const ir = async (t: string) => { await p.evaluate((t: string) => { const P = (window as any).__painel; P.closeSheet(); P.go(t, ""); }, t); await p.waitForTimeout(150); };
+const gravou = async () => { await p.waitForTimeout(500); await p.evaluate(() => (window as any).__painelReal.espera()); };
+const publicar = async () => { await p.click("#pubGo"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length || (document.getElementById("pubGo") as any)?.disabled === false, null, { timeout: 15000 }); await p.waitForTimeout(200); };
+
+describe("anotações gravadas por item", () => {
+  it("mudar uma não apaga as outras; null apaga só aquela; chave e item inválidos são recusados", async () => {
+    await mudarEstado(env, "pedNotas", { "900": "velha", "901": "outra" }, "a");
+    await mudarEstado(env, "pedNotas", { "902": "nova com \"aspas\" e 'apóstrofo'" }, "b");
+    await mudarEstado(env, "pedNotas", { "901": null }, "b");
+    expect((await lerEstado(env)).pedNotas).toEqual({ "900": "velha", "902": "nova com \"aspas\" e 'apóstrofo'" });
+    await expect(mudarEstado(env, "rcTaxa", { a: 1 }, "a")).rejects.toThrow(/desconhecido/);
+    await expect(mudarEstado(env, "pedNotas", { 'a"b': 1 }, "a")).rejects.toThrow(/inválidos/);
+    expect((await api("PATCH", "/api/admin/estado/pedNotas", { itens: { "903": "x" } })).st).toBe(200);
+  });
+  it("sabores na publicação: se o site recusar, ordem e escondidos voltam como estavam", async () => {
+    const x = site.produtos.find((q: any) => q.v?.length >= 3), ler = async () => (await env.DB.prepare("SELECT rotulo, ordem, ativo FROM variacoes WHERE produto_id=? ORDER BY ordem").bind(x.id).all()).results, a = await ler();
+    githubFora = true;
+    try { expect((await api("POST", "/api/admin/config/publicar", { config: {}, produtos: [{ id: x.id, ordem: a.map((v: any) => v.rotulo).reverse(), ocultos: [a[0].rotulo] }] })).st).toBeGreaterThanOrEqual(400); } finally { githubFora = false; }
+    expect(await ler()).toEqual(a);
+  });
+});
+
+describe.skipIf(!pronto)("telas do painel real", () => {
+  it("nenhuma tela mostra exemplo, 'versão final' ou botão que não faz nada", async () => {
+    for (const t of ["inicio", "pedidos", "receber", "relatorios", "clientes", "produtos", "vendas", "cadastrar", "compartilhar", "estoque", "pedido", "pagamento", "loja", "entrega", "automaticas", "acesso"]) {
+      await ir(t);
+      const r = await p.evaluate(() => ({ t: (document.querySelector("#main") as HTMLElement).innerText, b: [...document.querySelectorAll('#main [data-act="soon"], #main [data-act="novoProd"], #main [data-act="novaOferta"], #main [data-exp1], #main [data-act="printQR"]')].filter((e: any) => e.offsetParent).length }));
+      expect(r.b, t).toBe(0);
+      expect(r.t, t).not.toMatch(/[Cc]lientes de exemplo|[Cc]ontas de exemplo|versão final|na prévia|Semana do Whey|ainda não conectado|undefined|NaN/);
+    }
+  }, 60_000);
+  it("se os pedidos não carregarem, a tela fica vazia em vez de mostrar pedido inventado", async () => {
+    expect(await p.evaluate(() => (window as any).__painel.S.pedidos.every((x: any) => x.real))).toBe(true);
+    await p.route("**/api/admin/pedidos?*", (rt: any) => rt.fulfill({ status: 500, body: "{}" }));
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(800);
+    expect(await p.evaluate(() => (window as any).__painel.S.pedidos.length)).toBe(0);
+    await p.unroute("**/api/admin/pedidos?*"); await recarregar();
+  });
+  it("pedido: só oferece a etapa que o servidor aceita, e a anotação volta sem apagar a de outro aparelho", async () => {
+    const n = await p.evaluate(() => (window as any).__painel.S.pedidos.find((x: any) => !x.ent.startsWith("Retirada")).n);
+    expect(await p.evaluate((n: number) => { const P = (window as any).__painel, x = P.S.pedidos.find((q: any) => q.n === n), r = P.S.pedidos.find((q: any) => q.ent.startsWith("Retirada")); return [P.S.podeIr(x, 1), P.S.podeIr(r, 7), P.S.podeIr(r, 3)]; }, n)).toEqual([true, false, false]);
+    await mudarEstado(env, "pedNotas", { "777": "de outro aparelho" }, "x");
+    await p.evaluate((n: number) => (window as any).__painel.pedSheet(n), n);
+    await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
+    const e = (await lerEstado(env)).pedNotas; expect([e["777"], e[n]]).toEqual(["de outro aparelho", "Portão azul"]);
+  });
+  it("WhatsApp de cliente e de cobrança abre no número certo", async () => {
+    await ir("receber"); await p.click('[data-fngo^="ab|"]'); await p.waitForTimeout(150);
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "todos"; P.go("clientes", ""); }); await p.waitForTimeout(200);
+    const L = await p.evaluate(() => [...document.querySelectorAll('#main a[href*="wa.me"]')].map((a: any) => a.href));
+    expect(L.length).toBeGreaterThan(0); for (const h of L) expect(h).toMatch(/wa\.me\/55\d{10,11}\?/);
+  });
+  it("chave Ativo do cupom aparece na tabela (tinha largura zero)", async () => {
+    await ir("vendas");
+    const b = await p.locator('#main [data-sw="cp0"] + i').boundingBox(); expect(b.width).toBeGreaterThan(30);
+  });
+  it("horas de reserva gravam sozinhas, sem pedir publicação, e fora do limite não passam", async () => {
+    await ir("pedido"); const c = p.locator('[data-pedc="resh"]');
+    await c.fill("36"); await c.press("Tab"); await gravou();
+    expect((await api("GET", "/api/admin/ajustes/reserva")).j.horas).toBe(36); expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+    await c.fill("500"); await c.press("Tab"); await gravou(); expect((await api("GET", "/api/admin/ajustes/reserva")).j.horas).toBe(36);
+  });
+  it("sabor escondido e ordem nova vão para o site e voltam ao recarregar; estoque não muda", async () => {
+    const x = site.produtos.find((q: any) => q.v?.length >= 3 && q.at !== false), rot = x.v.map((v: any) => v.l), st = async () => (await env.DB.prepare("SELECT SUM(estoque) s FROM variacoes WHERE produto_id=?").bind(x.id).first()).s, s0 = await st();
+    await p.evaluate((s: string) => { const b = document.createElement("button"); b.dataset.vs = s + "|menu"; document.body.append(b); b.click(); b.remove(); }, x.sku);
+    await p.evaluate(() => (document.querySelector('#layer [data-sw="vs_1"]') as any).click()); await p.waitForTimeout(150);
+    await p.locator("#layer [data-grip]").first().focus(); await p.keyboard.press("ArrowDown"); await p.waitForTimeout(200);
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await publicar();
+    expect(site.produtos.find((q: any) => q.id === x.id).v.map((v: any) => v.l)).toEqual([rot[0], ...rot.slice(2)]);
+    await recarregar();
+    expect(await p.evaluate((s: string) => { const q = (window as any).__painel.S.produtos.find((z: any) => z.sku === s); return [q.v.map((v: any) => v[0]), q.vh]; }, x.sku)).toEqual([[rot[1], rot[0], ...rot.slice(2)], [rot[1]]]);
+    expect(await st()).toBe(s0);
+  }, 40_000);
+  it("kit salvo volta depois de recarregar e some quando apagado", async () => {
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.share.kits.push({ id: "k1", nome: "Kit Teste", cup: "", itens: [{ p: S.produtos[0], sab: "", q: 2 }] }); document.body.click(); }); await gravou();
+    await recarregar(); expect(await p.evaluate(() => (window as any).__painel.S.share.kits.map((k: any) => [k.nome, k.itens[0].q]))).toEqual([["Kit Teste", 2]]);
+    await p.evaluate(() => { (window as any).__painel.S.share.kits = []; document.body.click(); }); await gravou();
+    expect((await lerEstado(env)).kits).toEqual({});
+  });
+  it("sem erro de tela em nada disso", () => { expect(erros).toEqual([]); expect(alertas).toEqual([]); });
+});

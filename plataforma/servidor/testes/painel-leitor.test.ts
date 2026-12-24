@@ -125,7 +125,13 @@ describe.skipIf(!pronto)("leitor de código de barras", () => {
     expect(await p.locator("[data-camesc]").count()).toBe(2); await foto("repetido");
     await p.waitForTimeout(500); await p.evaluate(() => (window as any).__painelReal.espera());
     expect(await est()).toBe(n0 + 2);
-    await p.evaluate(() => { (window as any).__painel.S.entradaBloq = "Aviso de teste"; }); await abrirLeitor("[data-nfentrada]"); await p.click('[data-act="scanIn"]');
+    await p.evaluate(() => { (window as any).__painel.S.entradaBloq = "Aviso de teste"; });
+    // a trava vale para as três entradas: Dar entrada, nota fiscal e leitor (24/12: a nota passava e o Olist apagava depois)
+    for (const alvo of ["nfentrada", "nfstart"]) {
+      await p.evaluate((a: string) => { const P = (window as any).__painel; P.closeSheet(); const b = document.createElement("button"); b.dataset[a] = ""; document.body.append(b); b.click(); b.remove(); }, alvo);
+      expect(await p.textContent(".sheet")).toContain("Dê a entrada no Olist"); await p.waitForTimeout(300);
+    }
+    await p.evaluate(() => { (window as any).__painel.closeSheet(); const b = document.createElement("button"); b.dataset.act = "scanIn"; document.body.append(b); b.click(); b.remove(); });
     expect(await p.textContent(".sheet")).toContain("Dê a entrada no Olist"); expect(await p.locator("#camV").count()).toBe(0);
     await p.evaluate(() => { (window as any).__painel.S.entradaBloq = ""; (window as any).__painel.closeSheet(); });
   }, 40_000);

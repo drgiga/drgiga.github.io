@@ -302,7 +302,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => { const b = document.createElement("button"); b.id = "pubGo"; document.body.appendChild(b); b.click(); b.remove(); });
     await expect.poll(() => alerta).toContain("descrição");
     await p.evaluate(() => (window as any).__painel.go("automaticas", "")); await p.waitForTimeout(150);
-    expect(await p.textContent("#main")).toContain("Carrinho abandonado");
+    expect(await p.textContent("#main")).toContain("Ainda não está pronto"); // 24/12: a tela deixava ligar avisos que não existem
     await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "produtos"; P.go("produtos", ""); }); await p.waitForTimeout(150);
     const total = await p.locator("[data-prq]").count(); expect(total).toBe(1);
     const sku0 = await p.evaluate(() => (window as any).__painel.S.produtos[5].sku);
