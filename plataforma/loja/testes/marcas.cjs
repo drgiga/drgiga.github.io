@@ -84,7 +84,7 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
       await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').click(); await chega(p, "/marca/byopure/", titulo(p, "Byopure"));
       confere(onde(p) === "/marca/byopure/", `${modo}: menu abre a marca (${onde(p)})`);
       const chip = p.locator('main [role=group] button').nth(1), cat = await chip.innerText(); await chip.click(); await expectAte(async () => (await marcado(p)) === cat, 15000);
-      const doFiltro = await p.locator("main article").count(); await p.locator("main article").first().click();
+      const doFiltro = await p.locator("main article").count(); await p.locator('main article [aria-label^="Ver "]').first().click(); // na foto: o meio do cartão cai entre a foto e o nome quando a letra do aparelho é outra (GitHub)
       const noProduto = await chega(p, "/produto/", async () => (await p.locator("main article").count()) !== doFiltro || !(await marcado(p))); await p.goBack(); await chega(p, "/marca/byopure/", async () => !!(await marcado(p)));
       confere(noProduto && (await p.locator('main [role=group] button[aria-pressed="true"]').innerText()) === cat && (await p.locator("main article").count()) === doFiltro, `${modo}: abrir produto e voltar mantém a categoria (${cat})`);
       await menu(p); if (!(await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').isVisible())) await p.locator('[role=dialog] button[aria-label^="Marcas"]').click();
