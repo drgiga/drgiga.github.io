@@ -11424,8 +11424,8 @@ function CartSheet({
           : "A confirmar no WhatsApp";
 
   const placeOrder = useMutation({
-    mutationFn: async () =>
-      await api.placeOrder({
+    mutationFn: async () => {
+      const data = await api.placeOrder({
         customerName: name.trim(),
         customerPhone: phone.trim(),
         customerEmail: emailCfg.on ? email.trim() : "",
@@ -11449,9 +11449,9 @@ function CartSheet({
         _message: orderMessage,
         _orderNumber: orderNumber,
         items: items.map((i) => ({ productId: i.product.id, flavor: i.line.flavor, qty: i.line.qty })),
-      }),
-    onSuccess: (data) => {
-      rememberCustomer();
+      });
+      // Grava já, sem esperar a tela: em aparelho lento o WhatsApp abre
+      // antes de ela atualizar, e o pedido enviado voltava no carrinho.
       // Guarda os itens neste aparelho pro "comprar de novo" da
       // página de Favoritos (sem login).
       saveDeviceOrder({
@@ -11463,6 +11463,15 @@ function CartSheet({
           qty: i.line.qty,
         })),
       });
+      try {
+        window.localStorage.setItem("drgiga-carrinho", "[]");
+      } catch {
+        // Sem armazenamento não há carrinho guardado para limpar.
+      }
+      return data;
+    },
+    onSuccess: (data) => {
+      rememberCustomer();
       setSentItems(items);
       setResult(data);
       setStep("pronto");

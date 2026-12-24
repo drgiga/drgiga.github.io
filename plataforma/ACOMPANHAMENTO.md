@@ -12,6 +12,8 @@ Um pedaço por vez, com a loja no ar. Só entra o que sair igual ao atual (`loja
 - Pedaço 3: preço, leve mais, cupom, Pix, parcelas e frete ficam em `loja/src/contas.ts`, usado pela tela e pelo fechamento do pedido (antes eram duas cópias). O servidor continua com a conta dele, para conferir; `servidor/testes/contas-loja.test.ts` compara as duas com regras sorteadas. Volta: `848e3131`.
   - Duas diferenças antigas, achadas e NÃO mexidas (decidir com o Fernando): 1) Pix desligado e dinheiro ligado em Formas de pagamento: a tela mostra dinheiro sem desconto, mas o fechamento e o servidor dão os 5%. 2) "Leve mais" junto com cupom da loja toda: a faixa do topo soma os dois descontos e pode dizer que falta mais para o frete grátis do que falta de verdade; o pedido sai certo.
   - Duas cópias que discordavam só em configuração que a loja não usa ficaram com a regra do servidor: bairro de frete grátis escrito com hífen ou ponto, e degrau maior do leve mais com desconto menor que o anterior.
+  - Terceira diferença, para melhor: cupom com porcentagem por produto e sem lista de produtos dizia "Você ganhou R$ 0,00" ao aplicar, com o pedido certo; agora mostra o valor. O painel não cria cupom assim.
+- Correção à parte: em aparelho lento, o WhatsApp abria antes de a loja atualizar, e o pedido já enviado voltava no carrinho. Agora o carrinho guardado é esvaziado assim que o pedido fecha. Teste: `loja/testes/carrinho-apos-envio.cjs`.
 
 ## Ambiente de teste (24/12)
 Passo 4 do plano aprovado pelo Fernando. Loja, painel e servidor de uma branch num endereço separado, com banco próprio e sem nenhuma chave real.
