@@ -36,7 +36,9 @@ afterAll(async () => { await nav?.close(); await fim?.(); });
 // Publicar abre o resumo (24/12); confirmar publica. Se não dá para publicar, a janela diz o motivo.
 async function confirmar(p: any, avisos: string[]) {
   await p.click("#pubGo"); await p.waitForSelector("#layer [role=dialog]"); avisos.push(await p.innerText("#layer [role=dialog]"));
-  if (await p.locator("[data-pubok]").count()) await p.click("[data-pubok]"); else await p.evaluate(() => (window as any).__painel.closeSheet());
+  if (await p.locator("[data-pubok]").count()) { // espera terminar: ao publicar, o editor reabre com o que está no site (com a máquina ocupada, 500 ms não bastavam)
+    await p.click("[data-pubok]"); await expect.poll(() => p.evaluate(() => document.getElementById("pubGo")!.textContent), { timeout: 15000 }).toBe("Publicar");
+  } else await p.evaluate(() => (window as any).__painel.closeSheet());
 }
 const descartar = (p: any) => p.evaluate(() => (document.getElementById("pubDis") as any).click());
 async function abrir() {
