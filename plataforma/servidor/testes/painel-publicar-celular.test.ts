@@ -138,4 +138,22 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     const [aba] = await Promise.all([q.context().waitForEvent("page"), q.locator("#rl-lojateste").click()]); expect(aba.url()).toBe(BASE + "/teste/"); await aba.close();
     teste = ""; await entrar(q); await q.waitForTimeout(300); expect(await q.locator("#rl-lojateste").count()).toBe(0); await q.context().close();
   }, 60_000);
+
+  it("rascunho com defeito não trava o painel; imagem grande demais não deixa voltar um rascunho velho", async () => {
+    const { q, avisos } = await nova(), pix = () => q.evaluate(() => (window as any).__painel.S.pix), pend = () => q.evaluate(() => (window as any).__painel.S.pend.length);
+    const mudar = (v: number, img = 0) => q.evaluate(([v, img]: any) => { const P = (window as any).__painel; P.S.pix = v; if (img) P.S.lj.home.find((x: any) => x.tipo === "banners").cfg.itens[0].img = "data:image/png;base64," + "A".repeat(img); P.S.pend.push("Pix"); P.render(); dispatchEvent(new Event("pagehide")); }, [v, img]);
+    const guardado = () => q.evaluate(() => JSON.parse(localStorage.getItem("rl-rascunho-loja") || "null"));
+    await entrar(q); await letreiro(q); const site = await pix(); await mudar(9); expect((await guardado()).est.pix).toBe(9);
+    // sem uma parte: apaga, avisa uma vez e fica igual à loja, sem nada aplicado pela metade
+    await q.addInitScript(() => { if (sessionStorage.getItem("estragar")) { sessionStorage.removeItem("estragar"); const r = JSON.parse(localStorage.getItem("rl-rascunho-loja")!); delete r.est; localStorage.setItem("rl-rascunho-loja", JSON.stringify(r)); } });
+    await q.evaluate(() => sessionStorage.setItem("estragar", "1")); await entrar(q);
+    expect([await pix(), await pend(), await guardado(), avisos.length]).toEqual([site, 0, null, 1]); expect(avisos[0]).toContain("Não consegui recuperar");
+    await entrar(q); expect(avisos.length).toBe(1);
+    // 9 guardado, depois 0 com uma imagem que não cabe: volta o 0, sem a imagem, e diz isso
+    await letreiro(q); await mudar(9); await mudar(0, 6_000_000); expect(await guardado()).toMatchObject({ semImagem: true, est: { pix: 0 } });
+    await entrar(q); expect([await pix(), avisos.length]).toEqual([0, 2]); expect(avisos[1]).toContain("escolha a imagem de novo");
+    // nem sem a imagem coube: apaga o velho
+    await q.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("cheio"); }; }); await mudar(4); expect(await guardado()).toBe(null);
+    expect(erros).toEqual([]); await q.context().close();
+  }, 90_000);
 });

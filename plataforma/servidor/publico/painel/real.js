@@ -829,7 +829,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       ped: { email: S.ped.email, emailObr: S.ped.emailObr, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq },
       ...(S.lj && baseLj && (MAPA_LJ(S.lj) !== baseLj || RESTO_LJ(S.lj) !== baseLjResto) ? { lj: S.lj, baseLj, baseLjResto } : {}),
       prods: mp.produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) };
-    return guarda(RASCUNHO, r) && !mp.naoVao.length && outros() === baseOutros;
+    if (guarda(RASCUNHO, r)) return !mp.naoVao.length && outros() === baseOutros;
+    // não coube no aparelho (imagem grande): guarda sem as imagens; se nem assim, apaga, para nunca voltar um rascunho mais velho que a tela
+    const semImg = JSON.parse(JSON.stringify(r, (k, v) => (typeof v === "string" && v.startsWith("data:") ? "" : v)));
+    if (!guarda(RASCUNHO, { ...semImg, semImagem: true })) guarda(RASCUNHO);
+    return false;
   }
   const limparRascunho = () => { clearTimeout(tRasc); guarda(RASCUNHO); };
   for (const ev of ["input", "change", "click"]) document.addEventListener(ev, () => { if (S.pend.length) { clearTimeout(tRasc); tRasc = setTimeout(guardarRascunho, 300); } });
@@ -868,7 +872,16 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       voltou++;
     }
     if (voltou) { S.pend = r.pend; toast(`Suas mudanças de ${hm(r.em)} voltaram. Falta publicar.`); } else limparRascunho();
+    if (voltou && r.semImagem) alert("A imagem nova era grande demais para ficar guardada neste aparelho. As outras mudanças voltaram; escolha a imagem de novo antes de publicar.");
     if (fora.length) alert(`Mudou na loja depois do seu rascunho de ${hm(r.em)}, então vale o que está na loja: ${[...new Set(fora)].join(", ")}. ${voltou ? "O resto do rascunho voltou." : ""}`);
+  }
+
+  /** Rascunho com defeito (ou de uma versão antiga) não pode travar o painel: apaga, avisa uma vez e volta ao que está na loja. */
+  async function abrirRascunho() {
+    try { voltarRascunho(); } catch {
+      limparRascunho(); S.pend = []; await carregarConfig(); await carregar();
+      alert("Não consegui recuperar as mudanças que estavam guardadas neste aparelho. O painel está igual à loja.");
+    }
   }
 
   // ---------- depois de publicar: acompanha até chegar à loja que o cliente abre ----------
@@ -1786,7 +1799,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
     try { await carregarManutencao(); } catch {}
-    try { await carregarConfig(); quem = eu.email || ""; voltarRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
+    try { await carregarConfig(); quem = eu.email || ""; await abrirRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
     limparAvisos();
