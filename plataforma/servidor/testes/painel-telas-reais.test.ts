@@ -175,6 +175,17 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     }
     await p.setViewportSize({ width: 390, height: 844 });
   }, 40_000);
+  it("Clientes e Contas: buscar com a tela no topo, sem rolar, não tira o campo do lugar", async () => {
+    for (const [tela, campo] of [["clientes", "#clQ"], ["receber", "#rcQ"]]) for (const w of [390, 1366]) {
+      await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(() => { const S = (window as any).__painel.S; S.clModo = ""; S.clQ = ""; S.fnModo = 0; S.rcQ = ""; S.rcBusca = false; }); await ir(tela); await p.evaluate(() => scrollTo(0, 0));
+      const topo = () => p.evaluate((c: string) => Math.round(document.querySelector(c)!.getBoundingClientRect().top), campo), t0 = await topo();
+      await p.evaluate((c: string) => (document.querySelector(c) as any).focus({ preventScroll: true }), campo);
+      for (const l of "maria") { await p.keyboard.type(l); expect(await topo(), `${tela} ${w}: ${l}`).toBe(t0); }
+      expect(await p.evaluate(() => scrollY)).toBe(0); expect(await p.locator("#main .rclist").textContent()).toContain("Maria Souza");
+      for (let i = 0; i < 5; i++) { await p.keyboard.press("Backspace"); expect(await topo()).toBe(t0); }
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
+  }, 30_000);
   it("camisa tem tamanhos e o nome escolhido na ficha fica guardado, sem inventar peso e medida nem pedir publicação", async () => {
     await ir("produtos"); await p.click("[data-pview=estoque]"); expect(await p.textContent('[data-flav="TSH01"]')).toContain("5 tamanhos");
     await p.click('[data-flav="TSH01"]'); expect(await p.locator('#layer [aria-label="Estoque por tamanho"]').count()).toBe(1); await p.evaluate(() => (window as any).__painel.closeSheet());

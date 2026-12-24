@@ -111,7 +111,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 
 ## Controles do painel (regra 1b do CLAUDE.md)
 - 24/12 Gerenciar (pedido do Fernando: busca que mexe a tela, nome das variações, testar o menu todo; volta: 55118280; migração 0037, só acrescenta uma coluna):
-  - Busca do Estoque, Produtos, Clientes e Contas: a página encurtava enquanto digitava e pulava; agora o campo fica parado. Acha as palavras em qualquer ordem, e também por sabor, tamanho, cor e marca. Atualização no meio não apaga a busca. "Selecionar todos" marca só o que a busca mostra (no Estoque marcava todos).
+  - Busca do Estoque, Produtos, Clientes e Contas: a página encurtava enquanto digitava e pulava; agora o campo fica parado. Acha as palavras em qualquer ordem, e também por sabor, tamanho, cor e marca. Atualização no meio não apaga a busca. Em Clientes e no Financeiro o resumo continua em cima e o resultado vem embaixo do campo. "Selecionar todos" marca só o que a busca mostra (no Estoque marcava todos).
   - Controle novo: Gerenciar > Produtos > ficha > Variações > Como chamar (Automático, Sabor, Tamanho, Cor, Volume, Peso, Modelo, Opção). O automático vem dos valores (P/M/G, 500 ml, cores), depois do nome no Olist (`olist_itens.grade_tipo`), e funciona sem ERP. Só o painel; `src/tipo-variacao.ts`.
   - Categorias: conta de verdade e só para ver (editar, esconder e reordenar não mudavam a loja, que usa a lista do próprio código). Avise-me não tira mais as abas do Gerenciar.
   - Ficha do produto: salva no painel sem ficar pedindo publicação, e não grava mais o peso e as medidas sugeridos como se fossem do produto.
