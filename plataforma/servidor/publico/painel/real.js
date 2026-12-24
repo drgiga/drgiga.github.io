@@ -3,7 +3,11 @@
    O resto continua prévia (dados de exemplo, não salva) e a faixa do topo diz isso. */
 (() => {
   "use strict";
-  const { S, render, IMG, toast, closeSheet, pedSheet, FLOW, stOf, olSt, rorOk } = window.__painel;
+  const { S, IMG, toast, closeSheet, pedSheet, FLOW, stOf, olSt, rorOk } = window.__painel;
+  // O servidor responde quando quer, e redesenhar troca o campo que a pessoa está preenchendo. O Safari não avisa a mudança nesse caso
+  // (24/12): sai do campo antes, para o que foi digitado valer. Busca fica de fora: a tela já devolve o cursor para ela.
+  const BUSCA = '[id$="Q"],[data-pq],[data-prq],[data-estq],[data-catq],[data-shq]';
+  const render = () => { const a = document.activeElement; if (a?.matches?.("#main input,#main textarea,#main select") && !a.matches(BUSCA)) a.blur(); window.__painel.render(); };
   const API = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } })
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
