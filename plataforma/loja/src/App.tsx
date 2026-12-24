@@ -3518,15 +3518,20 @@ const sheetHistory = {
   skip: 0,
   seq: 0,
   handled: null as Event | null,
+  // Avisados quando a janela fechada termina de sair do histórico.
+  onSettled: new Set<() => void>(),
 };
 if (typeof window !== "undefined") {
   window.addEventListener("popstate", (ev) => {
     if (sheetHistory.skip > 0) {
       sheetHistory.skip -= 1;
       sheetHistory.handled = ev;
-      // Janela que abriu enquanto a outra saía do histórico: entra agora.
-      if (sheetHistory.skip === 0)
+      if (sheetHistory.skip === 0) {
+        // Primeiro o endereço certo; a janela que abriu enquanto a outra
+        // saía do histórico entra depois, copiando esse endereço.
+        for (const avisar of sheetHistory.onSettled) avisar();
         for (const l of sheetHistory.stack) if (l.pendingPush) pushLayerEntry(l);
+      }
       return;
     }
     const top = sheetHistory.stack[sheetHistory.stack.length - 1];
@@ -3570,7 +3575,7 @@ function useBackLayer(onBack: () => boolean) {
   }, []);
 }
 
-// O app.css no ar não é gerado de novo a cada versão: as classes que só esta página usa vão junto dela.
+// Estilos que só esta página usa vão junto dela.
 const PARTNER_CSS = `
 .pn-pagina{padding:16px 16px 40px}
 .pn-topo{border:1px solid #eadfcd;background:linear-gradient(115deg,#fffaf1 0%,#f7ecd9 100%)}
@@ -7876,26 +7881,36 @@ function CatalogView({
   // endereço; busca e objetivo não têm, ficam no endereço do início.
   // Endereço com # que não é rota da vitrine (link de lista, retorno de
   // pagamento) fica como veio: quem lê esse # o tira depois.
+  // Categoria escolhida pelo menu: o menu ainda pode estar saindo do
+  // histórico, e o endereço gravado iria embora com ele. Por isso grava
+  // de novo quando ele termina de sair.
   useEffect(() => {
     if (productPage || productNotFound || sectionPage) return;
-    const h = window.location.hash;
-    if (h && !/^#(inicio$|categoria-)/.test(h)) return;
-    const key =
-      !searching && !currentGoal && tab !== "geral"
-        ? subcategory !== "todas"
-          ? subcategory
-          : tab
-        : null;
-    const next = routeUrl(key ? `#categoria-${key}` : "#inicio");
-    const here = PATH_ROUTES
-      ? window.location.pathname + window.location.search
-      : window.location.hash;
-    if (here === next || (!PATH_ROUTES && !key && !here)) return;
-    try {
-      window.history.replaceState(window.history.state, "", next);
-    } catch {
-      // Sem histórico disponível, a navegação continua pelo estado.
-    }
+    const gravarEndereco = () => {
+      const h = window.location.hash;
+      if (h && !/^#(inicio$|categoria-)/.test(h)) return;
+      const key =
+        !searching && !currentGoal && tab !== "geral"
+          ? subcategory !== "todas"
+            ? subcategory
+            : tab
+          : null;
+      const next = routeUrl(key ? `#categoria-${key}` : "#inicio");
+      const here = PATH_ROUTES
+        ? window.location.pathname + window.location.search
+        : window.location.hash;
+      if (here === next || (!PATH_ROUTES && !key && !here)) return;
+      try {
+        window.history.replaceState(window.history.state, "", next);
+      } catch {
+        // Sem histórico disponível, a navegação continua pelo estado.
+      }
+    };
+    gravarEndereco();
+    sheetHistory.onSettled.add(gravarEndereco);
+    return () => {
+      sheetHistory.onSettled.delete(gravarEndereco);
+    };
   }, [tab, subcategory, goalKey, searching, productPage, productNotFound, sectionPage]);
 
   // Começa marcando o pedido atual como já tratado: se a vitrine

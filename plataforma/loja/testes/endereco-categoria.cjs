@@ -49,6 +49,12 @@ const BASE = "http://loja.teste";
       if (ordemEscolhida) confere((await ordem.inputValue()) === ordemEscolhida, `${modo}: voltar mantém a ordenação`);
       await p.locator("header img").first().click(); await p.waitForTimeout(800);
       confere(onde() === "/", `${modo}: logo volta para / (${onde()})`);
+      // Navegador lento para voltar: a categoria escolhida no menu não pode sair do histórico junto com ele.
+      await p.evaluate(() => { const volta = history.back.bind(history); history.back = () => setTimeout(volta, 400); });
+      await p.locator('button[aria-label="Abrir menu de categorias"]').first().click();
+      await p.locator("[role=dialog] button:visible", { hasText: /^Proteínas/ }).first().click(); await p.waitForTimeout(300);
+      await p.locator("[role=dialog] button:visible", { hasText: /Ver tud|Todos|Whey/ }).first().click(); await p.waitForTimeout(1500);
+      confere(/^\/categoria\/proteinas/.test(onde()), `${modo}: categoria pelo menu muda o endereço, mesmo com o navegador lento (${onde()})`);
       await p.goto(BASE + "/produto/nao-existe/"); await p.waitForTimeout(2000);
       confere(onde() === "/produto/nao-existe/", `${modo}: produto inexistente mantém o endereço (${onde()})`);
       await p.goto(BASE + "/#lista-abc"); await p.waitForTimeout(2000);
