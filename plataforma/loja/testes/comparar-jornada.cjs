@@ -68,6 +68,37 @@ const JORNADAS = {
   home: async (t) => { await t.ir("/"); await t.passo("topo"); for (let i = 1; i <= 8; i++) { await t.p.evaluate((y) => scrollTo(0, y), i * 900); await t.espera(400); } await t.passo("rolada"); await t.ir("/"); await t.toca(t.p.locator('button[aria-label^="Favoritar"]').first()); await t.passo("favoritou"); await t.ir("/favoritos/"); await t.passo("favoritos"); },
   menu: async (t) => { await t.ir("/"); await t.toca(t.p.locator('button[aria-label="Abrir menu de categorias"]').first()); await t.passo("menu"); await t.toca(t.p.locator("[role=dialog] button:visible,[role=dialog] a:visible", { hasText: /^Proteínas/ }).first()); await t.passo("menu aberto"); await t.toca(t.p.locator("[role=dialog] button:visible,[role=dialog] a:visible", { hasText: /Ver tud|Todos|Whey/ }).first()); await t.passo("categoria"); await t.toca(t.p.locator("#filtros-categoria button").nth(1)); await t.passo("tipo"); await t.p.goBack(); await t.espera(800); await t.passo("voltar"); },
   paginas: async (t) => { for (const r of ["/ofertas/", "/mais-vendidos/", "/categoria/creatinas-aminoacidos/", "/#objetivos", `/produto/${CREAT}/`, "/produto/nao-existe/"]) { await t.ir(r); await t.passo(r); } },
+  // página do produto de cima a baixo: fotos, sabores, tabela do leve mais, "Turbine seu resultado", avaliação, esgotado e "me avise"
+  produto: async (t) => {
+    const desce = async (n) => { for (let i = 1; i <= 5; i++) { await t.p.evaluate((y) => scrollTo(0, y), i * 700); await t.espera(500); await t.passo(`${n} ${i}`); } };
+    await t.ir(`/produto/${WHEY}/`); await t.passo("whey"); for (const s of ["Chocolate", "Baunilha"]) { const b = t.p.locator("main button").filter({ hasText: new RegExp(`^${s}`) }).first(); if (await b.count()) await t.toca(b); await t.passo("sabor " + s); } await desce("whey");
+    await t.ir(`/produto/${CREAT}/`); const linha = t.p.locator('section[aria-label="Desconto por quantidade"] button').last(); await t.toca(linha); await t.passo("leve 3"); await desce("creatina");
+    const junto = t.p.locator("main button:visible", { hasText: /adicionar|avaliar/i }); for (let i = 0; i < Math.min(2, await junto.count()); i++) { await t.toca(junto.nth(i)); await t.passo("botão " + i); }
+  },
+  esgotado: com(async (t) => { for (const s of [WHEY, CREAT]) { await t.ir(`/produto/${s}/`); await t.passo("esgotado " + s.slice(0, 8)); const b = t.p.locator("main button:visible", { hasText: /avis/i }).first(); if (await b.count()) { await t.toca(b); await t.passo("me avise"); } } }, { dados: (d) => { for (const p of d.produtos) { p.st = 0; for (const v of p.v ?? []) v.st = 0; } } }),
+  // a página inicial seção por seção, com uma imagem em cada altura; "Vistos recentemente" e "Para você" só aparecem para quem já olhou produtos
+  secoes: async (t) => {
+    await t.ir(`/produto/${WHEY}/`); await t.ir(`/produto/${CREAT}/`); await t.ir("/");
+    for (let y = 0; y <= 8400; y += 700) { await t.p.evaluate((v) => scrollTo(0, v), y); await t.espera(500); await t.passo("altura " + y); }
+  },
+  filtros: async (t) => {
+    await t.ir("/categoria/proteinas/"); const ordem = t.p.locator('select[aria-label="Ordenar"]:visible').first(); if (!(await ordem.count())) throw Error("sem ordenar");
+    for (const v of await ordem.locator("option").evaluateAll((o) => o.map((x) => x.value))) { await ordem.selectOption(v); await t.espera(400); await t.passo("ordem " + v); }
+    await t.toca(t.p.locator('[aria-label^="Abrir filtros"]:visible').first()); await t.passo("janela"); const j = t.p.locator('[role=dialog][aria-label="Filtrar produtos"]'), op = j.locator(".lf-opts button,.lf-opts label");
+    const n = await op.count(); for (const i of [0, Math.floor(n / 2)]) { await t.toca(op.nth(i)); await t.passo("opção " + i); }
+    await t.toca(j.locator('[aria-label="Fechar filtros"]')); await t.passo("filtrado"); await t.toca(t.p.locator(".lf-chip.lf-on:visible").first()); await t.passo("tirou um filtro");
+  },
+  parceria: async (t) => {
+    await t.ir("/"); const b = t.p.locator('section[aria-label="Parcerias com a Dr. Giga"] [aria-label*="preencher cadastro"]'), n = await b.count(); if (!n) throw Error("sem banner de parceria");
+    for (let i = 0; i < n; i++) { await b.nth(i).scrollIntoViewIfNeeded(); await t.toca(b.nth(i)); await t.espera(1200); await t.passo("cadastro " + i); const cs = t.p.locator(".pf-box input:visible"); for (let k = 0; k < await cs.count(); k++) await cs.nth(k).fill("81999998888").catch(() => {}); await t.toca(t.p.locator(".pf-box button:visible").last()); await t.passo("seguinte " + i); await t.toca(t.p.locator(".pf-x")); await t.espera(500); }
+  },
+  // cada objetivo do início e o combo com itens escolhidos
+  objetivos: async (t) => {
+    await t.ir("/"); const b = () => t.p.locator('main button[aria-label^="Objetivo "]:visible'), n = await b().count(); if (n < 2) throw Error("sem objetivos");
+    await t.toca(b().first()); await t.passo("objetivo 0"); for (let i = 1; i < n; i++) { await t.toca(b().nth(i)); await t.passo("objetivo " + i); }
+    await t.toca(t.p.locator('[aria-label="Voltar aos objetivos"]')); await t.passo("voltou");
+  },
+  comboEscolhe: async (t) => { await t.ir("/"); const s = t.p.locator('section:has-text("Monte seu combo") button:visible').first(); if (!(await s.count())) return t.passo("sem combo"); await t.toca(s); for (let i = 0; i < 4; i++) { const b = t.p.locator("[role=dialog] button:visible:not([aria-label^=Fechar])").nth(i); if (await b.count()) await t.toca(b); await t.passo("toque " + i); } },
   busca: async (t) => { await t.ir("/"); const i = t.p.locator("input[type=search],header input").first(); await i.click(); await i.fill("creatina"); await t.espera(900); await t.passo("sugestões"); await i.press("Enter"); await t.espera(900); await t.passo("resultado"); await i.fill("xyzabc"); await i.press("Enter"); await t.espera(900); await t.passo("nada"); },
   logo: async (t) => { await t.ir(`/produto/${CAFE}/`); await t.p.evaluate(() => scrollTo(0, 1200)); await t.espera(500); await t.passo("produto rolado"); await t.toca(t.p.locator('header button:has(img)').first()); await t.passo("logo volta ao início"); },
   combo: async (t) => { await t.ir("/"); const s = t.p.locator('section:has-text("Monte seu combo") button:visible').first(); if (await s.count()) await t.toca(s); await t.passo("combo"); },
@@ -156,7 +187,7 @@ async function rodar(b, app, qual, nome, vp) {
       if (pedido) { passos.push({ n, html: semNumero(JSON.stringify({ zap, painel }, null, 1)), pedido: true }); zap = []; painel = []; return; }
       await espera(2400); // números que sobem e janelas que deslizam terminam
       await p.screenshot(); await new Promise((ok) => setTimeout(ok, 150)); // o aviso de "botão apareceu na tela" vem no relógio de verdade, depois de desenhar
-      const html = semNumero(await p.evaluate(() => location.pathname + location.search + location.hash + "\n" + document.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g, "").replace(/ data-(dl-seen|nx-fade)="[^"]*"/g, ""))); // essas marcas só dizem que um efeito já passou
+      const html = semNumero(await p.evaluate(() => { const emOrdem = () => { const c = document.body.cloneNode(true); c.querySelectorAll(".cfly").forEach((e) => e.remove()); for (const e of c.querySelectorAll("*")) { const l = [...e.attributes].sort((x, y) => (x.name < y.name ? -1 : 1)); l.forEach((x) => e.removeAttributeNode(x)); l.forEach((x) => e.setAttributeNode(x)); } return c.innerHTML; }; /* a ordem dos atributos não muda a tela */ return location.pathname + location.search + location.hash + "\n" + emOrdem().replace(/<script[\s\S]*?<\/script>/g, "").replace(/ data-(dl-seen|nx-fade|cfly-bump)="[^"]*"/g, ""); })); // essas marcas só dizem que um efeito já passou
       // só as fotos que estão na tela: as de baixo têm loading="lazy" e não carregam enquanto ninguém rola
       for (let i = 0; i < 40 && (await p.evaluate(() => [...document.images].some((i) => { const c = i.getBoundingClientRect(); return !i.complete && c.bottom > 0 && c.top < innerHeight && c.right > 0 && c.left < innerWidth; }))); i++) await new Promise((ok) => setTimeout(ok, 50));
       // efeito que ainda está andando no relógio de verdade: espera a tela parar (duas fotos seguidas iguais)

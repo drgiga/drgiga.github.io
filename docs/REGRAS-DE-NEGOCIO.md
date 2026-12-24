@@ -39,7 +39,7 @@ Exemplo conferido no navegador e no servidor (21/12): Whey R$ 249,90 + PRIMEIRA1
 | Reserva de estoque do pedido WhatsApp | 24 h, depois só libera a reserva (não cancela) | KV `ajuste:reservaWhatsappHoras` | só servidor |
 | Reserva do pedido online | 60 min (checkout Asaas) | `RESERVA_ONLINE_MIN` | só servidor |
 | Baixa de estoque | ao ir para "Separando" | `mudarSituacao` | só servidor |
-| Selo de desconto do cartão | % sobre o preço Pix, inteiro, arredondado para baixo | App.tsx | loja |
+| Selo de desconto do cartão | % sobre o preço Pix, inteiro, arredondado para baixo | cartao.tsx | loja |
 
 ## 3. Limites conhecidos do modelo atual (loja sem servidor)
 - O pedido é calculado no aparelho do cliente e vai como **texto** no WhatsApp: o cliente pode editar a mensagem antes de mandar.
