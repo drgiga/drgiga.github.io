@@ -1,5 +1,6 @@
 // Parceiros (22/12): vendas pelo cupom viram crédito na loja; cadastro, percentuais e crédito usado pelo painel real.
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { calcularPedido } from "../src/preco";
 import { createRequire } from "node:module";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -108,7 +109,7 @@ describe("parceiros", () => {
     await p.click("[data-rpver]"); await p.waitForTimeout(400); await foto("3-ficha");
     await p.click("[data-rpuso]"); await p.fill("#rpV", "5,00"); await p.fill("#rpO", "1 barra"); await p.click("[data-rpusook]");
     await p.waitForSelector("[data-rpdesf]"); expect(await parceiro()).toMatchObject({ usado: 500, saldo: 172 });
-    await p.click("[data-rpdesf]"); await expect.poll(async () => (await parceiro()).saldo).toBe(672);
+    await p.click("[data-rpdesf]"); await expect.poll(async () => (await parceiro()).saldo).toBe(672); await p.waitForSelector("[data-rpdesf]", { state: "detached" }); // a ficha se redesenha depois de o servidor gravar
     // cupom só na linha: escolhe a marca, tira um produto e ganha a página com link
     expect(await p.textContent(".rl-pg")).toContain("Vale na loja toda");
     const linha = dados.produtos.filter((x: any) => x.b === "Byopure");
@@ -175,15 +176,38 @@ describe("parceiros", () => {
     expect(maria.somaComPix).toBeUndefined(); expect(maria.skus.includes("BYO20")).toBe(false); expect(maria.skus.length).toBe(linha.length - 1);
     expect(JSON.stringify(JSON.parse(NO_SITE).config.cupons)).not.toMatch(/maria/i);
     // desconto próprio de um produto na ficha dela: vai para o cupom, volta preenchido e sai quando fica em branco
-    const alvo = linha.find((x: any) => x.sku === "BYO10"), px = `[data-rppct="${alvo.sku}"]`, precoDe = () => p.evaluate((s: string) => (document.querySelector(s) as any).closest(".rl-pi").querySelector("small").textContent.replace(/\u00a0/g, " "), px);
+    const alvo = linha.find((x: any) => x.sku === "BYO10"), px = `[data-rppct="${alvo.sku}"]`, precoDe = () => p.evaluate((s: string) => (document.querySelector(s) as any).closest(".rl-pi").querySelector(".rl-pv").textContent.replace(/\u00a0/g, " "), px);
     const rs = (v: number) => "R$ " + (v / 100).toFixed(2).replace(".", ","), cheio = alvo.pp ?? alvo.pr;
-    await p.click("[data-rpedit]"); expect(await p.isDisabled('[data-rppct="BYO20"]')).toBe(true); expect(await precoDe()).toBe(`${rs(cheio)} · com o cupom ${rs(cheio - Math.round(cheio * 0.2))}`);
+    await p.click("[data-rpedit]"); expect(await p.isDisabled('[data-rppct="BYO20"]')).toBe(true); const c20 = cheio - Math.round(cheio * 0.2);
+    expect(await precoDe()).toBe(`Sem cupom${rs(cheio)}Cartão${rs(c20)}Pix ou dinheiro${rs(c20 - Math.round(c20 * 0.05))}`);
     await p.fill(px, "12,5"); expect(await precoDe()).toContain(rs(cheio - Math.round(cheio * 0.125))); await p.locator(px).scrollIntoViewIfNeeded(); await foto("p5-produto");
     await p.fill(px, "95"); await p.click("[data-rpok]:not([data-rpok='0'])"); expect((await noSite("MARIANUTRI")).pcts).toEqual(d0.pcts); // recusado
     await p.fill(px, "12,5"); await p.click("[data-rpok]:not([data-rpok='0'])"); await p.waitForSelector("[data-rpzap]");
     expect(await noSite("MARIANUTRI")).toMatchObject({ valor: 20, pcts: { ...d0.pcts, BYO10: 12.5 } }); expect(await p.textContent(".sheet")).toContain("7 com desconto próprio");
     await p.click("[data-rpedit]"); expect(await p.inputValue(px)).toBe("12,5"); await p.fill(px, ""); await p.click("[data-rpok]:not([data-rpok='0'])"); await p.waitForSelector("[data-rpzap]");
     expect((await noSite("MARIANUTRI")).pcts).toEqual(d0.pcts);
+    await p.click("[data-close]");
+    // o preço mostrado em cada produto = o que o servidor cobra por 1 unidade no cartão e no Pix, dentro e fora do cupom
+    await p.click("[data-rppad]");
+    const telaPrecos = await p.evaluate(() => [...document.querySelectorAll(".rl-pi")].map((l: any) => ({ sku: l.querySelector("[data-rpsku]").dataset.rpsku, v: [...l.querySelectorAll(".rl-pv b")].map((b: any) => Number(b.textContent.replace(/\D/g, ""))) })));
+    const semEstoque = JSON.parse(JSON.stringify(dados)); semEstoque.config.cupons = [{ codigo: "P", ativo: true, tipo: "percent", valor: d0.desconto, skus: d0.skus, pcts: d0.pcts }];
+    for (const x of semEstoque.produtos) { x.st = null; for (const v of x.v ?? []) v.st = null; }
+    expect(telaPrecos.length).toBe(linha.length);
+    for (const t of telaPrecos) {
+      const x = linha.find((y: any) => y.sku === t.sku); if (x.at === false || x.pc) continue;
+      const total = async (paymentMethod: any) => (await calcularPedido(semEstoque, { items: [{ productId: x.id, flavor: x.v?.[0]?.l ?? null, qty: 1 }], couponCode: "P", delivery: "retirada", paymentMethod, phone: "81999999999" }, { jaComprou: async () => false, usosCupom: async () => 0, coordsCep: async () => null, hoje: "2026-12-24" })).totalCents;
+      expect(t, t.sku).toEqual({ sku: t.sku, v: [x.pp ?? x.pr, await total("cartao"), await total("pix")] });
+    }
+    // busca: em qualquer ordem, sem acento e por SKU; o que ela esconde continua no cupom, e "só estes" mexe só no que aparece
+    const vis = () => p.$$eval(".rl-pi:not([hidden]) [data-rpsku]", (l: any[]) => l.map((x) => x.dataset.rpsku));
+    const marcados = () => p.$$eval("[data-rpsku]:checked", (l: any[]) => l.length), antesBusca = await marcados();
+    await p.evaluate(() => { (document.querySelector(".rl-dt") as any).open = true; }); await p.locator("#rpBusca").scrollIntoViewIfNeeded(); const topo = async () => (await p.locator("#rpBusca").boundingBox())!.y, y0 = await topo();
+    await p.fill("#rpBusca", "907g 2w"); expect(await vis()).toEqual(["BYO10"]); expect(await p.isVisible("#rpNada")).toBe(false); expect(await topo()).toBe(y0); expect(await marcados()).toBe(antesBusca);
+    await p.click("[data-rptodos]"); expect(await marcados()).toBe(antesBusca - 1); await p.click("[data-rptodos]"); expect(await marcados()).toBe(antesBusca);
+    await p.fill("#rpBusca", "MAGNÉSIO"); expect((await vis()).length).toBeGreaterThan(0); await p.fill("#rpBusca", "byo37"); expect(await vis()).toEqual(["BYO37"]);
+    await p.fill("#rpBusca", "xyz"); expect(await vis()).toEqual([]); expect(await p.isVisible("#rpNada")).toBe(true); expect(await p.isDisabled("[data-rptodos]")).toBe(true);
+    // número errado num produto escondido pela busca: ao salvar, ele volta a aparecer com o aviso
+    await p.fill("#rpBusca", ""); await p.fill(px, "95"); await p.fill("#rpBusca", "byo37"); await p.click("[data-rppadok]"); expect(await p.isVisible(px)).toBe(true); expect(await p.inputValue("#rpBusca")).toBe("");
     await p.click("[data-close]");
     // muda o padrão: vale para o próximo, não para a Maria
     await p.click("[data-rppad]"); await p.fill("#rpD", "15"); await p.fill("#rpP", "7"); await p.click(`[data-rpsku="${linha[0].sku}"]`); await p.fill(px, "10"); await foto("p4-padrao"); await p.click("[data-rppadok]");
@@ -194,6 +218,34 @@ describe("parceiros", () => {
     await p.click("[data-close]");
     expect(erros).toEqual([]);
     const id = (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "MARIANUTRI").id; await api("DELETE", "/api/admin/parceiros/" + id);
+  }, 60000);
+
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("preços da lista = servidor com Pix em 0%, Pix ou dinheiro desligado, condição escondida e cupom que não soma", async () => {
+    const x = dados.produtos.find((y: any) => y.sku === "BYO10"), ctx = { jaComprou: async () => false, usosCupom: async () => 0, coordsCep: async () => null, hoje: "2026-12-24" };
+    const casos = [
+      { pix: 0, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Com o cupom"] },
+      { pix: 5, visivel: false, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Com o cupom"] },
+      { pix: 5, aceita: { pix: false, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Cartão", "Dinheiro"] },
+      { pix: 7.5, aceita: { pix: true, cartao: true, dinheiro: false }, rotulos: ["Sem cupom", "Cartão", "Pix"] },
+      { pix: 5, aceita: { pix: false, cartao: true, dinheiro: false }, rotulos: ["Sem cupom", "Com o cupom"] },
+      { pix: 5, soma: false, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Cartão", "Pix ou dinheiro"] },
+      { pix: 30, soma: false, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Cartão", "Pix ou dinheiro"] }, // o Pix sozinho vence o cupom
+    ];
+    for (const k of casos) {
+      const d = JSON.parse(JSON.stringify(dados)), onde = JSON.stringify(k);
+      for (const y of d.produtos) { y.st = null; for (const v of y.v ?? []) v.st = null; }
+      Object.assign(d.config.pagamento.metodosAceitos, k.aceita); Object.assign(d.config.pagamento.condicoes, { descontoPixPercentual: k.pix, visivel: k.visivel !== false });
+      d.config.cupons = [{ codigo: "NAOSOMA", ativo: true, tipo: "percent", valor: 20, skus: ["BYO10"], ...(k.soma === false ? { somaComPix: false } : {}) }];
+      const { p, erros } = await abrirPainel();
+      await p.route("**/api/admin/config", async (rt: any) => { if (rt.request().method() !== "GET") return rt.fallback(); const r = await (await worker.fetch(new Request(rt.request().url(), { headers: { Cookie: cookie } }), env)).json() as any; const c = r.config ?? r; Object.assign(c, { pagamento: d.config.pagamento, cupons: d.config.cupons }); await rt.fulfill({ json: r }); });
+      await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
+      await p.waitForSelector("[data-rpnovo]"); await p.click("[data-rpnovo]"); await p.selectOption("#rpO1", "linha"); await p.selectOption("#rpM", "Byopure"); await p.fill("#rpC", "NAOSOMA"); await p.fill("#rpD", "20"); await p.check('[data-rpsku="BYO10"]'); await p.fill('[data-rppct="BYO10"]', "");
+      const tela = await p.$eval('[data-rppct="BYO10"]', (i: any) => [...i.closest(".rl-pi").querySelectorAll(".rl-pv span")].map((e: any) => [e.firstChild.textContent, Number(e.querySelector("b").textContent.replace(/\D/g, ""))]));
+      const total = async (paymentMethod: any) => (await calcularPedido(d, { items: [{ productId: x.id, flavor: x.v[0].l, qty: 1 }], couponCode: "NAOSOMA", delivery: "retirada", paymentMethod, phone: "81999999999" }, ctx)).totalCents;
+      const avista = k.aceita.pix ? "pix" : k.aceita.dinheiro ? "dinheiro" : "cartao", valores = [x.pp ?? x.pr, ...(k.rotulos.length === 3 ? [await total("cartao")] : []), await total(avista)];
+      expect(tela, onde).toEqual(k.rotulos.map((r, n) => [r, valores[n]]));
+      expect(erros).toEqual([]); await p.context().close();
+    }
   }, 60000);
 
   it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("link único dos clientes antigos: mesmos descontos, sem crédito, e não mistura com os parceiros", async () => {
