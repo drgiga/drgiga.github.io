@@ -1,5 +1,5 @@
 // Todas as contas de dinheiro da loja num lugar só: preço, leve mais pague menos, cupom, Pix, parcelas e frete.
-// Usam este arquivo: a vitrine e o carrinho (App.tsx) e o fechamento do pedido (shim/local-api.ts).
+// Usam este arquivo: a vitrine, a página do produto, o carrinho e o fechamento do pedido (shim/local-api.ts).
 // O servidor tem a conta dele (plataforma/servidor/src/preco.ts), de propósito: ele confere o pedido sem confiar na loja.
 // Mudou uma regra aqui? Mude lá também; servidor/testes/preco.test.ts e contas-loja.test.ts comparam as duas.
 // Só conta: nada de tela, de rede nem de memória do aparelho. Valores sempre em centavos.
@@ -8,7 +8,7 @@ export type VariacaoConta = { label: string; sku?: string | null; priceCents: nu
 export type ProdutoConta = { id: number; sku?: string | null; priceCents: number; promoPriceCents: number | null; variants: VariacaoConta[] };
 export type FaixaFrete = { id: string; maxKm: number; feeCents: number | null; freeAboveCents: number | null; visible: boolean; etaText?: string; regionText?: string };
 export type CondicoesPagamento = { visible: boolean; pixDiscountPercent: number; maxInstallments: number };
-type ConfigPagamento = { paymentConditions: CondicoesPagamento; paymentMethods: { pix: boolean; cartao: boolean } };
+type ConfigPagamento = { paymentConditions: CondicoesPagamento; paymentMethods: { pix: boolean; cartao: boolean; dinheiro: boolean } };
 export type CupomConta = {
   discountType: "percent" | "fixed";
   discountValue: number;
@@ -138,9 +138,14 @@ export function cashDiscountOf(cents: number, conditions: CondicoesPagamento): n
   if (!conditions.visible) return 0;
   return Math.max(0, Math.min(Math.round((cents * conditions.pixDiscountPercent) / 100), cents));
 }
-// O que a tela mostra: some quando a loja não aceita Pix.
+// O preço "no Pix" da vitrine: some quando a loja não aceita Pix.
 export function pixDiscountFor(cents: number, settings: ConfigPagamento): number {
   return settings.paymentMethods.pix ? cashDiscountOf(cents, settings.paymentConditions) : 0;
+}
+// O desconto à vista do carrinho e da finalização: vale também com o Pix desligado, se a loja aceita dinheiro
+// (o fechamento e o servidor já davam; a tela não mostrava. Corrigido com ok do Fernando, 24/12).
+export function avistaDiscountFor(cents: number, settings: ConfigPagamento): number {
+  return settings.paymentMethods.pix || settings.paymentMethods.dinheiro ? cashDiscountOf(cents, settings.paymentConditions) : 0;
 }
 
 export function installmentFor(cents: number, settings: ConfigPagamento): { count: number; valueCents: number } | null {
@@ -230,17 +235,11 @@ export function splitCouponOff<L extends LinhaConta & { key: string }>(covered: 
   return new Map(parts.map((x) => [x.key, { pct: x.pct, cents: x.cents }]));
 }
 
-// Valor dos produtos para a barra do pedido e a faixa de frete do topo, com o cupom guardado no aparelho.
+// Valor dos produtos para a barra do pedido e a faixa de frete do topo, com o cupom guardado no aparelho. É a conta do
+// pedido: cupom e leve mais não somam, vale o maior (corrigido com ok do Fernando, 24/12; antes a faixa somava os dois).
+// A forma de pagamento ainda não foi escolhida: usa o valor do cartão, igual ao carrinho.
 export function stripBaseCents(lines: LinhaConta[], c: CupomConta | null): number {
-  const m = cartMath(lines, c, () => 0);
-  if (c?.skus) return m.cardPayableCents;
-  // Cupom da loja toda: aqui o desconto sai do valor já com o leve mais (no pedido os dois não somam).
-  // Só difere do pedido com os dois ao mesmo tempo; mantido igual ao que já estava no ar (ver ACOMPANHAMENTO.md).
-  const total = m.totalCents;
-  if (!c || total <= 0) return total;
-  if (c.minSubtotalCents != null && total < c.minSubtotalCents) return total;
-  const off = c.discountType === "percent" ? Math.round((total * c.discountValue) / 100) : c.discountValue;
-  return Math.max(0, total - Math.max(0, Math.min(off, total)));
+  return cartMath(lines, c, () => 0).cardPayableCents;
 }
 
 /* ------------------------------- frete ------------------------------- */
