@@ -69,13 +69,14 @@ function recusarConflito(r: { conflitos?: string[] }) {
 
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
 async function produtosCompletos(env: Env) {
-  const [cod, ps, vs, cs, gs, fora] = await Promise.all([
+  const [cod, ps, vs, cs, gs, fora, extras] = await Promise.all([
     codigosDoPainel(env),
     env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
-    env.DB.prepare("SELECT chave, nome, pai FROM categorias ORDER BY ordem").all<Raw>(),
+    env.DB.prepare("SELECT chave, nome, pai, json_extract(extra,'$.grupo') AS grupo, json_extract(extra,'$.marca') AS marca, json_extract(extra,'$.textoTipos') AS textoTipos FROM categorias ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT p.id, MAX(o.grade_tipo) AS g FROM produtos p JOIN olist_itens o ON o.codigo=p.sku WHERE o.grade_tipo IS NOT NULL GROUP BY p.id").all<Raw>(),
     Est.get(env, "olist2:fora"),
+    configChave(env, "subcategoriasExtrasPorSku"),
   ]);
   const grade = new Map(gs.results.map((x) => [x.id, x.g as string]));
   const pai: Record<string, string> = {};
@@ -85,7 +86,7 @@ async function produtosCompletos(env: Env) {
   const itens = ps.results.map((p) => {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
-    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
+    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, extras: Array.isArray(extras?.[p.sku]) ? extras[p.sku] : [], cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
       estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, destaque: !!x.mv, semCat: !!x.pc, descricao: !!x.d, variacoes: porProduto[p.id] ?? [],
       tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null };
   });
@@ -384,7 +385,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
   if (rota("GET", "/api/admin/config")(c)) {
-    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','faixaBeneficios','bannersParceria','objetivos')").all<{ chave: string; valor: string }>()).results;
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
   if (rota("POST", "/api/admin/config/publicar")(c)) {
@@ -396,16 +397,23 @@ async function painel(c: Ctx): Promise<Response | null> {
     // produtos: mostrar/esconder no site, promoção e categoria (preço e estoque não: vêm do Olist)
     const prods: Raw[] = Array.isArray(b.produtos) ? b.produtos.slice(0, 400) : [];
     const antesProd: Raw[] = [];
-    const cats = prods.some((x) => "categoria" in x) ? await categoriasDeProduto(env) : null;
+    let extras: Raw | null = null;
+    const cats = prods.some((x) => "categoria" in x || "extras" in x) ? await categoriasDeProduto(env) : null;
     for (const x of prods) {
-      const a = await env.DB.prepare("SELECT id, nome, preco, preco_promo, ativo, categoria, extra FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
+      const a = await env.DB.prepare("SELECT id, sku, nome, preco, preco_promo, ativo, categoria, extra FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
       if (!a) throw new ErroUsuario("Produto não encontrado: " + x.id, 404);
       if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < a.preco)) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
       if ("categoria" in x && !cats!.has(x.categoria)) throw new ErroUsuario(`${a.nome}: escolha uma categoria que existe na loja (com a subcategoria, quando houver).`, 400, "categoria");
       a.mudaCat = "categoria" in x;
+      if ("extras" in x) { // características (zero lactose): moram na configuração, por SKU; cada publicação só mexe nos SKUs que mudaram
+        if (!Array.isArray(x.extras) || x.extras.length > 10 || x.extras.some((k: unknown) => !cats!.has(String(k)))) throw new ErroUsuario(`${a.nome}: característica que não existe na loja.`, 400, "extras");
+        extras ??= { ...((await configChave(env, "subcategoriasExtrasPorSku")) ?? {}) } as Raw;
+        if (x.extras.length) extras[a.sku] = [...new Set(x.extras.map(String))]; else delete extras[a.sku];
+      }
       a.sabores = "ordem" in x || "ocultos" in x ? (await env.DB.prepare("SELECT rotulo, ordem, ativo FROM variacoes WHERE produto_id=?").bind(a.id).all<Raw>()).results : [];
       antesProd.push(a);
     }
+    if (extras) novos.push(["subcategoriasExtrasPorSku", extras]);
     if (!novos.length && !prods.length) return json({ publicado: false, muda: false });
     const antes = await Promise.all(novos.map(([k]) => configChave(env, k)));
     // painel aberto em dois aparelhos (22/12): a tela manda a lista inteira de cupons. cuponsVistos = a lista que ela conhecia;

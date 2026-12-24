@@ -3,7 +3,7 @@
 import { Heart, Leaf, Package, ShoppingCart, Star, TicketPercent } from "lucide-react";
 import { effectivePrice, installmentFor, pixDiscountFor, qtyTiersFor, variantOf } from "./contas";
 import {
-  brl, type Category, flavorOptions, isOutOfStock, PARTNER_ON, partnerPctFor, type Product, productImage, type Settings, TAXONOMY, visitPrice,
+  brl, type Category, flavorOptions, groupCategoryOf, inSubcategory, isOutOfStock, PARTNER_ON, partnerPctFor, type Product, productImage, type Settings, subcategoryOf, TAXONOMY, visitPrice,
 } from "./comum";
 
 // Vistos recentemente (ideia 5, 17/12/2026): ids no aparelho.
@@ -23,7 +23,9 @@ export const CATEGORY_LABELS: Record<Category, string> = Object.fromEntries(
   TAXONOMY.flatMap((main) =>
     main.subcategories.map((sub) => [
       sub.key,
-      main.subcategories.length > 1 ? `${main.label} · ${sub.label}` : main.label,
+      main.subcategories.length > 1
+        ? `${main.label} · ${(subcategoryOf(groupCategoryOf(sub.key)) ?? sub).label}`
+        : main.label,
     ]),
   ),
 ) as Record<Category, string>;
@@ -160,7 +162,7 @@ export function ProductBadges({
           Esgotado
         </span>
       )}
-      {product.category === "proteinas-zero-lactose" && product.sku !== "ATL009" && (
+      {inSubcategory(product, "proteinas-zero-lactose") && product.sku !== "ATL009" && (
         <span className="rounded-md bg-[#128c4b] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
           Zero lactose
         </span>

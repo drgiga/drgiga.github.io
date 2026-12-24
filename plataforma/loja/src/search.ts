@@ -22,6 +22,8 @@ export type SearchableProduct = {
   brand?: string;
   flavor: string;
   category: string;
+  /** Também está em: o grupo (Whey Protein) e as marcas (zero lactose). */
+  categoryKeys?: string[];
   categoryLabel: string;
   sku: string;
 };
@@ -250,40 +252,42 @@ function tokenScore(query: string, candidate: string): number {
 // "intolerante" pra subcategoria zero lactose, "bife" pra proteína da
 // carne). `display` só nas formas que fazem sentido sugerir de volta.
 function keywordTokens(product: SearchableProduct): IndexedToken[] {
+  const has = (key: string) => product.category === key || (product.categoryKeys ?? []).includes(key);
   const name = normalizeSearchText(product.name);
   const keywords: IndexedToken[] = [];
   const add = (token: string, display?: string) =>
     keywords.push({ token: singular(token), weight: 6, display });
 
   if (product.category.startsWith("proteinas-")) add("proteina", "Proteína");
-  if (product.category === "proteinas-zero-lactose") {
+  if (has("proteinas-zero-lactose")) {
     add("zero", "Zero");
     add("lactose", "Lactose");
     add("intolerante");
     add("intolerancia");
   }
-  if (product.category === "proteinas-carne" || /(carne|beef)/.test(name)) {
+  if (has("proteinas-carne") || /(carne|beef)/.test(name)) {
     add("carne", "Carne");
     add("beef", "Beef");
     add("bife");
   }
-  if (/\bwhey\b/.test(name) || product.category === "proteinas-whey") {
+  if (/\bwhey\b/.test(name) || has("proteinas-whey") || has("proteinas-blends")) {
+    // Blend leva whey com outra proteína: quem busca "whey" também quer ver.
     add("whey", "Whey");
     add("proteina", "Proteína");
   }
-  if (/\b(isolado|isolate|iso)\b/.test(name) || product.category === "proteinas-isolado-hidrolisado") {
+  if (/\b(isolado|isolate|iso)\b/.test(name) || has("proteinas-isolado-hidrolisado")) {
     add("isolado", "Isolado");
   }
-  if (/\bhidrolisado\b/.test(name) || product.category === "proteinas-isolado-hidrolisado") {
+  if (/\bhidrolisado\b/.test(name) || has("proteinas-isolado-hidrolisado")) {
     add("hidrolisado", "Hidrolisado");
   }
-  if (/\bconcentrado\b/.test(name) || product.category === "proteinas-concentrado") {
+  if (/\bconcentrado\b/.test(name) || has("proteinas-concentrado")) {
     add("concentrado", "Concentrado");
   }
-  if (/\bblend/.test(name) || product.category === "proteinas-blends") {
+  if (/\bblend/.test(name) || has("proteinas-blends")) {
     add("blend", "Blend");
   }
-  if (product.category === "proteinas-hipercalorico" || /hipercalorico/.test(name)) {
+  if (has("proteinas-hipercalorico") || /hipercalorico/.test(name)) {
     // Jeito que o cliente procura ganho de massa, mesmo sem a palavra
     // "hipercalórico" no nome do produto.
     add("hipercalorico", "Hipercalórico");

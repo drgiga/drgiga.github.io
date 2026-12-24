@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { couponPctOf, productUnitsInCart, skuCovered } from "./contas";
 import {
-  type CartLine, inStorefront, isOutOfStock, type LineIcon, PARTNER_ON, type PartnerLink, pctLabel, type Product, type Settings, whatsappLinkProps,
+  type CartLine, inStorefront, inSubcategory, isOutOfStock, type LineIcon, PARTNER_ON, type PartnerLink, pctLabel, type Product, type Settings, whatsappLinkProps,
   whatsappUrl,
 } from "./comum";
 import { ProductCard } from "./cartao";
@@ -33,7 +33,7 @@ const PARTNER_CSS = `
 const PARTNER_GOALS: { key: string; label: string; icon: LineIcon; test: (p: Product) => boolean }[] = [
   { key: "todos", label: "Todos", icon: LayoutGrid, test: () => true },
   { key: "massa", label: "Ganho de massa", icon: Dumbbell, test: (p) => /^proteinas-|^amino-/.test(p.category) },
-  { key: "peso", label: "Emagrecimento", icon: Flame, test: (p) => /^peso-|zero-lactose/.test(p.category) },
+  { key: "peso", label: "Emagrecimento", icon: Flame, test: (p) => /^peso-/.test(p.category) || inSubcategory(p, "proteinas-zero-lactose") },
   { key: "energia", label: "Energia", icon: Zap, test: (p) => /^energia-|cafeina/.test(p.category) },
   { key: "saude", label: "Saúde e sono", icon: HeartPulse, test: (p) => /^saude-/.test(p.category) },
 ];
