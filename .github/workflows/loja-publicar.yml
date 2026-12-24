@@ -58,6 +58,7 @@ jobs:
           for p in $A $B $C $D; do wait $p || ruim=1; done
           cat t1.txt t2.txt; grep -hE "FALHA|PAGEERR|falha" t3.txt t4.txt || true
           [ $ruim = 0 ] || { echo "::error::teste de compra ou de preço falhou: a loja NÃO foi publicada"; exit 1; }
+          ROOT=$PWD/amostra node $T/estoque-no-envio.cjs || { echo "::error::a conferência do estoque antes do envio falhou: a loja NÃO foi publicada"; exit 1; }
           (cd oficial/plataforma/servidor && npx vitest run --no-file-parallelism testes/preco.test.ts testes/clube-loja.test.ts testes/trava-loja.test.ts)
       - name: Gravar na branch do Pages
         run: |
