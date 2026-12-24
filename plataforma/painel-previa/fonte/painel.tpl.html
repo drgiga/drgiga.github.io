@@ -2785,7 +2785,7 @@ V.vitrine=()=>{ljInit();const m=innerWidth<=860,mode=S.vmode||'edit',pg=S.lj.pag
  const panel=`<div class="ljpanel card">${bar}<div class="ljin">${S.ljSel?ljEditor():ljTree()}</div></div>`;
  if(m)return ph('Loja')+`<div class="seg">${[['edit','Editar'],['loja','Ver loja']].map(([k,l])=>`<button class="${mode==k?'on':''}" data-vmode="${k}">${l}</button>`).join('')}</div>`+(mode=='loja'?live:panel)+(S.ljSel?`<button class="ljver" data-vmode="${mode=='loja'?'edit':'loja'}">${I(mode=='loja'?'edit':'eye','s')}${mode=='loja'?'Voltar a editar':'Ver como fica na loja'}</button>`:'');
  return ph('Loja')+`<div class="vt ljvt"><div>${panel}</div><div class="vt-live">${live}</div></div>`};
-function ljRefresh(){const p=$('#ljPrev');if(p)p.innerHTML=ljPrev();const n=S.pend.length;$('#pub').classList.toggle('hide',!n);document.body.classList.toggle('haspub',!!n);$('#pubTxt').innerHTML=`<span>${n} alteraç${n>1?'ões':'ão'} não publicada${n>1?'s':''}<small>${esc(S.pend.at(-1)||'')}</small></span>`;const u=$('[data-act=ljUndo]');if(u)u.disabled=!S.ljU.length;const r=$('[data-act=ljRedo]');if(r)r.disabled=!S.ljR.length}
+function ljRefresh(){const p=$('#ljPrev');if(p)p.innerHTML=ljPrev();pubBar();const u=$('[data-act=ljUndo]');if(u)u.disabled=!S.ljU.length;const r=$('[data-act=ljRedo]');if(r)r.disabled=!S.ljR.length}
 function ljRerender(){const pn=$('.ljin'),sc=pn?pn.scrollTop:0,y=scrollY;render();scrollTo(0,y);const p2=$('.ljin');if(p2)p2.scrollTop=sc}
 function ljOpen(id){S.ljSel=id;S.ljBlk=-1;if(innerWidth<=860)S.vmode='edit';render();if(innerWidth<=860)scrollTo(0,0);else{const pn=$('.ljin');if(pn)pn.scrollTop=0}}
 function ljNewSheet(){const has=t=>S.lj.home.some(s=>s.tipo==t);sheet('Adicionar seção',`<div class="sbody"><p class="sub" style="margin-top:0">Escolha o tipo. Ela entra no fim da página inicial; depois segure e arraste para mudar o lugar.</p><div class="rows ljnew">${Object.entries(LJT).map(([k,t])=>{const off=t.uni&&has(k);return `<button class="r" data-ljnewt="${k}" ${off?'disabled':''}><span class="ljic">${I(t.ic,'s')}</span><span class="t"><b>${t.n}</b><small>${off?'Já está na página (só pode uma)':t.d}</small></span>${off?'':I('plus','s')}</button>`}).join('')}</div></div>`)}
@@ -2855,16 +2855,21 @@ function ljClick(t,d){if(!S.lj)return false;
  return false}
 function ljSort(path,ord){const arr=ljGet(path);ljPush();const nw=ord.map(i=>arr[i]);arr.splice(0,arr.length,...nw);if(path=='home')ljBind();S.pend.push('Loja: ordem alterada');ljRerender();toast('Ordem alterada')}
 
+/* faixa de publicar: o painel real desenha a dele (sempre à vista na Loja e nos Cupons, com o envio até chegar ao ar) */
+function pubBar(){
+ const n=S.pend.length,bad=Object.keys(errs).length;
+ if(window.__pubBarra&&window.__pubBarra(n,bad,tab=='mais'&&sub?sub:tab))return;
+ $('#pub').classList.toggle('hide',!n&&!bad);document.body.classList.toggle('haspub',!!(n||bad));
+ $('#pubTxt').innerHTML=bad?`${I('alert','s')}<span>Corrija o campo destacado<small>Nada que quebre o checkout é publicado</small></span>`:`<span>${n} alteraç${n>1?'ões':'ão'} não publicada${n>1?'s':''}<small>${esc(S.pend.at(-1)||'')}</small></span>`;
+ $('#pubGo').disabled=!!bad;
+}
 function render(){
  menuRota();navs();if(S.real)CATS.forEach(c=>c[2]=S.produtos.filter(p=>p.site&&p.cat==c[0]).length);
  {const mm=$('#main'),k=tab+'|'+sub;if(mm._k!==k){mm.classList.remove('anim');void mm.offsetWidth;mm.classList.add('anim');mm._k=k;mm.style.minHeight=''}}
  const fo=document.activeElement,fs=buscaSel(fo),fp=fs?[fo.selectionStart,fo.selectionEnd]:0;
  $('#main').innerHTML=ltabs()+(V[tab]||V.inicio)();
  if(fs){const e=$(fs);if(e&&document.activeElement!=e){e.focus({preventScroll:true});try{e.setSelectionRange(...fp)}catch(x){}}}
- const n=S.pend.length,bad=Object.keys(errs).length;
- $('#pub').classList.toggle('hide',!n&&!bad);document.body.classList.toggle('haspub',!!(n||bad));
- $('#pubTxt').innerHTML=bad?`${I('alert','s')}<span>Corrija o campo destacado<small>Nada que quebre o checkout é publicado</small></span>`:`<span>${n} alteraç${n>1?'ões':'ão'} não publicada${n>1?'s':''}<small>${esc(S.pend.at(-1)||'')}</small></span>`;
- $('#pubGo').disabled=!!bad;
+ pubBar();
 }
 /* Busca parada no lugar (24/12, Fernando: "a tela mexe todinha"): quando a lista encolhia, a página ficava curta e pulava.
    Guarda a altura enquanto há busca e deixa o campo no mesmo ponto da tela. */

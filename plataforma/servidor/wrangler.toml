@@ -5,6 +5,7 @@ compatibility_date = "2026-12-01"
 
 [vars]
 SITE_URL = "https://drgiga.github.io"
+TESTE_URL = "https://drgiga-teste.drgiga.workers.dev"  # loja de teste: botão no menu Mais do painel, só para o dono; vazio = sem botão
 ALLOWED_ORIGINS = "https://drgiga.github.io"
 ASAAS_ENV = "sandbox"            # "producao" só depois do teste completo no sandbox
 PAGAMENTO_ONLINE = "desligado"   # "ligado" só com Asaas configurado e testado

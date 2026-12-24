@@ -40,7 +40,18 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
 .rl-ol2-cx .rl-ol2-pri{background:#111;color:#fff;border-color:#111}.rl-ol2-cx button:disabled{opacity:.6}
 .rl-ol2-cx .rl-ol2-top button{width:auto;margin:0;border:0;background:none;font-size:20px;padding:4px 8px}
 .rl-ol2-nota{margin-top:14px!important;padding-top:10px;border-top:1px solid #eee;font-size:13px;color:#555!important}
-.rl-ol2-auto{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}`;
+.rl-ol2-auto{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}
+/* publicar (24/12): faixa sempre à vista na Loja e nos Cupons, resumo antes de publicar e envio até chegar ao ar */
+#pubDis,.ljver{display:none!important}
+.pub #pubTxt i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 Inter,sans-serif;background:#22c55e;color:#fff}
+.pub #pubTxt i.pd{background:#f59e0b}.pub #pubTxt i.ev{background:none;border:3px solid #ffffff40;border-top-color:#fff;box-sizing:border-box;animation:rlgira .9s linear infinite}
+@keyframes rlgira{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.pub #pubTxt i.ev{animation-duration:4s}}
+.pub #pubTxt>span{min-width:0}.pub #pubTxt small{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pub #pubGo:not([disabled]){background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff}
+.rl-some{background:#fdecee;border:1px solid #f3b6bf;border-radius:12px;padding:12px 14px;margin:0 0 14px;color:#7a0016}.rl-some b{display:block;font-size:15px;margin-bottom:4px}.rl-some ul{margin:0;padding-left:18px}.rl-some li{margin:3px 0}
+.rl-mud{border-top:1px solid #e6e6e6;padding:11px 0}.rl-mud:first-of-type{border-top:0}.rl-mud h3{margin:0 0 6px;font-size:14px}
+.rl-mud p{margin:5px 0;font-size:14px;line-height:1.4;overflow-wrap:anywhere}.rl-mud p small{display:block;color:#6b6b72;font-size:12px}.rl-mud del{color:#8a8a90}.rl-mud ins{text-decoration:none;font-weight:600}
+.rl-fora{background:#fff7e0;border-radius:12px;padding:10px 14px;margin-top:12px;font-size:13px;color:#5b4300}`;
   document.head.appendChild(css);
 
   // Sem zoom nenhum, como aplicativo (pedido do Fernando, só no painel): o Safari do iPhone ignora user-scalable=no,
@@ -92,6 +103,15 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
         a.textContent = `A última publicação não foi ao ar (desde ${hora(i.site.atrasadoDesde)}). A loja segue na versão anterior. Avise no chat.`;
       }, ver = () => API("/api/admin/integracoes").then(alerta).catch(() => {});
       ver(); setInterval(ver, 120_000); }
+    // Loja de teste (24/12, Fernando): atalho só para o dono (o servidor só manda o endereço a ele), com o que está em teste agora
+    API("/api/admin/integracoes").then((i) => {
+      if (!/^https?:\/\//.test(i?.teste || "")) return;
+      const b = document.createElement("button"), sm = document.createElement("small"); b.id = "rl-lojateste"; b.textContent = "Abrir loja de teste"; sm.style.cssText = "display:block;margin-top:3px;font-weight:450;color:#6b6b72"; b.append(sm);
+      sm.textContent = "Nada do que fizer lá chega à loja";
+      f.querySelector("#rl-sair").before(b); b.onclick = () => window.open(i.teste + "/teste/", "_blank", "noopener");
+      const ver = () => fetch(i.teste + "/teste/agora.json", { cache: "no-store" }).then((r) => r.json()).then((v) => { const t = String(v.titulo || "").replace(/\s*\[teste\]\s*/gi, " ").trim(); if (t) sm.textContent = "Em teste agora: " + t.slice(0, 120); }).catch(() => {});
+      ver(); f.querySelector("#rl-mais").addEventListener("click", ver);
+    }).catch(() => {});
     // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
     API("/api/admin/integracoes").then((i) => {
       if (!i?.olist?.app || i.olist.conectado) return;
@@ -133,7 +153,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : q.get("olist") === "teste" ? toast("Olist autorizado (em teste, só leitura). A loja continua como está.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
       history.replaceState(null, "", location.pathname);
     }
-    f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
+    f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); limparRascunho(); try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
     if (vazio) f.querySelector("#rl-imp").onclick = async (e) => {
       const b = e.target; b.disabled = true; b.textContent = "Importando...";
       try { const r = await API("/api/admin/importar", { method: "POST" }); toast(`${r.produtos} produtos importados da loja.`); await carregar(); b.remove(); }
@@ -150,7 +170,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
   const VERSAO = document.querySelector('meta[name="painel-versao"]')?.content || "";
   function temAlteracao() {
     if ([...document.querySelectorAll("#rl-login input")].some((i) => i.value)) return true;
-    return S.pend.length > 0 || !!document.querySelector("#layer [role=dialog], #rl-ol2-jan") || Object.keys(pend).length > 0 || publicando
+    return (S.pend.length > 0 && !guardarRascunho()) || !!document.querySelector("#layer [role=dialog], #rl-ol2-jan") || Object.keys(pend).length > 0 || publicando
       || !!S.nf?.cur || Object.keys(S.share?.sel || {}).length > 0; // nota aberta na entrada e lista montada em Compartilhar também se perdem
   }
   function atualizarPainel() {
@@ -712,35 +732,218 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let publicando = false;
   // enquanto publica, não deixa mexer (o que mudasse agora seria trocado pelo que acabou de ir para o site)
   document.addEventListener("click", (ev) => { if (publicando && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
-  document.addEventListener("click", async (ev) => {
-    const id = ev.target.closest && ev.target.closest("#pubGo,#pubDis")?.id;
-    if (!id || !CFG) return;
-    if (id === "pubDis") { // descartar: volta ao que está no site (a prévia voltaria para os exemplos)
-      ev.preventDefault(); ev.stopImmediatePropagation();
-      aplicarConfig(CFG); S.pend = []; await carregar().catch(() => {}); render(); toast("Alterações descartadas"); return;
+  // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa sempre à vista, rascunho no aparelho, resumo e aviso de "já está no ar" =====
+  const PN = window.__painel;
+  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
+  const hm = (ms) => { const d = new Date(ms), h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + h; };
+  const guarda = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  const le = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+
+  // ---------- resumo: o que muda na loja, em português, com o que some em destaque ----------
+  function resumir(config, produtos) {
+    const some = [], partes = [];
+    const parte = (t) => { const L = []; partes.push({ t, L }); return { de: (r, a, d) => L.push({ r, a, d }), txt: (d) => L.push({ d }), n: () => L.length }; };
+    const sn = (v) => (v ? "ligado" : "desligado");
+    const campos = (P, a, d, lista) => { for (const [k, r, f = (x) => x || "(vazio)"] of lista) if (JSON.stringify(a?.[k]) !== JSON.stringify(d?.[k]) && f(a?.[k]) !== f(d?.[k])) P.de(r, f(a?.[k]), f(d?.[k])); };
+    // liga e desliga: o que some vai para o destaque
+    const olho = (P, a, d, nome) => { if (!!a === !!d) return; if (d) P.txt(`${nome}: volta a aparecer na loja`); else some.push(nome); }; // o que some aparece só no destaque, sem repetir embaixo
+    const lista = (P, a, d, { id, nome, on, ver }) => {
+      const A = new Map(a.map((x) => [id(x), x])), D = new Map(d.map((x) => [id(x), x]));
+      for (const x of d) { const y = A.get(id(x)); if (!y) P.txt(`Novo: ${nome(x)}${on(x) ? "" : " (desligado, não aparece na loja)"}`); else { olho(P, on(y), on(x), nome(x)); ver?.(y, x); } }
+      for (const y of a) if (!D.has(id(y))) { if (on(y)) some.push(`${nome(y)} (excluído)`); else P.txt(`Excluído: ${nome(y)}`); }
+      const oa = a.map(id).filter((k) => D.has(k)), od = d.map(id).filter((k) => A.has(k));
+      if (oa.join("|") !== od.join("|")) P.txt("Ordem alterada");
+    };
+    for (const [k, d] of Object.entries(config)) {
+      const P = parte(ROT[k] || k), antesSome = some.length, a = CFG[k] || { bannersMeio: MEIO_PADRAO, marcas: MARCAS_PADRAO, cupons: [] }[k] || {};
+      if (k === "letreiroTopo") {
+        olho(P, a.visivel !== false, d.visivel, "O letreiro do topo");
+        const x = a.mensagens || [], y = d.mensagens;
+        if (x.length === y.length && [...x].sort().join("\n") === [...y].sort().join("\n")) { if (x.join("\n") !== y.join("\n")) P.txt("Ordem das mensagens alterada"); }
+        else if (x.length === y.length) y.forEach((m, i) => m !== x[i] && P.de(`Mensagem ${i + 1}`, x[i], m));
+        else { for (const m of y) if (!x.includes(m)) P.txt(`Mensagem nova: ${m}`); for (const m of x) if (!y.includes(m)) P.txt(`Mensagem tirada: ${m}`); }
+        campos(P, a, d, [["velocidadePxPorSegundo", "Velocidade", (v) => velLabel(v || 55)]]);
+      } else if (k === "cupons") lista(P, a, d, { id: (x) => x.codigo, nome: (x) => `cupom ${x.codigo}`, on: (x) => x.ativo !== false, ver: (y, x) => campos(P, y, x, [["somaComPix", `Cupom ${x.codigo}`, (v) => (v === false ? "não soma com o Pix" : "soma com o Pix")]]) });
+      else if (k === "frete") {
+        const f = (x) => `até ${String(x.ateKm).replace(".", ",")} km: ${reais(x.taxaCentavos ?? 0)}${x.freteGratisAPartirDeCentavos ? ", grátis a partir de " + reais(x.freteGratisAPartirDeCentavos) : ""}${x.regiaoTexto ? " (" + x.regiaoTexto + ")" : ""}`;
+        lista(P, a.faixasKm || [], d.faixasKm, { id: (x) => x.id, nome: (x) => "faixa de frete " + f(x), on: () => true, ver: (y, x) => f(y) !== f(x) && P.de("Faixa", f(y), f(x)) });
+      } else if (k === "loja") { campos(P, a, d, [["nome", "Nome"], ["whatsappNumero", "WhatsApp dos pedidos", foneLoja], ["horarioFuncionamento", "Horário"], ["enderecoRetirada", "Endereço"]]); olho(P, a.retiradaAtiva !== false, d.retiradaAtiva, "Retirada na loja"); }
+      else if (k === "pagamento") {
+        for (const [m, n] of [["pix", "Pix"], ["cartao", "Cartão"], ["dinheiro", "Dinheiro"]]) olho(P, a.metodosAceitos?.[m], d.metodosAceitos[m], `Pagamento em ${n}`);
+        campos(P, a.condicoes, d.condicoes, [["descontoPixPercentual", "Desconto no Pix e no dinheiro", (v) => (+v ? v + "%" : "sem desconto")], ["parcelasSemJurosMaximas", "Parcelas sem juros", (v) => v + "x"]]);
+        campos(P, a, d, [["descontoPorItem", "Desconto por item no pedido", (v) => sn(v !== false)], ["conferirEstoque", "Conferir estoque ao enviar", (v) => sn(v !== false)]]);
+      } else if (k === "aparencia") campos(P, a, d, [["corDestaque", "Cor de destaque"], ["corBotaoComprar", "Cor do botão Comprar"], ["corFundoTopo", "Cor do topo"]]);
+      else if (k === "checkoutEmail") { olho(P, a.ativo ?? true, d.ativo, "Campo de e-mail"); campos(P, a, d, [["obrigatorio", "E-mail obrigatório", sn]]); }
+      else if (k === "checkoutCpf") { olho(P, a.ativo, d.ativo, "Campo de CPF"); campos(P, a, d, [["dica", "Texto de ajuda"]]); }
+      else if (k === "bannersCampanha" || k === "bannersMeio") {
+        lista(P, a.banners || (Array.isArray(a) ? a : []), d.banners || d, { id: (x) => x.id, nome: (x) => `banner "${x.title}"`, on: (x) => x.visible !== false, ver: (y, x) => {
+          campos(P, y, x, [["title", "Nome do banner"], ["subtitle", `Texto de "${x.title}"`], ["buttonText", `Botão de "${x.title}"`]]);
+          if (y.arteDesktop !== x.arteDesktop || (y.arteMobile || "") !== (x.arteMobile || "")) P.txt(`Imagem nova em "${x.title}"`);
+          if (!!y.showText !== !!x.showText) P.txt(`"${x.title}": texto por cima ${sn(x.showText)}`);
+          if ([y.destinationType, y.destinationValue || "", y.destinationFlavor || ""].join("|") !== [x.destinationType, x.destinationValue || "", x.destinationFlavor || ""].join("|")) P.txt(`"${x.title}" passa a abrir ${x.destinationType === "produto" ? S.produtos.find((p) => p.sku === skuDeId(x.destinationValue))?.n || "outro produto" : "outra página"}`);
+        } });
+        if (k === "bannersCampanha") campos(P, a, d, [["rotacaoSegundos", "Troca de banner", (v) => (v || 5) + " segundos"]]);
+      } else if (k === "marcas") {
+        olho(P, a.carrossel !== false, d.carrossel, "Faixa de marcas"); olho(P, a.menu !== false, d.menu, "Marcas no menu"); campos(P, a, d, [["velocidadePxPorSegundo", "Velocidade", velMarca], ["titulo", "Título"], ["esconder", "Marcas escondidas", (v) => (v || []).join(", ") || "nenhuma"]]);
+        lista(P, a.itens || [], d.itens || [], { id: (x) => x.marca, nome: (x) => `marca ${x.marca}`, on: (x) => x.visivel !== false, ver: (y, x) => (y.logo !== x.logo || y.fundo !== x.fundo) && P.txt(`Logo ou cor nova em ${x.marca}`) });
+      } else if (k === "faixaBeneficios") { olho(P, a.visivel !== false, d.visivel, "Faixa de benefícios"); campos(P, a, d, [["textoEntrega", "Entrega"], ["textoPagamento", "Pagamento"], ["textoRetirada", "Retirada"]]); }
+      else if (k === "bannersParceria") lista(P, a, d, { id: (x) => x.id, nome: (x) => `parceria "${x.titulo}"`, on: (x) => x.visivel !== false, ver: (y, x) => campos(P, y, x, [["eyebrow", "Texto de cima"], ["titulo", "Título"], ["botao", "Botão"], ["mensagemWhatsapp", "Mensagem do WhatsApp"]]) });
+      else if (k === "objetivos") lista(P, a, d, { id: (x) => x.chave, nome: (x) => `objetivo "${x.rotulo}"`, on: () => true, ver: (y, x) => campos(P, y, x, [["rotulo", "Nome"], ["descricao", `Texto de ${x.rotulo}`]]) });
+      if (!P.n() && some.length === antesSome) P.txt("Alterado");
     }
-    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (produtos.length) {
+      const P = parte(produtos.length === 1 ? "Produto" : `Produtos (${produtos.length})`);
+      for (const x of produtos) {
+        const p = S.produtos.find((y) => real[y.sku]?.id === x.id), b = baseProd[p.sku], n = p.n;
+        if ("ativo" in x) olho(P, b.site, x.ativo, n);
+        if ("preco_promo" in x) P.de(`Promoção · ${n}`, b.pp > 0 && b.pp < b.pr ? reais(b.pp) : "sem promoção", x.preco_promo ? reais(x.preco_promo) : "sem promoção");
+        if ("categoria" in x) P.txt(`${n}: mudou de categoria`);
+        if ("ordem" in x) P.txt(`${n}: ordem dos sabores`);
+        for (const s of (x.ocultos || []).filter((s) => !b.vh.includes(s))) some.push(`${n}, sabor ${s}`);
+        for (const s of x.ocultos ? b.vh.filter((s) => !x.ocultos.includes(s)) : []) P.txt(`${n}: sabor ${s} volta a aparecer`);
+      }
+    }
+    return { some, partes: partes.filter((x) => x.L.length) };
+  }
+  const maiusc = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  function telaResumo({ some, partes }, naoVao) {
+    const MAX = 60; let n = 0;
+    const linha = (l) => (n++ >= MAX ? "" : l.r ? `<p><small>${esc(maiusc(l.r))}</small><del>${esc(l.a)}</del><br><ins>${esc(l.d)}</ins></p>` : `<p>${esc(maiusc(l.d))}</p>`);
+    const corpo = partes.map((x) => `<div class="rl-mud"><h3>${esc(x.t)}</h3>${x.L.map(linha).join("")}</div>`).join("");
+    PN.sheet("Conferir e publicar", `<div class="sbody">${some.length ? `<div class="rl-some" role="alert"><b>Atenção: vai sumir da loja</b><ul>${some.slice(0, 12).map((s) => `<li>${esc(maiusc(s))}</li>`).join("")}${some.length > 12 ? `<li>e mais ${some.length - 12}</li>` : ""}</ul></div>` : ""}${corpo}${n > MAX ? `<p class="sub">E mais ${n - MAX} mudanças.</p>` : ""}${naoVao.length ? `<div class="rl-fora"><b>Não vai para o site pelo painel:</b> ${esc(naoVao.join(", "))}.</div>` : ""}</div>`,
+      `<button class="btn t" data-pubdesc>Descartar</button><span style="flex:1"></span><button class="btn s" data-close>Voltar</button><button class="btn p" data-pubok>${some.length ? "Publicar mesmo assim" : "Publicar"}</button>`);
+  }
+
+  /** Não dá para publicar assim: diz o motivo e deixa descartar. */
+  const telaImpede = (m) => PN.sheet("Ainda não dá para publicar", `<div class="sbody"><p style="margin:0">${esc(m)}</p></div>`, '<button class="btn t" data-pubdesc>Descartar</button><span style="flex:1"></span><button class="btn p" data-close>Entendi</button>');
+
+  // ---------- rascunho: a mudança não publicada fica guardada neste aparelho (recarregar ou fechar não perde) ----------
+  const RASCUNHO = "rl-rascunho-loja"; let quem = "", tRasc = 0;
+  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores" };
+  /** true = tudo que está na tela para publicar ficou guardado. */
+  function guardarRascunho() {
+    clearTimeout(tRasc);
+    if (!CFG || !quem || publicando || !S.pend.length) return false;
+    const mp = montarProdutos();
+    const r = { v: 1, quem, em: Date.now(), pend: S.pend.slice(-20), baseCfg, agora: fatias(), est: { cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores },
+      ped: { email: S.ped.email, emailObr: S.ped.emailObr, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq },
+      ...(S.lj && baseLj && (MAPA_LJ(S.lj) !== baseLj || RESTO_LJ(S.lj) !== baseLjResto) ? { lj: S.lj, baseLj, baseLjResto } : {}),
+      prods: mp.produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) };
+    return guarda(RASCUNHO, r) && !mp.naoVao.length && outros() === baseOutros;
+  }
+  const limparRascunho = () => { clearTimeout(tRasc); guarda(RASCUNHO); };
+  for (const ev of ["input", "change", "click"]) document.addEventListener(ev, () => { if (S.pend.length) { clearTimeout(tRasc); tRasc = setTimeout(guardarRascunho, 300); } });
+  addEventListener("pagehide", () => guardarRascunho());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") guardarRascunho(); });
+  /** Ao abrir: volta só o que não mudou na loja nesse meio tempo (o que alguém publicou depois vale mais que o rascunho). */
+  function voltarRascunho() {
+    const r = le(RASCUNHO); if (!r) return;
+    if (r.v !== 1 || r.quem !== quem || Date.now() - r.em > 7 * 864e5) return limparRascunho();
+    const antes = JSON.parse(r.baseCfg), feito = JSON.parse(r.agora), hoje = JSON.parse(baseCfg), fora = []; let voltou = 0;
+    const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const vai = Object.keys(PARTES_RASC).filter((k) => { if (igual(antes[k], feito[k])) return false; if (igual(antes[k], hoje[k])) return true; if (!igual(feito[k], hoje[k])) fora.push(PARTES_RASC[k]); return false; });
+    if (r.lj) {
+      PN.V.vitrine(); // monta o editor com o que está no site, para comparar com o de quando o rascunho foi feito
+      if (baseLj === r.baseLj && baseLjResto === r.baseLjResto) {
+        const L = vai.includes("letreiro") ? r.lj.cab.letreiro : S.lj.cab.letreiro, C = vai.includes("cores") ? r.lj.tema.cores : S.lj.tema.cores;
+        S.lj = r.lj; S.lj.cab.letreiro = L; S.lj.tema.cores = C; S.letreiro = L; S.cores = C; voltou++;
+        const b = S.lj.home.find((s) => s.tipo === "banners"); if (b) S.banners = b.cfg.itens;
+      } else { fora.push("editor da loja"); S.lj = undefined; baseLj = ""; }
+    }
+    for (const k of vai) {
+      if (k === "email") Object.assign(S.ped, { email: r.ped.email, emailObr: r.ped.emailObr });
+      else if (k === "cpf") Object.assign(S.ped, { cpf: r.ped.cpf, cpfDica: r.ped.cpfDica });
+      else if (k === "item" || k === "estq") S.ped[k] = r.ped[k];
+      else if (!(S.lj && (k === "letreiro" || k === "cores"))) S[k] = r.est[k];
+      voltou++;
+    }
+    for (const x of r.prods || []) {
+      const p = S.produtos.find((y) => y.sku === x.sku), b = baseProd[x.sku];
+      if (!p || !b || !igual(b, x.base)) { fora.push(p?.n || x.sku); continue; }
+      if ("ativo" in x) p.site = x.ativo;
+      if ("preco_promo" in x) p.pp = x.preco_promo ?? 0;
+      if ("categoria" in x) p.sub = x.categoria;
+      if ("ocultos" in x) p.vh = x.ocultos;
+      if ("ordem" in x) { const de = x.ordem.map((n) => p.v.findIndex((v) => v[0] === n)); for (const k of ["v", "ean", "vsku"]) if (Array.isArray(p[k])) p[k] = de.map((i) => p[k][i]); }
+      voltou++;
+    }
+    if (voltou) { S.pend = r.pend; toast(`Suas mudanças de ${hm(r.em)} voltaram. Falta publicar.`); } else limparRascunho();
+    if (fora.length) alert(`Mudou na loja depois do seu rascunho de ${hm(r.em)}, então vale o que está na loja: ${[...new Set(fora)].join(", ")}. ${voltou ? "O resto do rascunho voltou." : ""}`);
+  }
+
+  // ---------- depois de publicar: acompanha até chegar à loja que o cliente abre ----------
+  const ENVIO = "rl-envio-loja", LIMITE = 20 * 60_000; let envio = le(ENVIO), tEnvio = 0;
+  const comecarEnvio = (config, produtos) => { envio = { em: Date.now(), config: Object.keys(config), produtos: produtos.map((x) => x.id) }; guarda(ENVIO, envio); acompanhar(); };
+  async function acompanhar() {
+    clearTimeout(tEnvio); if (!envio) return;
+    if (envio.chegou ? Date.now() - envio.chegou > 10 * 60_000 : Date.now() - envio.em > 12 * 36e5) { envio = null; guarda(ENVIO); return desenharBarra(); }
+    if (!envio.chegou && document.visibilityState === "visible") {
+      const este = envio, r = await API(`/api/admin/site/chegou?config=${este.config.join(",")}&produtos=${este.produtos.join(",")}`).catch(() => null);
+      if (envio !== este) return; // publicou de novo enquanto conferia
+      if (r?.chegou) { envio.chegou = Date.now(); guarda(ENVIO, envio); toast("Já está no ar. Os clientes já veem a mudança."); }
+    }
+    desenharBarra(); tEnvio = setTimeout(acompanhar, envio.chegou ? 60_000 : Date.now() - envio.em > LIMITE ? 120_000 : 15_000);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && envio) acompanhar(); });
+
+  // ---------- a faixa ----------
+  const SEMPRE = ["vitrine", "cadastrar", "vendas"], LOJA_TELAS = [...SEMPRE, "produtos", "mais"]; // Loja e Cupons: sempre à vista; no resto, só com algo para dizer
+  let ondeBarra = [0, 0, ""];
+  const desenharBarra = () => window.__pubBarra(S.pend.length, ondeBarra[1], ondeBarra[2]);
+  window.__pubBarra = (n, bad, tela) => {
+    ondeBarra = [n, bad, tela];
+    const el = document.getElementById("pub"), tx = document.getElementById("pubTxt"), go = document.getElementById("pubGo"), ver = document.getElementById("pubPrev"); if (!el || !CFG) return false;
+    const editor = SEMPRE.includes(tela), mostra = n || bad || editor || (envio && LOJA_TELAS.includes(tela));
+    el.classList.toggle("hide", !mostra); document.body.classList.toggle("haspub", !!mostra);
+    const diz = (i, t, s) => { const h = `${i}<span>${esc(t)}<small>${esc(s)}</small></span>`; if (tx._h !== h) { tx._h = h; tx.innerHTML = h; } };
+    if (publicando) diz('<i class="ev"></i>', "Publicando...", "Não feche o painel");
+    else if (bad) diz('<i class="pd">!</i>', "Corrija o campo destacado", "Nada que quebre a compra é publicado");
+    else if (n) diz('<i class="pd">!</i>', "Falta publicar", String(S.pend.at(-1) || "").replace(/^Loja: /, "").replace(/^./, (c) => c.toUpperCase()));
+    else if (envio?.chegou) diz("<i>✓</i>", "Já está no ar", `Publicado às ${hm(envio.em)}`);
+    else if (envio) Date.now() - envio.em > LIMITE ? diz('<i class="pd">!</i>', "Demorando mais que o normal", `Publicado às ${hm(envio.em)}. A loja segue na versão anterior`) : diz('<i class="ev"></i>', "Enviando para a loja", "Leva alguns minutos");
+    else diz("<i>✓</i>", "Tudo publicado", "A loja está igual ao painel");
+    ver.textContent = "Ver"; ver.setAttribute("aria-label", "Ver como fica na loja");
+    if (!publicando) { go.disabled = !!bad || !n; go.textContent = "Publicar"; }
+    return true;
+  };
+
+  function preparar() {
     const atuais = JSON.parse(outros()), naoVao = Object.keys(OUTROS).filter((k, i) => JSON.stringify(atuais[i]) !== JSON.stringify(JSON.parse(baseOutros)[i])).map((k) => OUTROS[k]);
     let config;
-    try { config = montarConfig(naoVao); } catch (e) { return alert(e.message); }
+    try { config = montarConfig(naoVao); } catch (e) { telaImpede(e.message); return null; }
     const mp = montarProdutos(); naoVao.push(...mp.naoVao);
-    if (!Object.keys(config).length && !mp.produtos.length) {
-      return alert(naoVao.length ? `Estas mudanças ainda não vão para o site pelo painel: ${naoVao.join(", ")}. Use Descartar para voltar.` : "Nada para publicar.");
+    return { config, produtos: mp.produtos, naoVao };
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest?.("#pubGo,#pubDis,[data-pubdesc],[data-pubok]");
+    if (!b || !CFG) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (b.id === "pubDis" || b.dataset.pubdesc !== undefined) { // descartar: volta ao que está no site (a prévia voltaria para os exemplos)
+      if (b.id !== "pubDis") { if (!confirm("Descartar todas as mudanças que você ainda não publicou?")) return; PN.closeSheet(); }
+      aplicarConfig(CFG); S.pend = []; limparRascunho(); await carregar().catch(() => {}); render(); toast("Alterações descartadas"); return;
     }
+    const x = preparar(); if (!x) return;
+    const { config, produtos, naoVao } = x;
+    if (!Object.keys(config).length && !produtos.length) {
+      if (naoVao.length) return telaImpede(`Estas mudanças ainda não vão para o site pelo painel: ${naoVao.join(", ")}. Use Descartar para voltar ao que está na loja.`);
+      PN.closeSheet(); S.pend = []; limparRascunho(); render(); return toast("Nada para publicar: está igual à loja."); // mudou e voltou ao que era
+    }
+    if (b.id === "pubGo") return telaResumo(resumir(config, produtos), naoVao);
     if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
-    const bt = document.getElementById("pubGo"); bt.disabled = true; const txt = bt.textContent; bt.textContent = "Publicando..."; publicando = true;
+    PN.closeSheet(); publicando = true; const bt = document.getElementById("pubGo"); bt.disabled = true; bt.textContent = "Publicando..."; desenharBarra();
     try {
       await enviarArtes(config);
-      const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos: mp.produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
-      await carregarConfig(); await carregar(); S.pend = [];
-      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "banners", bannersMeio: "banners do meio da página", marcas: "marcas", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
-      render();
-      toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
-      if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.join(", ")}.`);
+      const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
+      S.pend = []; limparRascunho(); // já foi: se a releitura abaixo falhar, não volta como pendente
+      if (r.publicado) comecarEnvio(config, produtos);
+      await carregarConfig().then(carregar).catch(() => toast("Publicado, mas a tela não recarregou. Toque em Atualizar."));
+      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => (ROT[k] || k).toLowerCase()), ...(produtos.length ? [produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
+      toast(r.publicado ? "Publicado. Enviando para a loja." : "Já estava assim no site.");
     } catch (e) {
       if (e.status === 401) return location.reload();
-      alert("Não publicou: " + e.message);
-    } finally { publicando = false; bt.disabled = false; bt.textContent = txt; }
+      // sem status = a internet caiu no meio: pode ter publicado ou não. A mudança continua aqui; tocar de novo não publica duas vezes
+      alert(e.status ? "Não publicou: " + e.message : "A internet falhou e não sei se publicou. Sua mudança está guardada: toque em Publicar de novo.");
+    } finally { publicando = false; render(); }
   }, true);
 
   // ===== Editor da loja (22/12): banners, faixa de benefícios, parcerias e objetivos vêm do site e publicam =====
@@ -1583,7 +1786,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
     try { await carregarManutencao(); } catch {}
-    try { await carregarConfig(); render(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
+    try { await carregarConfig(); quem = eu.email || ""; voltarRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
     limparAvisos();

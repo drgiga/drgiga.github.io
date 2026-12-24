@@ -53,7 +53,7 @@ afterAll(async () => { await nav?.close(); await fim?.(); });
 async function recarregar() { await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.waitForFunction(() => { const S = (window as any).__painel.S; return S.produtos.some((x: any) => x.real) && S.cl?.length && S.pedidos.length; }); await p.waitForTimeout(300); }
 const ir = async (t: string) => { await p.evaluate((t: string) => { const P = (window as any).__painel; P.closeSheet(); P.go(t, ""); }, t); await p.waitForTimeout(150); };
 const gravou = async () => { await p.waitForTimeout(500); await p.evaluate(() => (window as any).__painelReal.espera()); };
-const publicar = async () => { await p.click("#pubGo"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length || (document.getElementById("pubGo") as any)?.disabled === false, null, { timeout: 15000 }); await p.waitForTimeout(200); };
+const publicar = async () => { await p.click("#pubGo"); await p.click("[data-pubok]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length || (document.getElementById("pubGo") as any)?.disabled === false, null, { timeout: 15000 }); await p.waitForTimeout(200); };
 
 describe("anotações gravadas por item", () => {
   it("mudar uma não apaga as outras; null apaga só aquela; chave e item inválidos são recusados", async () => {
@@ -276,7 +276,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     await recarregar(); await ir("produtos"); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
     // categoria sem subcategoria: o segundo campo some; Descartar volta
     await p.selectOption("#plCat", "acessorios"); expect(await p.isVisible("#plSub")).toBe(false); expect(await p.textContent("#plInfo")).toContain("Nenhum");
-    await p.click("#layer [data-act=pSave]"); await p.click("#pubDis"); await p.waitForTimeout(600); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
+    await p.click("#layer [data-act=pSave]"); await p.evaluate(() => (document.getElementById("pubDis") as any).click()); await p.waitForTimeout(600); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
     await p.selectOption("#plCat", "perder-peso"); await p.selectOption("#plSub", "peso-termogenico"); await p.click("#layer [data-act=pSave]"); await publicar(); expect(noSite()).toBe("peso-termogenico");
     // estoque separado do Olist: avisa ao trocar de lado
     await (await import("../src/estado-sync")).Est.put(env, "olist2:fora", '["acessorios"]');

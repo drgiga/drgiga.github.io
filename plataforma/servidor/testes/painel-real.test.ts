@@ -33,6 +33,12 @@ beforeAll(async () => {
 });
 afterAll(async () => { await nav?.close(); await fim?.(); });
 
+// Publicar abre o resumo (24/12); confirmar publica. Se não dá para publicar, a janela diz o motivo.
+async function confirmar(p: any, avisos: string[]) {
+  await p.click("#pubGo"); await p.waitForSelector("#layer [role=dialog]"); avisos.push(await p.innerText("#layer [role=dialog]"));
+  if (await p.locator("[data-pubok]").count()) await p.click("[data-pubok]"); else await p.evaluate(() => (window as any).__painel.closeSheet());
+}
+const descartar = (p: any) => p.evaluate(() => (document.getElementById("pubDis") as any).click());
 async function abrir() {
   const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.FOTOS ? 2 : 1 });
   const p = await ctx.newPage();
@@ -306,7 +312,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => { const S = (window as any).__painel.S; const x = S.produtos.find((q: any) => q.real); x.f = { ...(x.f || {}), desc: "Texto novo" }; });
     let alerta = ""; p.once("dialog", (d) => { alerta = d.message(); d.dismiss(); });
     await p.evaluate(() => { const b = document.createElement("button"); b.id = "pubGo"; document.body.appendChild(b); b.click(); b.remove(); });
-    await expect.poll(() => alerta).toContain("descrição");
+    await expect.poll(async () => alerta + (await p.locator("#layer").innerText())).toContain("descrição"); await p.evaluate(() => (window as any).__painel.closeSheet());
     await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "produtos"; P.go("produtos", ""); }); await p.waitForTimeout(150);
     const total = await p.locator("[data-prq]").count(); expect(total).toBe(1);
     const sku0 = await p.evaluate(() => (window as any).__painel.S.produtos[5].sku);
@@ -436,7 +442,7 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(st.faixas).toEqual(orig.config.frete.faixasKm.map((f: any) => [f.ateKm, f.taxaCentavos / 100, f.freteGratisAPartirDeCentavos / 100]));
     expect(st.pix).toBe(orig.config.pagamento.condicoes.descontoPixPercentual);
     expect(st.msgs).toEqual(orig.config.letreiroTopo.mensagens);
-    const publicar = async (fn: string, arg?: any) => { await expect.poll(() => p.evaluate(() => document.getElementById("pubGo")!.textContent), { timeout: 15000 }).not.toContain("Publicando"); await p.evaluate(([f, a]: any) => { const P = (window as any).__painel; new Function("S", "a", f)(P.S, a); P.S.pend.push("teste"); P.render(); }, [fn, arg]); await p.click("#pubGo"); };
+    const publicar = async (fn: string, arg?: any) => { await expect.poll(() => p.evaluate(() => document.getElementById("pubGo")!.textContent), { timeout: 15000 }).not.toContain("Publicando"); await p.evaluate(([f, a]: any) => { const P = (window as any).__painel; new Function("S", "a", f)(P.S, a); P.S.pend.push("teste"); P.render(); }, [fn, arg]); await confirmar(p, alertas); };
     // 1) desligar um cupom: o site recebe só essa mudança (estoque e o resto iguais)
     const alvo = orig.config.cupons[orig.config.cupons.length - 1].codigo;
     await publicar("S.cupons.find(c=>c.c===a).on=false", alvo);
@@ -460,7 +466,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => (window as any).__painel.go("vendas", ""));
     await p.click('[data-cppx="0"]'); await p.click('[data-cppxok="0|0"]');
     await p.locator('[data-sw="cp1"]').evaluate((e: any) => e.click());
-    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.click("#pubGo");
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await confirmar(p, alertas);
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + 1);
     const e2a = JSON.parse(JSON.stringify(antes2a)); e2a.config.pagamento.condicoes.descontoPixPercentual = 0;
     e2a.config.cupons[0].somaComPix = false; e2a.config.cupons[1].ativo = !antes2a.config.cupons[1].ativo;
@@ -481,7 +487,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await publicar("S.produtos.find(x=>x.sku===a).pr=1", pa.sku);
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("preço (vem do Olist)");
     expect(PUTS.length).toBe(3);
-    await p.click("#pubDis");
+    await descartar(p);
     await expect.poll(() => p.evaluate((k: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === k).pr, pa.sku), { timeout: 15000 }).toBe(pa.pr);
     // 2c) e-mail no checkout obrigatório: vira config.checkoutEmail; mensagem final (não vai) avisa
     await publicar("S.ped.emailObr=true;S.ped.cpf=true;S.ped.cpfDica='Frase do CPF';S.ped.item=false;S.ped.estq=false;S.ped.msg='Outra mensagem'");
@@ -519,7 +525,7 @@ describe.skipIf(!pronto)("painel real", () => {
       await p.selectOption(`[data-lj="${base}.sab"]`, comSabor.v[1].l);
       if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/banner-novo.png" });
       await p.evaluate((b: string) => { const P = (window as any).__painel; b.split(".").reduce((o: any, x) => o[x], P.S.lj).on = true; }, base);
-      await p.click("#pubGo");
+      await confirmar(p, alertas);
       await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 1);
       expect(IMAGENS.length).toBe(1); // a mesma imagem nos dois lugares sobe uma vez só
       const novo = PUTS[nAntes].config.bannersCampanha.banners.at(-1);
@@ -539,7 +545,7 @@ describe.skipIf(!pronto)("painel real", () => {
       await expect.poll(() => p.evaluate((b: string) => !!b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).img, bm)).toBe(true);
       await p.fill(`[data-lj="${bm}.t"]`, "Banner do meio");
       await p.evaluate((b: string) => { const S = (window as any).__painel.S; b.split(".").reduce((o: any, x) => o[x], S.lj).on = true; S.lj.home.find((x: any) => x.tipo === "explorar").cfg.itens[0].on = false; }, bm);
-      await p.click("#pubGo");
+      await confirmar(p, alertas);
       await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 2);
       const M = PUTS[nAntes + 1].config.bannersMeio;
       expect(M.length).toBe(meioSite.length + 1); expect(M[0]).toMatchObject({ id: "meio-whey-2w", visible: false, destinationValue: "7", arteDesktop: "c/380.webp" });
@@ -567,7 +573,7 @@ describe.skipIf(!pronto)("painel real", () => {
       await p.evaluate((b: string) => { const s = document.createElement("select"); s.dataset.ljaddmarca = b; s.innerHTML = "<option>Now Foods</option>"; document.querySelector(".ljin")!.append(s); s.dispatchEvent(new Event("change", { bubbles: true })); }, bk);
       expect(await p.evaluate((b: string) => b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[9], bk)).toEqual({ n: "Now Foods", logo: "", atual: "banners/marca-now-foods.webp", fundo: "#ffffff", on: true });
       await p.evaluate((b: string) => { const c: any = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj); c.itens[0].fundo = "#123456"; c.itens[1].on = false; c.menu = false; c.vel = "Devagar"; c.esc = "Genérica, Bendu"; }, bk);
-      await p.click("#pubGo");
+      await confirmar(p, alertas);
       await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 3);
       const K = PUTS[nAntes + 2].config.marcas;
       expect(K).toMatchObject({ carrossel: true, menu: false, velocidadePxPorSegundo: 28, titulo: "Compre por marca", esconder: ["Genérica", "Bendu"] });
@@ -581,13 +587,13 @@ describe.skipIf(!pronto)("painel real", () => {
     await publicar("S.lj.tema.fTit='Inter'");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("outras partes do editor da loja");
     expect(PUTS.length).toBe(5);
-    await p.click("#pubDis");
+    await descartar(p);
     // 3) cupom de frete grátis (regra R1 não definida) não vai
     await publicar("S.cupons.push({c:'FRETEX',tipo:'Frete grátis',regra:'Todos os clientes',on:true,_raw:{t:'frete',v:0,r:'todos',mn:0,ate:'',lim:''}})");
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("frete grátis ainda não existe no site");
     expect(PUTS.length).toBe(5);
     // 4) descartar volta ao que está no site
-    await p.click("#pubDis");
+    await descartar(p);
     await expect.poll(() => p.evaluate(() => (window as any).__painel.S.cupons.some((c: any) => c.c === "FRETEX"))).toBe(false);
     expect(await p.evaluate(() => (window as any).__painel.S.faixas[0].tx)).toBe(6);
     // 5) sem a chave do GitHub: avisa e não muda nada

@@ -5,11 +5,11 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
-import { conferirSiteNoAr, siteAtrasado } from "../src/site-no-ar";
+import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "../src/site-no-ar";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste", pronto = existsSync(resolve(PUB, "painel/index.html"));
-let env: any, fim: any, noAr = '{"a":1}', status = 200; const branch = '{"a":1}';
+let env: any, fim: any, noAr = '{"a":1}', status = 200; let branch = '{"a":1}';
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-setup", GITHUB_TOKEN: "t", PUBLICAR_SITE: "ligado" }));
   vi.stubGlobal("fetch", async (u: any) => String(u).includes("/contents/dados.json") ? new Response(JSON.stringify({ sha: "s", content: btoa(branch) }))
@@ -24,6 +24,14 @@ it("avisa só depois de 15 minutos, não se engana com queda e some quando chega
   expect(await siteAtrasado(env, t + 10 * min)).toBe(null); expect(await siteAtrasado(env, t + 16 * min)).toBe("2026-12-24T00:00:00.000Z");
   status = 500; await conferirSiteNoAr(env, t + 17 * min); expect(await siteAtrasado(env, t + 17 * min)).not.toBe(null);
   status = 200; noAr = branch; await conferirSiteNoAr(env, t + 20 * min); expect(await siteAtrasado(env, t + 60 * min)).toBe(null);
+});
+
+it("chegou ao site: olha só as partes publicadas, sem se prender ao estoque", async () => {
+  const d = (msg: string, st: number, pp: number | null) => JSON.stringify({ produtos: [{ id: 1, pp, st, v: [{ l: "a", st }] }, { id: 2, pp: null, st }], config: { letreiroTopo: { mensagens: [msg] } } }), antes = [branch, noAr];
+  branch = d("novo", 5, 900); noAr = d("velho", 5, null); status = 200;
+  expect([await chegouAoSite(env, ["letreiroTopo"], []), await chegouAoSite(env, [], [1]), await chegouAoSite(env, ["cupons"], [2])]).toEqual([false, false, true]);
+  noAr = d("novo", 3, 900); expect(await chegouAoSite(env, ["letreiroTopo"], [1])).toBe(true); // só o estoque ainda está diferente
+  status = 500; expect(await chegouAoSite(env, ["letreiroTopo"], [])).toBe(null); status = 200; [branch, noAr] = antes;
 });
 
 it.skipIf(!pronto)("o painel mostra o aviso no celular e no PC, sem estourar a largura", async () => {

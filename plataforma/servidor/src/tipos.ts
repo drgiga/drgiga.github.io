@@ -3,6 +3,7 @@ export interface Env {
   KV: KVNamespace;
   // variáveis (wrangler.toml)
   SITE_URL: string;
+  TESTE_URL?: string; // loja de teste (plataforma/teste); vazio = o painel não mostra o botão
   ALLOWED_ORIGINS: string;
   ASAAS_ENV: string;              // sandbox | producao
   PAGAMENTO_ONLINE: string;       // desligado | ligado

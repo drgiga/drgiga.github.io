@@ -55,6 +55,8 @@ export default {
     trancarSaida(env);
     const url = new URL(req.url), p = url.pathname;
     if (p === "/teste" || p === "/teste/") return html(paginaTeste(await pacote(env, "versao.json"), env.TESTE_EMAIL));
+    // o que está em teste agora, para o botão do painel de verdade (é o mesmo título que a central já mostra; nada de login)
+    if (p === "/teste/agora.json") return new Response(JSON.stringify({ titulo: (await pacote(env, "versao.json")).titulo }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     if (p.startsWith("/teste/zap/")) return html(paginaZap(p.slice("/teste/zap/".length), url.searchParams.get("text") ?? ""));
     if (p === "/api/teste/preparar" && req.method === "POST") {
       // sem login, só age com o banco vazio (primeira subida)

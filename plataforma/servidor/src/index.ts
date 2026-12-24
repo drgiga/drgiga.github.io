@@ -32,7 +32,7 @@ import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
 import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
-import { conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
+import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { tipoVariacao } from "./tipo-variacao";
 import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
@@ -387,6 +387,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','faixaBeneficios','bannersParceria','objetivos')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
+  // o que acabou de ser publicado já chegou à loja que o cliente abre? (24/12: o painel acompanha e avisa) null = não deu para conferir
+  if (rota("GET", "/api/admin/site/chegou")(c)) return json({ chegou: await chegouAoSite(env, (url.searchParams.get("config") ?? "").split(",").filter(Boolean), (url.searchParams.get("produtos") ?? "").split(",").filter(Boolean).map(Number)) });
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
@@ -487,6 +489,7 @@ async function painel(c: Ctx): Promise<Response | null> {
       asaas: { ambiente: env.ASAAS_ENV, chave: !!env.ASAAS_API_KEY, webhook: !!env.ASAAS_WEBHOOK_TOKEN, ligado: pagamentoOnlineAtivo(env) },
       olist: { app: !!(env.OLIST_CLIENT_ID && env.OLIST_CLIENT_SECRET), conectado: !!(await env.KV.get(chaveTokens(env))), v3: env.OLIST_V3 === "ligado" ? "ligado" : "teste", escrita: env.OLIST_ESCRITA === "ligado", ...(est.olist ?? {}) },
       site: { token: !!env.GITHUB_TOKEN, publicar: env.PUBLICAR_SITE === "ligado", repo: env.GITHUB_REPO, donoEstoque: (await env.KV.get("dono:estoque")) ?? "outro_projeto", atrasadoDesde: await siteAtrasado(env) },
+      ...(env.TESTE_URL && (!a.papel || a.papel === "dono") ? { teste: env.TESTE_URL } : {}),
     });
   }
   // Estoque do Olist pela API v2 (token): ler aos poucos, conferir, aplicar (22/12)

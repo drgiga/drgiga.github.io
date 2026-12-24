@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
 const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
-let nav: any, ctx: any, versao = "", p: any, erros: string[] = [], avisos: string[] = [], publicado: any = null, soltar: () => void = () => {};
+let rota: any, nav: any, ctx: any, versao = "", chegou = false, cair = false, vezes = 0, teste = "", config: any = DADOS.config, p: any, erros: string[] = [], avisos: string[] = [], publicado: any = null, soltar: () => void = () => {};
 const CAMPO = 'textarea[data-lj="cab.letreiro.msgs.0.t"]';
 const tela = () => p.evaluate(() => ({ n: (window as any).__painel.S.pend.length, faixa: !document.querySelector("#pub")!.classList.contains("hide"), msg: (window as any).__painel.S.lj?.cab.letreiro.msgs[0].t }));
 
@@ -21,20 +21,25 @@ beforeAll(async () => {
   ctx = await nav.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
   p = await ctx.newPage(); p.setDefaultTimeout(15_000); p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { avisos.push(d.message()); d.accept(); });
   await p.addInitScript(() => addEventListener("change", (e) => { if ((window as any).__safari) e.stopImmediatePropagation(); }, true));
-  await ctx.route("**/*", async (r: any) => {
+  rota = async (r: any) => {
     const u = new URL(r.request().url()), j = (x: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(x) });
     if (u.origin !== BASE) return r.abort();
-    if (u.pathname === "/api/admin/config/publicar") { publicado = r.request().postDataJSON(); return j({ publicado: true, muda: true }); }
+    if (u.pathname === "/api/admin/config/publicar") { vezes++; if (cair) return r.abort(); publicado = r.request().postDataJSON(); return j({ publicado: true, muda: true }); }
+    if (u.pathname === "/api/admin/integracoes") return j(teste ? { teste } : {});
+    if (u.pathname === "/teste/agora.json") return j({ titulo: "Loja: faixa nova [teste]" });
+    if (u.pathname === "/teste/") return r.fulfill({ contentType: "text/html", body: "teste" });
+    if (u.pathname === "/api/admin/site/chegou") return j({ chegou });
     if (u.pathname === "/painel/versao.json") return j(versao ? { v: versao } : JSON.parse(readFileSync(resolve(PUB, "painel/versao.json"), "utf8")));
     if (u.pathname === "/api/admin/eu") return j({ nome: "Fernando", email: "dono@exemplo.com", papel: "dono" });
-    if (u.pathname === "/api/admin/config") return j({ config: DADOS.config, publicar: true });
+    if (u.pathname === "/api/admin/config") return j({ config, publicar: true });
     if (u.pathname === "/api/admin/produtos") return j({ itens: [], categorias: [] });
     if (u.pathname === "/api/admin/pedidos") return j({ itens: [], situacoes: {}, agora: new Date().toISOString() });
     if (u.pathname === "/api/admin/clientes") { await preso; return j({ itens: [] }); } // a lista de clientes demora, como na loja
     if (u.pathname.startsWith("/api/")) return j({ itens: [] });
     const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
     return existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: "" });
-  });
+  };
+  await ctx.route("**/*", rota);
 }, 60_000);
 afterAll(async () => { await nav?.close(); });
 
@@ -42,7 +47,8 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
   it("mudar o letreiro mostra a faixa na hora, sobrevive ao redesenho da tela e publica", async () => {
     await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__painel?.S.letreiro?.msgs?.length > 0 && (window as any).__painel.S.temOl !== undefined);
     await p.evaluate(() => (window as any).__painel.go("vitrine")); await p.locator('[data-ljsel="letreiro"]').first().evaluate((e: any) => e.click());
-    expect(await tela()).toMatchObject({ n: 0, faixa: false });
+    expect(await tela()).toMatchObject({ n: 0, faixa: true }); // na Loja o Publicar fica sempre à vista; sem mudança, apagado
+    expect([await p.locator("#pubGo").isDisabled(), await p.textContent("#pubTxt")]).toEqual([true, expect.stringContaining("Tudo publicado")]);
     await p.evaluate(() => { (window as any).__safari = true; });
     await p.locator(CAMPO).click(); await p.locator(CAMPO).fill("LETREIRO NOVO"); await p.keyboard.type(" DE TESTE");
     expect(await tela()).toEqual({ n: 1, faixa: true, msg: "LETREIRO NOVO DE TESTE" }); // uma mudança, não uma por letra
@@ -51,7 +57,9 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     expect(await tela()).toMatchObject({ n: 1, faixa: true });
     const f = await p.locator("#pubGo").boundingBox(), menu = await p.locator("nav.bot").boundingBox();
     expect(f.y + f.height).toBeLessThanOrEqual(menu.y + 1); // inteira, acima da barra de baixo
-    await p.locator("#pubGo").click(); await p.waitForTimeout(500);
+    await p.locator("#pubGo").click(); // antes de ir, mostra o que muda
+    expect(publicado).toBe(null); expect(await p.innerText("#layer .rl-mud")).toContain("LETREIRO NOVO DE TESTE"); expect(await p.locator("#layer .rl-some").count()).toBe(0);
+    await p.locator("[data-pubok]").click(); await p.waitForTimeout(500);
     expect(publicado.config.letreiroTopo.mensagens[0]).toBe("LETREIRO NOVO DE TESTE");
     expect(Object.keys(publicado.config)).toEqual(["letreiroTopo"]);
     expect(avisos).toEqual([]); // 24/12: dizia que "banners" não tinham ido, só porque o editor foi aberto
@@ -84,8 +92,50 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     const b = await abrir(true); expect([b.cargas(), await b.botao()]).toEqual([1, 1]); // nunca recarrega na mão de quem está usando
     await b.q.locator("#rl-nova").click(); await b.q.waitForTimeout(600);
     expect([b.cargas(), b.perguntas]).toEqual([2, []]); await b.q.close(); // nada a perder: não pergunta
-    const c = await abrir(true); await c.q.evaluate(() => { (window as any).__painel.S.pend.push("Loja: teste"); });
+    const c = await abrir(true); await c.q.evaluate(() => { const S = (window as any).__painel.S; S.ofertas = [...(S.ofertas || []), { n: "Oferta" }]; S.pend.push("Oferta criada"); }); // oferta não entra no rascunho: esta se perderia
     await c.q.locator("#rl-nova").click(); await c.q.waitForTimeout(600);
     expect(c.perguntas.length).toBe(1); expect(c.perguntas[0]).toContain("não publicada"); await c.q.close();
+  }, 60_000);
+
+  const nova = async () => { const c = await nav.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); await c.route("**/*", rota); const q = await c.newPage(), avisos: string[] = []; q.setDefaultTimeout(15_000); q.on("pageerror", (e: any) => erros.push(String(e))); q.on("dialog", (d: any) => { avisos.push(d.message()); d.accept(); }); return { q, avisos }; };
+  const entrar = async (q: any) => { await q.goto(BASE + "/painel/"); await q.waitForFunction(() => (window as any).__painel?.S.temOl !== undefined && document.querySelector("#rl-faixa")); };
+  const letreiro = async (q: any) => { await q.evaluate(() => (window as any).__painel.go("vitrine")); await q.locator('[data-ljsel="letreiro"]').first().evaluate((e: any) => e.click()); };
+  const msg0 = (q: any) => q.evaluate(() => { const m = (window as any).__painel.S.letreiro.msgs[0]; return m.t ?? m; });
+
+  it("recarregar não perde a mudança; se a loja mudou nesse meio tempo, vale a loja; descartar apaga o rascunho", async () => {
+    const { q, avisos } = await nova(); await entrar(q); await letreiro(q);
+    await q.locator(CAMPO).fill("GUARDADO NO APARELHO"); await q.evaluate(() => { const S = (window as any).__painel.S; S.pix = 7; S.pend.push("Pix"); (window as any).__painel.render(); });
+    await q.locator("#rl-atualizar").click(); await q.waitForLoadState(); await entrar(q); expect(avisos).toEqual([]); // nada a perder: não pergunta
+    expect([await msg0(q), await q.evaluate(() => (window as any).__painel.S.pix), await q.locator("#pubGo").isDisabled()]).toEqual(["GUARDADO NO APARELHO", 7, false]);
+    publicado = null; await q.locator("#pubGo").click(); await q.locator("[data-pubok]").click(); await expect.poll(() => publicado).not.toBe(null);
+    expect(Object.keys(publicado.config).sort()).toEqual(["letreiroTopo", "pagamento"]);
+    await entrar(q); expect(await q.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0); // publicado não volta como pendente
+    // outra pessoa publicou o letreiro depois do rascunho
+    await letreiro(q); await q.locator(CAMPO).fill("RASCUNHO VELHO"); await q.waitForTimeout(500);
+    config = { ...DADOS.config, letreiroTopo: { ...DADOS.config.letreiroTopo, mensagens: ["PUBLICADO POR OUTRO"] } };
+    await entrar(q); expect(await msg0(q)).toBe("PUBLICADO POR OUTRO"); expect(avisos.join()).toContain("letreiro"); config = DADOS.config;
+    await entrar(q); await letreiro(q); await q.locator(CAMPO).fill("VOU DESCARTAR"); await q.waitForTimeout(500);
+    await q.locator("#pubGo").click(); await q.locator("[data-pubdesc]").click(); await q.waitForTimeout(500);
+    await entrar(q); expect(await msg0(q)).toBe(DADOS.config.letreiroTopo.mensagens[0]); expect(erros).toEqual([]); await q.context().close();
+  }, 90_000);
+
+  it("esconder o letreiro avisa em destaque; depois de publicar, acompanha até chegar à loja, mesmo recarregando", async () => {
+    const { q, avisos } = await nova(); chegou = false; await entrar(q); await letreiro(q);
+    await q.locator('.ljin [data-ljeye]').first().evaluate((e: any) => e.click()); await q.locator("#pubGo").click();
+    expect(await q.innerText("#layer .rl-some")).toContain("O letreiro do topo"); expect(await q.innerText("[data-pubok]")).toBe("Publicar mesmo assim");
+    cair = true; await q.locator("[data-pubok]").click(); await expect.poll(() => avisos.join()).toContain("não sei se publicou"); cair = false; // internet caiu no meio: nada se perde
+    expect(await q.evaluate(() => (window as any).__painel.S.pend.length)).toBe(1); await q.locator("#pubGo").click(); vezes = 0;
+    await q.evaluate(() => { const b = document.querySelector("[data-pubok]") as any; b.click(); b.click(); }); await expect.poll(() => q.textContent("#pubTxt")).toContain("Enviando para a loja");
+    await entrar(q); await q.evaluate(() => (window as any).__painel.go("vitrine")); expect(await q.textContent("#pubTxt")).toContain("Enviando para a loja");
+    chegou = true; await q.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await expect.poll(() => q.textContent("#pubTxt")).toContain("Já está no ar");
+    expect(vezes).toBe(1); // dois toques seguidos publicam uma vez só
+    await q.context().close();
+  }, 60_000);
+
+  it("menu Mais: atalho da loja de teste diz o que está em teste; sem endereço (não é o dono), não aparece", async () => {
+    const { q } = await nova(); teste = BASE; await entrar(q); await q.locator("#rl-mais").click();
+    await expect.poll(() => q.innerText("#rl-lojateste")).toBe("Abrir loja de teste\nEm teste agora: Loja: faixa nova");
+    const [aba] = await Promise.all([q.context().waitForEvent("page"), q.locator("#rl-lojateste").click()]); expect(aba.url()).toBe(BASE + "/teste/"); await aba.close();
+    teste = ""; await entrar(q); await q.waitForTimeout(300); expect(await q.locator("#rl-lojateste").count()).toBe(0); await q.context().close();
   }, 60_000);
 });
