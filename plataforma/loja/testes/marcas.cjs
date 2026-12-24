@@ -1,5 +1,5 @@
 // Busca por marca (24/12): faixa de logos acima dos banners de parceria (passa sozinha, para no toque), lista de nomes no menu, página da marca e página com todas, no celular e no PC.
-// Uso: node marcas.cjs <pasta do site>. Nada sai daqui: tudo fora da loja é interceptado.
+// Uso: node marcas.cjs <pasta do site>. LENTO=6 deixa o processador 6 vezes mais lento. Nada sai daqui: tudo fora da loja é interceptado.
 const { chromium, devices } = require("playwright");
 const fs = require("node:fs"), path = require("node:path");
 const RAIZ = path.resolve(process.argv[2] || path.join(__dirname, "../../..")), BASE = "http://loja.teste";
@@ -19,10 +19,14 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
       if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(RAIZ, "index.html");
       return r.fulfill({ body: fs.readFileSync(f), contentType: TIPOS[path.extname(f)] || "text/plain" });
     });
-    const p = await ctx.newPage(); p.setDefaultTimeout(15000); p.on("pageerror", (e) => erros.push(e.message));
+    const p = await ctx.newPage(); if (process.env.LENTO) await (await ctx.newCDPSession(p)).send("Emulation.setCPUThrottlingRate", { rate: +process.env.LENTO }); p.setDefaultTimeout(15000); p.on("pageerror", (e) => erros.push(e.message));
     return { p, ctx, erros };
   };
   const onde = (p) => new URL(p.url()).pathname;
+  // espera a tela de verdade, sem tempo fixo (a máquina do GitHub é mais lenta): endereço que começa assim e, se pedido, o que a tela tem de mostrar
+  const chega = (p, inicio, pronto = () => true) => expectAte(async () => (inicio === "/" ? onde(p) === "/" : onde(p).startsWith(inicio)) && (await pronto()), 15000);
+  const titulo = (p, t) => async () => (await p.locator("main h1").allInnerTexts())[0] === t;
+  const marcado = (p) => p.locator('main [role=group] button[aria-pressed="true"]').allInnerTexts().then((l) => l.join());
   const menu = (p) => p.locator('button[aria-label="Abrir menu de categorias"]:visible').first().click();
   const rola = (p) => p.evaluate(() => (document.querySelector("[data-generated-space-root]") ?? document.scrollingElement).scrollTop);
   await Promise.all([["celular", devices["iPhone 13"]], ["pc", { viewport: { width: 1366, height: 768 } }]].map(async ([modo, opt]) => {
@@ -62,14 +66,14 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
       const antes = await rola(p);
       if (modo === "celular") { // toque de verdade na marca que está no meio da tela
         const alvo = await sec.locator("[role=group] a").evaluateAll((l) => l.map((x) => [x.getAttribute("aria-label").slice(13), x.getBoundingClientRect()]).find(([, r]) => r.left > 20 && r.right < innerWidth - 10)?.map((v) => v.x === undefined ? v : v.x + v.width / 2));
-        await p.touchscreen.tap(alvo[1], Y); await p.waitForTimeout(800);
-        confere((await p.locator("main h1").innerText()) === alvo[0], `celular: toque rápido abre a marca (${alvo[0]})`); await p.goBack(); await p.waitForTimeout(900);
+        await p.touchscreen.tap(alvo[1], Y);
+        confere(await chega(p, "/marca/", titulo(p, alvo[0])), `celular: toque rápido abre a marca (${alvo[0]})`); await p.goBack(); await chega(p, "/", () => tiles.first().isVisible());
       }
-      await tiles.nth(1).evaluate((e) => e.click()); await p.waitForTimeout(700);
+      await tiles.nth(1).evaluate((e) => e.click()); await chega(p, "/marca/", titulo(p, nomes[1]));
       confere(onde(p).startsWith("/marca/") && (await p.locator("main h1").innerText()) === nomes[1], `${modo}: toque abre a página da marca (${onde(p)})`);
       const esperados = DADOS.produtos.filter((x) => x.b === nomes[1]).map((x) => x.n), cards = await p.locator("main article").allInnerTexts();
       confere(cards.length > 0 && cards.every((t) => esperados.some((n) => t.replace(/\s+/g, " ").includes(n.replace(/\s+/g, " ")))), `${modo}: só produtos da marca (${cards.length})`);
-      await p.goBack(); await p.waitForTimeout(900);
+      await p.goBack(); await chega(p, "/", async () => Math.abs((await rola(p)) - antes) < 400);
       confere(onde(p) === "/" && Math.abs((await rola(p)) - antes) < 400, `${modo}: voltar cai no mesmo lugar do início`);
       await menu(p); await p.locator('[role=dialog] button[aria-label^="Marcas"]').click();
       const lista = await p.locator('[role=dialog] button[aria-label^="Marca "]').evaluateAll((l) => l.map((x) => x.getAttribute("aria-label").slice(6)));
@@ -77,18 +81,18 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
       confere(lista.length > nomes.length && !lista.includes("Genérica") && lista.every(Boolean), `${modo}: menu com ${lista.length} marcas, sem "Genérica"`);
       const resto = lista.slice(nomes.length);
       confere(JSON.stringify(resto) === JSON.stringify([...resto].sort((x, y) => x.localeCompare(y, "pt-BR"))), `${modo}: as outras de A a Z`);
-      await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').click(); await p.waitForTimeout(800);
+      await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').click(); await chega(p, "/marca/byopure/", titulo(p, "Byopure"));
       confere(onde(p) === "/marca/byopure/", `${modo}: menu abre a marca (${onde(p)})`);
-      const chip = p.locator('main [role=group] button').nth(1), cat = await chip.innerText(); await chip.click();
-      const doFiltro = await p.locator("main article").count(); await p.locator("main article").first().click(); await p.waitForTimeout(700);
-      const noProduto = onde(p).startsWith("/produto/"); await p.goBack(); await p.waitForTimeout(700);
+      const chip = p.locator('main [role=group] button').nth(1), cat = await chip.innerText(); await chip.click(); await expectAte(async () => (await marcado(p)) === cat, 15000);
+      const doFiltro = await p.locator("main article").count(); await p.locator("main article").first().click();
+      const noProduto = await chega(p, "/produto/", async () => (await p.locator("main article").count()) !== doFiltro || !(await marcado(p))); await p.goBack(); await chega(p, "/marca/byopure/", async () => !!(await marcado(p)));
       confere(noProduto && (await p.locator('main [role=group] button[aria-pressed="true"]').innerText()) === cat && (await p.locator("main article").count()) === doFiltro, `${modo}: abrir produto e voltar mantém a categoria (${cat})`);
       await menu(p); if (!(await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').isVisible())) await p.locator('[role=dialog] button[aria-label^="Marcas"]').click();
-      await p.locator('[role=dialog] button[aria-label="Marca GNC"]').click(); await p.waitForTimeout(500); await menu(p);
-      await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').click(); await p.waitForTimeout(700);
+      await p.locator('[role=dialog] button[aria-label="Marca GNC"]').click(); await chega(p, "/marca/gnc/", titulo(p, "GNC")); await menu(p);
+      await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').click(); await chega(p, "/marca/byopure/", titulo(p, "Byopure"));
       confere((await p.locator('main [role=group] button[aria-pressed="true"]').innerText()) === "Todos", `${modo}: entrar na marca de novo começa em "Todos"`);
-      await p.goto(BASE + "/marcas/"); await p.locator("main ul a").first().waitFor(); confere((await p.locator("main img").count()) === 0, `${modo}: página de marcas só com os nomes`); await p.locator("main ul a").last().click(); await p.waitForTimeout(700);
-      const ultima = onde(p); await p.goBack(); await p.waitForTimeout(700);
+      await p.goto(BASE + "/marcas/"); await p.locator("main ul a").first().waitFor(); confere((await p.locator("main img").count()) === 0, `${modo}: página de marcas só com os nomes`); await p.locator("main ul a").last().click(); await chega(p, "/marca/");
+      const ultima = onde(p); await p.goBack(); await chega(p, "/marcas/");
       confere(ultima.startsWith("/marca/") && onde(p) === "/marcas/", `${modo}: página com todas as marcas abre e volta`);
       await p.goto(BASE + "/marca/nao-existe/"); await p.getByText("Marca sem produtos no momento").waitFor();
       confere(true, `${modo}: marca que não existe mostra o caminho para as outras`);
