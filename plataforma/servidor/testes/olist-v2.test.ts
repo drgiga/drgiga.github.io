@@ -81,6 +81,7 @@ describe("estoque do Olist pelo token (API v2)", () => {
     const antes = [await est(null), await est(s1), await est(s2), await est(s3)];
     let r: any; let voltas = 0;
     do { r = await passoOlistV2(env, 2); voltas++; } while (!r.pronto && voltas < 20);
+    expect((await env.DB.prepare("SELECT DISTINCT grade_tipo g FROM olist_itens WHERE tipo='P'").all()).results.map((x: any) => x.g)).toContain("Sabor"); // nome da grade (24/12)
     expect(r.pronto).toBe(true);
     expect(voltas).toBeGreaterThan(1); // de fato em etapas
     const c = await conferirOlistV2(env);

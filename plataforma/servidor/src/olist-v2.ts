@@ -7,6 +7,7 @@ import { Est } from "./estado-sync";
 // por minuto): 1) lista de produtos ativos; 2) variações de cada produto "pai" (para casar sabor do site com o do Olist);
 // 3) saldo de cada item; depois, só o que mudou (lista.atualizacoes.estoque). Fica tudo na tabela olist_itens.
 // A loja só muda em aplicarOlistV2: o Fernando confere a lista antes (ou liga o automático depois da 1ª vez).
+import { nomeDaGrade } from "./tipo-variacao";
 import type { Env, Raw } from "./tipos";
 import { agora, auditar, ErroUsuario, iguaisSeguro, tokenAleatorio } from "./util";
 import { pendentesPorItem } from "./estoque";
@@ -116,8 +117,8 @@ export async function passoComplementoOlist(env: Env, max: number) {
     if (!it) break;
     const r = await v2(env, "produto.obter", { id: it.olist_id }); chamadas++;
     const p = r.produto ?? {};
-    const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET cat_ok=1, categoria=CASE WHEN ? THEN ? ELSE categoria END, gtin=COALESCE(?, gtin) WHERE olist_id=?")
-      .bind(r.produto ? 1 : 0, p.categoria ? String(p.categoria) : null, limpaGtin(p.gtin), it.olist_id)];
+    const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET cat_ok=1, categoria=CASE WHEN ? THEN ? ELSE categoria END, gtin=COALESCE(?, gtin), grade_tipo=COALESCE(?, grade_tipo) WHERE olist_id=?")
+      .bind(r.produto ? 1 : 0, p.categoria ? String(p.categoria) : null, limpaGtin(p.gtin), nomeDaGrade(p.variacoes), it.olist_id)];
     for (const { variacao: v } of p.variacoes ?? []) if (v?.id) st.push(env.DB.prepare("UPDATE olist_itens SET gtin=COALESCE(?, gtin) WHERE olist_id=?").bind(limpaGtin(v.gtin), Number(v.id)));
     await env.DB.batch(st);
   }
@@ -186,7 +187,7 @@ export async function passoOlistV2(env: Env, maxChamadas = POR_EXECUCAO) {
         const pai = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo='P' AND detalhe_ok=0 LIMIT 1").first<Raw>();
         if (!pai) { fase = "saldo"; await Est.put(env, "olist2:fase", fase); continue; }
         const r = await v2(env, "produto.obter", { id: pai.olist_id }); chamadas++;
-        const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET detalhe_ok=1 WHERE olist_id=?").bind(pai.olist_id)];
+        const st: D1PreparedStatement[] = [env.DB.prepare("UPDATE olist_itens SET detalhe_ok=1, grade_tipo=COALESCE(?, grade_tipo) WHERE olist_id=?").bind(nomeDaGrade(r.produto?.variacoes), pai.olist_id)];
         for (const { variacao: v } of r.produto?.variacoes ?? []) {
           if (!v?.id) continue;
           const grade = Object.values(v.grade ?? {}).map(String).join(" / ");

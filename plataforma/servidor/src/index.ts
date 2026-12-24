@@ -34,6 +34,7 @@ import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
+import { tipoVariacao } from "./tipo-variacao";
 import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
 import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
@@ -68,12 +69,14 @@ function recusarConflito(r: { conflitos?: string[] }) {
 
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
 async function produtosCompletos(env: Env) {
-  const [cod, ps, vs, cs] = await Promise.all([
+  const [cod, ps, vs, cs, gs] = await Promise.all([
     codigosDoPainel(env),
     env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
     env.DB.prepare("SELECT chave, nome, pai FROM categorias").all<Raw>(),
+    env.DB.prepare("SELECT p.id, MAX(o.grade_tipo) AS g FROM produtos p JOIN olist_itens o ON o.codigo=p.sku WHERE o.grade_tipo IS NOT NULL GROUP BY p.id").all<Raw>(),
   ]);
+  const grade = new Map(gs.results.map((x) => [x.id, x.g as string]));
   const pai: Record<string, string> = {};
   for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
   const porProduto: Record<number, Raw[]> = {};
@@ -82,7 +85,8 @@ async function produtosCompletos(env: Env) {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
     return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
-      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [] };
+      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [],
+      tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null };
   });
   return { itens, categorias: cs.results };
 }

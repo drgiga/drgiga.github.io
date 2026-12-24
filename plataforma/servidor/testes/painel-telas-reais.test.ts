@@ -158,5 +158,38 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     await p.evaluate(() => { (window as any).__painel.S.share.kits = []; document.body.click(); }); await gravou();
     expect((await lerEstado(env)).kits).toEqual({});
   });
+  it("busca do Estoque e de Produtos: a tela não anda, acha em qualquer ordem e marcar todos pega só o que aparece", async () => {
+    for (const [ver, campo] of [["estoque", "[data-estq]"], ["produtos", "[data-prq]"]]) for (const w of [390, 1366]) {
+      await p.setViewportSize({ width: w, height: 800 }); await ir("produtos"); await p.click(`[data-pview=${ver}]`);
+      const topo = () => p.evaluate((c: string) => Math.round(document.querySelector(c)!.getBoundingClientRect().top), campo), vis = () => p.evaluate(() => document.querySelectorAll("[data-busca]:not([hidden])").length);
+      await p.evaluate((c: string) => scrollTo(0, scrollY + document.querySelector(c)!.getBoundingClientRect().top - 90), campo); await p.focus(campo);
+      const t0 = await topo(), tudo = await vis();
+      for (const l of "camisas dr") { await p.keyboard.type(l); expect(await topo(), `${ver} ${w}: ${l}`).toBe(t0); }
+      expect(await vis()).toBe(1);
+      await p.evaluate(() => (window as any).__painel.render()); // uma atualização no meio não apaga a busca nem tira o cursor
+      expect(await p.evaluate((c: string) => [document.activeElement === document.querySelector(c), (document.querySelector(c) as any).value], campo)).toEqual([true, "camisas dr"]);
+      await p.click("[data-selall]"); expect(await p.evaluate(() => Object.keys((window as any).__painel.S.sel))).toEqual(["TSH01"]); await p.click("[data-selclr]");
+      await p.fill(campo, "giga camisas"); expect(await vis()).toBe(1);
+      await p.fill(campo, "zzzz"); expect(await p.isVisible("[data-bnada]")).toBe(true);
+      await p.fill(campo, ""); expect(await vis()).toBe(tudo);
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
+  }, 40_000);
+  it("camisa tem tamanhos e o nome escolhido na ficha fica guardado, sem inventar peso e medida nem pedir publicação", async () => {
+    await ir("produtos"); await p.click("[data-pview=estoque]"); expect(await p.textContent('[data-flav="TSH01"]')).toContain("5 tamanhos");
+    await p.click('[data-flav="TSH01"]'); expect(await p.locator('#layer [aria-label="Estoque por tamanho"]').count()).toBe(1); await p.evaluate(() => (window as any).__painel.closeSheet());
+    const escolhe = async (v: string) => { await p.click("[data-pview=produtos]"); await p.click('[data-prod="TSH02"] .t b'); await p.selectOption("#layer [data-pf=vt]", v); await p.click("[data-act=pSave]"); await gravou(); };
+    await escolhe("Modelo"); expect((await lerEstado(env)).prodExtra?.TSH02).toEqual({ f: null, chs: [], vt: "Modelo" });
+    expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+    await recarregar(); await ir("produtos"); await p.click("[data-pview=produtos]"); expect(await p.textContent('[data-prod="TSH02"]')).toContain("4 modelos");
+    await escolhe(""); expect(await p.textContent('[data-prod="TSH02"]')).toContain("4 cores"); expect((await lerEstado(env)).prodExtra?.TSH02).toBeUndefined();
+  }, 30_000);
+  it("Categorias mostra a conta de verdade e Avise-me não prende a pessoa fora do Gerenciar", async () => {
+    await ir("produtos"); await p.click("[data-pview=categorias]");
+    const n = (await env.DB.prepare("SELECT COUNT(*) n FROM produtos p LEFT JOIN categorias c ON c.chave=p.categoria AND c.pai<>'' WHERE p.ativo=1 AND COALESCE(c.pai, p.categoria)='acessorios'").first()).n;
+    expect(await p.textContent('[data-pcatgo="acessorios"]')).toContain(`${n} produtos no site`); expect(await p.locator("[data-catnew],[data-catmenu],[data-catedit]").count()).toBe(0);
+    await p.click("[data-pview=interessados]"); await p.click("[data-pview=categorias]"); await p.click('[data-pcatgo="acessorios"]');
+    expect(await p.locator("[data-busca]").count()).toBe(n); await p.evaluate(() => { (window as any).__painel.S.pcat = ""; });
+  });
   it("sem erro de tela em nada disso", () => { expect(erros).toEqual([]); expect(alertas).toEqual([]); });
 });

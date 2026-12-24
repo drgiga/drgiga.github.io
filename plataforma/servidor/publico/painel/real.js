@@ -244,7 +244,7 @@ ${L.length ? `<details open><summary>Pedidos de teste (${L.length})</summary><ul
       const o = await API("/api/admin/olist2");
       if (o.fase !== "pronto") {
         const pct = o.vendem ? Math.round((o.comSaldo / o.vendem) * 100) : 0;
-        const etapa = { lista: "Lendo a lista de produtos", detalhe: "Lendo os sabores de cada produto", saldo: `Lendo o saldo de cada item (${o.comSaldo} de ${o.vendem}, ${pct}%)` }[o.fase] || o.fase;
+        const etapa = { lista: "Lendo a lista de produtos", detalhe: "Lendo as variações de cada produto", saldo: `Lendo o saldo de cada item (${o.comSaldo} de ${o.vendem}, ${pct}%)` }[o.fase] || o.fase;
         c.innerHTML = `<p>O painel lê o Olist aos poucos, porque o Olist limita as consultas por minuto. Nada muda na loja nesta etapa.</p>
 <p><b>${esc(etapa)}</b>. ${o.itens} itens do Olist lidos até agora.</p>${o.erro ? `<p class="rl-ol2-er">Último erro: ${esc(o.erro)}</p>` : ""}
 <p>Continua sozinho a cada minuto. Com esta janela aberta vai mais rápido.</p><button id="rl-ol2-ler" class="rl-ol2-pri">${ol2Lendo ? "Lendo..." : "Ler agora"}</button>`;
@@ -341,7 +341,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const base = { k, sku: p.sku, cat: p.cat, sub: p.sub, marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.vh = p.variacoes.filter((v) => !v.ativo).map((v) => v.rotulo); base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
     else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
-    const ex = prodExtra[p.sku]; if (ex) { if (ex.f) base.f = ex.f; if (ex.chs) base.chs = ex.chs; } // ficha do produto (peso, medidas, vídeo...) gravada no painel
+    const ex = prodExtra[p.sku]; if (ex) { if (ex.f) base.f = ex.f; if (ex.chs) base.chs = ex.chs; if (ex.vt) base.vtM = ex.vt; } // ficha do produto (peso, medidas, vídeo...) gravada no painel
+    if (base.v) { base.vtAuto = p.tipo || "Sabor"; base.vt = base.vtM || base.vtAuto; }
     return base;
   }
   // avisos da prévia que não valem mais nas partes reais
@@ -533,7 +534,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     }
     return m;
   }
-  const mapaProdEx = () => { const m = {}; for (const p of S.produtos || []) if (real[p.sku] && (p.f || p.chs?.length)) m[p.sku] = { f: p.f || null, chs: p.chs || [] }; return m; };
+  const mapaProdEx = () => { const m = {}; for (const p of S.produtos || []) if (real[p.sku] && (p.f || p.chs?.length || p.vtM)) m[p.sku] = { f: p.f || null, chs: p.chs || [], ...(p.vtM ? { vt: p.vtM } : {}) }; return m; };
   async function mudarItens(chave, itens) {
     const L = Object.entries(itens);
     for (let i = 0; i < L.length; i += 200) await API("/api/admin/estado/" + chave, { method: "PATCH", body: JSON.stringify({ itens: Object.fromEntries(L.slice(i, i + 200)) }) });
@@ -1020,13 +1021,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (!int) return topo + P.card("", '<div class="cb" style="padding:18px 16px"><p class="sub" style="margin:0">Não consegui ler a situação agora. Toque em Atualizar no alto da tela.</p></div>');
       const temOlist = !!(ol2?.token || int.olist?.conectado), dono = int.site?.donoEstoque === "plataforma";
       return topo + P.card("Central do estoque", `<div class="rows">${linha(temOlist ? "Olist" : "Este sistema", temOlist ? "Preço, código e estoque vêm do Olist." : "O estoque e as entradas ficam aqui no painel.", sel(true, "Em uso"))}${temOlist ? linha("Última leitura do Olist", ol2 ? `${hora(ol2.lidoEm)}${ol2.erro ? " · " + esc(ol2.erro) : ""}` : "Sem informação", ol2?.token ? '<button class="btn s" data-rl-ol2>Conferir estoque</button>' : "") : ""}${temOlist ? linha("Mandar mudanças do painel ao Olist", int.olist?.escrita ? "O que você muda aqui também vai para o Olist." : "O que você muda aqui vale no painel e no site. No Olist, mude lá também.", sel(int.olist?.escrita, "Ligado", "Desligado")) : ""}${linha("Estoque no site", dono ? "A loja mostra o estoque deste painel." : "A loja ainda usa o estoque publicado por fora do painel.", sel(dono, "Ligado", "Desligado"))}</div>`)
-        + '<p class="tiny">Sabor sem estoque aparece como esgotado na loja. Para esconder um sabor, abra o produto e toque em Ordem e esconder sabores.</p>';
+        + '<p class="tiny">Variação sem estoque aparece como esgotada na loja. Para esconder uma, abra o produto e toque em Ordem e esconder.</p>';
     };
     document.addEventListener("click", (e) => { if (e.target.closest?.("[data-rl-ol2]")) olist2Abrir(); });
     // Início: avaliações ainda não existem no site, então não há nada aguardando
     P.S.aval = [];
-    const prod = V.produtos;
-    V.produtos = (...a) => (P.S.pview === "interessados" ? breve("Avise-me", "A lista de quem pediu aviso de volta ao estoque entra quando o site passar a mandar esses pedidos ao painel.") : prod(...a));
   }
   // ===== Parceiros (22/12): vendas pelo cupom e CRÉDITO NA LOJA, contado em reais; quem indica a loja recebe COMISSÃO EM PIX =====
   // O percentual do parceiro fica no servidor; o do cliente é o do cupom e vai para o site ao salvar.
