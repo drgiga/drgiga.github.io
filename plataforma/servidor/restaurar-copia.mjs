@@ -1,5 +1,5 @@
 // Transforma uma cópia de segurança (.gz, src/copia.ts) em SQL para montar um banco NOVO e vazio. Nunca usar por cima do banco real.
-//   node restaurar-copia.mjs drgiga-2026-12-24.gz saida.sql
+//   node restaurar-copia.mjs copia-2026-12-24.gz saida.sql
 //   npx wrangler d1 create drgiga-restaurado && npx wrangler d1 execute drgiga-restaurado --remote --file saida.sql
 // Depois: apontar o wrangler.toml para o banco novo, conferir as contagens, pôr de volta os ajustes do KV (saida.sql.kv.json),
 // refazer a senha do dono em /instalar, os PINs dos parceiros e a conexão do Olist (não vão na cópia).
@@ -15,7 +15,7 @@ const valor = (v) => v === null ? "NULL" : typeof v === "number" ? String(v) : t
 
 export function copiaParaSql(gz) {
   const linhas = gunzipSync(gz).toString("utf8").trimEnd().split("\n").map((l) => JSON.parse(l));
-  if (linhas[0]?.formato !== "drgiga-copia-1") throw new Error("Este arquivo não é uma cópia do Dr. Giga");
+  if (linhas[0]?.formato !== "drgiga-copia-1") throw new Error("Este arquivo não é uma cópia de segurança deste sistema");
   const fim = linhas.at(-1);
   if (!fim?.fim) throw new Error("Cópia incompleta: falta a contagem final");
   const tabelas = [], indices = [], dados = {}, kv = {}, conta = {};

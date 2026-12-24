@@ -469,7 +469,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe na cópia de segurança.", 403);
     if ((await lerJson(req)).ligar !== true) { await desligarCopia(env, por); return json(await situacaoCopia(env)); }
     const chave = await ligarCopia(env, por);
-    return json({ ...(await situacaoCopia(env)), codigo: codigoDoDrive(url.origin, chave) });
+    return json({ ...(await situacaoCopia(env)), codigo: codigoDoDrive(url.origin, chave, String((await configChave(env, "loja"))?.nome || "Loja")) });
   }
   if (rota("GET", "/api/admin/loja/manutencao")(c)) return json(await situacaoManutencao(env));
   if (rota("POST", "/api/admin/loja/manutencao")(c)) {

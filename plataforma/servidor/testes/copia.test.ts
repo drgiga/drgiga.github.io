@@ -94,7 +94,7 @@ describe("cópia de segurança", () => {
     const dia = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
     const mes1 = (n: number) => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 1)).toISOString().slice(0, 10); };
     const comum = [40, 41].map(dia).find((x) => !x.endsWith("-01"))!;
-    arqs.push(arq(`drgiga-${comum}.gz`), arq(`drgiga-${mes1(5)}.gz`), arq(`drgiga-${mes1(14)}.gz`), arq(`drgiga-${dia(5)}.gz`), arq("foto minha.jpg"));
+    arqs.push(arq(`copia-${comum}.gz`), arq(`copia-${mes1(5)}.gz`), arq(`copia-${mes1(14)}.gz`), arq(`copia-${dia(5)}.gz`), arq("foto minha.jpg"));
     const pasta = { getFiles: () => lista([...arqs]), getFilesByName: (n: string) => lista(arqs.filter((a) => a.nome === n && !a.lixo)), createFile: (b: any) => arqs.push(arq(b.nome)) };
     const blob = (b: Buffer, nome = "") => ({ nome, setContentType() { return this; }, setName(n: string) { return blob(b, n); }, getBytes: () => [...b], getDataAsString: () => b.toString("utf8") });
     let corpo = Buffer.from(await (await pedir(chave)).arrayBuffer());
@@ -104,11 +104,11 @@ describe("cópia de segurança", () => {
       Utilities: { ungzip: (b: any) => blob(gunzipSync(Buffer.from(b.getBytes()))), formatDate: (d: Date) => d.toISOString().slice(0, 10) },
       DriveApp: { getFoldersByName: () => lista([pasta]), createFolder: () => pasta }, Logger: { log() {} },
     };
-    vm.createContext(ctx); vm.runInContext(codigoDoDrive("https://srv", chave), ctx);
+    vm.createContext(ctx); vm.runInContext(codigoDoDrive("https://srv", chave, "Loja \"X\""), ctx);
     ctx.ligar(); ctx.ligar();
     expect(gatilhos).toEqual(["copiar"]);
     expect(pedidos.slice(0, 2)).toEqual(["https://srv/api/copia", "https://srv/api/copia/guardada"]);
-    expect(arqs.filter((a) => a.nome === `drgiga-${dia(0)}.gz` && !a.lixo).length).toBe(1);
+    expect(arqs.filter((a) => a.nome === `copia-${dia(0)}.gz` && !a.lixo).length).toBe(1);
     expect(arqs.slice(0, 5).map((a) => a.lixo)).toEqual([true, false, true, false, false]);
     corpo = gzipSync(gunzipSync(corpo).toString("utf8").split("\n").slice(0, -2).join("\n")); const n = arqs.length;
     expect(() => ctx.copiar()).toThrow(/incompleta/); expect(arqs.length).toBe(n);

@@ -1,11 +1,10 @@
 // Código que o dono cola no Google (script.google.com) para o Drive buscar a cópia todo dia. Roda na conta dele, não aqui.
 // Sem crase nem cifrão-chave no texto: ele é montado por este modelo. Se falhar, o próprio Google manda e-mail ao dono do script.
-export const PASTA = "Dr. Giga - Cópias de segurança";
-export function codigoDoDrive(servidor: string, chave: string) {
-  return `// Cópia de segurança do Dr. Giga. Não mostre este código a ninguém: ele tem a chave dos seus dados.
+export function codigoDoDrive(servidor: string, chave: string, loja: string) {
+  return `// Cópia de segurança da loja. Não mostre este código a ninguém: ele tem a chave dos seus dados.
 var SERVIDOR = ${JSON.stringify(servidor)};
 var CHAVE = ${JSON.stringify(chave)};
-var PASTA = ${JSON.stringify(PASTA)};
+var PASTA = ${JSON.stringify("Cópias de segurança - " + loja)};
 
 function ligar() {
   ScriptApp.getProjectTriggers().forEach(function (g) { ScriptApp.deleteTrigger(g); });
@@ -23,9 +22,9 @@ function copiar() {
   var hoje = Utilities.formatDate(new Date(), "America/Recife", "yyyy-MM-dd");
   var bytes = arq.getBytes().length;
   var pasta = pastaDaCopia();
-  var velhas = pasta.getFilesByName("drgiga-" + hoje + ".gz"), repetidas = [];
+  var velhas = pasta.getFilesByName("copia-" + hoje + ".gz"), repetidas = [];
   while (velhas.hasNext()) repetidas.push(velhas.next());
-  pasta.createFile(arq.setName("drgiga-" + hoje + ".gz"));
+  pasta.createFile(arq.setName("copia-" + hoje + ".gz"));
   repetidas.forEach(function (f) { f.setTrashed(true); });
   UrlFetchApp.fetch(SERVIDOR + "/api/copia/guardada", { method: "post", headers: cab, contentType: "application/json", payload: JSON.stringify({ bytes: bytes }) });
   limpar(pasta);
@@ -41,7 +40,7 @@ function pastaDaCopia() {
 function limpar(pasta) {
   var arqs = pasta.getFiles();
   while (arqs.hasNext()) {
-    var f = arqs.next(), m = /^drgiga-(\\d{4}-\\d{2}-(\\d{2}))\\.gz$/.exec(f.getName());
+    var f = arqs.next(), m = /^copia-(\\d{4}-\\d{2}-(\\d{2}))\\.gz$/.exec(f.getName());
     if (!m) continue;
     var dias = (Date.now() - new Date(m[1] + "T12:00:00Z").getTime()) / 86400000;
     if (dias > 366 || (dias > 31 && m[2] !== "01")) f.setTrashed(true);
