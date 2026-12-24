@@ -2,7 +2,7 @@
 // o banner afunda e volta (Fernando tirou o brilho e o zoom em
 // 19/12, ficou só o afundar); depois segue o clique normal (abre categoria,
 // produto, objetivo...). No PC, ao passar o mouse, a arte sobe um
-// pouquinho e cresce de leve. Vale para quem tem data-bfx no App.tsx
+// pouquinho e cresce de leve. Vale para quem tem data-bfx na vitrine
 // (carrossel do topo = "flat", sem subir; os outros = "lift").
 // Arrastar o carrossel não dispara. Quem pede menos movimento não vê.
 const FX_MS = 320;

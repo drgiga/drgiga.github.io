@@ -1,5 +1,5 @@
 // Todas as contas de dinheiro da loja num lugar só: preço, leve mais pague menos, cupom, Pix, parcelas e frete.
-// Usam este arquivo: a vitrine e o carrinho (App.tsx) e o fechamento do pedido (shim/local-api.ts).
+// Usam este arquivo: a vitrine, a página do produto, o carrinho e o fechamento do pedido (shim/local-api.ts).
 // O servidor tem a conta dele (plataforma/servidor/src/preco.ts), de propósito: ele confere o pedido sem confiar na loja.
 // Mudou uma regra aqui? Mude lá também; servidor/testes/preco.test.ts e contas-loja.test.ts comparam as duas.
 // Só conta: nada de tela, de rede nem de memória do aparelho. Valores sempre em centavos.
