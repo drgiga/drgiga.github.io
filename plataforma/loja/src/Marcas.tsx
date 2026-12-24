@@ -1,8 +1,8 @@
-// Busca por marca (pedido do Fernando, 24/12/2026): carrossel de mini banners com o logo das marcas principais na página
+// Busca por marca (pedido do Fernando, 24/12/2026): faixa com o logo das marcas principais passando, em cima dos banners de parceria, perto do fim da página
 // inicial, lista de todas as marcas no menu lateral, página de cada marca (/marca/<nome>/) e a página com todas (/marcas/).
 // As marcas saem do cadastro dos produtos (campo marca); a escolha das principais e os logos, de config.marcas.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, Package, Tag } from "lucide-react";
+import { ArrowRight, ChevronLeft, Package, Tag } from "lucide-react";
 import { ProductCard, slugify } from "./cartao";
 import { type CartLine, inStorefront, isOutOfStock, type MainCategoryKey, mainCategoryOf, type Product, type Settings, TAXONOMY } from "./comum";
 import { routeUrl, type SectionRoute } from "./navegacao";
@@ -42,96 +42,107 @@ function isDark(hex: string): boolean {
   return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 150;
 }
 
-function BrandLogo({ brand, small = false }: { brand: Brand; small?: boolean }) {
+function BrandLogo({ brand }: { brand: Brand }) {
   if (brand.logo)
-    return <img src={brand.logo} alt="" loading="lazy" draggable={false} className="h-full w-full select-none object-contain" />;
+    return <img src={brand.logo} alt="" loading="lazy" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />;
   return (
     <span
-      className={`line-clamp-2 text-center font-display font-black uppercase leading-tight tracking-tight ${small ? "text-[9px]" : "text-[17px]"}`}
+      className="line-clamp-2 text-center font-display text-[17px] font-black uppercase leading-tight tracking-tight"
       style={{ color: isDark(brand.background) ? "#fff" : "#111" }}
     >
-      {small ? brand.name.slice(0, 2) : brand.name}
+      {brand.name}
     </span>
   );
 }
 
-// Logo pequeno, em bolinha, para a lista do menu.
-export function BrandDot({ brand }: { brand: Brand }) {
-  return (
-    <span
-      className="flex h-9 w-[58px] shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1 ring-1 ring-black/10"
-      style={{ backgroundColor: brand.background }}
-      aria-hidden
-    >
-      <BrandLogo brand={brand} small />
-    </span>
-  );
-}
+const RESUME_MS = 3000; // soltou sem tocar: volta a andar depois disto
+const HOLD_MS = 450; // segurar mais que isto é só para olhar; o toque rápido abre a marca
+const MIN_TILES = 8; // com poucas marcas, repete a lista até encher a tela do computador
 
-function BrandTile({ brand, onOpen }: { brand: Brand; onOpen: (section: SectionRoute) => void }) {
-  const section: SectionRoute = `marca-${brand.slug}`;
-  return (
-    <a
-      href={routeUrl(`#${section}`)}
-      onClick={(e) => {
-        e.preventDefault();
-        onOpen(section);
-      }}
-      aria-label={`Ver produtos ${brand.name}`}
-      data-bfx="lift"
-      draggable={false}
-      className="flex aspect-[8/5] w-full items-center justify-center overflow-hidden rounded-[20px] px-[13%] py-[11%] shadow-[0_12px_24px_-14px_rgba(0,0,0,0.5)] ring-1 ring-black/10"
-      style={{ backgroundColor: brand.background }}
-    >
-      <BrandLogo brand={brand} />
-    </a>
-  );
-}
-
-const AUTO_MS = 3200;
-
-// Carrossel das marcas principais: anda sozinho, devagar, uma marca por vez. Para enquanto a pessoa toca, passa o mouse ou
-// usa o teclado, quando sai da tela e para quem pede menos movimento.
-export function BrandsCarousel({ brands, title, onOpen }: { brands: Brand[]; title: string; onOpen: (section: SectionRoute) => void }) {
-  const boxRef = useRef<HTMLElement | null>(null);
+// Faixa de logos em cima dos banners de parceria, perto do fim da página inicial: passa sozinha, sem parar, como o letreiro. Encostou o dedo (ou o mouse em cima),
+// para e destaca a marca; dá para arrastar para os dois lados; um toque abre a marca. Quem pede menos movimento só arrasta.
+// A lista aparece três vezes seguidas: ao passar de uma cópia para a outra, volta uma lista inteira e ninguém percebe.
+export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand[]; title: string; speed: number; onOpen: (section: SectionRoute) => void }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const holdUntil = useRef(0);
+  const drag = useRef({ down: false, touch: false, x: 0, y: 0, left: 0, at: 0, moved: false });
+  const resumeAt = useRef(0);
+  const [held, setHeld] = useState<number | null>(null);
   const mains = brands.filter((b) => b.main);
-  const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const move = (dir: 1 | -1, steps: number) => {
-    const el = trackRef.current;
-    const first = el?.firstElementChild as HTMLElement | null;
-    if (!el || !first) return;
-    const max = el.scrollWidth - el.clientWidth;
-    if (max <= 4) return;
-    const atEnd = dir > 0 ? el.scrollLeft >= max - 4 : el.scrollLeft <= 4;
-    const left = atEnd ? (dir > 0 ? 0 : max) : el.scrollLeft + dir * steps * (first.offsetWidth + 12);
-    el.scrollTo({ left, behavior: calm() ? "auto" : "smooth" });
-  };
-  const hold = (ms = 6000) => {
-    holdUntil.current = Date.now() + ms;
-  };
+  const lap = mains.length ? Array.from({ length: Math.ceil(MIN_TILES / mains.length) }, () => mains).flat() : [];
+  const count = lap.length;
+
   useEffect(() => {
-    const box = boxRef.current;
-    if (!box || calm()) return;
+    const el = trackRef.current;
+    if (!el || count === 0) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mouse = window.matchMedia("(hover: hover) and (pointer: fine)"); // no iPhone o :hover fica preso depois do toque
+    const lapWidth = () => (el.children[count] as HTMLElement).offsetLeft - (el.children[0] as HTMLElement).offsetLeft;
+    let pos = lapWidth();
+    let last = 0;
+    let frame = 0;
     let inView = false;
-    const io = new IntersectionObserver((entries) => (inView = entries.some((e) => e.isIntersecting)), { threshold: 0.4 });
-    io.observe(box);
-    const t = window.setInterval(() => {
-      if (!inView || document.hidden || Date.now() < holdUntil.current) return;
-      if (box.matches(":hover") || box.contains(document.activeElement)) return;
-      move(1, 1);
-    }, AUTO_MS);
+    el.scrollLeft = pos;
+    const step = (now: number) => {
+      frame = window.requestAnimationFrame(step);
+      const dt = Math.min(now - last, 100);
+      last = now;
+      if (drag.current.down) return;
+      // rolou por fora daqui (dedo, inércia, roda do mouse): acompanha e espera assentar
+      if (Math.abs(el.scrollLeft - pos) > 1.5) {
+        pos = el.scrollLeft;
+        resumeAt.current = Math.max(resumeAt.current, Date.now() + RESUME_MS);
+        return;
+      }
+      const stopped = Date.now() < resumeAt.current;
+      if (!stopped) setHeld(null);
+      const w = lapWidth();
+      if (!stopped && !calm.matches && !(mouse.matches && el.matches(":hover")) && !el.querySelector(":focus-visible")) pos += (speed * dt) / 1000;
+      else if (pos > w * 0.5 && pos < w * 1.5) return;
+      if (pos >= w * 1.5) pos -= w;
+      else if (pos <= w * 0.5) pos += w;
+      el.scrollLeft = pos;
+    };
+    const io = new IntersectionObserver((entries) => {
+      const now = entries[entries.length - 1].isIntersecting;
+      if (now === inView) return;
+      inView = now;
+      window.cancelAnimationFrame(frame);
+      if (inView) {
+        last = performance.now();
+        frame = window.requestAnimationFrame(step);
+      }
+    });
+    io.observe(el);
     return () => {
-      window.clearInterval(t);
+      window.cancelAnimationFrame(frame);
       io.disconnect();
     };
-  }, []);
-  if (mains.length === 0) return null;
-  const arrow =
-    "absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--border)] bg-white text-[var(--text)] shadow-[0_6px_18px_rgba(0,0,0,0.22)] active:scale-95 sm:flex";
+  }, [count, speed]);
+
+  if (count === 0) return null;
+  const release = () => {
+    if (!drag.current.down) return;
+    drag.current.down = false;
+    if (drag.current.touch && Date.now() - drag.current.at > HOLD_MS) drag.current.moved = true; // segurou só para olhar: não abre
+    window.setTimeout(() => (drag.current.moved = false), 60); // depois do clique que o navegador manda ao soltar
+    resumeAt.current = Date.now() + RESUME_MS;
+    if (!drag.current.touch) setHeld(null);
+  };
+  const grab = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    drag.current = { down: true, touch: e.pointerType !== "mouse", x: e.clientX, y: e.clientY, left: trackRef.current?.scrollLeft ?? 0, at: Date.now(), moved: false };
+    const tile = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
+    setHeld(tile ? Number(tile.dataset.i) : null);
+  };
+  // no celular quem arrasta é a rolagem do próprio aparelho; aqui é só o mouse
+  const pull = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d.down || d.touch || !trackRef.current) return;
+    if (Math.abs(e.clientX - d.x) > 5) d.moved = true;
+    if (d.moved) trackRef.current.scrollLeft = d.left - (e.clientX - d.x);
+  };
   return (
-    <section ref={boxRef} id="marcas" aria-label={title} className="mt-20 scroll-mt-40 sm:mt-24">
+    <section id="marcas" aria-label={title} className="mt-20 scroll-mt-40 sm:mt-24">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display text-[24px] font-black leading-tight tracking-tight">{title}</h2>
         <a
@@ -145,28 +156,51 @@ export function BrandsCarousel({ brands, title, onOpen }: { brands: Brand[]; tit
           Ver todas <ArrowRight size={16} aria-hidden />
         </a>
       </div>
-      <div className="relative">
-        <div
-          ref={trackRef}
-          onPointerDown={() => hold()}
-          onTouchMove={() => hold()}
-          onWheel={() => hold()}
-          role="group"
-          aria-label="Marcas da loja: arraste para o lado para ver mais"
-          className="no-scrollbar -mx-4 mt-3 flex snap-x gap-3 overflow-x-auto scroll-px-4 px-4 pb-6 pt-1"
-        >
-          {mains.map((b) => (
-            <div key={b.slug} className="w-[42%] shrink-0 snap-start sm:w-[26%] lg:w-[18.4%]">
-              <BrandTile brand={b} onOpen={onOpen} />
-            </div>
-          ))}
-        </div>
-        <button type="button" onClick={() => move(-1, 2)} aria-label="Ver marcas anteriores" className={`${arrow} -left-7 -mt-2`}>
-          <ChevronLeft size={22} aria-hidden />
-        </button>
-        <button type="button" onClick={() => move(1, 2)} aria-label="Ver mais marcas" className={`${arrow} -right-7 -mt-2`}>
-          <ChevronRight size={22} aria-hidden />
-        </button>
+      <div
+        ref={trackRef}
+        role="group"
+        aria-label="Marcas da loja: arraste para o lado para ver mais"
+        onPointerDown={grab}
+        onPointerMove={pull}
+        onPointerUp={release}
+        onPointerLeave={(e) => e.pointerType === "mouse" && release()}
+        onTouchMove={(e) => Math.abs(e.touches[0].clientX - drag.current.x) + Math.abs(e.touches[0].clientY - drag.current.y) > 8 && setHeld(null)}
+        onTouchEnd={release}
+        onTouchCancel={release}
+        onContextMenu={(e) => e.preventDefault()}
+        className="no-scrollbar -mx-4 mt-2 flex cursor-grab gap-3 overflow-x-auto px-4 pb-7 pt-3 active:cursor-grabbing sm:[mask-image:linear-gradient(90deg,transparent,#000_7%,#000_93%,transparent)]"
+        style={{ WebkitTouchCallout: "none" }}
+      >
+        {[0, 1, 2].flatMap((copy) =>
+          lap.map((brand, j) => {
+            const i = copy * count + j;
+            const real = copy === 1 && j < mains.length; // só uma cópia existe para o teclado e o leitor de tela
+            const section: SectionRoute = `marca-${brand.slug}`;
+            return (
+              <a
+                key={i}
+                data-i={i}
+                href={routeUrl(`#${section}`)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (!drag.current.moved) onOpen(section);
+                }}
+                aria-label={`Ver produtos ${brand.name}`}
+                aria-hidden={real ? undefined : true}
+                tabIndex={real ? undefined : -1}
+                draggable={false}
+                className={`flex aspect-[8/5] w-[38vw] max-w-[168px] shrink-0 select-none items-center justify-center overflow-hidden rounded-[18px] px-[22px] py-[18px] ring-1 transition duration-200 ${
+                  held === i
+                    ? "scale-[1.07] shadow-[0_18px_28px_-12px_rgba(0,0,0,0.5)] ring-2 ring-[var(--accent)]"
+                    : "shadow-[0_10px_20px_-14px_rgba(0,0,0,0.5)] ring-black/10 hover:scale-[1.04]"
+                }`}
+                style={{ backgroundColor: brand.background }}
+              >
+                <BrandLogo brand={brand} />
+              </a>
+            );
+          }),
+        )}
       </div>
     </section>
   );
@@ -185,45 +219,37 @@ function BackButton({ onBack }: { onBack: () => void }) {
   );
 }
 
-// Página /marcas/: as principais com o logo e, embaixo, todas as outras de A a Z.
+// Página /marcas/: só os nomes, as principais primeiro e depois as outras de A a Z.
 export function AllBrandsPage({ brands, onOpen, onBack }: { brands: Brand[]; onOpen: (section: SectionRoute) => void; onBack: () => void }) {
-  const mains = brands.filter((b) => b.main);
-  const others = brands.filter((b) => !b.main);
   return (
     <main className="mx-auto max-w-5xl px-4 pb-44 pt-4">
       <BackButton onBack={onBack} />
       <h1 className="mt-4 flex items-center gap-2 font-display text-[24px] font-black leading-tight tracking-tight">
         <Tag size={23} className="shrink-0 text-[var(--accent)]" aria-hidden /> Marcas
       </h1>
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {mains.map((b) => (
-          <BrandTile key={b.slug} brand={b} onOpen={onOpen} />
+      <ul className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        {brands.map((b) => (
+          <li key={b.slug}>
+            <a
+              href={routeUrl(`#marca-${b.slug}`)}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpen(`marca-${b.slug}`);
+              }}
+              className="flex min-h-12 items-center rounded-2xl border border-[var(--border)] bg-white px-4 text-sm font-bold active:bg-[var(--space-surface-alt)]"
+            >
+              <span className="truncate">{b.name}</span>
+            </a>
+          </li>
         ))}
-      </div>
-      {others.length > 0 && (
-        <>
-          {mains.length > 0 && <h2 className="mt-9 font-display text-[18px] font-black tracking-tight">Todas as outras, de A a Z</h2>}
-          <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-            {others.map((b) => (
-              <li key={b.slug}>
-                <a
-                  href={routeUrl(`#marca-${b.slug}`)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onOpen(`marca-${b.slug}`);
-                  }}
-                  className="flex min-h-12 items-center rounded-2xl border border-[var(--border)] bg-white px-4 text-sm font-bold active:bg-[var(--space-surface-alt)]"
-                >
-                  <span className="truncate">{b.name}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      </ul>
     </main>
   );
 }
+
+// Categoria escolhida em cada marca: abrir um produto e voltar mantém o filtro. Entrar na marca de novo começa em "Todos".
+const brandFilter = new Map<string, MainCategoryKey>();
+export const clearBrandFilter = (section: SectionRoute) => brandFilter.delete(section);
 
 // Página de uma marca: só os produtos dela, com botões por categoria quando ela tem mais de uma.
 export function BrandPage({
@@ -245,7 +271,12 @@ export function BrandPage({
   onOpen: (section: SectionRoute) => void;
   onBack: () => void;
 }) {
-  const [only, setOnly] = useState<MainCategoryKey | null>(null);
+  const [only, setOnly] = useState<MainCategoryKey | null>((brand && brandFilter.get(`marca-${brand.slug}`)) || null);
+  const choose = (key: MainCategoryKey | null) => {
+    if (brand && key) brandFilter.set(`marca-${brand.slug}`, key);
+    else if (brand) brandFilter.delete(`marca-${brand.slug}`);
+    setOnly(key);
+  };
   const products = useMemo(() => {
     const order = (p: Product) => {
       const i = settings.categoryOrder.indexOf(mainCategoryOf(p.category));
@@ -273,7 +304,7 @@ export function BrandPage({
       </main>
     );
   const cats = TAXONOMY.filter((m) => products.some((p) => mainCategoryOf(p.category) === m.key));
-  const shown = only ? products.filter((p) => mainCategoryOf(p.category) === only) : products;
+  const shown = only && cats.some((m) => m.key === only) ? products.filter((p) => mainCategoryOf(p.category) === only) : products;
   const chip = (on: boolean) =>
     `flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-full px-4 font-display text-[13.5px] font-extrabold active:scale-95 ${
       on ? "bg-[var(--accent)] text-white" : "bg-[#f3f3f3] text-[var(--text)]"
@@ -281,29 +312,17 @@ export function BrandPage({
   return (
     <main className="mx-auto max-w-5xl px-4 pb-44 pt-4">
       <BackButton onBack={onBack} />
-      <div className="mt-4 flex items-center gap-4">
-        {brand.logo && (
-          <span
-            className="flex h-[70px] w-[112px] shrink-0 items-center justify-center rounded-2xl px-3.5 py-2.5 ring-1 ring-black/10"
-            style={{ backgroundColor: brand.background }}
-          >
-            <BrandLogo brand={brand} />
-          </span>
-        )}
-        <div className="min-w-0">
-          <h1 className="font-display text-[24px] font-black leading-tight tracking-tight">{brand.name}</h1>
-          <p className="text-sm font-medium text-[var(--dim)]">
-            {shown.length} {shown.length === 1 ? "produto" : "produtos"}
-          </p>
-        </div>
-      </div>
+      <h1 className="mt-4 font-display text-[24px] font-black leading-tight tracking-tight">{brand.name}</h1>
+      <p className="text-sm font-medium text-[var(--dim)]">
+        {shown.length} {shown.length === 1 ? "produto" : "produtos"}
+      </p>
       {cats.length > 1 && (
         <div role="group" aria-label={`Categorias de ${brand.name}`} className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 py-0.5 lg:flex-wrap">
-          <button type="button" aria-pressed={only === null} onClick={() => setOnly(null)} className={chip(only === null)}>
+          <button type="button" aria-pressed={only === null} onClick={() => choose(null)} className={chip(only === null)}>
             Todos
           </button>
           {cats.map((m) => (
-            <button key={m.key} type="button" aria-pressed={only === m.key} onClick={() => setOnly(m.key)} className={chip(only === m.key)}>
+            <button key={m.key} type="button" aria-pressed={only === m.key} onClick={() => choose(m.key)} className={chip(only === m.key)}>
               {m.label}
             </button>
           ))}

@@ -15,12 +15,13 @@ it("a lista padrão da loja é a mesma do painel e os logos existem", () => {
   for (const x of itens) expect(existsSync(resolve(__dirname, "../../..", x.logo)), x.logo).toBe(true);
 });
 it("validação das marcas", () => {
-  const ok = { carrossel: true, menu: true, titulo: "Compre por marca", esconder: ["Genérica"], itens };
+  const ok = { carrossel: true, menu: true, velocidadePxPorSegundo: 45, titulo: "Compre por marca", esconder: ["Genérica"], itens };
   expect(validarMarcas(ok)).toEqual(ok);
   const com = (x: object) => () => validarMarcas({ ...ok, itens: [{ ...itens[0], ...x }] });
   expect(com({ logo: "https://fora/x.png" })).toThrow("logo inválido");
   expect(com({ fundo: "red" })).toThrow("cor de fundo");
   expect(com({ marca: " " })).toThrow("texto inválido");
+  expect(() => validarMarcas({ ...ok, velocidadePxPorSegundo: 500 })).toThrow("velocidade");
   expect(com({ logo: "" })).not.toThrow();
   expect(() => validarMarcas({ ...ok, itens: [itens[0], itens[0]] })).toThrow("repetida");
   expect(() => validarMarcas({ ...ok, itens: Array(31).fill(itens[0]) })).toThrow("no máximo 30");

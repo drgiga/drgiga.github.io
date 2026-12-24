@@ -556,11 +556,21 @@ describe.skipIf(!pronto)("painel real", () => {
       if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/marca-uma.png" });
       await p.setInputFiles(`[data-ljimg="${bk}.itens.0.logo"]`, { name: "l.png", mimeType: "image/png", buffer: png });
       await expect.poll(() => p.evaluate((b: string) => String(b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0].logo).startsWith("data:"), bk)).toBe(true);
-      await p.evaluate((b: string) => { const c: any = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj); c.itens[0].fundo = "#123456"; c.itens[1].on = false; c.menu = false; c.esc = "Genérica, Bendu"; }, bk);
+      // logo em WebP com fundo transparente continua transparente (sai PNG)
+      const webp = await p.evaluate(() => { const c = document.createElement("canvas"); c.width = 40; c.height = 20; c.getContext("2d")!.fillRect(0, 0, 10, 10); return c.toDataURL("image/webp").split(",")[1]; });
+      await p.setInputFiles(`[data-ljimg="${bk}.itens.0.logo"]`, { name: "l.webp", mimeType: "image/webp", buffer: Buffer.from(webp, "base64") });
+      const doLogo = () => p.evaluate(async (b: string) => { const u = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0].logo; const i = new Image(); i.src = u; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d")!; g.drawImage(i, 0, 0); return [u.slice(0, 14), i.width, g.getImageData(i.width - 2, i.height - 2, 1, 1).data[3]]; }, bk);
+      await expect.poll(doLogo).toEqual(["data:image/png", 40, 0]);
+      // tirar uma marca e pôr de novo: volta com o logo e a cor do site
+      await p.locator('.ljin [data-ljblk="-1"]').click(); await p.locator('.ljin [data-ljblk="9"]').click(); await p.locator(`.ljin [data-ljdel="${bk}.itens|9"]`).click();
+      await expect.poll(() => p.evaluate((b: string) => b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens.length, bk)).toBe(9);
+      await p.evaluate((b: string) => { const s = document.createElement("select"); s.dataset.ljaddmarca = b; s.innerHTML = "<option>Now Foods</option>"; document.querySelector(".ljin")!.append(s); s.dispatchEvent(new Event("change", { bubbles: true })); }, bk);
+      expect(await p.evaluate((b: string) => b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[9], bk)).toEqual({ n: "Now Foods", logo: "", atual: "banners/marca-now-foods.webp", fundo: "#ffffff", on: true });
+      await p.evaluate((b: string) => { const c: any = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj); c.itens[0].fundo = "#123456"; c.itens[1].on = false; c.menu = false; c.vel = "Devagar"; c.esc = "Genérica, Bendu"; }, bk);
       await p.click("#pubGo");
       await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 3);
       const K = PUTS[nAntes + 2].config.marcas;
-      expect(K).toMatchObject({ carrossel: true, menu: false, titulo: "Compre por marca", esconder: ["Genérica", "Bendu"] });
+      expect(K).toMatchObject({ carrossel: true, menu: false, velocidadePxPorSegundo: 28, titulo: "Compre por marca", esconder: ["Genérica", "Bendu"] });
       expect(K.itens.length).toBe(10); expect(K.itens[0]).toMatchObject({ marca: "Byopure", visivel: true, fundo: "#123456" }); expect(K.itens[0].logo).toMatch(/^banners\/[0-9a-f]{12}\.png$/);
       expect(K.itens[1]).toEqual({ marca: "Under Labz", visivel: false, logo: "banners/marca-under-labz.webp", fundo: "#111111" });
       expect({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, marcas: 0 } }).toEqual({ ...PUTS[nAntes + 1], config: { ...PUTS[nAntes + 1].config, marcas: 0 } }); // o resto igual

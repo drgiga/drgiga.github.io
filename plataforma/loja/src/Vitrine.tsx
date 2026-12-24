@@ -1576,7 +1576,9 @@ export function CatalogView({
         </>
       )}
 
-      {isHome && settings.brands.carousel && <BrandsCarousel brands={brands} title={settings.brands.title} onOpen={onOpenSection} />}
+      {isHome && settings.brands.carousel && (
+        <BrandsCarousel brands={brands} title={settings.brands.title} speed={settings.brands.speed} onOpen={onOpenSection} />
+      )}
 
       {/* "Não achou o que procura?" retirado a pedido do Fernando (18/12/2026). */}
 

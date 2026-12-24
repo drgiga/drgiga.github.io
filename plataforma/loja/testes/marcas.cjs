@@ -1,4 +1,4 @@
-// Busca por marca (24/12): carrossel da página inicial, lista no menu, página da marca e página com todas, no celular e no PC.
+// Busca por marca (24/12): faixa de logos acima dos banners de parceria (passa sozinha, para no toque), lista de nomes no menu, página da marca e página com todas, no celular e no PC.
 // Uso: node marcas.cjs <pasta do site>. Nada sai daqui: tudo fora da loja é interceptado.
 const { chromium, devices } = require("playwright");
 const fs = require("node:fs"), path = require("node:path");
@@ -29,12 +29,35 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
     const { p, ctx, erros } = await abrir(opt);
     try {
       await p.goto(BASE + "/"); const sec = p.locator("#marcas"); await sec.waitFor();
-      const tiles = sec.locator('a[aria-label^="Ver produtos"]'), nomes = await tiles.evaluateAll((l) => l.map((x) => x.getAttribute("aria-label").slice(13)));
+      const tiles = sec.locator('a[aria-label^="Ver produtos"]:not([aria-hidden])'), nomes = await tiles.evaluateAll((l) => l.map((x) => x.getAttribute("aria-label").slice(13)));
       confere(nomes[0] === "Byopure" && nomes.length > 1, `${modo}: carrossel com ${nomes.length} marcas, Byopure primeiro`);
       await sec.evaluate((e) => e.scrollIntoView({ block: "center" })); await p.mouse.move(2, 2);
       const anda = () => sec.locator("[role=group]").evaluate((e) => e.scrollLeft);
-      await expectAte(async () => (await anda()) > 20, 8000).then((ok) => confere(ok, `${modo}: carrossel anda sozinho`));
+      const parado = async (ms) => { const a = await anda(); await p.waitForTimeout(ms); return Math.abs((await anda()) - a) < 1.5; };
+      const andou = () => expectAte(async () => !(await parado(400)), 8000);
+      confere(await andou(), `${modo}: carrossel passa sozinho`);
+      confere(await sec.evaluate((e) => { const n = e.nextElementSibling; return !!n && /parceiro|time giga/i.test(n.textContent) && !n.nextElementSibling; }), `${modo}: fica logo acima dos banners de parceria`);
+      const cx = await sec.locator("[role=group]").boundingBox(), Y = cx.y + cx.height / 2, X = cx.x + cx.width / 2, cdp = await ctx.newCDPSession(p);
+      const dedo = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: Y }] });
+      const noInicio = onde(p);
+      if (modo === "celular") {
+        await dedo("touchStart", X); await p.waitForTimeout(250);
+        confere((await parado(900)) && (await sec.locator("a[class*='ring-2']").count()) === 1, "celular: encostou o dedo, para e destaca a marca");
+        await dedo("touchEnd"); await p.waitForTimeout(150); confere(onde(p) === noInicio && (await parado(1500)), "celular: segurou e soltou, não abre e espera parado");
+        const a = await anda(); await dedo("touchStart", X); for (let i = 1; i <= 8; i++) { await dedo("touchMove", X + i * 14); await p.waitForTimeout(16); } const d = await anda(); await dedo("touchEnd");
+        confere((await sec.locator("a[class*='ring-2']").count()) === 0, "celular: arrastando, não destaca nenhuma marca"); confere(d < a - 40 && onde(p) === noInicio, "celular: dá para arrastar para trás, sem abrir a marca");
+      } else {
+        await p.mouse.move(X, Y); await p.waitForTimeout(150); confere(await parado(900), "pc: para com o mouse em cima");
+        const a = await anda(); await p.mouse.down(); await p.mouse.move(X + 60, Y, { steps: 4 }); await p.mouse.move(X + 160, Y, { steps: 6 }); await p.mouse.up();
+        confere((await anda()) < a - 100 && onde(p) === noInicio, "pc: dá para arrastar com o mouse, sem abrir a marca"); await p.mouse.move(2, 2);
+      }
+      confere(await andou(), `${modo}: depois volta a passar`);
       const antes = await rola(p);
+      if (modo === "celular") { // toque de verdade na marca que está no meio da tela
+        const alvo = await sec.locator("[role=group] a").evaluateAll((l) => l.map((x) => [x.getAttribute("aria-label").slice(13), x.getBoundingClientRect()]).find(([, r]) => r.left > 20 && r.right < innerWidth - 10)?.map((v) => v.x === undefined ? v : v.x + v.width / 2));
+        await p.touchscreen.tap(alvo[1], Y); await p.waitForTimeout(800);
+        confere((await p.locator("main h1").innerText()) === alvo[0], `celular: toque rápido abre a marca (${alvo[0]})`); await p.goBack(); await p.waitForTimeout(900);
+      }
       await tiles.nth(1).evaluate((e) => e.click()); await p.waitForTimeout(700);
       confere(onde(p).startsWith("/marca/") && (await p.locator("main h1").innerText()) === nomes[1], `${modo}: toque abre a página da marca (${onde(p)})`);
       const esperados = DADOS.produtos.filter((x) => x.b === nomes[1]).map((x) => x.n), cards = await p.locator("main article").allInnerTexts();
@@ -43,12 +66,21 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
       confere(onde(p) === "/" && Math.abs((await rola(p)) - antes) < 400, `${modo}: voltar cai no mesmo lugar do início`);
       await menu(p); await p.locator('[role=dialog] button[aria-label^="Marcas"]').click();
       const lista = await p.locator('[role=dialog] button[aria-label^="Marca "]').evaluateAll((l) => l.map((x) => x.getAttribute("aria-label").slice(6)));
+      confere((await p.locator('[role=dialog] button[aria-label^="Marca "] img').count()) === 0, `${modo}: menu só com os nomes`);
       confere(lista.length > nomes.length && !lista.includes("Genérica") && lista.every(Boolean), `${modo}: menu com ${lista.length} marcas, sem "Genérica"`);
       const resto = lista.slice(nomes.length);
       confere(JSON.stringify(resto) === JSON.stringify([...resto].sort((x, y) => x.localeCompare(y, "pt-BR"))), `${modo}: as outras de A a Z`);
       await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').click(); await p.waitForTimeout(800);
       confere(onde(p) === "/marca/byopure/", `${modo}: menu abre a marca (${onde(p)})`);
-      await p.goto(BASE + "/marcas/"); await p.locator("main ul a").last().click(); await p.waitForTimeout(700);
+      const chip = p.locator('main [role=group] button').nth(1), cat = await chip.innerText(); await chip.click();
+      const doFiltro = await p.locator("main article").count(); await p.locator("main article").first().click(); await p.waitForTimeout(700);
+      const noProduto = onde(p).startsWith("/produto/"); await p.goBack(); await p.waitForTimeout(700);
+      confere(noProduto && (await p.locator('main [role=group] button[aria-pressed="true"]').innerText()) === cat && (await p.locator("main article").count()) === doFiltro, `${modo}: abrir produto e voltar mantém a categoria (${cat})`);
+      await menu(p); if (!(await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').isVisible())) await p.locator('[role=dialog] button[aria-label^="Marcas"]').click();
+      await p.locator('[role=dialog] button[aria-label="Marca GNC"]').click(); await p.waitForTimeout(500); await menu(p);
+      await p.locator('[role=dialog] button[aria-label="Marca Byopure"]').click(); await p.waitForTimeout(700);
+      confere((await p.locator('main [role=group] button[aria-pressed="true"]').innerText()) === "Todos", `${modo}: entrar na marca de novo começa em "Todos"`);
+      await p.goto(BASE + "/marcas/"); await p.locator("main ul a").first().waitFor(); confere((await p.locator("main img").count()) === 0, `${modo}: página de marcas só com os nomes`); await p.locator("main ul a").last().click(); await p.waitForTimeout(700);
       const ultima = onde(p); await p.goBack(); await p.waitForTimeout(700);
       confere(ultima.startsWith("/marca/") && onde(p) === "/marcas/", `${modo}: página com todas as marcas abre e volta`);
       await p.goto(BASE + "/marca/nao-existe/"); await p.getByText("Marca sem produtos no momento").waitFor();

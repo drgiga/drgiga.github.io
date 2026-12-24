@@ -769,6 +769,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   // banners do meio da página (23/12). Sem a chave no site, a loja mostra só o Whey 2W: o painel mostra o mesmo.
   const MEIO_PADRAO = [{ id: "meio-whey-2w", visible: true, title: "Conheça o Whey 2W da Byopure: fórmula clínica com enzima lactase, 12 sabores", destinationType: "produto", destinationValue: "7", arteDesktop: "c/380.webp", arteMobile: "c/380.webp" }];
   // marcas (24/12). Sem a chave no site, a loja usa esta mesma lista (MARCAS_PADRAO do local-api.ts); teste em marcas.test.ts.
+  const VEL_MARCA = { Devagar: 28, Normal: 45, Rápida: 75 }, velMarca = (v) => (!v ? "Normal" : v < 36 ? "Devagar" : v < 60 ? "Normal" : "Rápida");
   const MARCAS_PADRAO = { carrossel: true, menu: true, titulo: "Compre por marca", esconder: ["Genérica"], itens: [
     ["Byopure", "byopure", "#ffffff"], ["Under Labz", "under-labz", "#111111"], ["Max Titanium", "max-titanium", "#ffffff"], ["Atlhetica", "atlhetica", "#111111"], ["Vindix", "vindix", "#1b1717"],
     ["Nutrata", "nutrata", "#ffffff"], ["Dynamo Labz", "dynamo-labz", "#000000"], ["Adaptogen", "adaptogen", "#ffffff"], ["GNC", "gnc", "#161616"], ["Now Foods", "now-foods", "#ffffff"],
@@ -797,8 +798,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (sec("marcas")) {
       const m = CFG.marcas || MARCAS_PADRAO, s = sec("marcas");
       s.on = m.carrossel !== false;
-      s.cfg = { tit: m.titulo || "Compre por marca", menu: m.menu !== false, esc: (m.esconder || []).join(", "), itens: (m.itens || []).map((x) => ({ n: x.marca, logo: "", atual: x.logo || "", fundo: x.fundo || "#ffffff", on: x.visivel !== false })) };
-      if (IMG) for (const x of s.cfg.itens) IMG["marca-" + x.n] = arteDe(x.atual);
+      s.cfg = { vel: velMarca(m.velocidadePxPorSegundo), tit: m.titulo || "Compre por marca", menu: m.menu !== false, esc: (m.esconder || []).join(", "), itens: (m.itens || []).map((x) => ({ n: x.marca, logo: "", atual: x.logo || "", fundo: x.fundo || "#ffffff", on: x.visivel !== false })) };
+      // logo e cor de cada marca (o que está no site; senão, o padrão): marca tirada do carrossel e posta de novo volta igual
+      const site = (window.__ljMarcasSite = {});
+      for (const x of [...MARCAS_PADRAO.itens, ...(m.itens || [])]) site[x.marca] = { atual: x.logo || "", fundo: x.fundo || "#ffffff" };
+      if (IMG) for (const n in site) IMG["marca-" + n] = arteDe(site[n].atual);
     }
     if (IMG) for (const b of [...(bc?.banners || []), ...meio]) { IMG[b.id] = arteDe(b.arteDesktop); IMG[b.id + "-cel"] = arteDe(b.arteMobile); } // a imagem que está no site
     if (fb && sec("beneficios")) { const s = sec("beneficios"); s.on = fb.visivel !== false; Object.assign(s.cfg, { ent: fb.textoEntrega || "", pag: fb.textoPagamento || "", ret: fb.textoRetirada || "" }); }
@@ -833,7 +837,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     }
     if (JSON.stringify(atual.mk) !== JSON.stringify(base.mk)) {
       const s = sec("marcas"); // seção excluída = carrossel desligado, com a lista guardada
-      out.marcas = !s ? { ...(CFG.marcas || MARCAS_PADRAO), carrossel: false } : { carrossel: !!s.on, menu: !!s.cfg.menu, titulo: s.cfg.tit.trim(), esconder: s.cfg.esc.split(",").map((x) => x.trim()).filter(Boolean),
+      out.marcas = !s ? { ...(CFG.marcas || MARCAS_PADRAO), carrossel: false } : { carrossel: !!s.on, menu: !!s.cfg.menu, velocidadePxPorSegundo: VEL_MARCA[s.cfg.vel] ?? 45, titulo: s.cfg.tit.trim(), esconder: s.cfg.esc.split(",").map((x) => x.trim()).filter(Boolean),
         itens: s.cfg.itens.map((x) => ({ marca: x.n, visivel: !!x.on, logo: x.logo || x.atual || "", fundo: x.fundo })) };
     }
     if (JSON.stringify(atual.f) !== JSON.stringify(base.f)) { const s = sec("beneficios"); out.faixaBeneficios = { ...CFG.faixaBeneficios, visivel: !!s.on, textoEntrega: s.cfg.ent, textoPagamento: s.cfg.pag, textoRetirada: s.cfg.ret }; }

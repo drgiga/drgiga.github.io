@@ -200,6 +200,7 @@ import { CATEGORY_LABELS, productSlug, slugify } from "./cartao";
 import {
   type BottomNavKey, type CatalogNavState, logoDrGiga, type MenuNavRequest, routeHash, routeUrl, type SectionRoute, WhatsAppGlyph,
 } from "./navegacao";
+import { clearBrandFilter } from "./Marcas";
 import {
   ArrivedSheet, BottomNavBar, CartReminder, CategoryDrawer, MarqueeStrip, readCartReminderConfig, ShippingTopStrip,
 } from "./Topo";
@@ -704,6 +705,7 @@ export function App() {
     productRouteSlugRef.current = null;
     setProductRouteSlug(null);
     sectionScrollRef.current[section] = 0;
+    clearBrandFilter(section);
     setDrawerOpen(false);
     setSearchFocused(false);
     if (document.activeElement instanceof HTMLElement) {
