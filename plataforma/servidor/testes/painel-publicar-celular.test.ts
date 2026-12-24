@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
 const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
-let nav: any, ctx: any, versao = "", p: any, erros: string[] = [], publicado: any = null, soltar: () => void = () => {};
+let nav: any, ctx: any, versao = "", p: any, erros: string[] = [], avisos: string[] = [], publicado: any = null, soltar: () => void = () => {};
 const CAMPO = 'textarea[data-lj="cab.letreiro.msgs.0.t"]';
 const tela = () => p.evaluate(() => ({ n: (window as any).__painel.S.pend.length, faixa: !document.querySelector("#pub")!.classList.contains("hide"), msg: (window as any).__painel.S.lj?.cab.letreiro.msgs[0].t }));
 
@@ -19,7 +19,7 @@ beforeAll(async () => {
   const preso = new Promise<void>((ok) => { soltar = ok; });
   nav = await chromium.launch();
   ctx = await nav.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
-  p = await ctx.newPage(); p.setDefaultTimeout(15_000); p.on("pageerror", (e: any) => erros.push(String(e)));
+  p = await ctx.newPage(); p.setDefaultTimeout(15_000); p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { avisos.push(d.message()); d.accept(); });
   await p.addInitScript(() => addEventListener("change", (e) => { if ((window as any).__safari) e.stopImmediatePropagation(); }, true));
   await ctx.route("**/*", async (r: any) => {
     const u = new URL(r.request().url()), j = (x: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(x) });
@@ -54,6 +54,7 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     await p.locator("#pubGo").click(); await p.waitForTimeout(500);
     expect(publicado.config.letreiroTopo.mensagens[0]).toBe("LETREIRO NOVO DE TESTE");
     expect(Object.keys(publicado.config)).toEqual(["letreiroTopo"]);
+    expect(avisos).toEqual([]); // 24/12: dizia que "banners" não tinham ido, só porque o editor foi aberto
     expect(erros).toEqual([]);
   }, 60_000);
 

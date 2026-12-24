@@ -644,7 +644,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     baseCfg = fatias(); baseOutros = outros();
   }
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
-  const OUTROS = { banners: "banners", secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)", msgE: "mensagens de entrega" };
+  // (banners saíram daqui em 24/12: já publicam por montarLoja, e só abrir o editor trocava S.banners e dava aviso falso)
+  const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)", msgE: "mensagens de entrega" };
   const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, resh: 0 } : S[k] ?? null)));
   let baseOutros = "", fotoResh = "", situInt = {};
   async function carregarConfig() {
