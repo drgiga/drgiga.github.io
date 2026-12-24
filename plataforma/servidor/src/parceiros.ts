@@ -131,7 +131,7 @@ export async function salvarParceiro(env: Env, id: number | null, b: Raw, por: s
   let publicado = false;
   if (s) {
     const atual = acharCupom(velho);
-    if (atual && atual.tipo !== "percent") throw new ErroUsuario(`O cupom ${codigo} dá desconto em reais. Mude em Cadastrar > Cupons.`, 409, "cupom");
+    if (atual && atual.tipo !== "percent") throw new ErroUsuario(`O cupom ${codigo} dá desconto em reais. Mude em Cupons.`, 409, "cupom");
     if (!id && atual && !s.substituir) throw new ErroUsuario(`O cupom ${codigo} já existe na loja. Escolha outro código.`, 409, "cupom_existe");
     if (s.pagina?.foto && s.pagina.foto !== atual?.pagina?.foto && !(await fotoExiste(s.pagina.foto))) throw new ErroUsuario("A foto não chegou. Escolha a foto de novo.", 400, "foto");
     const { skus, pcts, pagina, ...resto } = atual ?? { codigo, tipo: "percent", min: null, primeira: false, ativo: true };
