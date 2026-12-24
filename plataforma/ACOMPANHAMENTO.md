@@ -8,6 +8,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 Branch `oficial` = servidor e painel (9thjkr `a25e664d`) + fonte da loja (`c9881020`) + loja no ar (Pages `51530726`) + medição (`43b20fea`). As 17 branches de trabalho estão contidas nela.
 Como trabalhar e publicar: `ROTEIRO.md`. O que foi achado e não mexido: `docs/auditoria/ACHADOS-JUNCAO.md`.
 Voltar atrás: loja, Pages `51530726`; servidor, `a25e664d`.
+Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar: publicação do painel (`eb251b4b`) passou, e a loja foi publicada pela trava.
 
 ## Situação das integrações
 | Item | Situação | O que falta |

@@ -46,5 +46,5 @@ node plataforma/loja/testes/comparar-visual.cjs             # a aparência mudou
 2. `loja-no-ar.yml` (na branch do Pages; cópia oficial em `plataforma/loja/publicar/`) confere cada gravação, inclusive as do painel: código igual ao da
    `oficial`, dados válidos e pedido de teste. Só então o site é trocado. Reprovou: continua a última versão boa,
    e o painel mostra em vermelho "A última publicação não foi ao ar" depois de 15 minutos.
-3. Isso depende de Settings > Pages > Source = **GitHub Actions**. Em "Deploy from a branch" a trava só avisa.
+3. Isso depende de Settings > Pages > Source = **GitHub Actions**. Em "Deploy from a branch" a trava só avisa. **Ligado em 23/12/2026 às 23h58 (Recife).**
    Emergência (GitHub Actions fora do ar): voltar para "Deploy from a branch", branch `claude/project-thread-3nnckl`, pasta `/`.
