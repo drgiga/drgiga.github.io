@@ -1038,6 +1038,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     function erro(campo, msg) {
       const e = typeof campo === "string" ? document.getElementById(campo) : campo; toast(msg); if (!e) return false;
       const d = e.closest("details"); if (d) d.open = true;
+      if (e.closest(".rl-pi")?.hidden) { document.getElementById("rpBusca").value = ""; filtrarProds(); }
       e.classList.add("err"); const cx = e.closest("label.f") || e.parentElement; cx.querySelector(".rl-er")?.remove(); cx.insertAdjacentHTML("beforeend", `<small class="rl-er">${esc(msg)}</small>`);
       e.scrollIntoView({ block: "center" }); e.focus({ preventScroll: true });
       const tirar = () => { e.classList.remove("err"); cx.querySelector(".rl-er")?.remove(); }; for (const n of ["input", "change"]) e.addEventListener(n, tirar, { once: true });
@@ -1073,11 +1074,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 .rl-pg{background:#fff;border-radius:16px;padding:16px;margin:0 0 12px}.rl-pg h3{margin:0;font-size:16px}.rl-pg p{margin:3px 0 12px;font-size:13px;color:#55555c;line-height:1.4}.rl-pg .lk{background:#f4f4f5;border-radius:10px;padding:11px 12px;font-size:13px;font-weight:600;margin-bottom:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;user-select:all;-webkit-user-select:all}
 
 .rl-pl{background:#fff;border-radius:12px;padding:4px 12px;margin:0 0 12px;max-height:340px;overflow:auto;-webkit-overflow-scrolling:touch}.rl-pi{display:flex;align-items:center;gap:10px;border-bottom:1px solid #f0f0f1}.rl-pi:last-child{border:0}.rl-pi label{display:flex;align-items:center;gap:10px;min-height:52px;padding:7px 0;flex:1;min-width:0;font-size:14px;line-height:1.3;cursor:pointer}.rl-pi label input{width:20px;height:20px;flex:none;accent-color:#128c4b}.rl-pi label span{flex:1;min-width:0}.rl-pi small{display:block;color:#6b6b72;font-size:12.5px;margin-top:2px}.rl-pq{display:flex;align-items:center;gap:4px;flex:none;font-size:14px;color:#6b6b72}.rl-pq .in{width:56px;min-height:40px;margin:0;padding:6px;text-align:center}.rl-pq .in:disabled{opacity:.35}.rl-pq .in.own{border-color:#128c4b;font-weight:700}
+.rl-pi{flex-wrap:wrap;column-gap:10px;row-gap:0}.rl-pi[hidden]{display:none}.rl-pv{flex:0 0 100%;display:flex;gap:6px;margin:0 0 10px;padding-left:30px}.rl-pv span{flex:1;min-width:0;border-radius:9px;background:#f4f4f5;padding:6px 7px;font-size:11.5px;line-height:1.3;color:#6b6b72}.rl-pv b{display:block;font-size:14px;color:#111;white-space:nowrap}.rl-pv .vista{flex-grow:1.3;background:#e9f7ef;color:#0d6b39}.rl-pv .vista b{color:#0d6b39}.rl-pi.fora .rl-pv b,.rl-pi.fora .rl-pv span{color:#6b6b72;background:#f4f4f5;font-weight:500}@media(max-width:480px){.rl-pv{padding-left:0}}.rl-pvz{padding:18px 0;margin:0;text-align:center;font-size:14px;color:#6b6b72}
 .rl-pf{display:flex;align-items:center;gap:14px;margin:0 0 14px}.rl-pf canvas,.rl-pf .sem{width:112px;height:112px;border-radius:50%;flex:none;background:#fff;border:4px solid #fff;box-shadow:0 0 0 1px #dcdce0,0 6px 16px -6px rgba(0,0,0,.35)}.rl-pf canvas{touch-action:none;cursor:grab}.rl-pf .sem{display:grid;place-items:center;color:#8a8a92;font-size:12.5px}.rl-pf .cx{flex:1;min-width:0}.rl-pf .cx b{display:block;font-size:14px}.rl-pf .cx small{display:block;color:#6b6b72;font-size:12.5px;line-height:1.35;margin:2px 0 8px}.rl-pf .cx .bt{display:flex;flex-wrap:wrap;gap:8px}.rl-pf input[type=range]{width:100%;margin:0 0 8px;accent-color:#128c4b}
 .rl-er{display:block;color:#b42318;font-weight:600;font-size:12.5px;line-height:1.35;margin-top:5px}
 #rpForm .in:focus:not(.err){border-color:#1d4ed8;box-shadow:0 0 0 3px #1d4ed822}
 .rl-bx{background:#fff;border-radius:16px;padding:15px 15px 3px;margin:0 0 12px;box-shadow:0 0 0 1px var(--line) inset}.rl-bx>h3{display:flex;align-items:center;gap:10px;margin:0 0 13px;font:700 15px Inter,sans-serif}.rl-bx>h3 i{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:#eaf0ff;color:#1d4ed8;flex:none}.rl-bx>h3 i .i{width:17px;height:17px}.rl-bx>h3 small{display:block;font:400 12.5px/1.35 Inter,sans-serif;color:var(--ink2);margin-top:1px}
-.rl-bx .rl-pl{padding:0;margin:0 0 10px;border-radius:0}.rl-dt{margin:0 0 13px;border:1px solid var(--line);border-radius:12px;padding:0 12px}.rl-dt summary{display:flex;align-items:center;gap:10px;min-height:54px;cursor:pointer;list-style:none;font-size:14px}.rl-dt summary::-webkit-details-marker{display:none}.rl-dt summary span{flex:1}.rl-dt summary b{display:block}.rl-dt summary small{color:var(--ink2);font-size:12.5px}.rl-dt summary>.i{width:16px;height:16px;color:var(--ink3);transition:transform .15s;transform:rotate(90deg)}.rl-dt[open] summary>.i{transform:rotate(-90deg)}
+.rl-bx .rl-dt .pxsearch{margin:0 0 10px}.rl-bx .rl-pl{max-height:420px;padding:0;margin:0 0 10px;border-radius:0}.rl-dt{margin:0 0 13px;border:1px solid var(--line);border-radius:12px;padding:0 12px}.rl-dt summary{display:flex;align-items:center;gap:10px;min-height:54px;cursor:pointer;list-style:none;font-size:14px}.rl-dt summary::-webkit-details-marker{display:none}.rl-dt summary span{flex:1}.rl-dt summary b{display:block}.rl-dt summary small{color:var(--ink2);font-size:12.5px}.rl-dt summary>.i{width:16px;height:16px;color:var(--ink3);transition:transform .15s;transform:rotate(90deg)}.rl-dt[open] summary>.i{transform:rotate(-90deg)}
 .rl-av{display:flex;align-items:center;gap:10px;background:#fff7e6;color:#7a4a00;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.4}.rl-av span{flex:1}.rl-av button{border:0;background:none;color:inherit;font:700 13px Inter,sans-serif;text-decoration:underline;padding:8px 0;cursor:pointer;white-space:nowrap}
 .rl-go{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.rl-go .clgo.az{grid-column:auto}@media(max-width:860px){.rl-go{grid-template-columns:1fr 1fr;gap:8px}.rl-go .clgo.az{grid-column:1/-1}.rl-go .clgo:nth-child(even):last-child{grid-column:1/-1;flex-direction:row;align-items:center}}
 .rl-ls{display:grid;gap:8px;margin:0 0 14px}@media(min-width:861px){.rl-ls{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}}.rl-ls .clgo{flex-direction:row;align-items:center;width:100%;padding:12px 14px}.rl-ls .clgo>.i:last-child{display:block}.rl-ls .clgo small{overflow:hidden;text-overflow:ellipsis}.rl-ls .num{text-align:right;flex:none}.rl-ls .num b{font-variant-numeric:tabular-nums}
@@ -1312,7 +1314,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       else if (!R.foto.atual && F.atual) { Object.assign(F, { atual: null, site: null }); if (g("rpF")) redesenharBloco(); }
     }
     for (const n of ["input", "change"]) document.addEventListener(n, (ev) => {
-      const t = ev.target; if (!t.closest?.("#rpForm[data-chave]")) return;
+      const t = ev.target; if (!t.closest?.("#rpForm[data-chave]") || t.id === "rpBusca") return; // buscar não é preencher
       if (t.id === "rpC") { codigoAuto = !t.value; const v = limpaCodigo(t.value); if (v !== t.value) { const fim = t.value.length - (t.selectionStart ?? t.value.length); t.value = v; t.setSelectionRange?.(v.length - fim, v.length - fim); } }
       else if (t.id === "rpN" && codigoAuto) { const c = document.getElementById("rpC"); if (c && !c.disabled) c.value = limpaCodigo(t.value.trim().split(/\s+/).slice(0, 2).join("")); }
       else if (["rpD", "rpP", "rpR", "rpO1", "rpM"].includes(t.id) || t.dataset.rpsku !== undefined || t.dataset.rppct !== undefined) mexeu = true;
@@ -1324,24 +1326,51 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     // produtos da marca, marcados os que entram no cupom (sem escolha anterior = todos)
     function listaProds(m, c) {
       const ps = daMarca(m), dentro = c?.skus && c.pagina?.marca === m ? new Set(cobertos(c, m)) : new Set(ps);
-      return `<details class="rl-dt"><summary><span><b id="rpQt">${dentro.size} de ${ps.length} no cupom</b><small>Toque para ver e mudar produto por produto</small></span>${I("chev")}</summary><div class="rl-pc"><span></span><button type="button" class="btn s" data-rptodos="1">Marcar ou desmarcar todos</button></div><div class="rl-pl">${ps.map((p) => {
+      return `<details class="rl-dt"><summary><span><b id="rpQt">${dentro.size} de ${ps.length} no cupom</b><small>Toque para ver e mudar produto por produto</small></span>${I("chev")}</summary><div class="pxsearch">${I("search", "s")}<input id="rpBusca" placeholder="Buscar produto ou SKU" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Buscar produto"></div><div class="rl-pc"><span></span><button type="button" class="btn s" data-rptodos="1">Marcar ou desmarcar todos</button></div><p class="tiny" style="margin:0 0 4px">${avisoAVista()}</p><div class="rl-pl">${ps.map((p) => {
         const v = dentro.has(p) && c?.pcts ? [p.sku, ...(p.vsku || [])].map((k) => c.pcts[k]).find((x) => x != null) : null;
-        return `<div class="rl-pi"><label><input type="checkbox" data-rpsku="${esc(p.sku)}"${dentro.has(p) ? " checked" : ""}><span>${esc(p.n)}<small data-preco="${p.pp || p.pr}"></small></span></label><span class="rl-pq"><input class="in" data-rppct="${esc(p.sku)}" inputmode="decimal" maxlength="5" aria-label="Desconto de ${esc(p.n)} em %" value="${v == null ? "" : String(v).replace(".", ",")}">%</span></div>`;
-      }).join("")}</div><p class="tiny" style="margin:0 0 12px">O campo % é o desconto só daquele produto. Em branco, vale o desconto do cliente lá de cima. Os desmarcados continuam na página, com o preço normal e o aviso "Não entra no cupom". Produto novo da marca começa fora do cupom.</p></details>`;
+        return `<div class="rl-pi" data-txt="${esc(paraBusca([p.n, p.sku, ...(p.vsku || [])].join(" ")))}"><label><input type="checkbox" data-rpsku="${esc(p.sku)}"${dentro.has(p) ? " checked" : ""}><span>${esc(p.n)}</span></label><span class="rl-pq"><input class="in" data-rppct="${esc(p.sku)}" inputmode="decimal" maxlength="5" aria-label="Desconto de ${esc(p.n)} em %" value="${v == null ? "" : String(v).replace(".", ",")}">%</span><div class="rl-pv" data-preco="${p.pp || p.pr}"></div></div>`;
+      }).join("")}<p class="rl-pvz" id="rpNada" hidden>Nenhum produto com esse nome nesta marca.</p></div><p class="tiny" style="margin:0 0 12px">O campo % é o desconto só daquele produto. Em branco, vale o desconto do cliente lá de cima. Os desmarcados continuam na página, com o preço normal e o aviso "Não entra no cupom". Produto novo da marca começa fora do cupom.</p></details>`;
     }
-    // contagem, desconto que vale em cada produto e preço com o cupom, conforme digita
+    const paraBusca = (t) => semSinal(t).toLowerCase();
+    // Busca na lista (Fernando, 24/12): só esconde as linhas; o que está escondido continua marcado e é salvo.
+    // A altura da lista fica parada enquanto há busca, para o campo não andar na tela.
+    function filtrarProds() {
+      const c = document.getElementById("rpBusca"); if (!c) return;
+      const ws = paraBusca(c.value).split(/\s+/).filter(Boolean), pl = c.closest("details").querySelector(".rl-pl"), b = document.querySelector("[data-rptodos]");
+      if (ws.length && !pl.style.minHeight) pl.style.minHeight = pl.offsetHeight + "px";
+      let n = 0;
+      for (const l of pl.querySelectorAll(".rl-pi")) { l.hidden = !ws.every((w) => l.dataset.txt.includes(w)); if (!l.hidden) n++; }
+      if (!ws.length) pl.style.minHeight = "";
+      pl.scrollTop = 0; document.getElementById("rpNada").hidden = n > 0;
+      b.textContent = ws.length ? "Marcar ou desmarcar só estes" : "Marcar ou desmarcar todos"; b.disabled = !n;
+    }
+    // Desconto do Pix e do dinheiro que está valendo no site (CFG); 0 = desligado ou nenhum dos dois aceito.
+    const aVista = () => {
+      const g = CFG?.pagamento || {}, k = g.condicoes || {}, m = g.metodosAceitos || {}, nome = m.pix && m.dinheiro ? "Pix ou dinheiro" : m.pix ? "Pix" : m.dinheiro ? "Dinheiro" : "";
+      return { nome, pct: nome && k.visivel !== false ? k.descontoPixPercentual ?? 5 : 0, cartao: !!m.cartao };
+    };
+    const avisoAVista = () => { const v = aVista(); return v.pct > 0 ? `${v.nome} já com ${pct(v.pct)} de desconto. Preço de 1 unidade, sem frete.` : "Preço de 1 unidade, sem frete."; };
+    // Preço de 1 unidade em cada forma de pagamento. Mesma conta de src/preco.ts (parceiros.test.ts compara as duas):
+    // o Pix desconta do que sobra depois do cupom; cupom que não soma com o Pix fica com o que for menor.
+    function precosDe(preco, d, soma) {
+      const v = aVista(), pix = (x) => x - Math.round((x * v.pct) / 100), cartao = preco - Math.round((preco * d) / 100);
+      return { cartao, avista: d > 0 && !soma ? Math.min(cartao, pix(preco)) : pix(cartao) };
+    }
+    // contagem, desconto que vale em cada produto e preços, conforme digita
     const contar = () => {
-      const linhas = [...document.querySelectorAll(".rl-pi")], q = document.getElementById("rpQt"), geral = nPct(document.getElementById("rpD")?.value);
+      const linhas = [...document.querySelectorAll(".rl-pi")], q = document.getElementById("rpQt"), geral = nPct(document.getElementById("rpD")?.value), av = aVista(), soma = cupomDe(document.getElementById("rpC")?.value)?.somaComPix !== false;
       let n = 0;
       for (const l of linhas) {
         const on = l.querySelector("[data-rpsku]").checked, i = l.querySelector("[data-rppct]"), m = l.querySelector("[data-preco]"), preco = +m.dataset.preco, d = i.value.trim() ? nPct(i.value) : geral;
         if (on) n++;
         i.disabled = !on; i.placeholder = on && geral > 0 ? String(geral).replace(".", ",") : ""; i.classList.toggle("own", on && !!i.value.trim());
-        m.textContent = reais(preco) + (!on ? " · fora do cupom" : d > 0 && d <= 90 ? " · com o cupom " + reais(preco - Math.round((preco * d) / 100)) : "");
+        const tem = on && d > 0 && d <= 90, x = precosDe(preco, tem ? d : 0, soma), col = (t, v, c = "") => `<span${c}>${t}<b>${reais(v)}</b></span>`;
+        l.classList.toggle("fora", !on);
+        m.innerHTML = col(on ? "Sem cupom" : "Fora do cupom", preco) + (av.pct > 0 ? (av.cartao ? col("Cartão", x.cartao) : "") + col(av.nome, x.avista, ' class="vista"') : tem ? col("Com o cupom", x.cartao, ' class="vista"') : "");
       }
       if (q) q.textContent = `${n} de ${linhas.length} no cupom`;
     };
-    document.addEventListener("input", (ev) => { if (ev.target.id === "rpD" || ev.target.dataset?.rppct !== undefined) contar(); });
+    document.addEventListener("input", (ev) => { if (ev.target.id === "rpD" || ev.target.dataset?.rppct !== undefined) contar(); else if (ev.target.id === "rpBusca") filtrarProds(); });
     document.addEventListener("change", (ev) => {
       const t = ev.target, g = (s) => document.getElementById(s);
       if (t.id === "rpO1") for (const x of document.querySelectorAll("[data-rplinha]")) x.hidden = t.value !== "linha";
@@ -1422,7 +1451,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       rprec: () => { lista = null; falha = ""; render(); },
       rpcanc: () => { esquecer(document.getElementById("rpForm").dataset.chave); closeSheet(true); if (location.hash === "#parceiros") render(); },
       rpzero: () => { const k = document.getElementById("rpForm").dataset.chave; esquecer(k); if (k[0] === "e") formulario(Number(k.slice(1))); else AC[k === "cli" ? "rpcli" : "rpnovo"](); },
-      rptodos: () => { const cx = [...document.querySelectorAll("[data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; mexeu = true; contar(); guardarRascunho(); },
+      rptodos: () => { const cx = [...document.querySelectorAll(".rl-pi:not([hidden]) [data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; mexeu = true; contar(); guardarRascunho(); },
       rpfoto: () => document.getElementById("rpFi").click(), rpfotox: () => { Object.assign(F, { atual: null, img: null, site: null, txt: null }); redesenharBloco(); guardarRascunho(); },
       rpzap: (v) => { const p = achar(v), c = cupomDe(p.cupom); location.href = "https://wa.me/?text=" + encodeURIComponent(!c.pagina ? `Oi! Use o cupom ${p.cupom} e ganhe ${c.tipo === "percent" ? pct(c.valor) : reais(c.valor)} de desconto em ${LOJA}` : `Oi! Esta é a página da linha ${c.pagina.marca} com o seu desconto de ${maiorPct(c)} já aplicado: ${linkDe(p.cupom)}`); },
       rpac: async (v) => {
