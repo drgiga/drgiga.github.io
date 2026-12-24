@@ -5,10 +5,12 @@
 import type { Env } from "./tipos";
 import { importar } from "./catalogo";
 import { lerDoSite, gravarBase } from "./publicar";
+import { Est } from "./estado-sync";
 import { auditar, agora } from "./util";
 
 export async function espelhoAtivo(env: Env) {
   if ((await env.KV.get("dono:estoque")) === "plataforma") return false;
+  if ((await Est.get(env, "olist2:auto")) === "1") return false; // a loja já segue o Olist pelo painel: a cópia desfaria o estoque lido
   if (await env.KV.get("olist:tokens")) return false;
   return (await env.KV.get("espelho:site")) !== "0";
 }

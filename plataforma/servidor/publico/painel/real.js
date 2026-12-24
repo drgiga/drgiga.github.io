@@ -13,7 +13,7 @@
   css.textContent = `#rl-faixa{position:sticky;top:0;z-index:9999;background:#111;color:#fff;font:12px/1.3 Inter,system-ui,sans-serif;padding:5px 10px;display:flex;gap:8px;align-items:center}
 body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa cobria o título e o X (22/12) */
 #rl-faixa button{font:600 12px Inter,system-ui,sans-serif;border:0;background:#ffffff1a;color:#fff;border-radius:99px;padding:7px 13px;cursor:pointer;white-space:nowrap}#rl-faixa button:active{background:#ffffff33}
-#rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-site-alerta){flex-wrap:wrap}#rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-site-alerta) .st{display:none!important}
+#rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-ol2-sumiu,#rl-site-alerta){flex-wrap:wrap}#rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-ol2-sumiu,#rl-site-alerta) .st{display:none!important}
 #rl-faixa .st{display:flex;align-items:center;gap:7px;color:#ffffffc8;white-space:nowrap}#rl-faixa .st i{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px #22c55e33}
 #rl-faixa .mn{position:absolute;right:10px;top:calc(100% + 6px);width:min(290px,calc(100vw - 20px));background:#fff;color:#17171a;border-radius:16px;padding:8px;box-shadow:0 18px 44px -10px #0007,0 0 0 1px #0000000f}#rl-faixa .mn[hidden]{display:none}
 #rl-faixa .mn p{margin:4px 0 0;padding:10px 12px 6px;border-top:1px solid #eee;font-size:12px;line-height:1.4;color:#5f5f66}#rl-faixa .mn button{display:block;width:100%;text-align:left;background:none;color:#17171a;border-radius:10px;padding:12px;font-size:14px;white-space:normal}#rl-faixa .mn button:hover{background:#f5f5f6}#rl-faixa .mn #rl-sair{color:#b42324}
@@ -104,6 +104,13 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       b.onclick = () => olist2Abrir();
       // alerta: Olist sem responder ou leitura velha (mais de 10 min) — fica vermelho na faixa
       const alerta = (x) => {
+        // item que a loja vende e que não vem mais do Olist: o saldo dele parou no tempo. Só avisa; quem decide é o lojista
+        let su = f.querySelector("#rl-ol2-sumiu"); const ns = (x.sumidos || []).length;
+        if (!ns) su?.remove();
+        else {
+          if (!su) { su = document.createElement("button"); su.id = "rl-ol2-sumiu"; su.style.cssText = "background:#ffd34d;color:#17171a;border:0;border-radius:8px;padding:3px 8px;font-weight:600"; su.onclick = () => olist2Abrir(); f.querySelector("#rl-atualizar").before(su); }
+          su.textContent = ns === 1 ? "1 item sumiu do Olist" : `${ns} itens sumiram do Olist`;
+        }
         const velho = x.lidoEm && Date.now() - Date.parse(x.lidoEm) > 10 * 60_000;
         let a = f.querySelector("#rl-ol2-alerta");
         if (!x.erro && !velho) { a?.remove(); b.style.borderColor = ""; return; }
@@ -267,6 +274,7 @@ ${L.length ? `<details open><summary>Pedidos de teste (${L.length})</summary><ul
       const sem = (m) => `<li><span>${esc(m.nome)}${m.rotulo ? ` · <i>${esc(m.rotulo)}</i>` : ""} <small>${esc(m.sku)}</small></span><small>${esc(m.motivo)}</small></li>`;
       const dono = o.donoEstoque === "plataforma";
       c.innerHTML = `<p>Lido do Olist: <b>${hora(k.lidoEm)}</b>. ${dono ? (o.auto ? "A loja segue o Olist sozinha: na hora, pelo aviso do Olist, e a cada minuto de reserva." : "Seguir sozinho está desligado.") : "A loja ainda usa o estoque do outro projeto."}</p>
+${o.sumidos?.length ? `<details open class="rl-ol2-sum"><summary>Sumiram do Olist (${o.sumidos.length}) e continuam à venda</summary><p>O Olist parou de mandar o saldo destes itens. A loja segue com o último número lido e nada foi zerado. Veja no Olist se o item foi apagado, desativado ou recriado com outro código. Se não vende mais, esconda em Produtos.</p><ul>${o.sumidos.map((m) => `<li><span>${esc(m.nome)}${m.rotulo ? ` · <i>${esc(m.rotulo)}</i>` : ""} <small>${esc(m.sku)}</small></span><b>${m.estoque} un.</b></li>`).join("")}</ul></details>` : ""}
 <div class="rl-ol2-res"><span><b>${k.mudancas.length}</b> mudam</span><span><b>${k.iguais}</b> iguais</span><span><b>${k.semPar.length}</b> sem par no Olist</span></div>
 ${k.mudancas.length ? `<details open><summary>O que muda na loja</summary><ul>${k.mudancas.map(linha).join("")}</ul></details>` : "<p>Nada a mudar: o painel está igual ao Olist.</p>"}
 ${k.separados.length || k.fora.length ? `<details class="rl-ol2-sep"><summary>Fora do Aplicar (${k.separados.length}): ${esc(k.fora.join(", "))}</summary><p>Estas categorias ficam como a loja mostra hoje até você incluir.</p><ul>${k.separados.map(linha).join("")}</ul>${k.fora.map((f) => `<button data-ol2inc="${esc(f)}">Incluir ${esc(f)} no Aplicar</button>`).join("")}</details>` : ""}

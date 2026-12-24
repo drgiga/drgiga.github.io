@@ -492,7 +492,7 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false }); // desconto do cupom em cada item
     await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF e o desconto por item)");
     // 2d) editor da loja: abre com os banners, benefícios, parcerias e objetivos do site; muda texto e publica só isso
-    await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400);
+    await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
     const lj0 = await p.evaluate(() => { const S = (window as any).__painel.S, h = (t: string) => S.lj.home.find((x: any) => x.tipo === t).cfg; return { b: h("banners").itens.map((x: any) => x.t), pag: h("beneficios").pag, parc: h("parcerias").itens.map((x: any) => x.btn), obj: h("objetivos").itens.map((x: any) => x.l), msgs: S.letreiro.msgs.map((m: any) => m.t ?? m) }; });
     expect(lj0.b).toEqual(PUTS[3].config.bannersCampanha.banners.map((x: any) => x.title));
     expect(lj0.pag).toBe(PUTS[3].config.faixaBeneficios.textoPagamento);
@@ -508,7 +508,7 @@ describe.skipIf(!pronto)("painel real", () => {
     // 2e) banner novo pela tela: imagem do computador e do celular, produto e sabor; a imagem sobe antes do dados.json
     {
       const nAntes = PUTS.length, comSabor = orig.produtos.find((x: any) => x.v?.length > 1);
-      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400);
+      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
       await p.evaluate(() => { const P = (window as any).__painel; P.S.ljSel = P.S.lj.home.find((x: any) => x.tipo === "banners").id; P.S.ljBlk = -1; P.S.vmode = "edit"; P.render(); });
       await p.locator('[data-ljadd="banner"]').evaluate((e: any) => e.click());
       const i = await p.evaluate(() => (window as any).__painel.S.ljBlk), h = await p.evaluate(() => (window as any).__painel.S.lj.home.findIndex((x: any) => x.tipo === "banners")), base = `home.${h}.cfg.itens.${i}`;
@@ -529,7 +529,7 @@ describe.skipIf(!pronto)("painel real", () => {
       // 2f) banners do meio da página: mostra os do site; desliga o primeiro, troca a ordem e a imagem do segundo
       const antesM = PUTS[nAntes], meioSite = antesM.config.bannersMeio ?? [{ id: "meio-whey-2w" }];
       await p.waitForTimeout(500);
-      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400);
+      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
       const vis = await p.evaluate(() => { const P = (window as any).__painel; P.S.ljSel = P.S.lj.home.find((x: any) => x.tipo === "explorar").id; P.S.ljBlk = -1; P.render(); return [P.S.lj.home.find((x: any) => x.tipo === "explorar").cfg.itens.map((x: any) => x.id), document.querySelectorAll(".ljin img.thumb.bn").length]; });
       expect(vis).toEqual([meioSite.map((x: any) => x.id), meioSite.length]);
       if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/banners-meio.png" });

@@ -6,7 +6,7 @@
 // O rodízio da v2 continua como reserva: desligando aqui, tudo volta a ser como antes.
 import { Est } from "./estado-sync";
 import { olist } from "./olist";
-import { aplicarOlistV2 } from "./olist-v2";
+import { aplicarOlistV2, SUMIU_VOLTAS, type Sumidos } from "./olist-v2";
 import { completarOrigens, gravarOrigens, horaOlist } from "./olist-v3-prova";
 import { agora } from "./util";
 import type { Env, Raw } from "./tipos";
@@ -45,9 +45,10 @@ export async function voltaOlistV3(env: Env, gravar: boolean, porPagina: number)
   const nossos = (await env.DB.prepare("SELECT olist_id, saldo, reservado FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NOT NULL").all<Raw>()).results;
   const mud: { id: number; s: number; r: number }[] = [];
   let tinham = 0, zerados = 0, semPar = 0;
+  const faltou: number[] = []; // com saldo aqui e sem vir na leitura: a loja continua vendendo um número que ninguém atualiza
   for (const n of nossos) {
     const v = l.saldos.get(Number(n.olist_id));
-    if (!v) { semPar++; continue; }
+    if (!v) { semPar++; if (Number(n.saldo) > Number(n.reservado ?? 0)) faltou.push(Number(n.olist_id)); continue; }
     if (Number(n.saldo) > 0) { tinham++; if (v.s <= 0) zerados++; }
     if (v.s !== Number(n.saldo) || v.r !== Number(n.reservado ?? 0)) mud.push({ id: Number(n.olist_id), ...v });
   }
@@ -55,6 +56,7 @@ export async function voltaOlistV3(env: Env, gravar: boolean, porPagina: number)
   // trava: muita coisa zerando de uma vez é sinal de resposta estranha do Olist, não de venda
   if (zerados >= 10 && zerados > tinham * 0.05) return { ...res, erro: `${zerados} itens com saldo vieram zerados de uma vez. Nada foi mudado; confira no Olist.` };
   if (!gravar) return res;
+  await anotarSumidos(env, faltou, l.ini);
   // só grava por cima de leitura mais antiga que esta (a v2 roda ao lado e pode ter lido o item depois)
   const fim = agora(); // marca posterior ao começo de qualquer leitura da v2 em andamento, para ela não devolver o número velho
   for (let i = 0; i < mud.length; i += 80) await env.DB.batch(mud.slice(i, i + 80).map((m) => env.DB.prepare("UPDATE olist_itens SET saldo=?, reservado=?, saldo_em=? WHERE olist_id=? AND saldo_em<=?").bind(m.s, m.r, fim, m.id, l.ini)));
@@ -63,6 +65,14 @@ export async function voltaOlistV3(env: Env, gravar: boolean, porPagina: number)
   if ((mud.length || (await Est.get(env, "olist3:aplicar")) === "1") && (await Est.get(env, "olist2:auto")) === "1") { await aplicarOlistV2(env, "automático (Olist)"); await Est.put(env, "olist3:aplicar", "0"); }
   await Est.put(env, "olist3:varrido", l.ini); // tudo o que o Olist tinha até esta hora já está no painel
   return { ...res, gravou: true };
+}
+
+/** Conta em quantas leituras completas SEGUIDAS cada item faltou. Voltou uma vez, sai da conta. Só avisa: o saldo nunca é zerado sozinho. */
+async function anotarSumidos(env: Env, faltou: number[], em: string) {
+  const txt = (await Est.get(env, "olist3:sumidos")) ?? "{}", antes: Sumidos = JSON.parse(txt), novo: Sumidos = {};
+  for (const id of faltou) { const a = antes[id]; novo[id] = { n: Math.min(SUMIU_VOLTAS, (a?.n ?? 0) + 1), desde: a?.desde ?? em }; }
+  const depois = JSON.stringify(novo);
+  if (depois !== txt) await Est.put(env, "olist3:sumidos", depois); // conta cheia e lista igual: não grava de novo
 }
 
 /** Quantas voltas cabem no minuto sem passar de 2/3 do limite da conta (Operizy e TrafegoHub dividem o mesmo limite). */

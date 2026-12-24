@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
+import { Est } from "../src/estado-sync";
 import { copiarDoSite, espelhoAtivo } from "../src/espelho-site";
 
 const original = readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8");
@@ -50,6 +51,8 @@ describe("cópia do site para o painel", () => {
     await env.KV.put("dono:estoque", "plataforma");
     expect(await copiarDoSite(env)).toMatchObject({ copiou: false, motivo: "desligado" });
     await env.KV.delete("dono:estoque");
+    await Est.put(env, "olist2:auto", "1"); expect(await espelhoAtivo(env)).toBe(false); // já segue o Olist
+    await Est.put(env, "olist2:auto", "0"); expect(await espelhoAtivo(env)).toBe(true);
   });
 });
 

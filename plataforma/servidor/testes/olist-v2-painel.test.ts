@@ -87,8 +87,18 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     await p.waitForSelector("#rl-ol2-urlv");
     expect(await p.inputValue("#rl-ol2-urlv")).toMatch(/\/api\/olist\/estoque\/[\w-]{20,}$/);
     await p.screenshot({ path: "/tmp/olist2-aplicado.png" });
-    // pedido de teste pela faixa
+    // item que sumiu do Olist e continua à venda: aviso na faixa abre a lista
+    const por = (k: string, v: string) => env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES (?1,?2,'x') ON CONFLICT(chave) DO UPDATE SET valor=?2").bind(k, v).run();
+    await por("olist3:leitura", "ligado"); await por("olist3:varrido", new Date().toISOString()); await por("olist3:sumidos", JSON.stringify({ 11: { n: 10, desde: new Date().toISOString() }, 12: { n: 3, desde: new Date().toISOString() } }));
+    await p.reload(); await p.waitForSelector("#rl-ol2-sumiu");
+    expect(await p.textContent("#rl-ol2-sumiu")).toBe("1 item sumiu do Olist");
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await p.screenshot({ path: "/tmp/olist2-sumiu-faixa.png" });
+    await p.click("#rl-ol2-sumiu"); await p.waitForSelector(".rl-ol2-sum");
+    expect(await p.textContent(".rl-ol2-sum")).toContain(s1); expect(await p.textContent(".rl-ol2-sum")).toContain("37 un.");
+    await p.screenshot({ path: "/tmp/olist2-sumiu.png" });
     await p.click("#rl-ol2-x");
+    // pedido de teste pela faixa
     await p.click("#rl-mais"); await p.click("#rl-teste");
     await p.click("#rl-t-novo");
     await p.waitForSelector("[data-tdel]", { timeout: 10000 });

@@ -330,16 +330,18 @@ export async function conferirOlistV2(env: Env) {
   for (const v of vs.results) { const l = varsDe.get(v.produto_id) ?? []; l.push(v); varsDe.set(v.produto_id, l); }
   const disp = (i: Raw) => Math.max(0, Number(i.saldo ?? 0) - Number(i.reservado ?? 0));
   const alvo = (d: number, r: Raw, chave: string) => Math.max(Number(r.reservado ?? 0), d + Number(r.ajuste_local ?? 0) + (pend.get(chave) ?? 0));
-  const mudancas: Raw[] = [], semPar: Raw[] = [], semSaldo: Raw[] = [], separados: Raw[] = [];
+  const mudancas: Raw[] = [], semPar: Raw[] = [], semSaldo: Raw[] = [], separados: Raw[] = [], pares: Raw[] = [];
   // categorias que ficam fora do "Aplicar" até o dono incluir (ex.: saldo ainda não conferido no Olist)
   const fora: string[] = JSON.parse((await Est.get(env, "olist2:fora")) ?? "[]");
   const ehFora = (cat: unknown) => fora.some((f) => cat === f || String(cat ?? "").startsWith(f + "-"));
   let iguais = 0;
   const comparar = (p: Raw, r: Raw, rotulo: string | null, i: Raw) => {
+    const noSite = !!p.ativo && (rotulo == null || !!r.ativo);
+    pares.push({ olistId: i.olist_id, codigo: i.codigo, nome: p.nome, sku: p.sku, rotulo, estoque: Number(r.estoque ?? 0), reservado: Number(r.reservado ?? 0), noSite });
     if (i.saldo_em == null) { semSaldo.push({ id: p.id, nome: p.nome, rotulo }); return; }
     const novo = alvo(disp(i), r, `${p.id}|${rotulo ?? ""}`);
     if (novo === r.estoque) { iguais++; return; }
-    (ehFora(p.categoria) ? separados : mudancas).push({ id: p.id, nome: p.nome, sku: p.sku, categoria: p.categoria, rotulo, codigo: i.codigo, olistId: i.olist_id, antes: r.estoque, depois: novo, noSite: !!p.ativo && (rotulo == null || !!r.ativo) });
+    (ehFora(p.categoria) ? separados : mudancas).push({ id: p.id, nome: p.nome, sku: p.sku, categoria: p.categoria, rotulo, codigo: i.codigo, olistId: i.olist_id, antes: r.estoque, depois: novo, noSite });
   };
   for (const p of ps.results) {
     const vars = varsDe.get(p.id) ?? [];
@@ -365,8 +367,19 @@ export async function conferirOlistV2(env: Env) {
     lidoEm: await Est.get(env, "olist2:lido"),
     completoEm: await Est.get(env, "olist2:completo"),
     itensOlist: its.results.length,
-    mudancas, separados, fora, semPar, semSaldo: semSaldo.length, iguais,
+    mudancas, separados, fora, semPar, semSaldo: semSaldo.length, iguais, pares,
   };
+}
+
+/** Item que faltou em 10 leituras completas seguidas do Olist (uns 5 a 10 minutos): apagado, desativado ou trocado lá. */
+export const SUMIU_VOLTAS = 10;
+export type Sumidos = Record<string, { n: number; desde: string }>;
+/** Dos itens que sumiram, só os que a loja ainda está vendendo. Escondido do site ou já zerado não é problema. */
+async function sumidosDoOlist(env: Env) {
+  const todos: Sumidos = JSON.parse((await Est.get(env, "olist3:sumidos")) ?? "{}");
+  if (!Object.values(todos).some((x) => x.n >= SUMIU_VOLTAS)) return [];
+  return (await conferirOlistV2(env)).pares.filter((x) => x.noSite && x.estoque > x.reservado && todos[x.olistId]?.n >= SUMIU_VOLTAS)
+    .map((x) => ({ nome: x.nome, sku: x.codigo ?? x.sku, rotulo: x.rotulo, estoque: x.estoque - x.reservado, desde: todos[x.olistId].desde }));
 }
 
 /** Aplica o estoque do Olist no painel (e, por ele, na loja). Na 1ª vez o painel vira o dono do estoque. */
@@ -404,7 +417,7 @@ export async function situacaoOlistV2(env: Env) {
   // leitura completa pela v3 (23/12): avisa se está ligada e parou de completar voltas
   const v3 = (await Est.get(env, "olist3:leitura")) === "ligado" ? { em: await Est.get(env, "olist3:varrido"), volta: JSON.parse((await Est.get(env, "olist3:volta")) ?? "{}") } : null;
   const v3Parada = v3 && (!v3.em || Date.now() - Date.parse(v3.em) > 10 * 60_000) ? `a leitura completa do Olist não termina há mais de 10 minutos${v3.volta.erro ? " (" + v3.volta.erro + ")" : ""}` : null;
-  return { completaEm: v3?.em ?? null, avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro: erro || v3Parada || parado, saldoMaisAntigo: velho ?? null, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
+  return { sumidos: v3 ? await sumidosDoOlist(env) : [], completaEm: v3?.em ?? null, avisoEm, token: !!env.OLIST_TOKEN, fase: fase ?? "lista", lidoEm: lido, erro: erro || v3Parada || parado, saldoMaisAntigo: velho ?? null, auto: auto === "1", aplicadoEm: aplicado, donoEstoque: dono ?? "outro_projeto", itens: n?.total ?? 0, comSaldo: n?.comSaldo ?? 0, vendem: n?.vendem ?? 0 };
 }
 
 /** Cron (a cada 10 min): lê um pouco; se o automático estiver ligado, aplica. */

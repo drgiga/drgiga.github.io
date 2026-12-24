@@ -4,7 +4,7 @@ import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
 import { minutoOlistV3, voltaOlistV3, vigiarVendas, voltasPorMinuto } from "../src/olist-v3-varredura";
 import { completarOrigens } from "../src/olist-v3-prova";
-import { releituraOlist } from "../src/olist-v2";
+import { releituraOlist, situacaoOlistV2 } from "../src/olist-v2";
 
 const vendas: any[] = []; let lista: any[] | null = null;
 let env: any, fim: any, N = 250, modo = "normal", chamadas = 0, sobra = 30; const saldo = new Map<number, number>(); const metodos = new Set<string>();
@@ -48,6 +48,19 @@ describe("leitura completa do estoque (v3)", () => {
     for (const [m, e] of [["vazio", /vazio/], ["cortado", /faltaram/], ["zerado", /zerados de uma vez/]] as const) { modo = m; expect((await voltaOlistV3(env, true, 100)).erro).toMatch(e); }
     modo = "semnumero"; expect((await voltaOlistV3(env, true, 100)).mudou).toBe(0);
     expect((await env.DB.prepare("SELECT COUNT(*) n FROM olist_itens WHERE saldo=0").first()).n).toBe(1);
+  });
+  it("item que some da leitura: conta só voltas completas seguidas, avisa na 10ª e nunca zera", async () => {
+    await env.DB.prepare("INSERT INTO produtos (id, sku, nome, preco, estoque, ativo, atualizado_em) VALUES (9001,'S249','Item sumido',1000,5,1,'x'),(9002,'S250','Escondido',1000,5,0,'x')").run();
+    await por("olist3:leitura", "ligado"); await por("olist3:varrido", new Date().toISOString());
+    const total = N, avisa = async () => (await situacaoOlistV2(env)).sumidos.map((x: any) => [x.nome, x.estoque]), voltas = async (q: number) => { for (let i = 0; i < q; i++) await voltaOlistV3(env, true, 100); };
+    await voltas(1); N = 248; await voltas(9); expect(await avisa()).toEqual([]);
+    modo = "cortado"; await voltas(2); modo = "normal"; expect(await avisa()).toEqual([]); // leitura incompleta não conta
+    N = total; await voltas(1); N = 248; await voltas(9); expect(await avisa()).toEqual([]); // voltou uma vez: recomeça
+    await voltas(1); expect(await avisa()).toEqual([["Item sumido", 5]]); // o escondido do site não entra
+    expect([await no(249), await no(250)]).toEqual([5, 5]);
+    await por("olist3:leitura", "desligado"); expect(await avisa()).toEqual([]);
+    await por("olist3:leitura", "ligado"); N = total; await voltas(1); expect(await avisa()).toEqual([]);
+    await env.DB.prepare("DELETE FROM produtos WHERE id IN (9001,9002)").run();
   });
   it("modo sombra compara e não grava", async () => {
     saldo.set(9, 1); await por("olist3:leitura", "sombra"); await minutoOlistV3(env, async () => {});

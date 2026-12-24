@@ -507,7 +507,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (req.method === "DELETE" && mdel) return json(await apagarPedidoTeste(env, mdel[1], por));
   if (rota("GET", "/api/admin/olist2/clientes")(c)) return json(await situacaoClientesOlist(env));
   if (rota("POST", "/api/admin/olist2/clientes/ler")(c)) { const r = await passoClientesOlist(env, 15); return json({ ...r, ...(await situacaoClientesOlist(env)) }); }
-  if (rota("GET", "/api/admin/olist2/conferir")(c)) return json(await conferirOlistV2(env));
+  if (rota("GET", "/api/admin/olist2/conferir")(c)) { const { pares: _, ...k } = await conferirOlistV2(env); return json(k); }
   if (rota("POST", "/api/admin/olist2/aplicar")(c)) {
     const b = await lerJson(req);
     if (b.confirmo !== true) throw new ErroUsuario("Confirme antes de aplicar.", 400);
