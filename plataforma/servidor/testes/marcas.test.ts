@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { validarMarcas } from "../src/validar";
 
 const ler = (f: string) => readFileSync(resolve(__dirname, f), "utf8");
-const lista = (t: string) => { const i = t.indexOf("MARCAS_PADRAO"); return [...t.slice(i, t.indexOf(".webp", i)).matchAll(/\["([^"]+)", "([a-z-]+)", "(#[0-9a-f]{6})"\]/g)].map((m) => m.slice(1, 4)); };
+const lista = (t: string) => { const i = t.indexOf("const MARCAS_PADRAO"); return [...t.slice(i, t.indexOf(".webp", i)).matchAll(/\["([^"]+)", "([a-z-]+)", "(#[0-9a-f]{6})"\]/g)].map((m) => m.slice(1, 4)); };
 const loja = lista(ler("../../loja/src/shim/local-api.ts")), painel = lista(ler("../publico/painel/real.js"));
 const itens = loja.map(([marca, arq, fundo]) => ({ marca, visivel: true, logo: `banners/marca-${arq}.webp`, fundo }));
 
