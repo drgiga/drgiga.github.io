@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
-import { origensPedidosV3 } from "../src/olist-v3-prova";
+import { origensPedidosV3, horaOlist } from "../src/olist-v3-prova";
 import { vendasOlist } from "../src/index";
 
 let env: any, fim: any;
@@ -32,7 +32,7 @@ afterAll(async () => { vi.unstubAllGlobals(); await fim?.(); });
 describe("vendas do Olist na tela Pedidos", () => {
   it("a cada minuto guarda a origem (PDV ou pedido de venda) só lendo, e a volta de 90 dias termina", async () => {
     expect(await origensPedidosV3(env)).toBe(2);
-    expect(URLS[0]).toContain(`dataAtualizacao=${hoje}`);
+    expect(URLS[0]).toContain(`dataAtualizacao=${horaOlist(Date.now()).slice(0, 10)}`); // dia de Recife (à noite já é outro dia em UTC)
     expect(URLS[1]).toContain("dataInicial=");
     const r = (await env.DB.prepare("SELECT olist_id, origem, ecommerce FROM olist_pedido_origem ORDER BY olist_id").all()).results;
     expect(r).toEqual([{ olist_id: 501, origem: 1, ecommerce: null }, { olist_id: 502, origem: 0, ecommerce: "1001" }, { olist_id: 503, origem: 0, ecommerce: null }, { olist_id: 506, origem: 0, ecommerce: "1002" }]);
