@@ -114,19 +114,21 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
   // (nas observações, mesmo celular, até 7 dias; ou no nº do e-commerce com data e valor), depois a de valor mais próximo
   // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número.
   const usadas = new Set<number>();
+  // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
+  const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
   for (const p of reais) {
-    const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3);
+    const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3), dp = dia(p.criado_em), fp = f8(p.telefone);
     let melhor: Raw | null = null, nota = Infinity;
-    for (const o of r.results) {
+    for (const { o, t, d, f, canc } of ol) {
       if (usadas.has(o.olist_id)) continue;
-      const t = Number(o.valor ?? 0), dias = Math.abs(dia(o.data) - dia(p.criado_em));
-      const fone = f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone);
+      const dias = Math.abs(d - dp), fone = f.length === 8 && f === fp;
       const valor = Math.abs(t - v) <= Math.max(500, v * 0.05) || (t < v && v - t <= Number(p.frete ?? 0) + Math.max(500, v * 0.05));
       const numObs = !!o.obs_nums && nums.some((n) => String(o.obs_nums).includes(" " + n + " "));
       const numEc = !!o.ecommerce && nums.includes(String(o.ecommerce).replace(/^#/, ""));
       let n = Infinity;
       if ((fone && numObs && dias <= 7 * 86_400_000) || (numEc && valor && dias <= 3 * 86_400_000)) n = 0;
       else if (o.origem !== 1 && fone && valor && dias <= 3 * 86_400_000) n = 1 + Math.abs(t - v) / Math.max(1, v);
+      if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
     if (melhor) usadas.add(melhor.olist_id);

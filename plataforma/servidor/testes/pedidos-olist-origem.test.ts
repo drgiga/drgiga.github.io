@@ -97,6 +97,14 @@ describe("junção um para um e limite (24/12, verificação)", () => {
     expect(v.filter((n) => n.startsWith("80")).sort()).toEqual(["8002", "8003", "8004"]); // só a 8001 (valor igual) some
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id BETWEEN 601 AND 604").run();
   });
+  it("venda cancelada no Olist e relançada com desconto no frete: some a relançada, sobra a cancelada", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,1,'x')");
+    await env.DB.batch([ins.bind(611, "8011", hoje, "A", 11500, "Cancelado", "81955551111"), ins.bind(612, "8012", hoje, "A", 10000, "Aprovado", "81955551111")]);
+    const site = [{ numero: 2002, telefone: "81955551111", total: 11500, frete: 1500, criado_em: new Date().toISOString(), situacao: "novo" }];
+    const v = (await vendasOlist(env, site)).map((o) => o.numero).filter((n) => n.startsWith("801"));
+    expect(v).toEqual(["8011"]);
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id IN (611,612)").run();
+  });
   it("traz todas as vendas dos 60 dias, mesmo com mais de 400", async () => {
     const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, itens_ok, lido_em) VALUES (?,?,?,?,?,?,1,'x')");
     const st = [];
