@@ -12,7 +12,7 @@
   css.textContent = `#rl-faixa{position:sticky;top:0;z-index:9999;background:#111;color:#fff;font:12px/1.3 Inter,system-ui,sans-serif;padding:5px 10px;display:flex;gap:8px;align-items:center}
 body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa cobria o título e o X (22/12) */
 #rl-faixa button{font:600 12px Inter,system-ui,sans-serif;border:0;background:#ffffff1a;color:#fff;border-radius:99px;padding:7px 13px;cursor:pointer;white-space:nowrap}#rl-faixa button:active{background:#ffffff33}
-#rl-faixa:has(#rl-nova,#rl-ol2-alerta){flex-wrap:wrap}#rl-faixa:has(#rl-nova,#rl-ol2-alerta) .st{display:none!important}
+#rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-site-alerta){flex-wrap:wrap}#rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-site-alerta) .st{display:none!important}
 #rl-faixa .st{display:flex;align-items:center;gap:7px;color:#ffffffc8;white-space:nowrap}#rl-faixa .st i{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px #22c55e33}
 #rl-faixa .mn{position:absolute;right:10px;top:calc(100% + 6px);width:min(290px,calc(100vw - 20px));background:#fff;color:#17171a;border-radius:16px;padding:8px;box-shadow:0 18px 44px -10px #0007,0 0 0 1px #0000000f}#rl-faixa .mn[hidden]{display:none}
 #rl-faixa .mn p{margin:4px 0 0;padding:10px 12px 6px;border-top:1px solid #eee;font-size:12px;line-height:1.4;color:#5f5f66}#rl-faixa .mn button{display:block;width:100%;text-align:left;background:none;color:#17171a;border-radius:10px;padding:12px;font-size:14px;white-space:normal}#rl-faixa .mn button:hover{background:#f5f5f6}#rl-faixa .mn #rl-sair{color:#b42324}
@@ -79,6 +79,14 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       document.addEventListener("click", (e) => { if (!mn.hidden && !mais.contains(e.target) && !mn.contains(e.target)) abrir(false); }, true);
       mn.addEventListener("click", (e) => { if (e.target.closest("button")) abrir(false); }); }
     document.body.prepend(f);
+    // A última publicação não chegou à loja (trava ou GitHub): avisa em vermelho até resolver
+    { const alerta = (i) => {
+        let a = f.querySelector("#rl-site-alerta");
+        if (!i?.site?.atrasadoDesde) { a?.remove(); return; }
+        if (!a) { a = document.createElement("span"); a.id = "rl-site-alerta"; a.setAttribute("role", "alert"); a.style.cssText = "background:#8a0018;color:#fff;border-radius:8px;padding:3px 8px;font-weight:600"; f.querySelector("#rl-atualizar").before(a); }
+        a.textContent = `A última publicação não foi ao ar (desde ${hora(i.site.atrasadoDesde)}). A loja segue na versão anterior. Avise no chat.`;
+      }, ver = () => API("/api/admin/integracoes").then(alerta).catch(() => {});
+      ver(); setInterval(ver, 120_000); }
     // Olist: botão para conectar (aparece quando as chaves do aplicativo já estão no servidor e ainda não conectou)
     API("/api/admin/integracoes").then((i) => {
       if (!i?.olist?.app || i.olist.conectado) return;

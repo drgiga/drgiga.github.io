@@ -30,7 +30,8 @@ jobs:
         id: modo
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          M=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type || echo desconhecido)
+          for i in 1 2 3; do M=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type) && break; M=""; sleep 10; done
+          case "$M" in workflow|legacy) ;; *) echo "::error::não consegui saber como o Pages está configurado ('$M'): nada foi publicado. Rode de novo."; exit 1;; esac
           echo "modo=$M" >> $GITHUB_OUTPUT; echo "Pages: $M"
           [ "$M" = workflow ] || echo "::warning::O Pages ainda publica direto da branch: a trava só avisa. Mudar em Settings > Pages > Source para GitHub Actions."
       - if: steps.modo.outputs.modo == 'workflow'

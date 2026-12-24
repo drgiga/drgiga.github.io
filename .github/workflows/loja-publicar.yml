@@ -44,6 +44,7 @@ jobs:
         run: |
           RAIZ_SITE=$PWD/no-ar python3 oficial/plataforma/loja/testes/integridade-arquivos.py
           node oficial/plataforma/loja/testes/fumaca.cjs no-ar
+          node oficial/plataforma/loja/testes/fumaca-config.cjs no-ar
       - name: Testes de compra e de preço (catálogo fixo)
         run: |
           export DADOS_JSON=$PWD/oficial/plataforma/servidor/testes/amostra/dados.json
@@ -57,7 +58,7 @@ jobs:
           for p in $A $B $C $D; do wait $p || ruim=1; done
           cat t1.txt t2.txt; grep -hE "FALHA|PAGEERR|falha" t3.txt t4.txt || true
           [ $ruim = 0 ] || { echo "::error::teste de compra ou de preço falhou: a loja NÃO foi publicada"; exit 1; }
-          (cd oficial/plataforma/servidor && npx vitest run --no-file-parallelism testes/preco.test.ts testes/clube-loja.test.ts)
+          (cd oficial/plataforma/servidor && npx vitest run --no-file-parallelism testes/preco.test.ts testes/clube-loja.test.ts testes/trava-loja.test.ts)
       - name: Gravar na branch do Pages
         run: |
           set -euo pipefail
@@ -73,5 +74,7 @@ jobs:
             # o painel gravou no mesmo instante: pega a versão dele e monta de novo por cima
             git fetch -q origin "$PAGES"; git reset -q --hard FETCH_HEAD
             node ../oficial/plataforma/loja/publicar/montar.mjs ../oficial .
+            RAIZ_SITE=$PWD python3 ../oficial/plataforma/loja/testes/integridade-arquivos.py
+            node ../oficial/plataforma/loja/testes/fumaca.cjs .
           done
           echo "::error::não consegui gravar depois de 3 tentativas"; exit 1

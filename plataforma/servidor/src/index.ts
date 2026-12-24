@@ -30,6 +30,7 @@ import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
 import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
+import { conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
 import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
@@ -452,7 +453,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({
       asaas: { ambiente: env.ASAAS_ENV, chave: !!env.ASAAS_API_KEY, webhook: !!env.ASAAS_WEBHOOK_TOKEN, ligado: pagamentoOnlineAtivo(env) },
       olist: { app: !!(env.OLIST_CLIENT_ID && env.OLIST_CLIENT_SECRET), conectado: !!(await env.KV.get(chaveTokens(env))), v3: env.OLIST_V3 === "ligado" ? "ligado" : "teste", escrita: env.OLIST_ESCRITA === "ligado", ...(est.olist ?? {}) },
-      site: { token: !!env.GITHUB_TOKEN, publicar: env.PUBLICAR_SITE === "ligado", repo: env.GITHUB_REPO, donoEstoque: (await env.KV.get("dono:estoque")) ?? "outro_projeto" },
+      site: { token: !!env.GITHUB_TOKEN, publicar: env.PUBLICAR_SITE === "ligado", repo: env.GITHUB_REPO, donoEstoque: (await env.KV.get("dono:estoque")) ?? "outro_projeto", atrasadoDesde: await siteAtrasado(env) },
     });
   }
   // Estoque do Olist pela API v2 (token): ler aos poucos, conferir, aplicar (22/12)
@@ -559,6 +560,7 @@ export default {
     ctx.waitUntil((async () => {
       const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();
       if (ev.cron !== "* * * * *" || minuto % 5 === 0) { try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); } }
+      if (ev.cron === "* * * * *" && minuto % 5 === 2) { try { await conferirSiteNoAr(env); } catch (e) { console.log("site no ar", e); } }
       try { const n = await completarCadastros(env, async () => (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, "sistema (cadastro que ficou sem cupom)"), (f) => fotoExiste(env, f));
         // aproveita e anota se alguma outra parte da loja está em conflito e travaria o botão Publicar
         if (n) await Est.put(env, "publicar:conflitos", JSON.stringify((await publicar(env, "simular", "sistema")).conflitos)); } catch (e) { console.log("completar parceiros", e); }

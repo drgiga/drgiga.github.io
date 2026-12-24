@@ -1,0 +1,52 @@
+// Aviso "a última publicação não foi ao ar" (23/12): a trava da loja ou o GitHub seguraram o que o painel publicou.
+import { it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { conferirSiteNoAr, siteAtrasado } from "../src/site-no-ar";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste", pronto = existsSync(resolve(PUB, "painel/index.html"));
+let env: any, fim: any, noAr = '{"a":1}', status = 200; const branch = '{"a":1}';
+beforeAll(async () => {
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-setup", GITHUB_TOKEN: "t", PUBLICAR_SITE: "ligado" }));
+  vi.stubGlobal("fetch", async (u: any) => String(u).includes("/contents/dados.json") ? new Response(JSON.stringify({ sha: "s", content: btoa(branch) }))
+    : String(u).startsWith("https://drgiga.github.io/dados.json") ? new Response(noAr, { status }) : new Response("", { status: 404 }));
+});
+afterAll(async () => { vi.unstubAllGlobals(); await fim?.(); });
+
+it("avisa só depois de 15 minutos, não se engana com queda e some quando chega", async () => {
+  const t = Date.parse("2026-12-24T00:00:00Z"), min = 60_000;
+  await conferirSiteNoAr(env, t); expect(await siteAtrasado(env, t + 60 * min)).toBe(null);
+  noAr = '{"a":0}'; await conferirSiteNoAr(env, t); await conferirSiteNoAr(env, t + 5 * min);
+  expect(await siteAtrasado(env, t + 10 * min)).toBe(null); expect(await siteAtrasado(env, t + 16 * min)).toBe("2026-12-24T00:00:00.000Z");
+  status = 500; await conferirSiteNoAr(env, t + 17 * min); expect(await siteAtrasado(env, t + 17 * min)).not.toBe(null);
+  status = 200; noAr = branch; await conferirSiteNoAr(env, t + 20 * min); expect(await siteAtrasado(env, t + 60 * min)).toBe(null);
+});
+
+it.skipIf(!pronto)("o painel mostra o aviso no celular e no PC, sem estourar a largura", async () => {
+  noAr = '{"a":0}'; await conferirSiteNoAr(env, Date.now() - 20 * 60_000);
+  await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup: "codigo-setup", nome: "Teste", email: "dono@exemplo.com", senha: "Senha-forte-123" }) }), env);
+  const nav = await chromium.launch();
+  for (const [n, viewport] of [["cel", { width: 390, height: 844 }], ["pc", { width: 1366, height: 768 }]] as const) {
+    const p = await (await nav.newContext({ viewport })).newPage();
+    await p.route("**/*", async (rt: any) => {
+      const q = rt.request(), u = new URL(q.url());
+      if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+      if (u.pathname.startsWith("/painel/")) {
+        const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
+        return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" });
+      }
+      const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: q.headers(), body: q.postData() ?? undefined }), env);
+      await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+    });
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-site-alerta"); expect(await p.textContent("#rl-site-alerta")).toContain("não foi ao ar");
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.FOTOS) await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` });
+  }
+  await nav.close();
+}, 60_000);

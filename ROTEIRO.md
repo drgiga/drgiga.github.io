@@ -19,7 +19,9 @@ A versão oficial do código é a branch **`oficial`**. Tudo sai dela e volta pa
    Acompanhe o workflow até ficar verde e confira no ar.
 8. **Registrar** em `plataforma/ACOMPANHAMENTO.md`: o que mudou e o commit anterior (para voltar atrás).
 
-**Voltar atrás:** `git revert <commit>` na `oficial`. Passa pelos mesmos testes e publica de novo.
+**Voltar atrás:** `git revert <commit>` na `oficial`. Passa pelos mesmos testes e publica de novo. Rodar de novo um workflow antigo não funciona: é recusado.
+
+**Função nova no painel que grava foto em outra pasta ou opção nova no checkout:** ajustar `publicar/regras.mjs` e `testes/fumaca-config.cjs`.
 
 ## Nunca
 - Gravar código direto na branch do Pages (`claude/project-thread-3nnckl`). Ela só recebe a publicação automática e o painel. A trava recusa o resto.
@@ -41,6 +43,7 @@ node plataforma/loja/testes/comparar-visual.cjs             # a aparência mudou
 ## Como a trava funciona
 1. `loja-publicar.yml` (na `oficial`) compila, testa e só então grava na branch do Pages.
 2. `loja-no-ar.yml` (na branch do Pages; cópia oficial em `plataforma/loja/publicar/`) confere cada gravação, inclusive as do painel: código igual ao da
-   `oficial`, dados válidos e pedido de teste. Só então o site é trocado. Reprovou: continua a última versão boa.
+   `oficial`, dados válidos e pedido de teste. Só então o site é trocado. Reprovou: continua a última versão boa,
+   e o painel mostra em vermelho "A última publicação não foi ao ar" depois de 15 minutos.
 3. Isso depende de Settings > Pages > Source = **GitHub Actions**. Em "Deploy from a branch" a trava só avisa.
    Emergência (GitHub Actions fora do ar): voltar para "Deploy from a branch", branch `claude/project-thread-3nnckl`, pasta `/`.

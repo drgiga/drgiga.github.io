@@ -3,8 +3,9 @@ import { execFileSync } from "node:child_process";
 
 /** Só do painel (ou do sincronizador de estoque): a publicação NUNCA grava por cima. */
 export const DO_PAINEL = ["dados.json"];
-/** Fotos: o painel acrescenta direto no ar. A versão oficial também pode ter, e as que só existem no ar são mantidas. */
-export const FOTOS = /^(banners|parceiros|fotos|sabores)\/[^/]+\.(webp|jpe?g|png)$/i;
+/** Fotos: o painel acrescenta direto no ar (v/ = foto do sabor). Pasta nova no servidor entra aqui: testes/trava-loja.test.ts confere.
+ * A versão oficial também pode ter, e as que só existem no ar são mantidas. */
+export const FOTOS = /^(v|banners|parceiros)\/[^/]+\.(webp|jpe?g|png)$/i;
 /** Geradas a partir do index.html oficial + dados.json do ar (_ferramentas/gerar-paginas.mjs). */
 export const GERADAS = /^((produto|categoria)\/[^/]+\/index\.html|(ofertas|mais-vendidos|favoritos)\/index\.html|404\.html|sitemap\.xml|robots\.txt)$/;
 /** Do próprio mecanismo de publicação. */
