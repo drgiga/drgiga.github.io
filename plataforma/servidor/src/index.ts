@@ -1,0 +1,611 @@
+import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d1";
+import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
+import { temEsquema } from "./esquema";
+import { Est } from "./estado-sync";
+// Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
+import { PAGINA_INSTALAR } from "./instalar";
+import { limparRegistrosAntigos } from "./retencao";
+import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
+import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
+import type { Env, Raw } from "./tipos";
+import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
+import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
+import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
+import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
+import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
+import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
+import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
+import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
+import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
+import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
+import { limiteOlist } from "./olist-v2";
+import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
+import { codigosDoPainel, salvarCodigos } from "./codigos";
+import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
+import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
+import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
+import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
+import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
+import { minutoOlistV3 } from "./olist-v3-varredura";
+import { medirOlist } from "./olist-v3-medir";
+import { mesclarCupons } from "./mesclar";
+import { publicar, fotoExiste, cupomNoAr } from "./publicar";
+import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
+import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
+import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
+
+type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
+const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
+
+async function configChave(env: Env, k: string) {
+  const r = await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string }>();
+  return r ? JSON.parse(r.valor) : null;
+}
+async function gravarConfig(env: Env, k: string, v: unknown, por: string) {
+  const antes = await configChave(env, k);
+  await env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em, atualizado_por) VALUES (?,?,?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por").bind(k, JSON.stringify(v), agora(), por).run();
+  await auditar(env, por, "config", k, "alterar", antes, v);
+}
+
+/** Grava os cupons e publica; se o site não aceitar, o banco volta como estava. */
+async function trocarCupons(env: Env, lista: Raw[], por: string) {
+  if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
+  const antes = await configChave(env, "cupons");
+  await gravarConfig(env, "cupons", validarCupons(lista), por);
+  try { recusarConflito(await publicar(env, "aplicar", por, true)); }
+  catch (e: any) {
+    await gravarConfig(env, "cupons", antes, por + " (desfeito: não publicou)");
+    await auditar(env, por, "site", "dados.json", "não publicou", null, { motivo: String(e?.message ?? e).slice(0, 500) }); // sem isso não dava para saber por quê
+    throw e;
+  }
+}
+function recusarConflito(r: { conflitos?: string[] }) {
+  if (r.conflitos?.length) throw new ErroUsuario(`O site mudou por fora nestas partes: ${r.conflitos.slice(0, 5).join(", ")}. Atualize o painel e tente de novo.`, 409);
+}
+
+/** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
+async function produtosCompletos(env: Env) {
+  const [cod, ps, vs, cs] = await Promise.all([
+    codigosDoPainel(env),
+    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
+    env.DB.prepare("SELECT chave, nome, pai FROM categorias").all<Raw>(),
+  ]);
+  const pai: Record<string, string> = {};
+  for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
+  const porProduto: Record<number, Raw[]> = {};
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean) });
+  const itens = ps.results.map((p) => {
+    let x: Raw = {};
+    try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
+    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
+      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, destaque: !!x.mv, descricao: !!x.d, variacoes: porProduto[p.id] ?? [] };
+  });
+  return { itens, categorias: cs.results };
+}
+
+/** Pedidos para o painel (os 300 mais recentes) já com itens, endereço e prazo da reserva: uma chamada só. */
+async function pedidosCompletos(env: Env) {
+  const [ps, its] = await Promise.all([
+    env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, k.aviso AS clube_aviso, c.nome, c.telefone
+      FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
+    env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
+      WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
+  ]);
+  const porPedido: Record<string, Raw[]> = {};
+  for (const i of its.results) (porPedido[i.pedido_id] ??= []).push(i);
+  const site = ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] }));
+  return { itens: site, olist: await vendasOlist(env, site), situacoes: SITUACOES, agora: agora() };
+}
+
+/** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
+ *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
+ *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
+export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
+  const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, g.origem, g.ecommerce, g.criado
+    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
+  const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
+  const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
+  const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
+  // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir.
+  // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
+  // (nas observações, mesmo celular, até 7 dias; ou no nº do e-commerce com data e valor), depois a de valor mais próximo
+  // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número.
+  const usadas = new Set<number>();
+  // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
+  const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
+  for (const p of reais) {
+    const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3), dp = dia(p.criado_em), fp = f8(p.telefone);
+    let melhor: Raw | null = null, nota = Infinity;
+    for (const { o, t, d, f, canc } of ol) {
+      if (usadas.has(o.olist_id)) continue;
+      const dias = Math.abs(d - dp), fone = f.length === 8 && f === fp;
+      const valor = Math.abs(t - v) <= Math.max(500, v * 0.05) || (t < v && v - t <= Number(p.frete ?? 0) + Math.max(500, v * 0.05));
+      const numObs = !!o.obs_nums && nums.some((n) => String(o.obs_nums).includes(" " + n + " "));
+      const numEc = !!o.ecommerce && nums.includes(String(o.ecommerce).replace(/^#/, ""));
+      let n = Infinity;
+      if ((fone && numObs && dias <= 7 * 86_400_000) || (numEc && valor && dias <= 3 * 86_400_000)) n = 0;
+      else if (o.origem !== 1 && fone && valor && dias <= 3 * 86_400_000) n = 1 + Math.abs(t - v) / Math.max(1, v);
+      if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
+      if (n < nota) { nota = n; melhor = o; }
+    }
+    if (melhor) usadas.add(melhor.olist_id);
+  }
+  const mesmo = (o: Raw) => usadas.has(o.olist_id);
+  return r.results.filter((o) => !mesmo(o)).map((o) => ({
+    olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
+    origem: o.origem === 1 ? "PDV" : "Olist", itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
+  }));
+}
+
+async function publicas(c: Ctx): Promise<Response | null> {
+  const { env, req, url } = c;
+  if (rota("GET", "/instalar")(c)) return new Response(PAGINA_INSTALAR, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
+  // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
+  if (rota("GET", "/api/estoque")(c)) {
+    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env) }, 200, { "Cache-Control": "public, max-age=60" });
+    if (cacheEstoque && Date.now() - cacheEstoque.t < 15_000) return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
+    const [ps, vs] = await Promise.all([
+      env.DB.prepare("SELECT id, estoque, reservado FROM produtos").all<Raw>(),
+      env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado FROM variacoes WHERE ativo=1").all<Raw>(),
+    ]);
+    const livre = (e: unknown, r: unknown) => (e == null ? null : Math.max(0, Number(e) - Number(r ?? 0)));
+    const p: Record<number, Raw> = {};
+    for (const x of ps.results) p[x.id] = { st: livre(x.estoque, x.reservado) };
+    for (const v of vs.results) ((p[v.produto_id] ??= {}).v ??= {})[v.rotulo] = livre(v.estoque, v.reservado);
+    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env) } }; // clube: uma consulta só para a loja saber das duas coisas
+    return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
+  }
+  // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
+  if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
+  // Clube de pontos (23/12): quem tem o link pessoal vê a própria conta (as regras vão junto do estoque ao vivo)
+  if (url.pathname.startsWith("/api/clube/")) {
+    const b = req.method === "POST" ? await lerJson(req, 2_000) : {};
+    if (rota("POST", "/api/clube/conta")(c)) return json(await contaClube(env, b.token));
+    if (rota("POST", "/api/clube/regras")(c)) return json(await regrasPublicas(env, null, b.previa));
+    if (rota("POST", "/api/clube/cadastro")(c)) return json(await cadastrarClube(env, b, c.ip));
+    if (rota("POST", "/api/clube/visto")(c)) return json(await vistoClube(env, b.token, b.ate));
+    if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
+    if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
+  }
+  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip)); }
+  if (rota("POST", "/api/pedido")(c)) {
+    await recusarSeManutencao(env);
+    const inp = await lerJson(req);
+    const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
+    const repetido = await respostaRepetida(env, chave);
+    if (repetido) return json(repetido);
+    const p = await criarPedido(env, inp, chave);
+    let checkoutUrl: string | null = null;
+    if (p.situacao === "aguardando_pagamento") {
+      try {
+        const cfg = await configChave(env, "pagamento");
+        checkoutUrl = await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo: p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ") }, cfg?.condicoes?.parcelasSemJurosMaximas ?? 3);
+      } catch (e) {
+        await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
+        if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
+        throw e;
+      }
+    }
+    const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
+    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...p.calc };
+    await guardarResposta(env, chave, resposta);
+    return json(resposta);
+  }
+  // Teste final de pagamento (22/12): página escondida drgiga.github.io/teste-pagamento/, igual à loja. Pedido marcado
+  // como teste (fora de vendas/relatórios, sem reservar estoque), cartão SEMPRE no sandbox do Asaas, Pix pela InfinitePay
+  // (não tem sandbox: Pix real de poucos reais). Funciona com PAGAMENTO_ONLINE desligado. Limite: 10 por hora por IP.
+  if (rota("POST", "/api/pedido/teste")(c)) {
+    const inp = await lerJson(req);
+    const hora = new Date().toISOString().slice(0, 13), chaveIp = `pedteste:${c.ip}:${hora}`;
+    const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas").bind(chaveIp).first<{ falhas: number }>();
+    if ((n?.falhas ?? 0) > 10) throw new ErroUsuario("Muitos pedidos de teste agora. Espere uma hora.", 429);
+    const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
+    const repetido = await respostaRepetida(env, chave);
+    if (repetido) return json(repetido);
+    if (inp.paymentMethod !== "pix" && inp.paymentMethod !== "cartao") throw new ErroUsuario("No teste, escolha Pix ou cartão.");
+    const p = await criarPedido(env, { ...inp, online: true }, chave, { teste: true });
+    const base = `${env.SITE_URL}/teste-pagamento/`;
+    let checkoutUrl: string;
+    try {
+      const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
+      checkoutUrl = inp.paymentMethod === "pix"
+        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`)
+        : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: "cartao", nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, true, base);
+    } catch (e) {
+      await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Teste: não abriu o pagamento" });
+      if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run();
+      throw e;
+    }
+    const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`;
+    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, teste: true, ...p.calc };
+    await guardarResposta(env, chave, resposta);
+    return json(resposta);
+  }
+  // InfinitePay: aviso (com segredo na URL) e conferência pela página de volta (sempre confirma na própria InfinitePay)
+  const mip = url.pathname.match(/^\/api\/infinitepay\/aviso\/([\w-]+)$/);
+  if (req.method === "POST" && mip) { const r = await avisoInfinitePay(env, mip[1], req); return json(r.corpo, r.status); }
+  if (rota("POST", "/api/infinitepay/conferir")(c)) return json(await conferirInfinitePay(env, await lerJson(req)));
+  const m = url.pathname.match(/^\/api\/pedido\/(DG\d+)$/);
+  if (req.method === "GET" && m) {
+    // Exige o código do link "Acompanhar meu pedido" (?c=): o número é sequencial e qualquer um poderia
+    // consultar situação e valor de pedidos de outros clientes (auditoria 21/12).
+    const c = url.searchParams.get("c") ?? "";
+    const p = /^[\w-]{20,40}$/.test(c) ? await env.DB.prepare("SELECT id, situacao, pagamento_status, total FROM pedidos WHERE id=? AND acompanhar_token=?").bind(m[1], c).first<Raw>() : null;
+    return p ? json({ id: p.id, situacao: p.situacao, pagamento: p.pagamento_status, totalCents: p.total }) : json({ erro: "Pedido não encontrado." }, 404);
+  }
+  const ma = url.pathname.match(/^\/api\/acompanhar\/([\w-]+)(\/foto)?$/);
+  if (ma && req.method === "GET") {
+    if (ma[2]) return (await fotoAcompanhar(env, ma[1])) ?? json({ erro: "Sem foto." }, 404);
+    return json(await acompanhar(env, ma[1]), 200, { "Cache-Control": "no-store" });
+  }
+  const men = url.pathname.match(/^\/api\/entregador\/([\w-]+)$/);
+  if (men && req.method === "GET") return json(await verEntrega(env, men[1]), 200, { "Cache-Control": "no-store" });
+  if (men && req.method === "POST") return json(await marcarEntrega(env, men[1], await lerJson(req, 2_200_000)));
+  if (rota("POST", "/api/asaas/webhook")(c)) return webhookAsaas(env, req);
+  const w = url.pathname.match(/^\/api\/olist\/webhook\/([\w-]+)$/);
+  if (req.method === "POST" && w) return webhookOlist(env, req, w[1]);
+  if (rota("GET", "/api/olist/retorno")(c)) {
+    // volta direto para o painel, que mostra o resultado (22/12)
+    let destino = "/painel/?olist=ok";
+    try { await retornoOAuth(env, url); if (env.OLIST_V3 !== "ligado") { await provaOlistV3(env); destino = "/painel/?olist=teste"; } } catch (e: any) { console.log("olist retorno", e?.message); destino = "/painel/?olist=erro&m=" + encodeURIComponent(String(e?.message ?? "erro").slice(0, 160)); }
+    return new Response(null, { status: 302, headers: { Location: new URL(destino, url.origin).toString(), "Cache-Control": "no-store" } });
+  }
+  // painel do parceiro (22/12): só da própria página do servidor, nunca de outro site
+  if (url.pathname.startsWith("/api/parceiro/") && req.method === "POST") {
+    if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
+    const b = await lerJson(req, 2_000);
+    if (url.pathname === "/api/parceiro/porta") return json(await portaParceiro(env, b.a));
+    if (url.pathname === "/api/parceiro/entrar") return json({ ok: true }, 200, { "Set-Cookie": cookieParceiro(await entrarParceiro(env, b.a, b.pin)) });
+    if (url.pathname === "/api/parceiro/conta") return json(await contaDoParceiro(env, req, b.a));
+    if (url.pathname === "/api/parceiro/sair") { await sairParceiro(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieParceiro("", 0) }); }
+  }
+  if (rota("POST", "/api/admin/instalar")(c)) { const b = await lerJson(req); await criarDono(env, b.setup, b.email, b.nome, b.senha, c.ip); return json({ ok: true }); }
+  if (rota("POST", "/api/admin/redefinir-senha")(c)) { const b = await lerJson(req); await redefinirSenhaDono(env, b.setup, b.email, b.senha, c.ip); await auditar(env, String(b.email ?? "").trim().toLowerCase(), "admin", "senha", "redefinir", null, { ip: c.ip }); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
+  if (rota("POST", "/api/admin/entrar")(c)) { const b = await lerJson(req); const t = await entrar(env, b.email, b.senha, c.ip); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao(t) }); }
+  return null;
+}
+
+async function painel(c: Ctx): Promise<Response | null> {
+  const { env, req, url } = c;
+  const a = c.admin!;
+  const por = a.email;
+  if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
+  if (rota("GET", "/api/admin/eu")(c)) return json(a);
+  if (rota("POST", "/api/admin/importar")(c)) {
+    const r = await copiarDoSite(env, por, true);
+    // estoque já segue o Olist: o catálogo do site não pode trazer de volta o número antigo do estoque
+    if ((await Est.get(env, "olist2:auto")) === "1" && (await Est.get(env, "olist2:fase")) === "pronto") await aplicarOlistV2(env, por);
+    return json({ produtos: r.produtos });
+  }
+  if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
+  if (rota("GET", "/api/admin/clube")(c)) return json(await painelClube(env));
+  if (rota("PUT", "/api/admin/clube/regras")(c)) {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono muda as regras do clube.", 403);
+    const b = await lerJson(req);
+    if (b.modo === "ligado" && !String(b.politica ?? "").trim()) throw new ErroUsuario("Para abrir ao público, coloque o endereço da política de privacidade.");
+    return json(await salvarRegras(env, b, por));
+  }
+  if (rota("POST", "/api/admin/clube/membros")(c)) return json(await novoMembro(env, await lerJson(req), por));
+  if (rota("POST", "/api/admin/clube/apurar")(c)) { await apurarClube(env); return json(await painelClube(env)); }
+  const mcl = url.pathname.match(/^\/api\/admin\/clube\/membros\/(\d+)$/);
+  if (mcl && req.method === "GET") return json(await extratoClube(env, Number(mcl[1])));
+  if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
+  if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
+  if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
+  if (rota("POST", "/api/admin/recebimentos")(c)) return json(await registrarRecebimento(env, await lerJson(req), por));
+  const mrd = url.pathname.match(/^\/api\/admin\/recebimentos\/(\d+)\/desfazer$/);
+  if (mrd && req.method === "POST") return json(await desfazerRecebimento(env, Number(mrd[1]), por));
+  const mvc = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/vencimento$/);
+  if (mvc && req.method === "POST") return json(await combinarVencimento(env, mvc[1], (await lerJson(req)).vence, por));
+  if (rota("GET", "/api/admin/estado")(c)) return json(await lerEstado(env));
+  const mes = url.pathname.match(/^\/api\/admin\/estado\/(\w+)$/);
+  if (mes && req.method === "PUT") return json(await gravarEstado(env, mes[1], (await lerJson(req, 210_000)).valor, por));
+  if (rota("GET", "/api/admin/produtos")(c)) {
+    const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
+    if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env));
+    const rows = (await env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo FROM produtos WHERE nome LIKE ?1 OR sku LIKE ?1 ORDER BY ordem LIMIT 500").bind(q).all()).results;
+    return json({ itens: rows });
+  }
+  const mp = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)$/);
+  if (mp && req.method === "PATCH") {
+    const id = Number(mp[1]);
+    const atual = await env.DB.prepare("SELECT * FROM produtos WHERE id=?").bind(id).first<Raw>();
+    if (!atual) throw new ErroUsuario("Produto não encontrado.", 404);
+    const cats = new Set((await env.DB.prepare("SELECT chave FROM categorias").all<{ chave: string }>()).results.map((x) => x.chave));
+    const corpo = await lerJson(req);
+    const mud = validarProdutoPatch(corpo, cats, atual.preco);
+    // promoção segue a regra do estoque: vai ao Olist, salvo "só no site"
+    let promo: Raw | undefined;
+    if ("preco_promo" in mud) { promo = await mudarPromocao(env, id, mud.preco_promo, !!corpo.soSite, por); delete mud.preco_promo; }
+    const cols = Object.keys(mud);
+    if (!cols.length) return json({ ok: true, promocao: promo });
+    await env.DB.prepare(`UPDATE produtos SET ${cols.map((k) => `${k}=?`).join(", ")}, atualizado_em=? WHERE id=?`).bind(...cols.map((k) => mud[k]), agora(), id).run();
+    await auditar(env, por, "produto", String(id), "alterar", Object.fromEntries(cols.map((k) => [k, atual[k]])), mud);
+    return json({ ok: true, promocao: promo });
+  }
+  const mco = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/codigos$/);
+  if (mco && req.method === "PUT") return json(await salvarCodigos(env, Number(mco[1]), await lerJson(req), por));
+  const mvs = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes$/);
+  if (mvs && req.method === "PATCH") return json(await salvarVariacoes(env, Number(mvs[1]), await lerJson(req), por));
+  const mvf = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes\/foto$/);
+  if (mvf && req.method === "PUT") { const b = await lerJson(req, 2_200_000); return json(await fotoVariacao(env, Number(mvf[1]), String(b.rotulo ?? ""), b.foto ?? null, por)); }
+  const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
+  if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
+  // parceiros: vendas pelo cupom e crédito na loja (22/12)
+  if (rota("GET", "/api/admin/parceiros")(c)) {
+    const [itens, padroes, acessos] = await Promise.all([listarParceiros(env), padroesParceiro(env), acessosParceiros(env, url.origin)]);
+    return json({ itens: itens.map((p) => ({ ...p, acesso: acessos[p.id] ?? null })), padroes });
+  }
+  const mpa = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)\/acesso$/);
+  if (mpa && req.method === "POST") return json(await mudarAcesso(env, Number(mpa[1]), String((await lerJson(req)).acao ?? ""), por, url.origin));
+  const mpad = url.pathname.match(/^\/api\/admin\/parceiros\/padrao\/([a-z]+)$/);
+  if (mpad && req.method === "PUT") return json(await salvarPadrao(env, mpad[1], await lerJson(req), por));
+  if (rota("POST", "/api/admin/parceiros/foto")(c)) return json({ foto: await guardarFoto(env, (await lerJson(req, 450_000)).foto, "parceiros/", 300_000) });
+  // imagem de banner (23/12): fica guardada e sobe para o site junto com a publicação
+  if (rota("POST", "/api/admin/banners/foto")(c)) return json({ foto: await guardarFoto(env, (await lerJson(req, 2_200_000)).foto, "banners/", 1_500_000) });
+  if (rota("GET", "/api/admin/parceiros/no-ar")(c)) { const cod = (url.searchParams.get("cupom") ?? "").toUpperCase(); return json({ noAr: await cupomNoAr(env, ((await configChave(env, "cupons")) ?? []).find((x: Raw) => x.codigo === cod)) }); }
+  const comCupom = async (id: number | null) => json(await salvarParceiro(env, id, await lerJson(req), por, (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por), (f) => fotoExiste(env, f)));
+  if (rota("POST", "/api/admin/parceiros")(c)) return comCupom(null);
+  const mpar = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)(?:\/link|\/usos(?:\/(\d+)\/desfazer)?)?$/);
+  if (mpar) {
+    const id = Number(mpar[1]), usos = url.pathname.includes("/usos");
+    if (!usos && req.method === "PATCH") return comCupom(id);
+    if (url.pathname.endsWith("/link") && req.method === "POST") return json(await ligarLink(env, id, (await lerJson(req)).ligar === true, (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por)));
+    if (!usos && req.method === "DELETE") return json(await excluirParceiro(env, id, por, (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por)));
+    if (usos && req.method === "POST") return json(mpar[2] ? await desfazerUso(env, id, Number(mpar[2]), por) : await usarCredito(env, id, await lerJson(req), por));
+  }
+  if (rota("GET", "/api/admin/cupons")(c)) return json({ itens: (await configChave(env, "cupons")) ?? [] });
+  if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
+  // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
+  if (rota("GET", "/api/admin/config")(c)) {
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','faixaBeneficios','bannersParceria','objetivos')").all<{ chave: string; valor: string }>()).results;
+    return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
+  }
+  if (rota("POST", "/api/admin/config/publicar")(c)) {
+    if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
+    const b = await lerJson(req, 200_000);
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const novos: [string, unknown][] = [];
+    for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
+    // produtos: mostrar/esconder no site e promoção (preço e estoque não: vêm do Olist)
+    const prods: Raw[] = Array.isArray(b.produtos) ? b.produtos.slice(0, 400) : [];
+    const antesProd: Raw[] = [];
+    for (const x of prods) {
+      const a = await env.DB.prepare("SELECT id, nome, preco, preco_promo, ativo FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
+      if (!a) throw new ErroUsuario("Produto não encontrado: " + x.id, 404);
+      if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < a.preco)) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
+      antesProd.push(a);
+    }
+    if (!novos.length && !prods.length) return json({ publicado: false, muda: false });
+    const antes = await Promise.all(novos.map(([k]) => configChave(env, k)));
+    // painel aberto em dois aparelhos (22/12): a tela manda a lista inteira de cupons. cuponsVistos = a lista que ela conhecia;
+    // cupom criado ou mudado em outro lugar nesse meio tempo não é apagado.
+    const kc = novos.findIndex(([k]) => k === "cupons");
+    if (kc >= 0 && Array.isArray(b.cuponsVistos)) {
+      const conf: string[] = [];
+      novos[kc][1] = validarCupons(mesclarCupons(b.cuponsVistos, antes[kc] ?? [], novos[kc][1], conf) as Raw[]);
+      if (conf.length) throw new ErroUsuario(`Outra tela do painel mudou isto há pouco: ${conf.join(", ")}. Atualize e tente de novo.`, 409);
+    }
+    for (const [k, v] of novos) await gravarConfig(env, k, v, por);
+    for (const x of prods) {
+      if ("ativo" in x) { await env.DB.prepare("UPDATE produtos SET ativo=?, atualizado_em=? WHERE id=?").bind(x.ativo ? 1 : 0, agora(), Number(x.id)).run(); await auditar(env, por, "produto", String(x.id), x.ativo ? "mostrar no site" : "esconder do site", null, null); }
+      if ("preco_promo" in x) await mudarPromocao(env, Number(x.id), x.preco_promo ?? null, false, por);
+    }
+    try {
+      const r = await publicar(env, "aplicar", por);
+      recusarConflito(r);
+      return json(r);
+    } catch (e) {
+      // não publicou: volta o banco como estava, para o painel não mostrar algo que o site não tem
+      for (const [i, [k]] of novos.entries()) await gravarConfig(env, k, antes[i], por + " (desfeito: não publicou)");
+      for (const a of antesProd) await env.DB.prepare("UPDATE produtos SET ativo=?, preco_promo=? WHERE id=?").bind(a.ativo, a.preco_promo, a.id).run();
+      throw e;
+    }
+  }
+  if (rota("PUT", "/api/admin/config/frete")(c)) { const b = await lerJson(req); await gravarConfig(env, "frete", validarFrete(b), por); return json({ ok: true }); }
+  if (rota("GET", "/api/admin/pedidos")(c)) {
+    if (url.searchParams.get("completo") === "1") return json(await pedidosCompletos(env));
+    const sit = url.searchParams.get("situacao");
+    const rows = (await env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.entrega, p.total, p.criado_em, c.nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ${sit ? "WHERE p.situacao=?" : ""} ORDER BY p.numero DESC LIMIT 200`).bind(...(sit ? [sit] : [])).all()).results;
+    return json({ itens: rows, situacoes: SITUACOES });
+  }
+  const mpe = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)(\/situacao)?$/);
+  if (mpe && req.method === "GET" && !mpe[2]) {
+    const p = await env.DB.prepare("SELECT p.*, c.nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id=?").bind(mpe[1]).first();
+    if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+    const itens = (await env.DB.prepare("SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY linha").bind(mpe[1]).all()).results;
+    const eventos = (await env.DB.prepare("SELECT * FROM pedido_eventos WHERE pedido_id=? ORDER BY id").bind(mpe[1]).all()).results;
+    return json({ pedido: p, itens, eventos, podeIrPara: SITUACOES[(p as Raw).situacao]?.vai ?? [] });
+  }
+  if (mpe && mpe[2] && req.method === "POST") {
+    const b = await lerJson(req);
+    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota });
+    if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
+    return json(r);
+  }
+  // Rastreio de transportadora/Correios: a loja lança evento à mão (o automático usa a mesma função).
+  const mrs = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/rastreio(-info)?$/);
+  if (mrs && !mrs[2] && req.method === "POST") { const b = await lerJson(req); return json(await registrarRastreio(env, mrs[1], Array.isArray(b.eventos) ? b.eventos : [b], "loja", por)); }
+  if (mrs && mrs[2] && req.method === "PUT") return json(await salvarInfoRastreio(env, mrs[1], await lerJson(req), por));
+  const men2 = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/entrega$/);
+  if (men2 && req.method === "GET") return json(await entregaDoPedido(env, men2[1]));
+  if (men2 && req.method === "PUT") return json(await prepararEntrega(env, men2[1], await lerJson(req), por));
+  if (rota("GET", "/api/admin/ajustes/mensagens-entrega")(c)) return json({ ...(await mensagensEntrega(env)), padrao: MSG_PADRAO });
+  if (rota("PUT", "/api/admin/ajustes/mensagens-entrega")(c)) return json(await salvarMensagensEntrega(env, await lerJson(req), por));
+  if (rota("GET", "/api/admin/ajustes/reserva")(c)) return json({ horas: await horasReservaWhatsapp(env) });
+  if (rota("PUT", "/api/admin/ajustes/reserva")(c)) {
+    const b = await lerJson(req);
+    const h = Number(b.horas);
+    if (!Number.isInteger(h) || h < 1 || h > 168) throw new ErroUsuario("Use um número inteiro de horas, de 1 a 168 (7 dias).", 400, "horas");
+    const antes = await horasReservaWhatsapp(env);
+    await env.KV.put("ajuste:reservaWhatsappHoras", String(h));
+    await auditar(env, por, "ajuste", "reservaWhatsappHoras", "alterar", antes, h);
+    return json({ ok: true, horas: h });
+  }
+  if (rota("GET", "/api/admin/auditoria")(c)) return json({ itens: (await env.DB.prepare("SELECT * FROM auditoria ORDER BY id DESC LIMIT 200").all()).results });
+  if (rota("GET", "/api/admin/integracoes")(c)) {
+    const est = Object.fromEntries((await env.DB.prepare("SELECT nome, estado, detalhe, ultima_execucao FROM integracoes").all<Raw>()).results.map((r) => [r.nome, r]));
+    return json({
+      asaas: { ambiente: env.ASAAS_ENV, chave: !!env.ASAAS_API_KEY, webhook: !!env.ASAAS_WEBHOOK_TOKEN, ligado: pagamentoOnlineAtivo(env) },
+      olist: { app: !!(env.OLIST_CLIENT_ID && env.OLIST_CLIENT_SECRET), conectado: !!(await env.KV.get(chaveTokens(env))), v3: env.OLIST_V3 === "ligado" ? "ligado" : "teste", escrita: env.OLIST_ESCRITA === "ligado", ...(est.olist ?? {}) },
+      site: { token: !!env.GITHUB_TOKEN, publicar: env.PUBLICAR_SITE === "ligado", repo: env.GITHUB_REPO, donoEstoque: (await env.KV.get("dono:estoque")) ?? "outro_projeto" },
+    });
+  }
+  // Estoque do Olist pela API v2 (token): ler aos poucos, conferir, aplicar (22/12)
+  if (rota("GET", "/api/admin/olist2")(c)) return json(await situacaoOlistV2(env));
+  if (rota("POST", "/api/admin/olist2/ler")(c)) { const r = await passoOlistV2(env); return json({ ...r, ...(await situacaoOlistV2(env)) }); }
+  if (rota("GET", "/api/admin/loja/manutencao")(c)) return json(await situacaoManutencao(env));
+  if (rota("POST", "/api/admin/loja/manutencao")(c)) {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono tira o site do ar.", 403);
+    const b = await lerJson(req);
+    return json(await mudarManutencao(env, b.ligar === true, b.confirmacao, por));
+  }
+  if (rota("GET", "/api/admin/olist2/escrita")(c)) return json({ modo: env.OLIST_ESCRITA || "desligado", teste: JSON.parse((await Est.get(env, "olist2:escritaTeste")) ?? "[]") });
+  if (rota("POST", "/api/admin/olist2/escrita")(c)) {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono escolhe isso.", 403);
+    const b = await lerJson(req);
+    const l = (Array.isArray(b.codigos) ? b.codigos : []).map((x: unknown) => String(x).trim().toUpperCase().slice(0, 60)).filter(Boolean).slice(0, 20);
+    await Est.put(env, "olist2:escritaTeste", JSON.stringify(l)); await auditar(env, por, "olist", "escrita-teste", "códigos do teste de envio", null, l);
+    return json({ modo: env.OLIST_ESCRITA || "desligado", teste: l });
+  }
+  if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
+  // pedido de teste (22/12): criar, marcar/desmarcar, apagar (só os de teste)
+  if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
+  if (rota("POST", "/api/admin/asaas/teste")(c)) { const b = await lerJson(req); return json(await testeAsaas(env, String(b.forma ?? "pix"), por)); }
+  const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
+  if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
+  const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
+  if (req.method === "DELETE" && mdel) return json(await apagarPedidoTeste(env, mdel[1], por));
+  if (rota("GET", "/api/admin/olist2/clientes")(c)) return json(await situacaoClientesOlist(env));
+  if (rota("POST", "/api/admin/olist2/clientes/ler")(c)) { const r = await passoClientesOlist(env, 15); return json({ ...r, ...(await situacaoClientesOlist(env)) }); }
+  if (rota("GET", "/api/admin/olist2/conferir")(c)) return json(await conferirOlistV2(env));
+  if (rota("POST", "/api/admin/olist2/aplicar")(c)) {
+    const b = await lerJson(req);
+    if (b.confirmo !== true) throw new ErroUsuario("Confirme antes de aplicar.", 400);
+    return json(await aplicarOlistV2(env, por));
+  }
+  if (rota("POST", "/api/admin/olist2/fora")(c)) {
+    const b = await lerJson(req);
+    const l = (Array.isArray(b.categorias) ? b.categorias : []).map((x: unknown) => String(x).slice(0, 60)).filter(Boolean).slice(0, 50);
+    await Est.put(env, "olist2:fora", JSON.stringify(l)); return json({ fora: l });
+  }
+  if (rota("POST", "/api/admin/olist2/auto")(c)) { const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
+  if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
+  if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
+  if (rota("POST", "/api/admin/estoque")(c)) {
+    // estoque copiado do site: mudar aqui seria apagado na próxima cópia e não chegaria ao site; melhor avisar do que fingir
+    if (await espelhoAtivo(env)) throw new ErroUsuario("Por enquanto o estoque vem do Olist para o site. Ajuste no Olist: o painel copia em até 5 minutos.", 409);
+    const corpo = await lerJson(req);
+    // estoque lido do Olist pelo token: ajuste normal seria desfeito na próxima leitura (1 min); só "só no site" fica
+    if (!corpo.soSite && (await Est.get(env, "olist2:auto")) === "1" && !(await env.KV.get("olist:tokens"))
+      && !(await escritaOlistV2(env, (await parOlistV2(env, Number(corpo.produtoId), corpo.rotulo ? String(corpo.rotulo) : null))?.codigo)))
+      throw new ErroUsuario("O estoque vem do Olist (conferido a cada minuto). Ajuste no Olist, ou marque \"Só no site\" para valer só na loja.", 409);
+    return json(await ajustarEstoque(env, corpo, por));
+  }
+  if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
+  if (rota("GET", "/api/admin/estoque/incertos")(c)) return json({ itens: await listarIncertos(env) });
+  const minc = url.pathname.match(/^\/api\/admin\/estoque\/incertos\/(\d+)$/);
+  if (minc && req.method === "POST") { const b = await lerJson(req); return json(await resolverIncerto(env, Number(minc[1]), String(b.acao ?? ""), por)); }
+  if (rota("POST", "/api/admin/estoque/enviar-pendentes")(c)) return json({ estoque: await enviarPendentes(env), promocoes: await enviarPromosPendentes(env) });
+  const mh = url.pathname.match(/^\/api\/admin\/estoque\/(\d+)\/historico$/);
+  if (mh && req.method === "GET") return json({ itens: await historicoEstoque(env, Number(mh[1]), url.searchParams.get("sabor")) });
+  if (rota("POST", "/api/admin/publicar")(c)) { const b = await lerJson(req); return json(await publicar(env, b.modo === "aplicar" ? "aplicar" : "simular", por)); }
+  return null;
+}
+
+// cache por isolate do estoque público (cada visita à loja lia ~1.100 linhas do banco)
+let cacheEstoque: { t: number; corpo: Raw } | null = null;
+
+export default {
+  async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    const url = new URL(req.url);
+    const h = url.pathname.startsWith("/api/parceiro/") ? {} : cors(env, req);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
+    // Aviso do Olist "estoque mudou" (tempo real, 22/12): responde na hora e lê o que mudou logo em seguida
+    const av = url.pathname.match(/^\/api\/olist\/estoque\/([\w-]{20,})$/);
+    if (req.method === "POST" && av) {
+      const r = await avisoEstoqueOlist(env, av[1]);
+      if (r.ok) { const p = lerAvisoOlist(env); ctx ? ctx.waitUntil(p) : await p; }
+      return json({ status: r.ok ? "processado" : "recusado" }, r.ok ? 200 : 401);
+    }
+    const c: Ctx = { env, req, url, admin: null, ip: req.headers.get("CF-Connecting-IP") ?? "local" };
+    try {
+      const pub = await publicas(c);
+      if (pub) { for (const [k, v] of Object.entries(h)) pub.headers.set(k, v); return pub; }
+      if (url.pathname.startsWith("/api/admin/")) {
+        c.admin = await adminDaSessao(env, req);
+        if (!c.admin) return json({ erro: "Entre no painel de novo." }, 401, h);
+        // contra CSRF: escrita só vinda do próprio painel (servido pelo próprio servidor em /painel/, ou de uma origem liberada)
+        const origem = req.headers.get("Origin");
+        if (req.method !== "GET" && origem && origem !== url.origin && !env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).includes(origem)) return json({ erro: "Origem não permitida." }, 403, h);
+        const r = await painel(c);
+        if (r) { for (const [k, v] of Object.entries(h)) r.headers.set(k, v); return r; }
+      }
+      return json({ erro: "Não encontrado." }, 404, h);
+    } catch (e: any) {
+      if (e instanceof ErroUsuario) return json({ erro: e.message, campo: e.campo }, e.status, h);
+      console.log("erro interno", e?.stack ?? e);
+      return json({ erro: "Erro inesperado no servidor. Tente de novo; se continuar, avise o suporte." }, 500, h);
+    }
+  },
+  async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
+    if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
+    if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
+    ctx.waitUntil((async () => {
+      const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();
+      if (ev.cron !== "* * * * *" || minuto % 5 === 0) { try { await copiarDoSite(env); } catch (e) { console.log("copiar do site", e); } }
+      try { const n = await completarCadastros(env, async () => (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, "sistema (cadastro que ficou sem cupom)"), (f) => fotoExiste(env, f));
+        // aproveita e anota se alguma outra parte da loja está em conflito e travaria o botão Publicar
+        if (n) await Est.put(env, "publicar:conflitos", JSON.stringify((await publicar(env, "simular", "sistema")).conflitos)); } catch (e) { console.log("completar parceiros", e); }
+      // Olist pelo token, só leitura (22/12). Até 15 consultas por minuto no total (o plano do Olist limita 20 a 120/min;
+      // sobra para o aviso em tempo real e o botão do painel): estoque primeiro, clientes e pedidos com o que sobrar.
+      // metade do limite do plano (o Olist informa: 20 a 120 por minuto); sem saber ainda, 10
+      // 1ª carga do estoque: quase todo o limite (para Fernando conferir logo); depois, metade
+      const lim = await limiteOlist(env), cargaEstoque = (await Est.get(env, "olist2:fase")) !== "pronto";
+      // 22/12: pronto, o estoque relê em rodízio (a lista do Olist vem vazia): volta completa em ~35 min com ~18 por minuto
+      const orc = lim ? Math.max(5, lim - 5) : 10;
+      const espera = await Est.get(env, "olist2:espera");
+      if (!espera || Date.now() - Date.parse(espera) > 60_000) {
+        let usadas = 0;
+        // ajustes do painel que ainda não chegaram ao Olist (só com envio ligado/teste): antes da leitura, para ela já vir certa
+        if (env.OLIST_ESCRITA && env.OLIST_ESCRITA !== "desligado") { try { usadas += (await enviarPendentes(env)).enviados; } catch (e) { console.log("olist envio", e); } }
+        // aplicativo do Olist (v3) autorizado: a lista do que mudou põe esses itens na frente da releitura (~1 min)
+        // (23/12: o filtro de data não vê venda nem ajuste; com a leitura completa ligada, essa pergunta só gastaria limite)
+        if (!cargaEstoque && env.OLIST_CLIENT_ID && (await Est.get(env, "olist3:leitura")) !== "ligado" && (await env.KV.get(chaveTokens(env)))) {
+          // 23/12: a lista "o que mudou" do estoque (v3) não traz movimento de estoque (venda do PDV não apareceu); trocada
+          // pela origem das vendas (pedido de venda x PDV), que a tela Pedidos usa. O estoque segue pela leitura de pedidos.
+          try { await origensPedidosV3(env); } catch (e) { console.log("olist v3 origens", e); }
+          // prova de novo uma vez quando ela muda de versão (23/12: sonda do PDV)
+          if ((await Est.get(env, "olist3:prova_v")) !== "2") { await Est.put(env, "olist3:prova_v", "2"); try { await provaOlistV3(env); } catch (e) { console.log("olist v3 prova", e); } }
+        }
+        if (await podeGastar(env, LIMITE_ESTOQUE)) try { const r = await cronOlistV2(env, cargaEstoque ? orc : Math.min(orc, 18)); usadas += r.chamadas ?? 0; await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist v2", e); usadas = orc; }
+        // tarefas de fundo só com folga no banco grátis (trava do limite diário, src/gasto-d1.ts)
+        const folga = await podeGastar(env, LIMITE_FUNDO);
+        const [temGtin, temPend] = await Promise.all([temEsquema(env, "gtin"), temEsquema(env, "pend_pedidos")]);
+        if (folga && temGtin && usadas < orc) { try { const n = await passoComplementoOlist(env, orc - usadas); usadas += n; await anotarGasto(env, n * 10); if (n > 0 || minuto % 30 === 0) await anotarGasto(env, await codigosDoOlist(env)); } catch (e) { console.log("olist complemento", e); } }
+        if (folga && temPend && usadas < orc) { try { const r = await passoClientesOlist(env, orc - usadas); await anotarGasto(env, (r as Raw).lidas ?? 0); } catch (e) { console.log("olist clientes", e); } }
+        await limiteOlist(env);
+      }
+      // clube de pontos: pedidos a cada 5 min; balcão, aniversário e validade de hora em hora (não faz nada desligado)
+      if (minuto % 5 === 0 && ev.cron === "* * * * *") { try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarClube(env, undefined, minuto === 0); } catch (e) { console.log("clube", e); } }
+      if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
+      await expirarReservas(env);
+      try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
+      // aplicativo em teste (23/12): só renova o token (o de renovação vence em 1 dia) e refaz a prova de leitura
+      if (env.OLIST_V3 !== "ligado" && (await env.KV.get(chaveTokens(env)))) {
+        try { await tokenAcesso(env, true); await provaOlistV3(env); } catch (e) { console.log("olist v3 teste", e); }
+      }
+      if (await env.KV.get("olist:tokens")) {
+        try { await tokenAcesso(env, true); } catch (e) { console.log("olist renovar", e); }
+        // dois sentidos: manda os ajustes do painel (estoque e promoção) e traz estoque, preço e promoção do Olist
+        try { await enviarPendentes(env); await enviarPromosPendentes(env); } catch (e) { console.log("olist enviar", e); }
+        if ((await env.KV.get("olist:auto")) !== "0") { try { await sincronizarDoOlist(env, "aplicar", { estoque: true, precos: true }); } catch (e) { console.log("olist sync", e); } }
+      }
+    })());
+  },
+};

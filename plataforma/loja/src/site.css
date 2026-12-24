@@ -1,0 +1,66 @@
+@import "./theme.css";
+@source "./";
+
+/* Quem rola é a própria página (janela), como nos sites normais:
+   assim o celular faz o "puxar para atualizar" nativo (Safari e
+   Chrome). O main.tsx tira o data-generated-space-root do contêiner,
+   e o app cai no document.scrollingElement pra guardar/restaurar a
+   posição. */
+html, body { margin: 0; background: #fff; }
+html { overflow-anchor: none; }
+body { font-family: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+#drgiga-app { min-height: 100vh; min-height: 100dvh; }
+.hatch-space-root { min-height: 100%; }
+:root { --header-height: 0px; }
+/* Itens de grade não esticam a página por causa do conteúdo
+   (carrossel de fotos do produto). */
+.grid > * { min-width: 0; }
+
+/* Puxar para atualizar próprio: só dentro de iframe (artifact do
+   Claude), onde o nativo do navegador não funciona. */
+#drgiga-ptr {
+  position: fixed; left: 50%; top: 0; z-index: 2147483000;
+  width: 40px; height: 40px; margin-left: -20px; border-radius: 9999px;
+  background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.18);
+  display: flex; align-items: center; justify-content: center;
+  transform: translateY(-60px); opacity: 0; pointer-events: none;
+}
+#drgiga-ptr svg { width: 22px; height: 22px; color: #d90429; }
+#drgiga-ptr.ptr-spin svg { animation: drgiga-ptr-spin .8s linear infinite; }
+@keyframes drgiga-ptr-spin { to { transform: rotate(360deg); } }
+
+/* Menu de categorias: o pote sobe com um pulinho quando o cartão
+   entra na tela (data-shown vem de um IntersectionObserver). */
+@keyframes drgiga-pote {
+  0% { transform: translateY(16px) scale(.84); opacity: 0; }
+  60% { transform: translateY(-5px) scale(1.05); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+/* O cartão inteiro (caixinha + pote) sobe junto (Fernando, 17/12/2026). */
+.cat-card[data-shown="1"] .cat-box { animation: drgiga-pote .6s cubic-bezier(.2,.8,.3,1) both; }
+.cat-card[data-shown="0"] .cat-box { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .cat-card .cat-box { animation: none !important; opacity: 1 !important; }
+}
+
+/* Cabeçalho fixo: logo e carrinho entram de leve na linha compacta */
+@keyframes drgiga-sheet {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes drgiga-offer { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.offer-slide { animation: drgiga-offer .35s ease-out; }
+@media (prefers-reduced-motion: reduce) { .offer-slide { animation: none; } }
+@keyframes drgiga-drawer { from { transform: translateX(100%); } to { transform: none; } }
+.drawer-in { animation: drgiga-drawer .28s cubic-bezier(.2,.8,.3,1); }
+@media (prefers-reduced-motion: reduce) { .drawer-in { animation: none; } }
+
+/* Descrição em menus (18/12) */
+.desc-acc > summary::-webkit-details-marker { display: none; }
+.desc-acc-plus { transition: rotate .2s ease; }
+.desc-acc[open] .desc-acc-plus { rotate: 45deg; }
+
+/* Salto pra categoria: produtos escondidos até chegar no lugar. */
+html.drgiga-salto main { opacity: 0; }
+main { transition: opacity .12s ease-out; }
+html.drgiga-salto main { transition: none; }

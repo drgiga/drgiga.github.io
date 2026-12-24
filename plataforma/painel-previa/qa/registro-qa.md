@@ -1,0 +1,29 @@
+# Registro de qualidade do painel Dr. Giga
+
+Registro permanente de bugs, causas, correções e testes. Cada bug corrigido ganha um teste em `regressao.js`; a bateria inteira roda antes de toda atualização da prévia.
+
+Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Varredura de botões mortos: `node crawl-botoes.js <telas> cel|pc`.
+
+## Método (para cada problema)
+1. Reproduzir. 2. Causa raiz. 3. O que mais pode ser afetado. 4. Correção definitiva. 5. Teste de regressão. 6. Conferir no navegador (print). 7. Rodar a bateria inteira.
+
+## Bugs
+
+| Id | Data | Problema | Causa raiz | Também afetava | Correção | Teste | Situação |
+|---|---|---|---|---|---|---|---|
+| QA-01 | 20/12 | Ficha do produto: "Salvar" só fechava a janela; descrição, categoria, objetivo, peso, medidas, mínimo/máximo, características e vídeo se perdiam sem aviso | Botão era `data-close` (fechar), não havia rotina de salvar; campos sem identificação | Toda tela com formulário sem rotina própria | Campos com `data-pf`, rotina `pSave` que valida e grava; reabre com os valores | R03, R05 | Corrigido (prévia 1797800853-28a3) |
+| QA-02 | 20/12 | Criar cupom/oferta ignorava o que era digitado (sempre 15%, datas 26/11–29/11) e não validava nada | Rotina gravava valores fixos de exemplo | Cupom duplicado, código com espaço, desconto maior que o pedido | Formulário novo com validação: código 3–20 letras/números, sem repetido, % até 90, valor fixo < pedido mínimo, data futura, limite inteiro | R08 | Corrigido |
+| QA-03 | 20/12 | Depois de criar cupom/oferta, o painel pulava para uma página antiga escondida (Mais > Vendas) | `go('mais','vendas')` sobrou da versão antiga | Regra "botão não tira da tela" | Fica na tela onde estava | R08 | Corrigido |
+| QA-04 | 20/12 | "399.90" digitado com ponto virava R$ 39.990; "1.1" kg virava 11 kg | `num()` tratava todo ponto como separador de milhar | Todos os campos de preço, peso e desconto | Ponto com 1–2 casas no fim e sem vírgula = decimal; "1.500" continua mil e quinhentos | R02 | Corrigido |
+| QA-05 | 20/12 | Fechar (X, Cancelar, fundo, Esc) com alterações não salvas perdia tudo sem perguntar (o Vendizap também tem esse defeito) | Nenhuma guarda de alterações | Ficha, cupom, oferta | Guarda: compara os campos; pergunta "Sair sem salvar?" com Continuar editando | R07 | Corrigido |
+| QA-06 | 20/12 | Erro de campo aparecia só no aviso; o campo errado podia estar fora da tela | Validação só por toast | Todos os formulários novos | Campo fica vermelho, a tela rola até ele e põe o cursor | Visual (qa-err.png) | Corrigido |
+| QA-07 | 20/12 | Oferta nova podia cair em cima de outra nas mesmas datas sem aviso | Sem checagem de conflito | Promoções | Aviso amarelo listando a oferta em conflito e regra "vale o maior"; exige "Salvar mesmo assim" | R09 | Corrigido |
+| QA-08 | 20/12 | Ficha: peso, medidas e vídeo aceitavam qualquer coisa | Sem validação | Cálculo de frete SuperFrete | Peso > 0 e ≤ 30 kg, medidas 1–100 cm, vídeo com https://, característica sem nome barrada | R04, R06 | Corrigido |
+
+## Falsos positivos conhecidos da varredura
+- "Produtos", "Todos", "Em oferta" em Produtos aparecem como "NOTHING": aba já ativa, ou todos os produtos de exemplo estão em oferta (a lista não muda).
+
+## Pendências e limites
+- A prévia não salva de verdade: tudo some ao recarregar a página. Persistência real só com servidor e banco (etapa 1). O teste de "persistência após recarregar" entra na bateria quando houver banco.
+- Reflexo na loja e consistência com o Olist só são testáveis com o servidor no ar.
+- Testes R10–R12 cobrem correções anteriores (promoção 12,5%, variações sem Sim/Não, SKU repetido).

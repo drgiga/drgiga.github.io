@@ -1,0 +1,79 @@
+// Painel servido pelo servidor (publico/painel) no Chromium: login, importar catálogo, − e + do estoque gravando no banco.
+// Rode antes: ./montar-painel.sh (o deploy roda sozinho). O dados.json do GitHub é simulado com o arquivo do repositório.
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PUB = resolve(__dirname, "../publico");
+const DADOS = readFileSync(resolve(__dirname, "../../../dados.json"));
+const pronto = existsSync(resolve(PUB, "painel/index.html"));
+let env: any, fim: any, nav: any;
+let NO_SITE: Buffer = DADOS; const PUTS: any[] = []; // dados.json "no GitHub" e cada publicação feita
+const BASE = "https://drgiga-plataforma.teste";
+
+beforeAll(async () => {
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste" }));
+  const antes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: any, init?: any) => {
+    if (String(url).startsWith("https://raw.githubusercontent.com/") && String(url).endsWith("/dados.json")) return new Response(DADOS);
+    if (String(url).includes("api.github.com/repos/") && String(url).includes("/contents/dados.json")) {
+      if (init?.method === "PUT") { const b = JSON.parse(init.body); NO_SITE = Buffer.from(b.content, "base64"); PUTS.push(JSON.parse(NO_SITE.toString())); return new Response(JSON.stringify({ content: { sha: "s" + PUTS.length } })); }
+      return new Response(JSON.stringify({ sha: "abc" + PUTS.length, content: NO_SITE.toString("base64") }));
+    }
+    return antes(url, init);
+  });
+  nav = await chromium.launch();
+  await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Fernando Teste", email: "dono@exemplo.com", senha: "Senha-forte-123" }) }), env);
+});
+afterAll(async () => { await nav?.close(); await fim?.(); });
+
+async function abrir() {
+  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await ctx.newPage();
+  const erros: string[] = []; p.on("pageerror", (e: any) => erros.push(String(e)));
+  await p.route("**/*", async (rt: any) => {
+    const q = rt.request(), u = new URL(q.url());
+    if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" }); // fotos da loja e fontes: fora do teste
+    if (u.pathname.startsWith("/painel/")) { // o que o [assets] da Cloudflare serve
+      const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
+      return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" });
+    }
+    const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: q.headers(), body: q.postData() ?? undefined }), env);
+    await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+  });
+  await p.goto(BASE + "/painel/");
+  return { p, erros };
+}
+
+
+// Regressão 22/12 (Fernando): no celular o painel balançava para os lados. Nenhuma tela pode ser mais larga que o iPhone.
+describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
+  it("nenhuma tela passa de 390 px", async () => {
+    const { p } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa"); await p.click("#rl-mais"); await p.click("#rl-imp");
+    await p.waitForTimeout(4000);
+    const telas = ["inicio","pedidos","financeiro","clientes","relatorios","vitrine","cadastrar","produtos","estoque","configurar","compartilhar","parceiros"];
+    for (const t of telas) {
+      await p.evaluate((t: string) => { try { (window as any).__painel.go(t, ""); } catch (e) {} }, t);
+      await p.waitForTimeout(500);
+      const r = await p.evaluate(() => {
+        const W = document.documentElement.clientWidth; const out: string[] = [];
+        for (const e of document.querySelectorAll("body *")) {
+          const b = (e as HTMLElement).getBoundingClientRect(); if (b.width === 0) continue;
+          if (b.right > W + 1 || b.left < -1) {
+            let a: any = e.parentElement, scr = false; while (a && a !== document.body) { const cs = getComputedStyle(a); if (/(auto|scroll|hidden)/.test(cs.overflowX)) { scr = true; break; } a = a.parentElement; }
+            if (!scr) out.push(`${e.tagName}#${e.id}.${String((e as any).className).slice(0,40)} L${Math.round(b.left)} R${Math.round(b.right)}`);
+          }
+        }
+        const tc = document.querySelector(".todo-c"); const pa = tc ? (() => { let a: any = tc.parentElement; const r: string[] = []; for (let i = 0; i < 4 && a; i++, a = a.parentElement) r.push(a.className + ":" + getComputedStyle(a).paddingLeft); return r.join(" | "); })() : ""; return { pa, sw: document.documentElement.scrollWidth, bw: document.body.scrollWidth, W, ox: getComputedStyle(document.body).overflowX + "/" + getComputedStyle(document.documentElement).overflowX, out: out.slice(0, 6) };
+      });
+      expect({ t, sw: r.sw, out: r.out }).toEqual({ t, sw: 390, out: [] });
+    }
+  }, 120000);
+});

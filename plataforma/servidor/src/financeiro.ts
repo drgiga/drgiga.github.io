@@ -1,0 +1,116 @@
+// Financeiro e Clientes do painel (22/12): recebimentos por pedido, data combinada, clientes a partir dos pedidos,
+// e as preferências do painel (listas de clientes, marcadores, taxas e contas) guardadas no banco.
+import type { Env, Raw } from "./tipos";
+import { ErroUsuario, agora, auditar } from "./util";
+
+const FORMAS = ["Pix", "Dinheiro", "Cartão", "Débito", "Crédito", "Boleto", "Transferência", "Outro"];
+const CANCELADOS = ["cancelado", "expirado"];
+
+async function recalcularPagamento(env: Env, pedidoId: string) {
+  const p = await env.DB.prepare("SELECT total, pagamento_status FROM pedidos WHERE id=?").bind(pedidoId).first<Raw>();
+  if (!p || p.pagamento_status === "estornado") return;
+  const s = await env.DB.prepare("SELECT COALESCE(SUM(valor),0) AS v FROM recebimentos WHERE pedido_id=? AND desfeito_em IS NULL").bind(pedidoId).first<{ v: number }>();
+  const st = (s?.v ?? 0) >= p.total ? "pago" : "pendente";
+  if (st !== p.pagamento_status) await env.DB.prepare("UPDATE pedidos SET pagamento_status=?, atualizado_em=? WHERE id=?").bind(st, agora(), pedidoId).run();
+}
+
+export async function listarRecebimentos(env: Env) {
+  return (await env.DB.prepare(`SELECT r.*, p.numero FROM recebimentos r JOIN pedidos p ON p.id=r.pedido_id ORDER BY r.id DESC LIMIT 2000`).all<Raw>()).results;
+}
+
+export async function registrarRecebimento(env: Env, b: Raw, por: string) {
+  const id = String(b.pedidoId ?? "");
+  const p = await env.DB.prepare("SELECT id, total, situacao FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  const valor = Number(b.valor);
+  if (!Number.isInteger(valor) || valor <= 0 || valor > 100_000_000) throw new ErroUsuario("Valor inválido.");
+  const forma = FORMAS.includes(b.forma) ? b.forma : "Outro";
+  const em = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(String(b.em ?? "")) ? String(b.em) : agora().slice(0, 16);
+  const liquido = Number.isInteger(Number(b.liquido)) && Number(b.liquido) >= 0 ? Number(b.liquido) : valor;
+  const r = await env.DB.prepare(`INSERT INTO recebimentos (pedido_id, valor, forma, parcelas, conta, recebido_em, obs, liquido, por, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`)
+    .bind(id, valor, forma, b.parcelas ? Math.min(24, Math.max(1, Number(b.parcelas) || 1)) : null, b.conta ? String(b.conta).slice(0, 60) : null, em, String(b.obs ?? "").slice(0, 300) || null, liquido, por, agora()).first<{ id: number }>();
+  await recalcularPagamento(env, id);
+  await auditar(env, por, "pedido", id, "recebimento", null, { valor, forma, em });
+  return { ok: true, id: r!.id };
+}
+
+export async function desfazerRecebimento(env: Env, rid: number, por: string) {
+  const r = await env.DB.prepare("SELECT * FROM recebimentos WHERE id=?").bind(rid).first<Raw>();
+  if (!r) throw new ErroUsuario("Recebimento não encontrado.", 404);
+  if (r.desfeito_em) return { ok: true, repetido: true };
+  await env.DB.prepare("UPDATE recebimentos SET desfeito_em=?, desfeito_por=? WHERE id=?").bind(agora(), por, rid).run();
+  await recalcularPagamento(env, r.pedido_id);
+  await auditar(env, por, "pedido", r.pedido_id, "recebimento desfeito", { id: rid, valor: r.valor }, null);
+  return { ok: true };
+}
+
+export async function combinarVencimento(env: Env, pedidoId: string, vence: unknown, por: string) {
+  const v = vence == null || vence === "" ? null : String(vence);
+  if (v !== null && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ErroUsuario("Data inválida.");
+  const r = await env.DB.prepare("UPDATE pedidos SET vence_em=?, atualizado_em=? WHERE id=?").bind(v, agora(), pedidoId).run();
+  if (!r.meta.changes) throw new ErroUsuario("Pedido não encontrado.", 404);
+  await auditar(env, por, "pedido", pedidoId, "data combinada", null, { vence: v });
+  return { ok: true };
+}
+
+/** Clientes a partir dos pedidos (cancelados e expirados não contam como compra). */
+export async function clientesCompletos(env: Env) {
+  const [cs, ps, its] = await Promise.all([
+    env.DB.prepare("SELECT id, telefone, nome, email, cpf, cpf_outro, criado_em, primeira_compra_em FROM clientes WHERE apagado_em IS NULL AND NOT (EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=1) AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=0))").all<Raw>(),
+    env.DB.prepare("SELECT id, cliente_id, situacao, total, entrega, endereco, criado_em, ref_site FROM pedidos WHERE teste=0 ORDER BY criado_em").all<Raw>(),
+    env.DB.prepare("SELECT i.pedido_id, i.produto_id, i.sku, i.nome, i.variacao, i.quantidade, i.unitario FROM pedido_itens i").all<Raw>(),
+  ]);
+  const itensDe: Record<string, Raw[]> = {};
+  for (const i of its.results) (itensDe[i.pedido_id] ??= []).push(i);
+  const pedidosDe: Record<number, Raw[]> = {};
+  for (const p of ps.results) (pedidosDe[p.cliente_id] ??= []).push(p);
+  const doSite = cs.results.map((c) => {
+      const todos = pedidosDe[c.id] ?? [];
+      const validos = todos.filter((p) => !CANCELADOS.includes(p.situacao));
+      const ultEnd = [...todos].reverse().find((p) => p.endereco)?.endereco;
+      return {
+        id: c.id, nome: c.nome, telefone: c.telefone, email: c.email, criado_em: c.criado_em, cpf: c.cpf ?? null, cpfOutro: c.cpf_outro ?? null,
+        endereco: ultEnd ? JSON.parse(ultEnd) : null,
+        site: todos.some((p) => p.ref_site),
+        pedidos: validos.map((p) => ({ id: p.id, em: p.criado_em, total: p.total, itens: (itensDe[p.id] ?? []).map((i) => ({ sku: i.sku, nome: i.nome + (i.variacao ? " · " + i.variacao : ""), q: i.quantidade, v: i.unitario })) })),
+      };
+    });
+  // Olist (22/12): clientes e compras lidos com o token entram juntos; a mesma pessoa (celular ou e-mail) vira uma ficha só
+  const { clientesDoOlist } = await import("./olist-v2-clientes");
+  const doOlist = env.OLIST_TOKEN ? await clientesDoOlist(env) : [];
+  if (!doOlist.length) return { agora: agora(), fonte: "Pedidos", itens: doSite };
+  const chaveFone = (t: unknown) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(-8) : ""; };
+  const porFone = new Map<string, Raw>(), porEmail = new Map<string, Raw>(), porDoc = new Map<string, Raw>();
+  for (const o of doOlist) {
+    const d = String(o.olist?.doc ?? "").replace(/\D/g, ""); if (d && !porDoc.has(d)) porDoc.set(d, o);
+    const f = chaveFone(o.telefone); if (f && !porFone.has(f)) porFone.set(f, o);
+    const e = String(o.email ?? "").toLowerCase(); if (e && !porEmail.has(e)) porEmail.set(e, o);
+  }
+  const usados = new Set<Raw>();
+  const itens = doSite.map((s) => {
+    const o = (s.cpf ? porDoc.get(s.cpf) : undefined) ?? porFone.get(chaveFone(s.telefone)) ?? (s.email ? porEmail.get(String(s.email).toLowerCase()) : undefined);
+    if (!o || usados.has(o)) return s;
+    usados.add(o);
+    // pedido do site que já foi lançado no Olist (mesmo cliente, até 3 dias, valor parecido) conta uma vez só
+    const dia = (iso: string) => Date.parse(iso) / 86400000;
+    const repetido = (sp: Raw) => o.pedidos.some((op: Raw) => op.em && Math.abs(dia(op.em) - dia(sp.em)) <= 3 && Math.abs(op.total - sp.total) <= Math.max(500, sp.total * 0.05));
+    const pedidos = [...o.pedidos, ...s.pedidos.filter((sp: Raw) => !repetido(sp))].sort((a, b) => String(a.em).localeCompare(String(b.em)));
+    return { ...o, cpf: s.cpf, cpfOutro: s.cpfOutro, id: s.id, telefone: s.telefone || o.telefone, email: s.email || o.email, endereco: s.endereco ?? o.endereco, site: s.site, pedidos, criado_em: [s.criado_em, o.criado_em].filter(Boolean).sort()[0] };
+  });
+  for (const o of doOlist) if (!usados.has(o)) itens.push(o);
+  return { agora: agora(), fonte: "Olist", itens };
+}
+
+// preferências do painel: só estas chaves, até 200 KB cada
+const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra"];
+export async function lerEstado(env: Env) {
+  const rows = (await env.DB.prepare("SELECT chave, valor FROM painel_estado").all<{ chave: string; valor: string }>()).results;
+  return Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)]));
+}
+export async function gravarEstado(env: Env, chave: string, valor: unknown, por: string) {
+  if (!CHAVES.includes(chave)) throw new ErroUsuario("Ajuste desconhecido.", 404);
+  const txt = JSON.stringify(valor ?? null);
+  if (txt.length > 200_000) throw new ErroUsuario("Dados grandes demais.", 413);
+  await env.DB.prepare("INSERT INTO painel_estado (chave, valor, atualizado_em, por) VALUES (?,?,?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em, por=excluded.por").bind(chave, txt, agora(), por).run();
+  return { ok: true };
+}

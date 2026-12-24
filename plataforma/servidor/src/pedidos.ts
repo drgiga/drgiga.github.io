@@ -1,0 +1,317 @@
+// Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
+import type { Env, Raw } from "./tipos";
+import { ErroUsuario, agora, soDigitos, auditar } from "./util";
+import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
+import { exportar } from "./catalogo";
+import { guardarCpf } from "./cpf";
+import { clubeNoPedido, conferirCredito } from "./clube";
+
+/** Situações e para onde cada uma pode ir. "sistema" = só o servidor muda (pagamento, prazo, rastreio). */
+export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: boolean }> = {
+  aguardando_pagamento: { nome: "Aguardando pagamento", vai: ["cancelado"] },
+  novo: { nome: "Novo", vai: ["separando", "cancelado"] },
+  pago: { nome: "Pago", vai: ["separando", "cancelado"] },
+  separando: { nome: "Separando", vai: ["saiu_entrega", "pronto_retirada", "postado", "cancelado"] },
+  saiu_entrega: { nome: "Saiu para entrega", vai: ["entregue", "nao_entregue"] },
+  nao_entregue: { nome: "Não entregue", vai: ["saiu_entrega", "cancelado"] },
+  postado: { nome: "Postado", vai: ["em_transito", "entregue"] },
+  em_transito: { nome: "Em trânsito", vai: ["entregue"] }, // normalmente muda sozinho pelo rastreio (src/rastreio.ts)
+  pronto_retirada: { nome: "Pronto para retirar", vai: ["retirado", "cancelado"] },
+  entregue: { nome: "Entregue", vai: [], final: true },
+  retirado: { nome: "Retirado", vai: [], final: true },
+  cancelado: { nome: "Cancelado", vai: [], final: true },
+  expirado: { nome: "Expirado (não pago)", vai: [], final: true },
+};
+/** Cupom aplicado pelo cliente, guardado à parte: se o "leve mais" vencer, a venda ainda conta para o parceiro. */
+const cupomDigitado = (v: unknown) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 30) || null;
+const RESERVA_ONLINE_MIN = 60;          // checkout do Asaas expira em 60 min
+export const RESERVA_WHATSAPP_HORAS_PADRAO = 24; // Fernando 20/12: 24 h; ele muda no painel (Configurar > Pedido e checkout)
+/** Horas que o pedido pelo WhatsApp segura o estoque. Fica no KV (ajuste do servidor, não vai para o dados.json da loja). */
+export async function horasReservaWhatsapp(env: Env) {
+  const v = Number(await env.KV.get("ajuste:reservaWhatsappHoras"));
+  return Number.isInteger(v) && v >= 1 && v <= 168 ? v : RESERVA_WHATSAPP_HORAS_PADRAO;
+}
+
+export const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Recife" }).format(new Date());
+
+export function contexto(env: Env): Contexto {
+  return {
+    hoje: hojeRecife(),
+    jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
+    usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
+    coordsCep: async (cep) => {
+      const nome = `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
+      const cache = await env.KV.get(`cep:${nome}`, "json") as Raw;
+      let d = cache;
+      if (!d) {
+        try {
+          const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
+          if (!r.ok) return null;
+          d = await r.json();
+        } catch (e) {
+          // Site fora do ar ou rede instável: segue com "frete a combinar" em vez de derrubar o pedido (auditoria F-006).
+          console.log("base de CEP indisponível", nome, String(e));
+          return null;
+        }
+        await env.KV.put(`cep:${nome}`, JSON.stringify(d), { expirationTtl: 86400 * 7 });
+      }
+      const row = d?.r?.[cep.slice(2)];
+      return row && typeof row[3] === "number" ? { lat: row[3] / 1e4, lng: row[4] / 1e4 } : null;
+    },
+  };
+}
+
+/** Catálogo como o site vê, mas com o estoque já descontando reservas de outros pedidos. */
+async function catalogoDisponivel(env: Env) {
+  const d = await exportar(env);
+  const res = (await env.DB.prepare("SELECT id, reservado FROM produtos WHERE reservado>0").all<Raw>()).results;
+  const resV = (await env.DB.prepare("SELECT produto_id, rotulo, reservado FROM variacoes WHERE reservado>0").all<Raw>()).results;
+  for (const p of d.produtos) {
+    const r = res.find((x) => x.id === p.id); if (r && p.st != null) p.st = p.st - r.reservado;
+    for (const v of p.v ?? []) { const rv = resV.find((x) => x.produto_id === p.id && x.rotulo === v.l); if (rv && v.st != null) v.st = v.st - rv.reservado; }
+  }
+  return d;
+}
+
+export interface EntradaPedido extends PedidoEntrada { name: string; online?: boolean; address?: Raw; note?: string; typedCoupon?: string; cpf?: string; clube?: Raw }
+
+/** Chave de idempotência enviada pelo site (cabeçalho Idempotency-Key). Formato livre, 8–100 caracteres seguros. */
+export function chaveIdempotencia(v: string | null) {
+  if (v == null || v === "") return null;
+  if (!/^[\w.:-]{8,100}$/.test(v)) throw new ErroUsuario("Chave do pedido inválida. Atualize a página e tente de novo.", 400);
+  return v;
+}
+/** Se a chave já foi usada, devolve a resposta da 1ª vez (ou avisa que ainda está em andamento). */
+export async function respostaRepetida(env: Env, chave: string | null): Promise<Raw | null> {
+  if (!chave) return null;
+  const r = await env.DB.prepare("SELECT pedido_id, resposta FROM pedido_chaves WHERE chave=?").bind(chave).first<Raw>();
+  if (!r) return null;
+  if (!r.resposta) throw new ErroUsuario("Seu pedido já está sendo registrado. Aguarde alguns segundos.", 409);
+  return { ...JSON.parse(r.resposta), repetido: true };
+}
+export async function guardarResposta(env: Env, chave: string | null, resposta: Raw) {
+  if (chave) await env.DB.prepare("UPDATE pedido_chaves SET resposta=? WHERE chave=?").bind(JSON.stringify(resposta), chave).run();
+}
+
+const TENTATIVAS_NUMERO = 5;
+async function proximoNumero(env: Env) {
+  const r = await env.DB.prepare("UPDATE contadores SET valor=MAX(valor, (SELECT COALESCE(MAX(numero),1000) FROM pedidos))+1 WHERE nome='pedido' RETURNING valor").first<{ valor: number }>();
+  if (r) return r.valor;
+  await env.DB.prepare("INSERT OR IGNORE INTO contadores (nome, valor) SELECT 'pedido', COALESCE(MAX(numero),1000) FROM pedidos").run();
+  return proximoNumero(env);
+}
+
+export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | null = null, opc: { teste?: boolean } = {}) {
+  const nome = String(inp.name ?? "").trim().slice(0, 80);
+  const tel = soDigitos(inp.phone);
+  if (!nome) throw new ErroUsuario("Preencha seu nome.", 400, "name");
+  if (tel.length < 10 || tel.length > 13) throw new ErroUsuario("Confira o WhatsApp com DDD.", 400, "phone");
+  const dados = await catalogoDisponivel(env);
+  if (!dados.produtos?.length) throw new ErroUsuario("A loja online está em manutenção. Mande o pedido pelo WhatsApp.", 503);
+  const calc = await calcularPedido(dados, { ...inp, phone: tel, creditoClube: Number(inp.clube?.credito) || 0 }, contexto(env));
+  await conferirCredito(env, inp.clube, tel, { produtos: calc.subtotalCents - calc.discountCents, comCupom: !!(inp.typedCoupon || inp.couponCode), leveMais: calc.leveMais });
+  if (inp.delivery === "entrega" && calc.shippingStatus === "to-confirm" && inp.online) throw new ErroUsuario("O frete pro seu endereço é combinado pelo WhatsApp. Mande o pedido por lá.");
+  // Fernando (22/12): com o pagamento online ligado, não há cartão na maquininha (nem na retirada); cartão só pelo site.
+  if (((env.PAGAMENTO_ONLINE === "ligado" && !!env.ASAAS_API_KEY) || opc.teste) && inp.paymentMethod === "cartao" && !inp.online)
+    throw new ErroUsuario("O cartão é pago pelo site. Escolha Cartão de crédito.", 400, "paymentMethod");
+  const online = !!inp.online && inp.paymentMethod !== "dinheiro";
+  const t = agora();
+  const expira = new Date(Date.now() + (online ? RESERVA_ONLINE_MIN * 60_000 : (await horasReservaWhatsapp(env)) * 3600_000)).toISOString();
+  // cliente (um por telefone)
+  await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES (?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome").bind(tel, nome, t).run();
+  const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
+  if (inp.cpf) await guardarCpf(env, cli!.id, inp.cpf);
+  // Número sequencial vem de um contador atômico (auditoria 21/12: antes era MAX+1 e dois pedidos simultâneos
+  // pegavam o mesmo número; o cliente via "acabou o último item"). Se o número já existir (pedido inserido à mão),
+  // o UNIQUE do banco barra e tenta o próximo.
+  const digitado = cupomDigitado(inp.typedCoupon || inp.couponCode);
+  const skusDe = (id: number) => { const p = dados.produtos.find((x: Raw) => x.id === id); return [p?.sku, ...(p?.v ?? []).map((v: Raw) => v.sku)]; };
+  const baseCupom = digitado ? baseDoCupom(cupomDe(dados.config.cupons, digitado), calc.linhas.map((l) => ({ skus: skusDe(l.productId), total: l.unit * l.qty })),
+    { desconto: calc.discountCents, pix: calc.pixDiscountCents, aplicado: calc.couponCode === digitado }) : null;
+  for (let tentativa = 1; ; tentativa++) {
+    const num = await proximoNumero(env);
+    try {
+      const p = await gravarPedido(env, { num, cli: cli!.id, online, inp, calc, expira, t, chave, baseCupom, teste: !!opc.teste });
+      const k = await clubeNoPedido(env, inp.clube, { id: p.id, telefone: tel, nome, cpf: inp.cpf, subtotal: calc.subtotalCents, desconto: calc.discountCents, pix: calc.pixDiscountCents,
+        cupom: digitado, leveMais: calc.leveMais, itens: calc.linhas.map((l) => ({ skus: skusDe(l.productId), total: l.unit * l.qty })) });
+      // dois pedidos ao mesmo tempo com o mesmo crédito: este não pode ser cobrado com desconto que não existe
+      if (calc.creditoClubeCents > 0 && k?.credito !== calc.creditoClubeCents) {
+        await mudarSituacao(env, p.id, "cancelado", "sistema", { nota: "Crédito do clube já usado em outro pedido" });
+        if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run();
+        throw new ErroUsuario("Seu crédito do clube já foi usado em outro pedido. Atualize a página e confira o total.", 409, "clube");
+      }
+      return p;
+    }
+    catch (e: any) {
+      const msg = String(e?.message ?? e);
+      // mesma chave chegando duas vezes ao mesmo tempo: só uma grava; a outra é avisada (repetição depois disso devolve a 1ª resposta)
+      if (chave && /UNIQUE constraint failed: pedido_chaves/.test(msg)) throw new ErroUsuario("Seu pedido já está sendo registrado. Aguarde alguns segundos.", 409);
+      if (/UNIQUE constraint failed: pedidos\.(numero|id)/.test(msg) && tentativa < TENTATIVAS_NUMERO) continue;
+      if (/CHECK constraint/.test(msg)) throw new ErroUsuario("Alguém acabou de comprar o último item. Atualize o carrinho e tente de novo.", 409);
+      throw e;
+    }
+  }
+}
+
+async function gravarPedido(env: Env, a: { num: number; cli: number; online: boolean; inp: EntradaPedido; calc: Awaited<ReturnType<typeof calcularPedido>>; expira: string; t: string; chave: string | null; baseCupom: number | null; teste?: boolean }) {
+  const { num, online, inp, calc, expira, t } = a;
+  const id = `DG${num}`;
+  const st: D1PreparedStatement[] = [
+    env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, base_cupom, desconto_pix, frete, total, observacao, reserva_expira_em, criado_em, atualizado_em)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, num, a.cli, online ? "aguardando_pagamento" : "novo", inp.paymentMethod, calc.installments, inp.delivery,
+      inp.address ? JSON.stringify(inp.address).slice(0, 2000) : null, calc.subtotalCents, calc.discountCents, calc.couponCode || null, cupomDigitado(inp.typedCoupon || inp.couponCode), a.baseCupom, calc.pixDiscountCents,
+      calc.shippingFeeCents, calc.totalCents, String(inp.note ?? "").slice(0, 500) || null, expira, t, t),
+    env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, online ? "aguardando_pagamento" : "novo", online ? "Pedido com pagamento online" : "Pedido pelo WhatsApp", "cliente", t),
+  ];
+  calc.linhas.forEach((l, i) => {
+    st.push(env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)").bind(id, i + 1, l.productId, l.flavor, l.sku, l.nome, l.qty, l.unit));
+    // Reserva: o CHECK do banco (reservado <= estoque) derruba o lote inteiro se faltar estoque.
+    // Pedido de teste (teste final de pagamento, 22/12): não reserva nem baixa estoque.
+    if (!a.teste) st.push(l.flavor
+      ? env.DB.prepare("UPDATE variacoes SET reservado=reservado+? WHERE produto_id=? AND rotulo=?").bind(l.qty, l.productId, l.flavor)
+      : env.DB.prepare("UPDATE produtos SET reservado=reservado+? WHERE id=?").bind(l.qty, l.productId));
+  });
+  if (a.teste) st.push(env.DB.prepare("UPDATE pedidos SET teste=1, controla_estoque=0, reserva_ativa=0 WHERE id=?").bind(id));
+  if (calc.creditoClubeCents > 0) st.push(env.DB.prepare("UPDATE pedidos SET credito_clube=? WHERE id=?").bind(calc.creditoClubeCents, id));
+  if (a.chave) st.push(env.DB.prepare("INSERT INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(a.chave, id, t));
+  await env.DB.batch(st); // erros (estoque, número repetido, chave repetida) são tratados em criarPedido
+  return { id, numero: num, situacao: online ? "aguardando_pagamento" : "novo", calc };
+}
+
+// Concorrência (auditoria 21/12): as instruções de estoque são preparadas antes do lote rodar. Duas mudanças ao
+// mesmo tempo (dois cliques, painel + cron) podiam baixar ou devolver o estoque duas vezes. Cada instrução agora
+// só age se o pedido ainda está na situação lida ("de") e se a reserva ainda está ativa, conferido DENTRO do lote.
+const GUARDA = "EXISTS (SELECT 1 FROM pedidos WHERE id=?5 AND situacao=?6)";
+const ATIVA = "(SELECT reserva_ativa FROM pedidos WHERE id=?5)";
+
+function liberarReserva(env: Env, id: string, de: string, itens: Raw[]): D1PreparedStatement[] {
+  return [...itens.map((i) => i.variacao
+    ? env.DB.prepare(`UPDATE variacoes SET reservado=MAX(0,reservado-?1) WHERE produto_id=?2 AND rotulo=?3 AND ${ATIVA}=1 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, i.variacao, 0, id, de)
+    : env.DB.prepare(`UPDATE produtos SET reservado=MAX(0,reservado-?1) WHERE id=?2 AND ${ATIVA}=1 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, 0, 0, id, de)),
+    env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=? AND situacao=?").bind(id, de)];
+}
+/** Baixa de estoque: tira do estoque e da reserva ao mesmo tempo (quando o pedido é confirmado). */
+function baixarEstoque(env: Env, id: string, de: string, itens: Raw[]): D1PreparedStatement[] {
+  // só tira da reserva se este pedido ainda está reservado (lido dentro do lote)
+  return [...itens.map((i) => i.variacao
+    ? env.DB.prepare(`UPDATE variacoes SET reservado=MAX(0,reservado-?1*${ATIVA}), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE produto_id=?2 AND rotulo=?3 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, i.variacao, 0, id, de)
+    : env.DB.prepare(`UPDATE produtos SET reservado=MAX(0,reservado-?1*${ATIVA}), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE id=?2 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, 0, 0, id, de)),
+    env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=? AND situacao=?").bind(id, de)];
+}
+const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
+
+export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean } = {}) {
+  const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  const de = p.situacao;
+  if (de === para) return { ok: true, igual: true };
+  const regra = SITUACOES[de];
+  if (!SITUACOES[para]) throw new ErroUsuario("Situação desconhecida.");
+  const sistema = extra.sistema && ((de === "aguardando_pagamento" && (para === "pago" || para === "expirado")) || ((de === "postado" || de === "em_transito") && (para === "em_transito" || para === "entregue")));
+  if (!sistema && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
+  if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
+  if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Faça o estorno no Asaas antes de cancelar (o estorno pelo painel entra junto com o pagamento online).", 409);
+  const t = agora();
+  const st: D1PreparedStatement[] = [];
+  const baixou = ["separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "pronto_retirada", "entregue", "retirado"].includes(de);
+  // pedido "espelho" do site (controla_estoque=0): o estoque é controlado fora do painel, então nada de reserva/baixa aqui
+  const itens = p.controla_estoque === 0 ? [] : await itensDoPedido(env, id);
+  if (p.controla_estoque !== 0) {
+    if (para === "cancelado" || para === "expirado") { if (!baixou) st.push(...liberarReserva(env, id, de, itens)); }
+    if (para === "separando" && !baixou) st.push(...baixarEstoque(env, id, de, itens));
+  }
+  st.push(env.DB.prepare("UPDATE pedidos SET situacao=?, rastreio=COALESCE(?, rastreio), reserva_expira_em=CASE WHEN ? IN ('separando','cancelado','expirado') THEN NULL ELSE reserva_expira_em END, pagamento_status=CASE WHEN ?='pago' THEN 'pago' WHEN ?='expirado' THEN 'expirado' ELSE pagamento_status END, atualizado_em=? WHERE id=? AND situacao=?")
+    .bind(para, extra.rastreio?.trim() || null, para, para, para, t, id, de));
+  // evento e uso do cupom só entram se a mudança acima realmente aconteceu (changes()=1 logo após o UPDATE do pedido)
+  st.push(env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,?,?,? WHERE changes()=1").bind(id, de, para, extra.nota ?? null, por, t));
+  if ((para === "pago" || para === "separando") && p.cupom) st.push(env.DB.prepare("INSERT OR IGNORE INTO cupom_usos (cupom, pedido_id, telefone, em) SELECT ?, ?, telefone, ? FROM clientes WHERE id=? AND EXISTS (SELECT 1 FROM pedidos WHERE id=? AND situacao=? AND atualizado_em=?)").bind(p.cupom, id, t, p.cliente_id, id, para, t));
+  let res: D1Result[];
+  try { res = await env.DB.batch(st); }
+  catch (e: any) {
+    if (/CHECK constraint/.test(String(e?.message))) throw new ErroUsuario("Não há estoque livre para confirmar este pedido (outros pedidos já reservaram). Confira o estoque.", 409);
+    throw e;
+  }
+  const mudou = res[st.length - ((para === "pago" || para === "separando") && p.cupom ? 3 : 2)]?.meta?.changes ?? 0;
+  if (!mudou) throw new ErroUsuario("Este pedido acabou de ser alterado por outra pessoa ou pelo sistema. Atualize a tela e confira.", 409);
+  if (!sistema) await auditar(env, por, "pedido", id, "situacao", { situacao: de }, { situacao: para });
+  return { ok: true, de, para };
+}
+
+/** Cron: pedidos com reserva vencida e sem pagamento viram "expirado" e devolvem o estoque. */
+export async function expirarReservas(env: Env) {
+  const vencidos = (await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE reserva_expira_em IS NOT NULL AND reserva_expira_em < ? AND situacao IN ('aguardando_pagamento','novo')").bind(agora()).all<Raw>()).results;
+  for (const v of vencidos) {
+    if (v.situacao === "aguardando_pagamento") { await mudarSituacao(env, v.id, "expirado", "sistema", { sistema: true, nota: "Pagamento não feito no prazo" }); continue; }
+    // Pedido pelo WhatsApp não é cancelado sozinho (regra comercial: decisão do Fernando); só devolve o estoque reservado.
+    const horas = await horasReservaWhatsapp(env);
+    await env.DB.batch([...liberarReserva(env, v.id, v.situacao, await itensDoPedido(env, v.id)),
+      env.DB.prepare("UPDATE pedidos SET reserva_expira_em=NULL, atualizado_em=? WHERE id=? AND situacao=? AND reserva_expira_em IS NOT NULL").bind(agora(), v.id, v.situacao),
+      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,?,?,? WHERE changes()=1").bind(v.id, v.situacao, v.situacao, `Reserva de estoque liberada após ${horas} h sem confirmação`, "sistema", agora())]);
+  }
+  return vencidos.length;
+}
+
+/**
+ * Pedido feito no site e mandado pelo WhatsApp: o site manda uma cópia para o painel (22/12).
+ * Os valores são os que o cliente viu na mensagem (o site calcula); o servidor só confere formato e tamanho.
+ * Não reserva nem baixa estoque (controla_estoque=0) e não cobra nada: é o registro do que chegou no WhatsApp.
+ * Repetição (mesmo número do site + mesmo telefone) devolve o pedido já registrado.
+ */
+export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
+  const nome = String(b.name ?? "").trim().slice(0, 80);
+  const tel = soDigitos(b.phone);
+  const ref = String(b.ref ?? "").replace(/\D/g, "").slice(0, 12);
+  if (!nome) throw new ErroUsuario("Falta o nome.", 400, "name");
+  if (tel.length < 10 || tel.length > 13) throw new ErroUsuario("Telefone inválido.", 400, "phone");
+  if (!ref) throw new ErroUsuario("Falta o número do pedido.", 400, "ref");
+  const inteiro = (v: unknown, max = 100_000_000) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > max) throw new ErroUsuario("Valores inválidos."); return n; };
+  if (!Array.isArray(b.items) || !b.items.length || b.items.length > 60) throw new ErroUsuario("Itens inválidos.");
+  const itens = b.items.map((i: Raw) => ({ produto_id: inteiro(i.productId, 10_000_000), variacao: i.flavor ? String(i.flavor).slice(0, 80) : null, nome: String(i.name ?? "").slice(0, 160),
+    sku: i.sku ? String(i.sku).slice(0, 40) : null, quantidade: Math.max(1, inteiro(i.qty, 999)), unitario: inteiro(i.unitCents) }));
+  const valores = { subtotal: inteiro(b.subtotalCents), desconto: inteiro(b.discountCents), pix: inteiro(b.pixDiscountCents), frete: inteiro(b.shippingFeeCents), total: inteiro(b.totalCents), clube: inteiro(b.clube?.credito ?? 0) };
+  const forma = ["pix", "cartao", "dinheiro"].includes(b.paymentMethod) ? b.paymentMethod : "pix";
+  const entrega = b.delivery === "entrega" ? "entrega" : "retirada";
+  // limite contra abuso: 30 pedidos por hora por IP
+  const hora = new Date().toISOString().slice(0, 13), rk = `rl:site:${ip}:${hora}`;
+  const usados = Number((await env.KV.get(rk)) ?? 0);
+  if (usados >= 30) throw new ErroUsuario("Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
+  const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>();
+  if (ja) return { ok: true, id: ja.id, numero: ja.numero, repetido: true };
+  await env.KV.put(rk, String(usados + 1), { expirationTtl: 7200 });
+  // nomes do próprio catálogo quando o produto existe (não confia no texto do navegador para isso)
+  const ids = [...new Set(itens.map((i: Raw) => i.produto_id))];
+  const cat = ids.length ? (await env.DB.prepare(`SELECT id, nome, sku FROM produtos WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<Raw>()).results : [];
+  for (const i of itens) { const c = cat.find((x) => x.id === i.produto_id); if (c) { i.nome = c.nome; i.sku = i.sku ?? c.sku; } if (!i.nome) i.nome = "Produto " + i.produto_id; }
+  const digitado = cupomDigitado(b.typedCoupon || b.couponCode);
+  const cfgCupons = digitado ? await env.DB.prepare("SELECT valor FROM config WHERE chave='cupons'").first<{ valor: string }>() : null;
+  const baseCupom = digitado ? baseDoCupom(cupomDe(cfgCupons ? JSON.parse(cfgCupons.valor) : [], digitado),
+    itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })),
+    { desconto: valores.desconto, pix: valores.pix, aplicado: cupomDigitado(b.couponCode) === digitado }) : null;
+  const t = agora();
+  const email = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(String(b.email ?? "").trim()) ? String(b.email).trim().toLowerCase() : null;
+  await env.DB.prepare("INSERT INTO clientes (telefone, nome, email, criado_em, primeira_compra_em) VALUES (?,?,?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome, email=COALESCE(excluded.email, clientes.email)").bind(tel, nome, email, t, t).run();
+  const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
+  if (b.cpf) await guardarCpf(env, cli!.id, b.cpf);
+  const end = entrega === "entrega" && b.address && typeof b.address === "object" ? JSON.stringify(b.address).slice(0, 2000) : null;
+  for (let tentativa = 1; ; tentativa++) {
+    const num = await proximoNumero(env), id = `DG${num}`;
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, base_cupom, desconto_pix, frete, total, observacao,
+          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?)`)
+          .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, digitado, baseCupom,
+            valores.pix, valores.frete, valores.total, String(b.notes ?? "").slice(0, 500) || null, ref, t, t),
+        ...itens.map((i: Raw, k: number) => env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)")
+          .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),
+        env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, "novo", "Pedido do site pelo WhatsApp (nº " + ref + ")", "cliente", t),
+        ...(valores.clube > 0 ? [env.DB.prepare("UPDATE pedidos SET credito_clube=? WHERE id=?").bind(valores.clube, id)] : []),
+      ]);
+      await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
+        itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
+      return { ok: true, id, numero: num };
+    } catch (e: any) {
+      if (/UNIQUE constraint failed: pedidos\.(numero|id)/.test(String(e?.message)) && tentativa < TENTATIVAS_NUMERO) continue;
+      throw e;
+    }
+  }
+}

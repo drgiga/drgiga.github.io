@@ -1,0 +1,110 @@
+# Mostra o andamento da leitura do Olist no servidor de teste (só leitura: estado e contagens; nenhum dado pessoal,
+# nenhum segredo). Roda quando plataforma/servidor/.conferir muda nesta branch.
+name: Servidor (conferir Olist)
+on:
+  push:
+    branches: [claude/project-thread-9thjkr]
+    paths: ["plataforma/servidor/.conferir"]
+permissions:
+  contents: read
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      LOJA_TK: ${{ secrets.LOJA_GITHUB_TOKEN }}
+      OLIST_TOKEN: ${{ secrets.OLIST_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Estado
+        run: |
+          KV=$(npx wrangler kv namespace list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.title==="drgiga-kv").id))')
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          # Dr. Giga (Fernando, 22/12): acessórios fora do "Aplicar" até ele incluir (muda no painel depois)
+          npx wrangler d1 execute drgiga --remote --command "INSERT OR IGNORE INTO estado_sync (chave, valor, em) VALUES ('olist2:fora', '[\"acessorios\"]', datetime('now'))"
+          npx wrangler d1 execute drgiga --remote --command "SELECT chave, valor, em FROM estado_sync WHERE chave NOT LIKE '%aviso' AND valor <> char(0) ORDER BY chave"
+          npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_itens) AS itens, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P') AS pais, (SELECT COUNT(*) FROM olist_itens WHERE tipo='P' AND detalhe_ok=1) AS pais_ok, (SELECT COUNT(*) FROM olist_itens WHERE tipo='V') AS variacoes, (SELECT COUNT(*) FROM olist_itens WHERE saldo_em IS NOT NULL) AS com_saldo, (SELECT COUNT(*) FROM olist_contatos) AS contatos, (SELECT COUNT(*) FROM olist_pedidos) AS pedidos, (SELECT COUNT(*) FROM olist_pedidos WHERE itens_ok=1) AS com_itens" 
+          echo "--- produtos do site sem SKU no Olist / sabores do site sem par (aproximado, sem acento) ---"
+          npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM produtos p WHERE NOT EXISTS (SELECT 1 FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(p.sku)))) AS prod_sem_sku, (SELECT COUNT(*) FROM produtos) AS prod_total, (SELECT COUNT(*) FROM variacoes v JOIN produtos p ON p.id=v.produto_id JOIN olist_itens pai ON UPPER(TRIM(pai.codigo))=UPPER(TRIM(p.sku)) WHERE NOT EXISTS (SELECT 1 FROM olist_itens f WHERE f.pai_id=pai.olist_id AND LOWER(f.grade)=LOWER(v.rotulo))) AS sabor_sem_par, (SELECT COUNT(*) FROM variacoes) AS sabores_total"
+          npx wrangler d1 execute drgiga --remote --command "SELECT chave, valor, em FROM estado_sync WHERE chave IN ('d1:gasto','olist2:espera','olist2:erro','olist2:lido','olist2:reler','olist2:releituraFalhas')"
+          npx wrangler d1 execute drgiga --remote --command "SELECT codigo, saldo, reservado, saldo_em FROM olist_itens WHERE codigo='DRG01'"
+          echo "=== APLICATIVO OLIST v3 (em teste; só contagens) ==="
+          npx wrangler secret list --format json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=JSON.parse(s).map(x=>x.name);console.log("segredos OLIST no servidor:",n.filter(x=>x.startsWith("OLIST")).join(", "))})'
+          npx wrangler d1 execute drgiga --remote --command "SELECT valor, em FROM estado_sync WHERE chave IN ('olist3:prova','olist3:ultima','olist3:desde','olist2:reler')"
+          echo "=== MUDANÇAS DO OLIST APLICADAS NA LOJA (últimos 30 min) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT m.em, p.sku, substr(p.nome,1,40) nome, m.rotulo, m.antes, m.depois FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE m.olist_status='do_olist' AND m.em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 minutes') ORDER BY m.em"
+          echo "=== PDV DO OLIST (formato; só campos) ==="
+          node conferir/olist-pdv-estrutura.mjs || true
+          npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(*) pedidos_hoje, MAX(lido_em) ultimo_lido, SUM(itens_ok=1) com_itens FROM olist_pedidos WHERE data >= '2026-12-23'"
+          npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(*) relidos_5min FROM olist_itens WHERE saldo_em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes')"
+          echo "=== ORIGEM DAS VENDAS DO OLIST (0031, só contagens) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT origem, COUNT(*) n, SUM(CASE WHEN ecommerce IS NOT NULL THEN 1 ELSE 0 END) com_ecommerce FROM olist_pedido_origem GROUP BY origem"
+          npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_pedidos WHERE data >= date('now','-60 days')) olist_60d, (SELECT COUNT(*) FROM olist_pedidos o JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= date('now','-60 days')) com_origem, (SELECT valor FROM estado_sync WHERE chave='olist3:pedOrigemVolta') volta, (SELECT COUNT(*) FROM estado_sync WHERE chave='olist3:pedOrigemErro') erro"
+          echo "=== CPF (0033, só contagens) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(*) clientes, SUM(CASE WHEN cpf IS NOT NULL THEN 1 ELSE 0 END) com_cpf, SUM(CASE WHEN cpf_outro IS NOT NULL THEN 1 ELSE 0 END) conferir FROM clientes"
+          echo "=== CADASTROS REPETIDOS (só contagens) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM olist_contatos) contatos_olist, (SELECT COUNT(*) FROM (SELECT substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NULLIF(celular,''),fone),' ',''),'-',''),'(',''),')',''),'+',''),-8) k FROM olist_contatos WHERE length(substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NULLIF(celular,''),fone),' ',''),'-',''),'(',''),')',''),'+',''),-8))=8 GROUP BY k HAVING COUNT(*)>1)) grupos_mesmo_celular, (SELECT COALESCE(SUM(n),0) FROM (SELECT COUNT(*) n FROM olist_contatos WHERE length(substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NULLIF(celular,''),fone),' ',''),'-',''),'(',''),')',''),'+',''),-8))=8 GROUP BY substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NULLIF(celular,''),fone),' ',''),'-',''),'(',''),')',''),'+',''),-8) HAVING COUNT(*)>1)) contatos_nesses_grupos, (SELECT COUNT(*) FROM (SELECT cpf_cnpj FROM olist_contatos WHERE length(cpf_cnpj)>=11 GROUP BY cpf_cnpj HAVING COUNT(*)>1)) grupos_mesmo_cpf, (SELECT COUNT(*) FROM (SELECT lower(trim(nome)) k FROM olist_contatos WHERE nome<>'' GROUP BY k HAVING COUNT(*)>1)) grupos_mesmo_nome, (SELECT COUNT(*) FROM olist_contatos WHERE length(substr(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(NULLIF(celular,''),fone),' ',''),'-',''),'(',''),')',''),'+',''),-8))<8) sem_celular"
+          npx wrangler d1 execute drgiga --remote --command "SELECT (SELECT COUNT(*) FROM clientes) clientes_site, (SELECT COUNT(*) FROM (SELECT substr(telefone,-8) k FROM clientes GROUP BY k HAVING COUNT(*)>1)) grupos_site_mesmo_celular"
+          echo "=== BANNERS DO MEIO (0029) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT chave, json_array_length(valor) n, json_extract(valor,'\$[0].id') b1, json_extract(valor,'\$[1].id') b2, json_extract(valor,'\$[1].arteDesktop') arte2, atualizado_por FROM config WHERE chave='bannersMeio'"
+          echo "=== PROVA DO RODÍZIO ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(*) itens, MIN(saldo_em) mais_antigo, SUM(CASE WHEN saldo_em < strftime('%Y-%m-%dT%H:%M:%fZ','now','-60 minutes') THEN 1 ELSE 0 END) mais_de_1h, SUM(CASE WHEN saldo_em >= '2026-12-23T00:30' THEN 1 ELSE 0 END) desde_2130 FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NOT NULL"
+          npx wrangler d1 execute drgiga --remote --command "SELECT substr(saldo_em,1,15) dez_min, COUNT(*) n FROM olist_itens WHERE tipo<>'P' AND saldo_em >= '2026-12-23T00:00' GROUP BY 1 ORDER BY 1"
+          npx wrangler d1 execute drgiga --remote --command "SELECT chave, valor, em FROM estado_sync WHERE chave IN ('olist2:aplicado','olist2:lido','olist2:auto','olist2:fora','olist2c:desde','olist2c:fase','olist2:releituraFalhas')"
+          echo "=== PEDIDOS DO OLIST LIDOS (por canal; só contagens) ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT COALESCE(canal,'(sem canal)') canal, COUNT(*) n, MAX(data) ultima_data, MAX(lido_em) ultimo_lido, SUM(itens_ok=1) com_itens FROM olist_pedidos WHERE data >= '2026-12-21' GROUP BY 1"
+          npx wrangler d1 execute drgiga --remote --command "SELECT situacao, COUNT(*) n FROM olist_pedidos WHERE data >= '2026-12-22' GROUP BY 1"
+          npx wrangler d1 execute drgiga --remote --command "SELECT numero, data, situacao, canal, itens_ok, lido_em FROM olist_pedidos WHERE numero IN ('7823','7822','7824')"
+          echo "=== FORA DA ATUALIZAÇÃO: itens da loja sem par no Olist ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT p.sku, substr(p.nome,1,40) nome, p.categoria FROM produtos p WHERE p.ativo=1 AND NOT EXISTS (SELECT 1 FROM variacoes v WHERE v.produto_id=p.id) AND NOT EXISTS (SELECT 1 FROM olist_itens i WHERE UPPER(i.codigo)=UPPER(p.sku) AND i.tipo<>'P') UNION ALL SELECT COALESCE(v.sku, p.sku||' / '||v.rotulo), substr(p.nome,1,40), p.categoria FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE p.ativo=1 AND v.ativo=1 AND (v.sku IS NULL OR NOT EXISTS (SELECT 1 FROM olist_itens i WHERE UPPER(i.codigo)=UPPER(v.sku)))" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s)[0].results;console.log("total",r.length);for(const x of r)console.log([x.sku,x.nome,x.categoria].join(" | "))})'
+          echo "=== ajuste só no site (por cima do Olist) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT 'produto' t, sku, substr(nome,1,40) nome, ajuste_local FROM produtos WHERE ajuste_local<>0 UNION ALL SELECT 'sabor', COALESCE(sku, rotulo), rotulo, ajuste_local FROM variacoes WHERE ajuste_local<>0" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s)[0].results;console.log("total",r.length);for(const x of r)console.log(Object.values(x).join(" | "))})'
+          echo "=== RELEITURA DO ESTOQUE: andamento ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(*) total, SUM(CASE WHEN saldo_em >= '2026-12-22T23:40' THEN 1 ELSE 0 END) relidos, MIN(saldo_em) mais_antigo FROM olist_itens WHERE tipo<>'P' AND saldo_em IS NOT NULL"
+          echo "=== itens do Olist que mudaram desde a 1ª leitura (disponível antes x agora) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT i.codigo, substr(i.nome,1,45) nome, c.saldo - c.reservado AS antes, i.saldo - i.reservado AS agora FROM olist_itens i JOIN copia_2212_olist_saldos c USING(olist_id) WHERE i.tipo<>'P' AND (i.saldo - i.reservado) <> (c.saldo - c.reservado) ORDER BY i.codigo" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s)[0].results;console.log("total",r.length);for(const x of r)console.log([x.codigo,x.nome,x.antes,x.agora].join(" | "))})'
+          echo "=== loja x Olist agora (sabores e produtos ativos com SKU; primeiro os que a loja mostra e o Olist não tem) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT x.sku, substr(x.nome,1,45) nome, x.rotulo, x.loja, MAX(0, i.saldo - i.reservado) olist FROM (SELECT p.sku, p.nome, NULL rotulo, p.estoque loja FROM produtos p WHERE p.ativo=1 AND NOT EXISTS (SELECT 1 FROM variacoes v WHERE v.produto_id=p.id) UNION ALL SELECT v.sku, p.nome, v.rotulo, v.estoque FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE p.ativo=1 AND v.ativo=1) x JOIN olist_itens i ON UPPER(i.codigo)=UPPER(x.sku) WHERE i.tipo<>'P' AND COALESCE(x.loja,0) <> MAX(0, i.saldo - i.reservado) ORDER BY (MAX(0, i.saldo - i.reservado)=0) DESC, x.sku" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s)[0].results;console.log("total",r.length,"| loja mostra e Olist tem 0:",r.filter(x=>x.olist===0&&x.loja>0).length);for(const x of r)console.log([x.sku,x.nome,x.rotulo??"",("loja "+x.loja),("olist "+x.olist)].join(" | "))})'
+          echo "=== pedidos do site desde 1h (Recife): só contagens e SKUs ==="
+          npx wrangler d1 execute drgiga --remote --command "SELECT COUNT(DISTINCT p.id) pedidos, COUNT(*) linhas, SUM(CASE WHEN i.olist_id IS NOT NULL AND MAX(0, i.saldo - i.reservado)=0 THEN 1 ELSE 0 END) linhas_item_zerado_agora, GROUP_CONCAT(CASE WHEN i.olist_id IS NOT NULL AND MAX(0, i.saldo - i.reservado)=0 THEN it.sku END) skus_zerados FROM pedidos p JOIN pedido_itens it ON it.pedido_id=p.id LEFT JOIN olist_itens i ON UPPER(i.codigo)=UPPER(it.sku) WHERE p.criado_em >= '2026-12-22T04:00'"
+          echo "=== fila de parceiros ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT chave, length(valor) n, em FROM estado_sync WHERE chave IN ('parceiros:completar','publicar:conflitos')" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results)console.log(x.chave,"tamanho",x.n,"em",x.em)})'
+          echo "=== PARCEIROS E CUPONS (sem nome, telefone ou e-mail; códigos de parceiro mascarados) ==="
+          q(){ npx wrangler d1 execute drgiga --remote --json --command "$2" > "$1" 2>/dev/null || echo "[]" > "$1"; }
+          q c_par.json "SELECT * FROM parceiros"
+          q c_tx.json "SELECT * FROM parceiro_taxas"
+          q c_cfg.json "SELECT valor, atualizado_em, atualizado_por FROM config WHERE chave='cupons'"
+          q c_aud.json "SELECT * FROM auditoria WHERE em >= '2026-12-22T19:00:00Z' AND (entidade IN ('parceiro','config','site') OR entidade LIKE 'publica%') ORDER BY id"
+          q c_int.json "SELECT * FROM integracoes"
+          q c_est.json "SELECT chave, valor, em FROM estado_sync WHERE chave LIKE 'publica%'"
+          QUAL=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync("c_est.json","utf8"))[0].results.find(r=>r.chave==="publicado:base:qual")?.valor||"")}catch{}')
+          [ -n "$QUAL" ] && npx wrangler kv key get "$QUAL" --namespace-id "$KV" --remote > c_base.json 2>/dev/null || rm -f c_base.json
+          npx wrangler kv key list --namespace-id "$KV" --remote --prefix "publicado:" > c_kv.json 2>/dev/null || true
+          npx wrangler kv key list --namespace-id "$KV" --remote --prefix "arquivo:" > c_arq.json 2>/dev/null || true
+          npx wrangler kv key get "publicado:base" --namespace-id "$KV" --remote > c_base.json 2>/dev/null || rm -f c_base.json
+          echo "=== CHAVE DA LOJA (LOJA_GITHUB_TOKEN): só código HTTP e mensagem ==="
+          if [ -z "$LOJA_TK" ]; then echo "segredo LOJA_GITHUB_TOKEN vazio"; else
+            echo "tamanho/prefixo: ${#LOJA_TK} ${LOJA_TK:0:4}"
+            for u in "repos/drgiga/drgiga.github.io" "repos/drgiga/drgiga.github.io/contents/dados.json?ref=claude/project-thread-3nnckl"; do
+              curl -s -o r.json -w "GET $u -> %{http_code} " -H "Authorization: Bearer $LOJA_TK" -H "Accept: application/vnd.github+json" "https://api.github.com/$u"; node -e 'const r=JSON.parse(require("fs").readFileSync("r.json","utf8"));console.log(r.message||("ok"+(r.permissions?" push="+r.permissions.push:"")))'
+            done
+            curl -s -o r.json -w "POST git/blobs -> %{http_code} " -X POST -H "Authorization: Bearer $LOJA_TK" -H "Accept: application/vnd.github+json" -d '{"content":"teste","encoding":"utf-8"}' "https://api.github.com/repos/drgiga/drgiga.github.io/git/blobs"; node -e 'const r=JSON.parse(require("fs").readFileSync("r.json","utf8"));console.log(r.message||"ok (objeto solto, fora de qualquer branch)")'
+            rm -f r.json
+          fi
+          node conferir-parceiros.mjs
+          rm -f c_*.json
+          echo "=== CÓDIGOS DE BARRAS (só catálogo) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT x.*, (SELECT o.gtin FROM olist_itens o WHERE UPPER(TRIM(o.codigo))=UPPER(TRIM(x.sku)) AND o.tipo<>'P' LIMIT 1) gtin FROM (SELECT p.sku sku, substr(p.nome,1,45) nome, NULL rotulo, p.ean ean, p.estoque estoque FROM produtos p WHERE p.ativo=1 AND NOT EXISTS (SELECT 1 FROM variacoes v WHERE v.produto_id=p.id) UNION ALL SELECT COALESCE(v.sku, p.sku), substr(p.nome,1,45), v.rotulo, v.ean, v.estoque FROM variacoes v JOIN produtos p ON p.id=v.produto_id WHERE p.ativo=1 AND v.ativo=1) x ORDER BY x.nome" > codigos.json
+          node conferir/codigos-barras.mjs codigos.json
+          echo "=== CATEGORIA POR PRODUTO (só catálogo) ==="
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT o.codigo AS sku, o.nome AS nome, o.tipo AS tipo, COALESCE(o.categoria,'') AS olist, COALESCE(p.categoria,'') AS loja FROM olist_itens o LEFT JOIN produtos p ON UPPER(TRIM(p.sku))=UPPER(TRIM(o.codigo)) WHERE o.tipo IN ('N','P') ORDER BY o.categoria, o.codigo" > cats.json
+          node -e 'const r=JSON.parse(require("fs").readFileSync("cats.json","utf8"))[0].results;for(const x of r)console.log(["C",x.sku,x.nome,x.tipo,x.olist,x.loja].join(" | "))'

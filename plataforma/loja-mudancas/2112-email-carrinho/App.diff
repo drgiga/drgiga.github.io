@@ -1,0 +1,288 @@
+349a350
+>   email?: string;
+374a376
+>       email: str(c.email),
+413a416,428
+> // E-mail no checkout (Fernando, 21/12): config.checkoutEmail
+> // {ativo, obrigatorio}. Sem a chave no dados.json: campo aparece e é
+> // opcional. Controle no painel (Configurar > Pedido e checkout).
+> function checkoutEmailConfig(settings: unknown): { on: boolean; required: boolean } {
+>   const c = (settings as { checkoutEmail?: { ativo?: boolean; obrigatorio?: boolean } | null } | undefined)
+>     ?.checkoutEmail;
+>   const on = c?.ativo !== false;
+>   return { on, required: on && c?.obrigatorio === true };
+> }
+> function isValidEmail(v: string): boolean {
+>   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
+> }
+> 
+3158a3174,3330
+> // "Seu carrinho está te esperando" (Fernando aprovou 21/12/2026):
+> // quem volta ao site com itens no carrinho de uma visita anterior vê,
+> // uma vez por visita, um cartão discreto acima da barra do pedido com
+> // as fotos, o total no Pix e "Continuar compra". Some sozinho depois de
+> // alguns segundos, no X ou ao mexer no carrinho. Controle no painel:
+> // config.carrinhoEspera {ativo, minutos, titulo}.
+> const CART_TS_KEY = "drgiga-carrinho-ts";
+> const CART_REMINDER_SEEN = "drgiga-lembrete-carrinho";
+> const CART_REMINDER_CSS = `
+> .drg-lemb{position:fixed;z-index:41;left:12px;right:12px;max-width:420px;margin-left:auto;background:#fff;color:#111;border:1px solid rgba(0,0,0,.08);border-radius:18px;box-shadow:0 14px 36px rgba(0,0,0,.22);padding:12px 12px 12px 12px;display:flex;align-items:center;gap:10px;animation:drg-lemb-in .28s cubic-bezier(.2,.8,.2,1) both}
+> @media (min-width:640px){.drg-lemb{right:24px;left:auto;width:400px}}
+> .drg-lemb.out{animation:drg-lemb-out .2s ease-in both}
+> .drg-lemb-ph{display:flex;flex-shrink:0}
+> .drg-lemb-ph span{width:42px;height:42px;border-radius:12px;background:#f4f4f4 center/contain no-repeat;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+> .drg-lemb-ph span+span{margin-left:-16px}
+> .drg-lemb-tx{min-width:0;flex:1;line-height:1.25}
+> .drg-lemb-tx b{display:block;font-family:var(--font-display,inherit);font-weight:900;font-size:14px;line-height:1.2}
+> .drg-lemb-tx small{display:block;font-size:12px;color:#5f5a55;margin-top:3px;white-space:nowrap}
+> .drg-lemb-tx small em{font-style:normal;font-weight:800;color:#0a7a3c}
+> .drg-lemb-go{flex-shrink:0;min-height:40px;padding:0 12px;border-radius:999px;background:var(--button,#00a651);color:#fff;font-family:var(--font-display,inherit);font-weight:800;font-size:12.5px;text-transform:uppercase;border:0}
+> .drg-lemb-x{position:absolute;top:-10px;right:-6px;width:28px;height:28px;border-radius:50%;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+> @keyframes drg-lemb-in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+> @keyframes drg-lemb-out{to{opacity:0;transform:translateY(10px)}}
+> @media (prefers-reduced-motion:reduce){.drg-lemb,.drg-lemb.out{animation:none}}
+> `;
+> function readCartReminderConfig(settings: unknown): { on: boolean; minutes: number; title: string } {
+>   const c = (settings as { cartReminder?: { ativo?: boolean; minutos?: number; titulo?: string } | null } | undefined)
+>     ?.cartReminder;
+>   const m = Number(c?.minutos);
+>   return {
+>     on: c?.ativo !== false,
+>     minutes: Number.isFinite(m) && m >= 0 ? m : 30,
+>     title: (c?.titulo ?? "").trim() || "Seu carrinho está te esperando",
+>   };
+> }
+> function CartReminder({
+>   eligible,
+>   settings,
+>   count,
+>   totalPixCents,
+>   photos,
+>   onContinue,
+> }: {
+>   eligible: boolean; // carrinho de visita anterior, decidido ao abrir o site
+>   settings: unknown;
+>   count: number;
+>   totalPixCents: number;
+>   photos: string[];
+>   onContinue: () => void;
+> }) {
+>   const cfg = readCartReminderConfig(settings);
+>   const [phase, setPhase] = useState<"wait" | "show" | "out" | "done">("wait");
+>   const [bottom, setBottom] = useState(96);
+>   const boxRef = useRef<HTMLDivElement | null>(null);
+>   const startCount = useRef(count);
+>   useEffect(() => {
+>     if (!eligible || !cfg.on || count <= 0) return;
+>     try {
+>       if (window.sessionStorage.getItem(CART_REMINDER_SEEN)) return;
+>     } catch {
+>       /* sem sessionStorage: mostra assim mesmo */
+>     }
+>     const t = window.setTimeout(() => {
+>       try {
+>         window.sessionStorage.setItem(CART_REMINDER_SEEN, "1");
+>       } catch {
+>         /* ok */
+>       }
+>       setPhase("show");
+>     }, 1200);
+>     return () => window.clearTimeout(t);
+>     // eslint-disable-next-line react-hooks/exhaustive-deps
+>   }, [eligible, cfg.on]);
+>   // Mexeu no carrinho: o lembrete já cumpriu o papel.
+>   useEffect(() => {
+>     if (phase === "show" && count !== startCount.current) setPhase("out");
+>     if (phase === "wait") startCount.current = count;
+>   }, [count, phase]);
+>   useEffect(() => {
+>     if (phase !== "show") return;
+>     const t = window.setTimeout(() => setPhase("out"), 14000);
+>     return () => window.clearTimeout(t);
+>   }, [phase]);
+>   useEffect(() => {
+>     if (phase !== "out") return;
+>     const t = window.setTimeout(() => setPhase("done"), 220);
+>     return () => window.clearTimeout(t);
+>   }, [phase]);
+>   // Fica logo acima da barra do pedido (celular e computador).
+>   useEffect(() => {
+>     if (phase !== "show" && phase !== "out") return;
+>     const place = () => {
+>       const bars = Array.from(
+>         document.querySelectorAll<HTMLElement>('nav[aria-label="Navegação principal"], [data-drg-cartbar]'),
+>       ).filter((el) => el.offsetHeight > 0 && el.getBoundingClientRect().top < window.innerHeight);
+>       const top = bars.length ? Math.min(...bars.map((el) => el.getBoundingClientRect().top)) : window.innerHeight - 12;
+>       setBottom(Math.max(12, Math.round(window.innerHeight - top + 14)));
+>     };
+>     place();
+>     const t = window.setInterval(place, 400);
+>     window.addEventListener("resize", place);
+>     return () => {
+>       window.clearInterval(t);
+>       window.removeEventListener("resize", place);
+>     };
+>   }, [phase]);
+>   // O botão do WhatsApp sobe junto pra não ficar por baixo do cartão.
+>   useEffect(() => {
+>     const root = document.documentElement;
+>     if (phase === "show" && boxRef.current) root.style.setProperty("--drg-lemb", `${boxRef.current.offsetHeight + 12}px`);
+>     else root.style.setProperty("--drg-lemb", "0px");
+>   }, [phase, bottom]);
+>   useEffect(() => {
+>     if (document.getElementById("drg-lemb-css")) return;
+>     const st = document.createElement("style");
+>     st.id = "drg-lemb-css";
+>     st.textContent = CART_REMINDER_CSS;
+>     document.head.appendChild(st);
+>   }, []);
+>   if (phase !== "show" && phase !== "out") return null;
+>   return (
+>     <div
+>       ref={boxRef}
+>       role="status"
+>       className={`drg-lemb${phase === "out" ? " out" : ""}`}
+>       style={{ bottom: `calc(${bottom}px)` }}
+>     >
+>       {photos.length > 0 && (
+>         <div className="drg-lemb-ph" aria-hidden>
+>           {photos.slice(0, 3).map((src, i) => (
+>             <span key={i} style={{ backgroundImage: `url("${src}")`, zIndex: 3 - i }} />
+>           ))}
+>         </div>
+>       )}
+>       <div className="drg-lemb-tx">
+>         <b>{cfg.title}</b>
+>         <small>
+>           <em>{brl(totalPixCents)} no Pix</em> · {count} {count === 1 ? "item" : "itens"}
+>         </small>
+>       </div>
+>       <button
+>         type="button"
+>         className="drg-lemb-go"
+>         onClick={() => {
+>           setPhase("done");
+>           onContinue();
+>         }}
+>       >
+>         Continuar
+>       </button>
+>       <button type="button" className="drg-lemb-x" aria-label="Fechar aviso do carrinho" onClick={() => setPhase("out")}>
+>         <X size={15} aria-hidden />
+>       </button>
+>     </div>
+>   );
+> }
+> 
+3161a3334
+>   email?: string;
+3293a3467,3485
+>   // Lembrete do carrinho: decide ao abrir o site se o carrinho é de
+>   // uma visita anterior (mexido há mais de N minutos).
+>   const [cartReminderEligible] = useState(() => {
+>     try {
+>       const ts = Number(window.localStorage.getItem(CART_TS_KEY) || 0);
+>       return cart.length > 0 && (!ts || Date.now() - ts > 60_000);
+>     } catch {
+>       return false;
+>     }
+>   });
+>   const cartReminderTsRef = useRef<number>(0);
+>   if (cartReminderTsRef.current === 0) {
+>     try {
+>       cartReminderTsRef.current = Number(window.localStorage.getItem(CART_TS_KEY) || 0) || 1;
+>     } catch {
+>       cartReminderTsRef.current = 1;
+>     }
+>   }
+>   const cartFirstSave = useRef(true);
+3296a3489,3490
+>       if (cartFirstSave.current) cartFirstSave.current = false;
+>       else window.localStorage.setItem(CART_TS_KEY, String(Date.now()));
+4665a4860
+>               style={{ transform: "translateY(calc(-1 * var(--drg-lemb, 0px)))" }}
+4671a4867,4885
+>       {view === "catalogo" && settings && !cartOpen && !drawerOpen && !searchFocused && !productPageProduct && (
+>         <CartReminder
+>           eligible={
+>             cartReminderEligible &&
+>             Date.now() - cartReminderTsRef.current >= readCartReminderConfig(settings).minutes * 60_000
+>           }
+>           settings={settings}
+>           count={cartCount}
+>           totalPixCents={cartTotal - pixDiscountFor(cartTotal, settings)}
+>           photos={cart
+>             .map((l) => {
+>               const p = products.find((x) => x.id === l.productId);
+>               return p ? flavorImage(p, l.flavor) : null;
+>             })
+>             .filter((x): x is string => !!x)
+>             .filter((x, i, a) => a.indexOf(x) === i)}
+>           onContinue={() => setCartOpen(true)}
+>         />
+>       )}
+4673c4887
+<         <div className="fixed inset-x-0 bottom-0 z-40 hidden px-3 pb-safe sm:block">
+---
+>         <div data-drg-cartbar className="fixed inset-x-0 bottom-0 z-40 hidden px-3 pb-safe sm:block">
+10530a10745,10746
+>   const emailCfg = checkoutEmailConfig(settings);
+>   const [email, setEmail] = useState(draft?.email || returning?.email || "");
+10583a10800
+>       email,
+10595c10812
+<   }, [step, name, phone, delivery, cep, street, addressNumber, complement, neighborhood, city, stateUf, reference, notes]);
+---
+>   }, [step, name, phone, email, delivery, cep, street, addressNumber, complement, neighborhood, city, stateUf, reference, notes]);
+10939a11157
+>         customerEmail: emailCfg.on ? email.trim() : "",
+11019a11238,11246
+>     if (emailCfg.on && (email.trim() || emailCfg.required) && !isValidEmail(email)) {
+>       return {
+>         step: "dados",
+>         fieldId: "co-email",
+>         message: email.trim()
+>           ? "Esse e-mail parece incompleto. Confere se tem @ e o final (ex.: .com)."
+>           : "Coloque seu e-mail pra receber o resumo do pedido.",
+>       };
+>     }
+11200a11428
+>       email: emailCfg.on ? email.trim() : "",
+11282a11511
+>       email: email.trim(),
+11300a11530
+>     setEmail("");
+11905a12136,12138
+>           {emailCfg.on && email.trim() && (
+>             <span className="block text-[var(--dim)]" style={{ overflowWrap: "anywhere" }}>{email.trim()}</span>
+>           )}
+12310c12543,12545
+<                   Só seu nome e celular. É rapidinho — depois vem a entrega e o pagamento.
+---
+>                   {emailCfg.on
+>                     ? "Seu nome, celular e e-mail. É rapidinho — depois vem a entrega e o pagamento."
+>                     : "Só seu nome e celular. É rapidinho — depois vem a entrega e o pagamento."}
+12340a12576,12598
+>               {emailCfg.on && (
+>                 <div>
+>                   <label htmlFor="co-email" className="text-base font-bold">
+>                     Seu e-mail{!emailCfg.required && <span className="font-normal text-[var(--dim)]"> (opcional)</span>}
+>                   </label>
+>                   <input
+>                     id="co-email"
+>                     name="email"
+>                     type="email"
+>                     inputMode="email"
+>                     autoComplete="email"
+>                     autoCapitalize="none"
+>                     spellCheck={false}
+>                     value={email}
+>                     onChange={(e) => setEmail(e.target.value.replace(/\s/g, ""))}
+>                     placeholder="Ex.: maria@gmail.com"
+>                     className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
+>                   />
+>                   <p className="mt-1 text-xs text-[var(--dim)]">
+>                     Pra receber o resumo do pedido e avisos da sua compra.
+>                   </p>
+>                 </div>
+>               )}

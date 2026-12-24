@@ -1,0 +1,144 @@
+// Validações das configurações que o painel grava (mesmas regras da prévia, agora no servidor).
+import type { Raw } from "./tipos";
+import { ErroUsuario } from "./util";
+
+const int = (v: unknown) => Number.isInteger(v);
+
+/** Desconto próprio por SKU: só dos produtos que estão no cupom e só quando é diferente do geral. */
+export function limparPcts(pcts: Raw, skus: string[], geral: number, onde: string) {
+  const r: Record<string, number> = {};
+  for (const [sku, v] of Object.entries(pcts ?? {})) {
+    if (!skus.includes(sku)) continue;
+    if (!(typeof v === "number" && v > 0 && v <= 90)) throw new ErroUsuario(`${onde}: o desconto de cada produto precisa ser maior que 0 e até 90.`, 400, "pcts");
+    if (v !== geral) r[sku] = v;
+  }
+  return r;
+}
+export function validarCupons(lista: Raw[]) {
+  if (!Array.isArray(lista)) throw new ErroUsuario("Lista de cupons inválida.");
+  const vistos = new Set<string>();
+  return lista.map((c, i) => {
+    const codigo = String(c.codigo ?? "").trim().toUpperCase();
+    const onde = `Cupom ${codigo || i + 1}`;
+    if (!/^[A-Z0-9]{3,20}$/.test(codigo)) throw new ErroUsuario(`${onde}: código de 3 a 20 letras ou números, sem espaço nem acento.`, 400, "codigo");
+    if (vistos.has(codigo)) throw new ErroUsuario(`Cupom repetido: ${codigo}.`, 400, "codigo");
+    vistos.add(codigo);
+    if (!["percent", "fixed", "frete"].includes(c.tipo)) throw new ErroUsuario(`${onde}: tipo inválido.`);
+    if (c.tipo === "percent" && !(typeof c.valor === "number" && c.valor > 0 && c.valor <= 90)) throw new ErroUsuario(`${onde}: porcentagem entre 0,01 e 90.`, 400, "valor");
+    if (c.tipo === "fixed" && !(int(c.valor) && c.valor > 0)) throw new ErroUsuario(`${onde}: valor em centavos maior que zero.`, 400, "valor");
+    if (c.min != null && !(int(c.min) && c.min > 0)) throw new ErroUsuario(`${onde}: pedido mínimo inválido.`, 400, "min");
+    if (c.tipo === "fixed" && c.min != null && c.valor >= c.min) throw new ErroUsuario(`${onde}: o desconto precisa ser menor que o pedido mínimo.`, 400, "valor");
+    if (c.validade != null && !/^\d{4}-\d{2}-\d{2}$/.test(c.validade)) throw new ErroUsuario(`${onde}: data de validade inválida.`, 400, "validade");
+    if (c.limite != null && !(int(c.limite) && c.limite >= 1)) throw new ErroUsuario(`${onde}: limite de usos precisa ser 1 ou mais.`, 400, "limite");
+    if (c.somaComPix != null && typeof c.somaComPix !== "boolean") throw new ErroUsuario(`${onde}: "soma com o Pix" precisa ser sim ou não.`, 400, "somaComPix");
+    // cupom só em alguns produtos (lista de SKUs) e página do parceiro (22/12)
+    if (c.skus != null && !(Array.isArray(c.skus) && c.skus.length && c.skus.length <= 500 && c.skus.every((s: unknown) => typeof s === "string" && !!s))) throw new ErroUsuario(`${onde}: escolha pelo menos um produto para o cupom.`, 400, "skus");
+    if (c.pagina != null && !(typeof c.pagina === "object" && String(c.pagina.nome ?? "").trim() && String(c.pagina.marca ?? "").trim())) throw new ErroUsuario(`${onde}: a página do parceiro precisa de nome e marca.`, 400, "pagina");
+    if (c.pagina?.foto != null && !/^parceiros\/[0-9a-f]{12}\.(webp|jpg|png)$/.test(c.pagina.foto)) throw new ErroUsuario(`${onde}: envie a foto do parceiro de novo.`, 400, "foto");
+    if (c.pagina != null && (c.tipo !== "percent" || c.skus == null)) throw new ErroUsuario(`${onde}: a página do parceiro precisa de desconto em % e da lista de produtos.`, 400, "pagina");
+    if (c.pagina != null && (c.somaComPix === false || c.min != null)) throw new ErroUsuario(`${onde}: na página do parceiro o preço já aparece com o cupom e o Pix, então ele precisa somar com o Pix e não ter valor mínimo.`, 400, "pagina");
+    if (c.pcts != null) {
+      if (c.tipo !== "percent" || c.skus == null || typeof c.pcts !== "object" || Array.isArray(c.pcts)) throw new ErroUsuario(`${onde}: desconto por produto só funciona em cupom de % com lista de produtos.`, 400, "pcts");
+      c.pcts = limparPcts(c.pcts, c.skus, c.valor, onde);
+      if (!Object.keys(c.pcts).length) delete c.pcts;
+    }
+    // mantém campos extras que já existem (ex.: "nota", "parceiro"); somaComPix só fica gravado quando é false (sem o campo = soma)
+    const { somaComPix, ...resto } = c;
+    return { ...resto, codigo, primeira: !!c.primeira, ativo: c.ativo !== false, ...(somaComPix === false ? { somaComPix: false } : {}) };
+  });
+}
+
+export function validarFrete(f: Raw) {
+  const faixas = f?.faixasKm;
+  if (!Array.isArray(faixas) || !faixas.length) throw new ErroUsuario("Cadastre pelo menos uma faixa de frete.");
+  let ant = 0;
+  for (const [i, b] of faixas.entries()) {
+    const nome = `Faixa ${i + 1}`;
+    if (!(typeof b.ateKm === "number" && b.ateKm > ant && b.ateKm <= 200)) throw new ErroUsuario(`${nome}: a distância precisa ser maior que a da faixa anterior (${ant} km) e no máximo 200 km.`, 400, "ateKm");
+    if (b.taxaCentavos != null && !(int(b.taxaCentavos) && b.taxaCentavos >= 0)) throw new ErroUsuario(`${nome}: taxa inválida.`, 400, "taxaCentavos");
+    if (b.freteGratisAPartirDeCentavos != null && !(int(b.freteGratisAPartirDeCentavos) && b.freteGratisAPartirDeCentavos > 0)) throw new ErroUsuario(`${nome}: valor do frete grátis inválido.`, 400, "freteGratisAPartirDeCentavos");
+    ant = b.ateKm;
+  }
+  if (!(typeof f.origemLat === "number" && typeof f.origemLng === "number")) throw new ErroUsuario("Falta o ponto da loja (latitude e longitude) para medir a distância.");
+  return f;
+}
+
+export function validarPagamento(p: Raw) {
+  const m = p?.metodosAceitos, c = p?.condicoes;
+  if (!m || !c) throw new ErroUsuario("Formas de pagamento inválidas.");
+  if (!m.pix && !m.cartao && !m.dinheiro) throw new ErroUsuario("Deixe pelo menos uma forma de pagamento ligada.");
+  if (!(typeof c.descontoPixPercentual === "number" && c.descontoPixPercentual >= 0 && c.descontoPixPercentual <= 30)) throw new ErroUsuario("Desconto no Pix entre 0% e 30%.");
+  if (!(int(c.parcelasSemJurosMaximas) && c.parcelasSemJurosMaximas >= 1 && c.parcelasSemJurosMaximas <= 12)) throw new ErroUsuario("Parcelas sem juros entre 1 e 12.");
+  return p;
+}
+export function validarLetreiro(l: Raw) {
+  if (!Array.isArray(l?.mensagens) || l.mensagens.some((m: unknown) => typeof m !== "string" || !m.trim() || m.length > 160)) throw new ErroUsuario("Mensagens do letreiro: até 160 letras cada, sem mensagem vazia.");
+  if (!(typeof l.velocidadePxPorSegundo === "number" && l.velocidadePxPorSegundo >= 10 && l.velocidadePxPorSegundo <= 200)) throw new ErroUsuario("Velocidade do letreiro inválida.");
+  return l;
+}
+export function validarLoja(l: Raw) {
+  if (!String(l?.nome ?? "").trim()) throw new ErroUsuario("Falta o nome da loja.");
+  if (!/^\d{12,13}$/.test(String(l.whatsappNumero ?? ""))) throw new ErroUsuario("WhatsApp da loja inválido (DDD + número).");
+  return l;
+}
+export function validarAparencia(a: Raw) {
+  for (const k of Object.keys(a ?? {})) if (k.startsWith("cor") && !/^#[0-9a-fA-F]{6}$/.test(String(a[k]))) throw new ErroUsuario("Cor inválida: " + k);
+  return a;
+}
+
+const texto = (v: unknown, max: number, onde: string, vazioOk = true) => {
+  if (v == null) return;
+  if (typeof v !== "string" || v.length > max || (!vazioOk && !v.trim())) throw new ErroUsuario(`${onde}: texto inválido (até ${max} letras).`);
+};
+export function validarBanners(b: Raw) {
+  if (!Array.isArray(b?.banners)) throw new ErroUsuario("Banners inválidos.");
+  if (!(typeof b.rotacaoSegundos === "number" && b.rotacaoSegundos >= 2 && b.rotacaoSegundos <= 30)) throw new ErroUsuario("Tempo de troca dos banners entre 2 e 30 segundos.");
+  if (new Set(b.banners.map((x: Raw) => x.id)).size !== b.banners.length) throw new ErroUsuario("Dois banners com o mesmo código. Atualize a página e tente de novo.");
+  for (const x of b.banners) {
+    const onde = `Banner "${x.title ?? x.id}"`;
+    texto(x.title, 80, onde, false); texto(x.subtitle, 160, onde); texto(x.buttonText, 40, onde);
+    if (!["produto", "categoria", "ofertas", "objetivo", "objetivos"].includes(x.destinationType)) throw new ErroUsuario(`${onde}: destino inválido.`);
+    if (x.destinationType === "produto" && !/^\d+$/.test(String(x.destinationValue))) throw new ErroUsuario(`${onde}: escolha o produto.`);
+    if (!x.arteDesktop || !x.arteMobile) throw new ErroUsuario(`${onde}: falta a arte do banner.`);
+    for (const a of [x.arteDesktop, x.arteMobile]) if (!/^(c|banners)\/[\w-]+\.(webp|jpg|png)$/.test(String(a))) throw new ErroUsuario(`${onde}: imagem inválida.`);
+    texto(x.destinationFlavor, 80, onde);
+  }
+  return b;
+}
+/** Banners no meio do "Continue explorando": lista simples, até 4. */
+export function validarBannersMeio(l: Raw) {
+  if (!Array.isArray(l) || l.length > 4) throw new ErroUsuario("Banners do meio da página: no máximo 4.");
+  return validarBanners({ rotacaoSegundos: 5, banners: l }).banners;
+}
+export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
+export function validarParcerias(l: Raw) {
+  if (!Array.isArray(l)) throw new ErroUsuario("Parcerias inválidas.");
+  for (const x of l) { const o = `Parceria "${x.titulo ?? x.id}"`; texto(x.titulo, 80, o, false); texto(x.eyebrow, 60, o); texto(x.botao, 40, o, false); texto(x.mensagemWhatsapp, 500, o); }
+  return l;
+}
+export function validarObjetivos(l: Raw) {
+  if (!Array.isArray(l)) throw new ErroUsuario("Objetivos inválidos.");
+  for (const x of l) { const o = `Objetivo "${x.rotulo ?? x.chave}"`; texto(x.rotulo, 40, o, false); texto(x.descricao, 200, o); if (!x.chave) throw new ErroUsuario(`${o}: falta a chave.`); }
+  return l;
+}
+
+/** Campos do produto que o painel pode mudar. Preço e estoque NÃO entram aqui (vêm do Olist). */
+export function validarProdutoPatch(p: Raw, categoriasValidas: Set<string>, precoAtual: number) {
+  const out: Raw = {};
+  if ("ativo" in p) out.ativo = p.ativo ? 1 : 0;
+  if ("categoria" in p) { if (!categoriasValidas.has(p.categoria)) throw new ErroUsuario("Categoria não existe.", 400, "categoria"); out.categoria = p.categoria; }
+  if ("preco_promo" in p) {
+    if (p.preco_promo != null && !(int(p.preco_promo) && p.preco_promo > 0 && p.preco_promo < precoAtual)) throw new ErroUsuario("O preço promocional precisa ser maior que zero e menor que o preço normal.", 400, "preco_promo");
+    out.preco_promo = p.preco_promo ?? null;
+  }
+  if ("regras" in p) {
+    const r = p.regras ?? {};
+    const pos = (k: string, max: number) => { if (r[k] != null && !(typeof r[k] === "number" && r[k] > 0 && r[k] <= max)) throw new ErroUsuario(`Valor inválido em ${k}.`, 400, k); };
+    pos("min", 999); pos("max", 999); pos("pesoKg", 30); pos("larguraCm", 100); pos("alturaCm", 100); pos("comprimentoCm", 100);
+    if (r.min != null && r.max != null && r.min > r.max) throw new ErroUsuario("O mínimo não pode ser maior que o máximo.", 400, "min");
+    if (r.video && !/^https:\/\/\S+\.\S+$/.test(r.video)) throw new ErroUsuario("O link do vídeo precisa começar com https://", 400, "video");
+    out.regras = JSON.stringify(r);
+  }
+  if (!Object.keys(out).length) throw new ErroUsuario("Nada para salvar.");
+  return out;
+}
