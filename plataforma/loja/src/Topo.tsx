@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { abrirClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
-import { BrandDot, storefrontBrands } from "./Marcas";
+import { storefrontBrands } from "./Marcas";
 import { api } from "./api";
 import { formatKm, variantOf } from "./contas";
 import { getWatches, removeWatch, onWatchesChange } from "./shim/novidades";
@@ -769,11 +769,8 @@ export function CategoryDrawer({
                             onClick={() => onNavigate({ kind: "marca", brandSlug: brand.slug })}
                             aria-current={isCurrent ? "page" : undefined}
                             aria-label={`Marca ${brand.name}`}
-                            className={`flex w-full items-center gap-3 pl-[72px] pr-4 text-left text-sm active:bg-[var(--space-surface-alt)] ${
-                              brand.main ? "min-h-[52px] py-1.5" : "min-h-11 py-2"
-                            } ${isCurrent ? "bg-[var(--space-surface-alt)]" : ""}`}
+                            className={`flex w-full items-center gap-3 pl-[72px] pr-4 text-left text-sm active:bg-[var(--space-surface-alt)] min-h-11 py-2 ${isCurrent ? "bg-[var(--space-surface-alt)]" : ""}`}
                           >
-                            {brand.main && brand.logo && <BrandDot brand={brand} />}
                             <span className={`min-w-0 flex-1 truncate leading-tight ${isCurrent ? "font-extrabold text-[var(--accent)]" : "font-bold"}`}>
                               {brand.name}
                             </span>

@@ -228,6 +228,7 @@ function toSettings(c: Raw) {
     brands: {
       carousel: c.marcas?.carrossel !== false,
       menu: c.marcas?.menu !== false,
+      speed: Math.min(120, Math.max(10, Number(c.marcas?.velocidadePxPorSegundo) || 45)),
       title: String(c.marcas?.titulo ?? "").trim() || "Compre por marca",
       hidden: (c.marcas?.esconder ?? ["Genérica"]).map(String) as string[],
       items: (c.marcas?.itens ?? MARCAS_PADRAO).map((m: Raw) => ({
