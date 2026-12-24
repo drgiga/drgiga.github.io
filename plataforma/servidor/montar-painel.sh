@@ -21,7 +21,7 @@ h = h.replace(vp, '<meta name="viewport" content="width=device-width, initial-sc
   '<link rel="manifest" href="/painel/manifest.webmanifest"><meta name="theme-color" content="#111111">'
   '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
   '<meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Painel">'
-  '<link rel="apple-touch-icon" href="/painel/icone-180.png"><link rel="icon" href="/painel/icone-192.png">')
+  '<link rel="apple-touch-icon" href="/painel/logo-app-180.png"><link rel="icon" href="/painel/logo-app-192.png">')
 h = h.replace("<title>Painel Dr. Giga (prévia)</title>", "<title>Painel Dr. Giga</title>", 1)  # o painel real não é a prévia (Fernando confundiu, 22/12)
 # versão do painel (22/12): o painel aberto compara com /painel/versao.json e se atualiza sozinho (app na Tela de Início do iPhone)
 import hashlib, json
