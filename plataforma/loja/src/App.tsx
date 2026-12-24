@@ -11128,6 +11128,8 @@ function CartSheet({
   onDone: () => void;
 }) {
   const [removed, setRemoved] = useState<{ line: CartLine; index: number; name: string } | null>(null);
+  // Itens do pedido enviado (o carrinho é limpo), pro convite "mande pra um amigo".
+  const [sentItems, setSentItems] = useState<{ product: Product; line: CartLine }[]>([]);
   const removedTimer = useRef<number | undefined>(undefined);
   const removeWithUndo = (line: CartLine, name: string) => {
     const index = cart.findIndex((l) => l.key === line.key);
@@ -11685,6 +11687,7 @@ function CartSheet({
           qty: i.line.qty,
         })),
       });
+      setSentItems(items);
       setResult(data);
       setStep("pronto");
       confetti("Pedido enviado!");
@@ -13164,7 +13167,6 @@ function CartSheet({
                   </SwipeRow>
                 );
               })}
-              {items.length > 0 && <ShareListCard items={items} settings={settings} />}
               {removed && (
                 <div className="nx-undo" role="status">
                   <span>Item removido</span>
@@ -13949,6 +13951,10 @@ function CartSheet({
                   </div>
                 </details>
               )}
+              <div className="mt-4 rounded-xl bg-[#f2faf5] px-3 py-2">
+                <p className="text-[13px] font-bold text-[#128c4b]">Gostou? Mande a lista pra um amigo</p>
+                <ShareListLine items={sentItems} settings={settings} label="Enviar pra um amigo" />
+              </div>
               <button type="button" onClick={onClose} className="mt-4 py-2 text-sm font-semibold">
                 Continuar comprando
               </button>
@@ -13995,6 +14001,7 @@ function CartSheet({
             >
               Escolher mais produtos
             </button>
+            <ShareListLine items={items} settings={settings} label="Mandar a lista pra um amigo" />
           </div>
         )}
         {step === "pagamento" && items.length > 0 && orderWhatsappUrl && !inlineSendVisible && (
@@ -19432,6 +19439,9 @@ const LF_CSS = `
 .lf-empty b{display:block;font:800 16px Archivo,system-ui,sans-serif;margin-top:6px}
 .lf-empty p{font-size:13.5px;color:#6b6b6b;margin-top:4px}
 .lf-empty button{margin-top:12px;height:40px;padding:0 16px;border-radius:10px;border:1px solid #222;font:700 13.5px Archivo,system-ui,sans-serif}
+.lf-line{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:4px}
+.lf-line a{display:inline-flex;align-items:center;gap:6px;min-height:34px;font:700 12.5px Archivo,system-ui,sans-serif;color:#128c4b}
+.lf-line button{min-height:34px;font:600 12px Archivo,system-ui,sans-serif;color:#8a8a8a;text-decoration:underline}
 .lf-share{margin-top:4px;margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-radius:14px;border:1.5px dashed #b9b3aa;background:#fff;padding:10px 10px 10px 12px}
 .lf-share .lf-ic{width:40px;height:40px;border-radius:12px;background:#e9f8ef;color:#128c4b;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .lf-share b{display:block;font:800 14px Archivo,system-ui,sans-serif;line-height:1.2}
@@ -19611,6 +19621,43 @@ function ShareListCard({
         {copied ? "Copiado" : "Copiar"}
       </button>
       </span>
+    </div>
+  );
+}
+
+// Versão discreta (Fernando, 23/12): uma linha só, sem disputar com o botão de finalizar.
+function ShareListLine({
+  items,
+  settings,
+  label,
+}: {
+  items: { product: Product; line: CartLine }[];
+  settings: Settings;
+  label: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  if (items.length === 0) return null;
+  const message = buildListMessage(items, settings);
+  return (
+    <div className="lf-line">
+      <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} {...whatsappLinkProps()} aria-label={`${label} pelo WhatsApp`}>
+        <Share2 size={14} aria-hidden /> {label}
+      </a>
+      <button
+        type="button"
+        aria-label="Copiar a lista com o link"
+        onClick={() => {
+          void navigator.clipboard?.writeText(message).then(
+            () => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 2200);
+            },
+            () => window.prompt("Copie a lista:", message),
+          );
+        }}
+      >
+        {copied ? "Copiado!" : "Copiar"}
+      </button>
     </div>
   );
 }
