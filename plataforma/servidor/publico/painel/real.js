@@ -724,7 +724,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       await enviarArtes(config);
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos: mp.produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
       await carregarConfig(); await carregar(); S.pend = [];
-      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "banners", bannersMeio: "banners do meio da página", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
+      S.hist.unshift({ o: "Publicado no site: " + [...Object.keys(config).map((k) => ({ cupons: "cupons", frete: "frete", loja: "dados da loja", pagamento: "pagamento", letreiroTopo: "letreiro", aparencia: "cores", checkoutEmail: "e-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "banners", bannersMeio: "banners do meio da página", marcas: "marcas", faixaBeneficios: "faixa de benefícios", bannersParceria: "parcerias", objetivos: "objetivos" })[k]), ...(mp.produtos.length ? [mp.produtos.length + " produto(s)"] : [])].join(", "), q: "agora", por: "Você" });
       render();
       toast(r.publicado ? "Publicado no site. Aparece para os clientes em até 10 minutos." : "Já estava assim no site.");
       if (naoVao.length) alert(`Publicado. Estas partes ainda não vão para o site pelo painel e ficaram só aqui: ${naoVao.join(", ")}.`);
@@ -750,20 +750,30 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       const { foto } = await API("/api/admin/banners/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
       artesEnviadas[foto] = d; subiu[d] = b[k] = foto;
     }
+    for (const m of config.marcas?.itens ?? []) if (String(m.logo).startsWith("data:")) {
+      const d = m.logo, { foto } = await API("/api/admin/banners/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
+      artesEnviadas[foto] = d; m.logo = foto;
+    }
   }
   const lerBanner = (b) => ({ id: b.id, t: b.title || "", sub: b.subtitle || "", btn: b.buttonText || "", txt: !!b.showText, dt: b.destinationType || "ofertas",
         dv: b.destinationType === "produto" ? skuDeId(b.destinationValue) : b.destinationValue || "", sab: b.destinationFlavor || "", ini: "", fim: "", on: b.visible !== false, img: "", imgCel: "", _cfg: b });
   // banners do meio da página (23/12). Sem a chave no site, a loja mostra só o Whey 2W: o painel mostra o mesmo.
   const MEIO_PADRAO = [{ id: "meio-whey-2w", visible: true, title: "Conheça o Whey 2W da Byopure: fórmula clínica com enzima lactase, 12 sabores", destinationType: "produto", destinationValue: "7", arteDesktop: "c/380.webp", arteMobile: "c/380.webp" }];
+  // marcas (24/12). Sem a chave no site, a loja usa esta mesma lista (MARCAS_PADRAO do local-api.ts); teste em marcas.test.ts.
+  const MARCAS_PADRAO = { carrossel: true, menu: true, titulo: "Compre por marca", esconder: ["Genérica"], itens: [
+    ["Byopure", "byopure", "#ffffff"], ["Under Labz", "under-labz", "#111111"], ["Max Titanium", "max-titanium", "#ffffff"], ["Atlhetica", "atlhetica", "#111111"], ["Vindix", "vindix", "#00cfc4"],
+    ["Nutrata", "nutrata", "#e8381b"], ["Dynamo Labz", "dynamo-labz", "#8a3fb5"], ["Adaptogen", "adaptogen", "#0c0b52"], ["GNC", "gnc", "#161616"], ["Now Foods", "now-foods", "#ffffff"],
+  ].map(([marca, arq, fundo]) => ({ marca, visivel: true, logo: `banners/marca-${arq}.webp`, fundo })) };
   const MAPA_LJ = (lj) => {
     const sec = (t) => lj.home.find((x) => x.tipo === t);
     return JSON.stringify({ m: (sec("explorar")?.cfg.itens || []).map(({ id, t, dt, dv, sab, on, img }) => ({ id, t, dt, dv, sab, on, img })), b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }))],
+      mk: sec("marcas") && [sec("marcas").on, sec("marcas").cfg],
       f: sec("beneficios") && [sec("beneficios").on, sec("beneficios").cfg.ent, sec("beneficios").cfg.pag, sec("beneficios").cfg.ret],
       p: sec("parcerias")?.cfg.itens.map(({ id, eb, tit, btn, msg, on, img }) => ({ id, eb, tit, btn, msg, on, img })),
       o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })) });
   };
   // o resto do editor, sem as partes que publicam (para saber se mudou algo que ainda não vai)
-  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; return JSON.stringify(c); };
+  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; else if (s.tipo === "marcas") { s.on = 0; s.cfg = null; } return JSON.stringify(c); };
   let baseLj = "", baseLjResto = "";
   window.__ljReal = (lj) => {
     if (!CFG) return;
@@ -775,6 +785,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     }
     const meio = CFG.bannersMeio || MEIO_PADRAO;
     if (sec("explorar")) sec("explorar").cfg.itens = meio.map(lerBanner);
+    if (sec("marcas")) {
+      const m = CFG.marcas || MARCAS_PADRAO, s = sec("marcas");
+      s.on = m.carrossel !== false;
+      s.cfg = { tit: m.titulo || "Compre por marca", menu: m.menu !== false, esc: (m.esconder || []).join(", "), itens: (m.itens || []).map((x) => ({ n: x.marca, logo: "", atual: x.logo || "", fundo: x.fundo || "#ffffff", on: x.visivel !== false })) };
+      if (IMG) for (const x of s.cfg.itens) IMG["marca-" + x.n] = arteDe(x.atual);
+    }
     if (IMG) for (const b of [...(bc?.banners || []), ...meio]) { IMG[b.id] = arteDe(b.arteDesktop); IMG[b.id + "-cel"] = arteDe(b.arteMobile); } // a imagem que está no site
     if (fb && sec("beneficios")) { const s = sec("beneficios"); s.on = fb.visivel !== false; Object.assign(s.cfg, { ent: fb.textoEntrega || "", pag: fb.textoPagamento || "", ret: fb.textoRetirada || "" }); }
     if (bp && sec("parcerias")) sec("parcerias").cfg.itens = bp.map((x) => ({ id: x.id, eb: x.eyebrow || "", tit: x.titulo || "", btn: x.botao || "", msg: x.mensagemWhatsapp || "", img: "", on: x.visivel !== false, _cfg: x }));
@@ -805,6 +821,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (JSON.stringify(atual.b) !== JSON.stringify(base.b)) {
       const s = sec("banners");
       out.bannersCampanha = { ...CFG.bannersCampanha, rotacaoSegundos: +s.cfg.rot, banners: s.cfg.itens.map(gravarBanner) };
+    }
+    if (JSON.stringify(atual.mk) !== JSON.stringify(base.mk)) {
+      const s = sec("marcas"); // seção excluída = carrossel desligado, com a lista guardada
+      out.marcas = !s ? { ...(CFG.marcas || MARCAS_PADRAO), carrossel: false } : { carrossel: !!s.on, menu: !!s.cfg.menu, titulo: s.cfg.tit.trim(), esconder: s.cfg.esc.split(",").map((x) => x.trim()).filter(Boolean),
+        itens: s.cfg.itens.map((x) => ({ marca: x.n, visivel: !!x.on, logo: x.logo || x.atual || "", fundo: x.fundo })) };
     }
     if (JSON.stringify(atual.f) !== JSON.stringify(base.f)) { const s = sec("beneficios"); out.faixaBeneficios = { ...CFG.faixaBeneficios, visivel: !!s.on, textoEntrega: s.cfg.ent, textoPagamento: s.cfg.pag, textoRetirada: s.cfg.ret }; }
     if (JSON.stringify(atual.p) !== JSON.stringify(base.p)) out.bannersParceria = sec("parcerias").cfg.itens.map((x) => {

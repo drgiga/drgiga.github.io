@@ -5,6 +5,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { BannerClube } from "./Clube";
+import { AllBrandsPage, BrandPage, BrandsCarousel, storefrontBrands } from "./Marcas";
 import { effectivePrice, formatKm, visibleShippingBands } from "./contas";
 import { type SearchOutcome } from "./search";
 import { setPreselect } from "./shim/novidades";
@@ -869,6 +870,8 @@ export function CatalogView({
       })
     : [];
 
+  const brands = isHome || sectionPage ? storefrontBrands(active, settings) : [];
+
   if (productPage) {
     return (
       <ProductPage
@@ -895,6 +898,22 @@ export function CatalogView({
         onBack={onBackFromSection}
         onAdd={onAdd}
         onOpenCart={onOpenCart}
+      />
+    );
+  }
+  if (sectionPage === "marcas") return <AllBrandsPage brands={brands} onOpen={onOpenSection} onBack={onBackFromSection} />;
+  if (sectionPage?.startsWith("marca-")) {
+    return (
+      <BrandPage
+        key={sectionPage}
+        brand={brands.find((b) => `marca-${b.slug}` === sectionPage) ?? null}
+        settings={settings}
+        cart={cart}
+        favorites={favorites}
+        onToggleFavorite={onToggleFavorite}
+        onOpenProduct={onOpenProduct}
+        onOpen={onOpenSection}
+        onBack={onBackFromSection}
       />
     );
   }
@@ -1556,6 +1575,8 @@ export function CatalogView({
           </div>
         </>
       )}
+
+      {isHome && settings.brands.carousel && <BrandsCarousel brands={brands} title={settings.brands.title} onOpen={onOpenSection} />}
 
       {/* "Não achou o que procura?" retirado a pedido do Fernando (18/12/2026). */}
 

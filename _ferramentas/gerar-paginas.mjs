@@ -41,6 +41,7 @@ const grava = (dir, html) => { mkdirSync(join(RAIZ, dir), { recursive: true }); 
 
 rmSync(join(RAIZ, "produto"), { recursive: true, force: true });
 rmSync(join(RAIZ, "categoria"), { recursive: true, force: true });
+rmSync(join(RAIZ, "marca"), { recursive: true, force: true });
 const urls = ["/"];
 let np = 0, nc = 0;
 // Mesma regra da vitrine do app (storefrontBlockReason no comum.tsx): produto sem foto, sem categoria (pc) ou de categoria
@@ -75,7 +76,16 @@ for (const c of dados.config.categorias ?? []) {
     urls.push(caminho); nc++;
   }
 }
-for (const [chave, nome, indexar] of [["ofertas", "Ofertas", true], ["mais-vendidos", "Mais vendidos", true], ["favoritos", "Favoritos", false]]) {
+// Marcas (24/12/2026): uma página por marca com produto na vitrine. Mesma regra do storefrontBrands do Marcas.tsx.
+const semAcento = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const marcasFora = new Set((dados.config.marcas?.esconder ?? ["Genérica"]).map(semAcento)), marcas = new Map();
+for (const p of dados.produtos) if (semAcento(p.b ?? "") && !marcasFora.has(semAcento(p.b)) && naVitrine(p) && !marcas.has(semAcento(p.b))) marcas.set(semAcento(p.b), p.b.trim());
+for (const nome of marcas.values()) {
+  const caminho = `/marca/${slugify(nome)}/`;
+  grava(caminho, pagina({ caminho, titulo: `${nome} | ${LOJA}`, descricao: corta(`Produtos ${nome} na ${LOJA}. ${PADRAO}`) }));
+  urls.push(caminho);
+}
+for (const [chave, nome, indexar] of [["marcas", "Marcas", true], ["ofertas", "Ofertas", true], ["mais-vendidos", "Mais vendidos", true], ["favoritos", "Favoritos", false]]) {
   const caminho = `/${chave}/`;
   grava(caminho, pagina({ caminho, titulo: `${nome} | ${LOJA}`, descricao: `${nome} na ${LOJA}. ${PADRAO}`, indexar }));
   if (indexar) urls.push(caminho);
@@ -86,4 +96,4 @@ writeFileSync(join(RAIZ, "404.html"), base.replace(/<link rel="canonical"[^>]*>\
 const hoje = new Date().toISOString().slice(0, 10);
 writeFileSync(join(RAIZ, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc><lastmod>${hoje}</lastmod></url>`).join("\n")}\n</urlset>\n`);
 writeFileSync(join(RAIZ, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /ajustes/\nDisallow: /teste-leitor/\nDisallow: /_ferramentas/\nSitemap: ${SITE}/sitemap.xml\n`);
-console.log(`${np} produtos (${fora} fora da vitrine: noindex e fora do sitemap), ${nc} categorias, 3 seções, sitemap com ${urls.length} endereços`);
+console.log(`${np} produtos (${fora} fora da vitrine: noindex e fora do sitemap), ${nc} categorias, ${marcas.size} marcas, 4 seções, sitemap com ${urls.length} endereços`);

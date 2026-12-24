@@ -363,7 +363,7 @@ function parseCategoryHash(): {
 }
 
 function parseSectionHash(): SectionRoute | null {
-  const match = /^#(mais-vendidos|ofertas|favoritos)$/.exec(routeHash());
+  const match = /^#(mais-vendidos|ofertas|favoritos|marcas|marca-[a-z0-9-]+)$/.exec(routeHash());
   return match?.[1] ? (match[1] as SectionRoute) : null;
 }
 
@@ -601,7 +601,8 @@ export function App() {
     parseSectionHash(),
   );
   const sectionRouteRef = useRef(sectionRoute);
-  const sectionScrollRef = useRef(0);
+  // Posição de cada seção: de uma marca para "todas as marcas" e de volta, cada página volta no lugar dela.
+  const sectionScrollRef = useRef<Record<string, number>>({});
   const sectionPushedRef = useRef(false);
   const getScroller = () =>
     document.querySelector<HTMLElement>("[data-generated-space-root]") ??
@@ -633,7 +634,7 @@ export function App() {
           // Produto aberto de dentro de uma seção volta pra seção:
           // guarda a posição dela, não a da home.
           if (sectionRouteRef.current) {
-            sectionScrollRef.current = scroller.scrollTop;
+            sectionScrollRef.current[sectionRouteRef.current] = scroller.scrollTop;
           } else {
             catalogScrollRef.current = scroller.scrollTop;
           }
@@ -685,8 +686,9 @@ export function App() {
       return;
     }
     const scroller = getScroller();
-    if (scroller && !sectionRouteRef.current) {
-      catalogScrollRef.current = scroller.scrollTop;
+    if (scroller && !productRouteSlugRef.current) {
+      if (sectionRouteRef.current) sectionScrollRef.current[sectionRouteRef.current] = scroller.scrollTop;
+      else catalogScrollRef.current = scroller.scrollTop;
     }
     try {
       window.history.pushState({ drgigaSection: section }, "", routeUrl(`#${section}`));
@@ -701,7 +703,7 @@ export function App() {
     // voltar do navegador retorna ao produto.
     productRouteSlugRef.current = null;
     setProductRouteSlug(null);
-    sectionScrollRef.current = 0;
+    sectionScrollRef.current[section] = 0;
     setDrawerOpen(false);
     setSearchFocused(false);
     if (document.activeElement instanceof HTMLElement) {
@@ -761,7 +763,7 @@ export function App() {
       const scroller = getScroller();
       if (scroller && !prevSlug) {
         if (prevSection && prevSection !== section) {
-          sectionScrollRef.current = scroller.scrollTop;
+          sectionScrollRef.current[prevSection] = scroller.scrollTop;
         } else if (!prevSection && (section || slug)) {
           catalogScrollRef.current = scroller.scrollTop;
         }
@@ -795,7 +797,7 @@ export function App() {
         slug || (category && !sameCategory)
           ? 0
           : nextSection
-            ? sectionScrollRef.current
+            ? (sectionScrollRef.current[nextSection] ?? 0)
             : catalogScrollRef.current,
       );
     };
@@ -830,6 +832,14 @@ export function App() {
       setSearch("");
       setSearchFocused(false);
       openSection(request.kind);
+      return;
+    }
+    if (request.kind === "marca") {
+      const section: SectionRoute = request.brandSlug ? `marca-${request.brandSlug}` : "marcas";
+      setSearch("");
+      setSearchFocused(false);
+      if (sectionRouteRef.current === section && !productRouteSlugRef.current) scrollCatalogTo(0);
+      else openSection(section);
       return;
     }
     // Da página do produto ou de uma seção, a gaveta leva pra
@@ -1698,6 +1708,7 @@ export function App() {
           products={products}
           settings={settings}
           currentNav={catalogNav}
+          currentSection={productRouteSlug ? null : sectionRoute}
           initialObjectivesExpanded={drawerObjectivesExpanded}
           onClose={() => setDrawerOpen(false)}
           onNavigate={navigateFromDrawer}

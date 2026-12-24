@@ -545,7 +545,26 @@ describe.skipIf(!pronto)("painel real", () => {
       expect(M.length).toBe(meioSite.length + 1); expect(M[0]).toMatchObject({ id: "meio-whey-2w", visible: false, destinationValue: "7", arteDesktop: "c/380.webp" });
       expect(M.at(-1)).toMatchObject({ title: "Banner do meio", visible: true, destinationType: "ofertas" }); expect(M.at(-1).arteDesktop).toMatch(/^banners\/[0-9a-f]{12}\.webp$/);
       expect({ ...PUTS[nAntes + 1], config: { ...PUTS[nAntes + 1].config, bannersMeio: 0 } }).toEqual({ ...antesM, config: { ...antesM.config, bannersMeio: 0 } }); // o resto igual
-      PUTS.splice(nAntes, 2);
+      // 2g) marcas: abre com a lista que a loja usa; troca logo e cor de uma, desliga outra, esconde o botão do menu
+      await p.waitForTimeout(500);
+      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
+      await p.evaluate(() => { const P = (window as any).__painel; P.S.ljSel = P.S.lj.home.find((x: any) => x.tipo === "marcas").id; P.S.ljBlk = -1; P.render(); });
+      expect(await p.locator(".ljin .ljlogo img").count()).toBe(10);
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/marcas.png" });
+      const hk = await p.evaluate(() => (window as any).__painel.S.lj.home.findIndex((x: any) => x.tipo === "marcas")), bk = `home.${hk}.cfg`;
+      await p.locator('.ljin [data-ljblk="0"]').click();
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/marca-uma.png" });
+      await p.setInputFiles(`[data-ljimg="${bk}.itens.0.logo"]`, { name: "l.png", mimeType: "image/png", buffer: png });
+      await expect.poll(() => p.evaluate((b: string) => String(b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0].logo).startsWith("data:"), bk)).toBe(true);
+      await p.evaluate((b: string) => { const c: any = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj); c.itens[0].fundo = "#123456"; c.itens[1].on = false; c.menu = false; c.esc = "Genérica, Bendu"; }, bk);
+      await p.click("#pubGo");
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 3);
+      const K = PUTS[nAntes + 2].config.marcas;
+      expect(K).toMatchObject({ carrossel: true, menu: false, titulo: "Compre por marca", esconder: ["Genérica", "Bendu"] });
+      expect(K.itens.length).toBe(10); expect(K.itens[0]).toMatchObject({ marca: "Byopure", visivel: true, fundo: "#123456" }); expect(K.itens[0].logo).toMatch(/^banners\/[0-9a-f]{12}\.png$/);
+      expect(K.itens[1]).toEqual({ marca: "Under Labz", visivel: false, logo: "banners/marca-under-labz.webp", fundo: "#111111" });
+      expect({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, marcas: 0 } }).toEqual({ ...PUTS[nAntes + 1], config: { ...PUTS[nAntes + 1].config, marcas: 0 } }); // o resto igual
+      PUTS.splice(nAntes, 3);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);

@@ -62,6 +62,7 @@ jobs:
           node $T/carrinho-apos-envio.cjs amostra || { echo "::error::pedido enviado voltou no carrinho em aparelho lento: a loja NÃO foi publicada"; exit 1; }
           node $T/avisos-de-valor.cjs amostra || { echo "::error::a tela mostra um valor diferente do pedido: a loja NÃO foi publicada"; exit 1; }
           node $T/endereco-categoria.cjs amostra || { echo "::error::endereço da categoria falhou: a loja NÃO foi publicada"; exit 1; }
+          node $T/marcas.cjs amostra || { echo "::error::a busca por marcas falhou: a loja NÃO foi publicada"; exit 1; }
           (cd oficial/plataforma/servidor && npx vitest run --no-file-parallelism testes/preco.test.ts testes/contas-loja.test.ts testes/clube-loja.test.ts testes/trava-loja.test.ts)
       - name: Gravar na branch do Pages
         run: |

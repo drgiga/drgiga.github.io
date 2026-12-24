@@ -1,11 +1,12 @@
 // O que fica em volta da página: faixa do frete, letreiro, menu lateral, barra de baixo do celular e o lembrete do carrinho.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BicepsFlexed, ChevronDown, Dumbbell, Flame, Heart, Home, LayoutGrid, MapPin, MessageCircle, Package, Pill, Star, TicketPercent, Trophy, Truck, X,
+  BicepsFlexed, ChevronDown, Dumbbell, Flame, Heart, Home, LayoutGrid, MapPin, MessageCircle, Package, Pill, Star, Tag, TicketPercent, Trophy, Truck, X,
   Zap,
 } from "lucide-react";
 import { abrirClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
+import { BrandDot, storefrontBrands } from "./Marcas";
 import { api } from "./api";
 import { formatKm, variantOf } from "./contas";
 import { getWatches, removeWatch, onWatchesChange } from "./shim/novidades";
@@ -15,7 +16,7 @@ import {
   shortBrl, TAXONOMY, useBackLayer, useSavedCep, whatsappLinkProps, WheyPotIcon, writeSavedCep,
 } from "./comum";
 import {
-  type BottomNavKey, type CatalogNavState, GOALS, inGoal, logoDrGiga, type MenuNavRequest,
+  type BottomNavKey, type CatalogNavState, GOALS, inGoal, logoDrGiga, type MenuNavRequest, type SectionRoute,
 } from "./navegacao";
 
 /* ---------------------- Faixa de frete no topo ---------------------- */
@@ -427,6 +428,7 @@ export function CategoryDrawer({
   products,
   settings,
   currentNav,
+  currentSection,
   initialObjectivesExpanded,
   onClose,
   onNavigate,
@@ -434,6 +436,7 @@ export function CategoryDrawer({
   products: Product[];
   settings: Settings;
   currentNav: CatalogNavState;
+  currentSection: SectionRoute | null;
   // Verdadeiro quando a gaveta abre pelo "Objetivos" da barra do
   // rodapé: já nasce com os objetivos expandidos nos atalhos.
   initialObjectivesExpanded: boolean;
@@ -462,6 +465,11 @@ export function CategoryDrawer({
   const [objectivesExpanded, setObjectivesExpanded] = useState(
     () => initialObjectivesExpanded || currentNav.goalKey !== null,
   );
+
+  // Marcas (24/12/2026): abre a lista embaixo, igual a Objetivos e às categorias.
+  const brands = settings.brands.menu ? storefrontBrands(products, settings) : [];
+  const onBrandPage = currentSection === "marcas" || !!currentSection?.startsWith("marca-");
+  const [brandsExpanded, setBrandsExpanded] = useState(onBrandPage);
 
   // Esc fecha, o foco vai pro X ao abrir e a página atrás não rola
   // enquanto a gaveta está aberta (quem rola é o contêiner raiz).
@@ -717,6 +725,57 @@ export function CategoryDrawer({
                                   Em breve
                                 </span>
                               )}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            )}
+            {brands.length > 0 && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setBrandsExpanded((prev) => !prev)}
+                  aria-expanded={brandsExpanded}
+                  aria-label={`Marcas, ${brandsExpanded ? "esconder" : "mostrar"} marcas`}
+                  className={`flex min-h-[60px] w-full items-center gap-3 px-4 py-2 text-left active:bg-[var(--space-surface-alt)] ${
+                    onBrandPage ? "bg-[var(--space-surface-alt)]" : ""
+                  }`}
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black text-white">
+                    <Tag size={20} aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-bold leading-tight">Marcas</span>
+                    <span className="block text-[12px] font-medium text-[var(--dim)]">Comprar por marca</span>
+                  </span>
+                  <ChevronDown
+                    size={20}
+                    aria-hidden
+                    className={`shrink-0 text-[var(--dim)] transition-transform duration-200 ${brandsExpanded ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {brandsExpanded && (
+                  <ul aria-label="Marcas">
+                    {brands.map((brand) => {
+                      const isCurrent = currentSection === `marca-${brand.slug}`;
+                      return (
+                        <li key={brand.slug}>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate({ kind: "marca", brandSlug: brand.slug })}
+                            aria-current={isCurrent ? "page" : undefined}
+                            aria-label={`Marca ${brand.name}`}
+                            className={`flex w-full items-center gap-3 pl-[72px] pr-4 text-left text-sm active:bg-[var(--space-surface-alt)] ${
+                              brand.main ? "min-h-[52px] py-1.5" : "min-h-11 py-2"
+                            } ${isCurrent ? "bg-[var(--space-surface-alt)]" : ""}`}
+                          >
+                            {brand.main && brand.logo && <BrandDot brand={brand} />}
+                            <span className={`min-w-0 flex-1 truncate leading-tight ${isCurrent ? "font-extrabold text-[var(--accent)]" : "font-bold"}`}>
+                              {brand.name}
                             </span>
                           </button>
                         </li>

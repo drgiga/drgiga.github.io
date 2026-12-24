@@ -7,7 +7,7 @@ export const DO_PAINEL = ["dados.json"];
  * A versão oficial também pode ter, e as que só existem no ar são mantidas. */
 export const FOTOS = /^(v|banners|parceiros)\/[^/]+\.(webp|jpe?g|png)$/i;
 /** Geradas a partir do index.html oficial + dados.json do ar (_ferramentas/gerar-paginas.mjs). */
-export const GERADAS = /^((produto|categoria)\/[^/]+\/index\.html|(ofertas|mais-vendidos|favoritos)\/index\.html|404\.html|sitemap\.xml|robots\.txt)$/;
+export const GERADAS = /^((produto|categoria|marca)\/[^/]+\/index\.html|(marcas|ofertas|mais-vendidos|favoritos)\/index\.html|404\.html|sitemap\.xml|robots\.txt)$/;
 /** Do próprio mecanismo de publicação. */
 export const MARCA = "_oficial.json";
 /** Existem na versão oficial, mas não vão para o site. */
