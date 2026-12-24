@@ -1680,7 +1680,7 @@ export function CartSheet({
               <span className="font-semibold text-[#128c4b]">-{brl(discountCents)} no pedido</span>
             ) : couponLoses && couponWinsCard ? (
               <span className="text-[var(--dim)]">
-                não soma com o desconto do Pix e do dinheiro, que já te dá mais desconto
+                não soma com o desconto {settings.paymentMethods.pix ? "do Pix e do dinheiro" : "do dinheiro"}, que já te dá mais desconto
               </span>
             ) : couponLoses ? (
               <span className="text-[var(--dim)]">
@@ -1735,7 +1735,7 @@ export function CartSheet({
       )}
       {appliedCoupon && couponBlocksPix && (
         <p className="mt-2 text-sm text-[var(--dim)]">
-          Esse cupom não soma com o desconto do Pix e do dinheiro.
+          Esse cupom não soma com o desconto {settings.paymentMethods.pix ? "do Pix e do dinheiro" : "do dinheiro"}.
         </p>
       )}
       {appliedCoupon && couponMinMissing > 0 && (
