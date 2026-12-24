@@ -220,6 +220,34 @@ describe("parceiros", () => {
     const id = (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === "MARIANUTRI").id; await api("DELETE", "/api/admin/parceiros/" + id);
   }, 60000);
 
+  it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("preços da lista = servidor com Pix em 0%, Pix ou dinheiro desligado, condição escondida e cupom que não soma", async () => {
+    const x = dados.produtos.find((y: any) => y.sku === "BYO10"), ctx = { jaComprou: async () => false, usosCupom: async () => 0, coordsCep: async () => null, hoje: "2026-12-24" };
+    const casos = [
+      { pix: 0, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Com o cupom"] },
+      { pix: 5, visivel: false, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Com o cupom"] },
+      { pix: 5, aceita: { pix: false, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Cartão", "Dinheiro"] },
+      { pix: 7.5, aceita: { pix: true, cartao: true, dinheiro: false }, rotulos: ["Sem cupom", "Cartão", "Pix"] },
+      { pix: 5, aceita: { pix: false, cartao: true, dinheiro: false }, rotulos: ["Sem cupom", "Com o cupom"] },
+      { pix: 5, soma: false, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Cartão", "Pix ou dinheiro"] },
+      { pix: 30, soma: false, aceita: { pix: true, cartao: true, dinheiro: true }, rotulos: ["Sem cupom", "Cartão", "Pix ou dinheiro"] }, // o Pix sozinho vence o cupom
+    ];
+    for (const k of casos) {
+      const d = JSON.parse(JSON.stringify(dados)), onde = JSON.stringify(k);
+      for (const y of d.produtos) { y.st = null; for (const v of y.v ?? []) v.st = null; }
+      Object.assign(d.config.pagamento.metodosAceitos, k.aceita); Object.assign(d.config.pagamento.condicoes, { descontoPixPercentual: k.pix, visivel: k.visivel !== false });
+      d.config.cupons = [{ codigo: "NAOSOMA", ativo: true, tipo: "percent", valor: 20, skus: ["BYO10"], ...(k.soma === false ? { somaComPix: false } : {}) }];
+      const { p, erros } = await abrirPainel();
+      await p.route("**/api/admin/config", async (rt: any) => { if (rt.request().method() !== "GET") return rt.fallback(); const r = await (await worker.fetch(new Request(rt.request().url(), { headers: { Cookie: cookie } }), env)).json() as any; const c = r.config ?? r; Object.assign(c, { pagamento: d.config.pagamento, cupons: d.config.cupons }); await rt.fulfill({ json: r }); });
+      await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.evaluate(() => (window as any).__painel.go("parceiros", ""));
+      await p.waitForSelector("[data-rpnovo]"); await p.click("[data-rpnovo]"); await p.selectOption("#rpO1", "linha"); await p.selectOption("#rpM", "Byopure"); await p.fill("#rpC", "NAOSOMA"); await p.fill("#rpD", "20"); await p.check('[data-rpsku="BYO10"]'); await p.fill('[data-rppct="BYO10"]', "");
+      const tela = await p.$eval('[data-rppct="BYO10"]', (i: any) => [...i.closest(".rl-pi").querySelectorAll(".rl-pv span")].map((e: any) => [e.firstChild.textContent, Number(e.querySelector("b").textContent.replace(/\D/g, ""))]));
+      const total = async (paymentMethod: any) => (await calcularPedido(d, { items: [{ productId: x.id, flavor: x.v[0].l, qty: 1 }], couponCode: "NAOSOMA", delivery: "retirada", paymentMethod, phone: "81999999999" }, ctx)).totalCents;
+      const avista = k.aceita.pix ? "pix" : k.aceita.dinheiro ? "dinheiro" : "cartao", valores = [x.pp ?? x.pr, ...(k.rotulos.length === 3 ? [await total("cartao")] : []), await total(avista)];
+      expect(tela, onde).toEqual(k.rotulos.map((r, n) => [r, valores[n]]));
+      expect(erros).toEqual([]); await p.context().close();
+    }
+  }, 60000);
+
   it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("link único dos clientes antigos: mesmos descontos, sem crédito, e não mistura com os parceiros", async () => {
     const { p, erros } = await abrirPainel(), foto = async (n: string) => { if (process.env.FOTOS) { await p.waitForTimeout(4500); await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); } };
     await env.DB.prepare("DELETE FROM parceiro_padrao").run(); // volta ao padrão que a migração grava
