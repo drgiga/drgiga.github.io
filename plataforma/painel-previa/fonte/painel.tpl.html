@@ -2805,10 +2805,13 @@ function ljCheck(){if(!S.lj)return null;for(const s of S.lj.home){if(!s.on)conti
  if(S.lj.rod.menu.itens.some(m=>!m.l.trim()))return {id:'menu',msg:'Barra de baixo: todo botão precisa de nome.'};
  return null}
 /* ---- eventos do editor ---- */
-document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-lj]'))S._ljPre=ljSnap()});
-document.addEventListener('input',e=>{const t=e.target;if(!t.matches?.('[data-lj]')||!S.lj)return;let v=t.value;if(t.hasAttribute('data-ljup'))v=v.toUpperCase();if(t.hasAttribute('data-ljnum'))v=+v;ljSet(t.dataset.lj,v);const lb=document.querySelector(`[data-ljv="${t.dataset.lj}"]`);if(lb)lb.textContent=v+(/rot$/.test(t.dataset.lj)?' s':/larg$/.test(t.dataset.lj)?' px':/novoD$/.test(t.dataset.lj)?' dias':/(ultN)$/.test(t.dataset.lj)?' un.':'');const p=$('#ljPrev');if(p)p.innerHTML=ljPrev()});
+/* A mudança conta desde a primeira letra (24/12, Fernando: a faixa Publicar não aparecia no iPhone). Antes só contava no "change", ao sair
+   do campo, e o Safari não avisa se a tela for redesenhada com o campo aberto: o texto novo ficava na tela, sem nada para publicar. */
+document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-lj]'))S._ljReg=''});
+function ljMudou(t){if(S._ljReg===t.dataset.lj)return;S._ljReg=t.dataset.lj;ljPush();S.pend.push('Loja: '+(t.dataset.ljl||'ajuste'))}
+document.addEventListener('input',e=>{const t=e.target;if(!t.matches?.('[data-lj]')||!S.lj)return;let v=t.value;if(t.hasAttribute('data-ljup'))v=v.toUpperCase();if(t.hasAttribute('data-ljnum'))v=+v;ljMudou(t);ljSet(t.dataset.lj,v);const lb=document.querySelector(`[data-ljv="${t.dataset.lj}"]`);if(lb)lb.textContent=v+(/rot$/.test(t.dataset.lj)?' s':/larg$/.test(t.dataset.lj)?' px':/novoD$/.test(t.dataset.lj)?' dias':/(ultN)$/.test(t.dataset.lj)?' un.':'');ljRefresh()});
 document.addEventListener('change',e=>{const t=e.target;if(!S.lj)return;
- if(t.matches('[data-lj]')){let v=t.value;if(t.hasAttribute('data-ljup'))v=v.toUpperCase();if(t.hasAttribute('data-ljnum'))v=+v;const pre=S._ljPre;ljSet(t.dataset.lj,v);if(pre&&pre!==ljSnap()){S.ljU.push(pre);S.ljR=[]}S._ljPre=ljSnap();S.pend.push('Loja: '+(t.dataset.ljl||'ajuste'));if(t.hasAttribute('data-ljre')||t.tagName=='SELECT'||t.type=='color')ljRerender();else ljRefresh();return}
+ if(t.matches('[data-lj]')){let v=t.value;if(t.hasAttribute('data-ljup'))v=v.toUpperCase();if(t.hasAttribute('data-ljnum'))v=+v;if(ljGet(t.dataset.lj)!==v)ljMudou(t);ljSet(t.dataset.lj,v);S._ljReg='';if(t.hasAttribute('data-ljre')||t.tagName=='SELECT'||t.type=='color')ljRerender();else ljRefresh();return}
  if(t.matches('[data-ljb]')){const on=t.checked;ljPush();ljSet(t.dataset.ljb,on);S.pend.push('Loja: '+(on?'ligado':'desligado')+' · '+(t.dataset.ljl||''));ljRerender();return}
  if(t.matches('[data-ljimg]')){ljImg(t);return}
  if(t.matches('[data-ljpg]')){S.lj.pag=t.value;S.ljSel='';S.ljBlk=-1;render();return}
