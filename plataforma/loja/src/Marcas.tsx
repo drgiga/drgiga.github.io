@@ -1,4 +1,4 @@
-// Busca por marca (pedido do Fernando, 24/12/2026): faixa com o logo das marcas principais passando perto do fim da página
+// Busca por marca (pedido do Fernando, 24/12/2026): faixa com o logo das marcas principais passando, em cima dos banners de parceria, perto do fim da página
 // inicial, lista de todas as marcas no menu lateral, página de cada marca (/marca/<nome>/) e a página com todas (/marcas/).
 // As marcas saem do cadastro dos produtos (campo marca); a escolha das principais e os logos, de config.marcas.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -59,12 +59,12 @@ const RESUME_MS = 3000; // soltou sem tocar: volta a andar depois disto
 const HOLD_MS = 450; // segurar mais que isto é só para olhar; o toque rápido abre a marca
 const MIN_TILES = 8; // com poucas marcas, repete a lista até encher a tela do computador
 
-// Faixa de logos perto do fim da página inicial: passa sozinha, sem parar, como o letreiro. Encostou o dedo (ou o mouse em cima),
+// Faixa de logos em cima dos banners de parceria, perto do fim da página inicial: passa sozinha, sem parar, como o letreiro. Encostou o dedo (ou o mouse em cima),
 // para e destaca a marca; dá para arrastar para os dois lados; um toque abre a marca. Quem pede menos movimento só arrasta.
 // A lista aparece três vezes seguidas: ao passar de uma cópia para a outra, volta uma lista inteira e ninguém percebe.
 export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand[]; title: string; speed: number; onOpen: (section: SectionRoute) => void }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const drag = useRef({ down: false, touch: false, x: 0, left: 0, at: 0, moved: false });
+  const drag = useRef({ down: false, touch: false, x: 0, y: 0, left: 0, at: 0, moved: false });
   const resumeAt = useRef(0);
   const [held, setHeld] = useState<number | null>(null);
   const mains = brands.filter((b) => b.main);
@@ -75,6 +75,7 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
     const el = trackRef.current;
     if (!el || count === 0) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mouse = window.matchMedia("(hover: hover) and (pointer: fine)"); // no iPhone o :hover fica preso depois do toque
     const lapWidth = () => (el.children[count] as HTMLElement).offsetLeft - (el.children[0] as HTMLElement).offsetLeft;
     let pos = lapWidth();
     let last = 0;
@@ -95,7 +96,7 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
       const stopped = Date.now() < resumeAt.current;
       if (!stopped) setHeld(null);
       const w = lapWidth();
-      if (!stopped && !calm.matches && !el.matches(":hover") && !el.querySelector(":focus-visible")) pos += (speed * dt) / 1000;
+      if (!stopped && !calm.matches && !(mouse.matches && el.matches(":hover")) && !el.querySelector(":focus-visible")) pos += (speed * dt) / 1000;
       else if (pos > w * 0.5 && pos < w * 1.5) return;
       if (pos >= w * 1.5) pos -= w;
       else if (pos <= w * 0.5) pos += w;
@@ -129,7 +130,7 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
   };
   const grab = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    drag.current = { down: true, touch: e.pointerType !== "mouse", x: e.clientX, left: trackRef.current?.scrollLeft ?? 0, at: Date.now(), moved: false };
+    drag.current = { down: true, touch: e.pointerType !== "mouse", x: e.clientX, y: e.clientY, left: trackRef.current?.scrollLeft ?? 0, at: Date.now(), moved: false };
     const tile = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
     setHeld(tile ? Number(tile.dataset.i) : null);
   };
@@ -163,6 +164,7 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
         onPointerMove={pull}
         onPointerUp={release}
         onPointerLeave={(e) => e.pointerType === "mouse" && release()}
+        onTouchMove={(e) => Math.abs(e.touches[0].clientX - drag.current.x) + Math.abs(e.touches[0].clientY - drag.current.y) > 8 && setHeld(null)}
         onTouchEnd={release}
         onTouchCancel={release}
         onContextMenu={(e) => e.preventDefault()}

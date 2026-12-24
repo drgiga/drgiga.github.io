@@ -1,4 +1,4 @@
-// Busca por marca (24/12): faixa de logos no fim da página inicial (passa sozinha, para no toque), lista de nomes no menu, página da marca e página com todas, no celular e no PC.
+// Busca por marca (24/12): faixa de logos acima dos banners de parceria (passa sozinha, para no toque), lista de nomes no menu, página da marca e página com todas, no celular e no PC.
 // Uso: node marcas.cjs <pasta do site>. Nada sai daqui: tudo fora da loja é interceptado.
 const { chromium, devices } = require("playwright");
 const fs = require("node:fs"), path = require("node:path");
@@ -36,7 +36,7 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
       const parado = async (ms) => { const a = await anda(); await p.waitForTimeout(ms); return Math.abs((await anda()) - a) < 1.5; };
       const andou = () => expectAte(async () => !(await parado(400)), 8000);
       confere(await andou(), `${modo}: carrossel passa sozinho`);
-      confere(await sec.evaluate((e) => { const s = [...document.querySelectorAll("main > section, main section")]; return s[s.length - 1] === e; }), `${modo}: é a última parte da página inicial`);
+      confere(await sec.evaluate((e) => { const n = e.nextElementSibling; return !!n && /parceiro|time giga/i.test(n.textContent) && !n.nextElementSibling; }), `${modo}: fica logo acima dos banners de parceria`);
       const cx = await sec.locator("[role=group]").boundingBox(), Y = cx.y + cx.height / 2, X = cx.x + cx.width / 2, cdp = await ctx.newCDPSession(p);
       const dedo = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: Y }] });
       const noInicio = onde(p);
@@ -45,7 +45,7 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
         confere((await parado(900)) && (await sec.locator("a[class*='ring-2']").count()) === 1, "celular: encostou o dedo, para e destaca a marca");
         await dedo("touchEnd"); await p.waitForTimeout(150); confere(onde(p) === noInicio && (await parado(1500)), "celular: segurou e soltou, não abre e espera parado");
         const a = await anda(); await dedo("touchStart", X); for (let i = 1; i <= 8; i++) { await dedo("touchMove", X + i * 14); await p.waitForTimeout(16); } const d = await anda(); await dedo("touchEnd");
-        confere(d < a - 40 && onde(p) === noInicio, "celular: dá para arrastar para trás, sem abrir a marca");
+        confere((await sec.locator("a[class*='ring-2']").count()) === 0, "celular: arrastando, não destaca nenhuma marca"); confere(d < a - 40 && onde(p) === noInicio, "celular: dá para arrastar para trás, sem abrir a marca");
       } else {
         await p.mouse.move(X, Y); await p.waitForTimeout(150); confere(await parado(900), "pc: para com o mouse em cima");
         const a = await anda(); await p.mouse.down(); await p.mouse.move(X + 60, Y, { steps: 4 }); await p.mouse.move(X + 160, Y, { steps: 6 }); await p.mouse.up();
