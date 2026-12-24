@@ -30,10 +30,10 @@ jobs:
           npm i -g bun@1.4.5 --no-audit --no-fund
           (cd oficial/plataforma/servidor && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
           echo "NODE_PATH=$PWD/oficial/plataforma/servidor/node_modules" >> $GITHUB_ENV
-      - name: O app.js é o do código-fonte?
+      - name: O app.js e o app.css são os do código-fonte?
         run: |
           oficial/plataforma/loja/build.sh > /dev/null
-          cmp oficial/plataforma/loja/dist/app.js oficial/app.js || { echo "::error::app.js da raiz não saiu deste código-fonte. Rode plataforma/loja/preparar.sh e grave o resultado."; exit 1; }
+          for f in app.js app.css; do cmp oficial/plataforma/loja/dist/$f oficial/$f || { echo "::error::$f da raiz não saiu deste código-fonte. Rode plataforma/loja/preparar.sh e grave o resultado."; exit 1; }; done
           v() { grep -oE "$2\?v=[0-9a-zA-Z]+" "$1/index.html"; }
           for f in app.js app.css; do
             if ! cmp -s oficial/$f no-ar/$f && [ "$(v oficial $f)" = "$(v no-ar $f)" ]; then echo "::error::$f mudou e o ?v= do index.html não (o celular mostraria a versão velha)"; exit 1; fi

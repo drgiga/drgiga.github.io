@@ -23,7 +23,7 @@ for (const f of git("ls-files", "-z").split("\0").filter(Boolean)) {
   if (FORA_DO_SITE.test(f) || GERADAS.test(f) || FORA.test(f) || !existsSync(join(REPO, f))) continue;
   cpSync(join(REPO, f), join(SAI, f), { recursive: true });
 }
-cpSync(join(AQUI, "../loja/dist/app.js"), join(SAI, "app.js"));
+for (const f of ["app.js", "app.css"]) cpSync(join(AQUI, "../loja/dist", f), join(SAI, f));
 
 // 3. fotografia do que o painel pôs no ar: catálogo e fotos (o repositório é público; nenhum dado de cliente)
 let dadosDe = "arquivo do repositório";

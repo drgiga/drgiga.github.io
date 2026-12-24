@@ -2333,7 +2333,7 @@ function CleanFormulaSeal({ product, big = false }: { product: Product; big?: bo
   const text = (product as Product & { cleanFormula?: string }).cleanFormula;
   if (!text) return null;
   return (
-    <div className={`pointer-events-none absolute ${big ? "right-3 top-3" : "bottom-2 left-2"}`}>
+    <div className={`pointer-events-none absolute ${big ? "right-3 top-3" : "bottom-2"}`}>
       <span
         className={`inline-flex items-center rounded-full bg-white/95 font-display font-extrabold uppercase leading-none tracking-wide text-[#0b7a3e] shadow-[0_2px_8px_rgba(0,0,0,0.12)] ring-1 ring-[#0b7a3e]/25 ${
           big ? "gap-1.5 py-1 pl-1 pr-4 text-[12px]" : "gap-1 py-[3px] pl-[3px] pr-2.5 text-[9.5px]"
@@ -3647,7 +3647,7 @@ function PartnerPage({
           </div>
           <div className="mt-5 flex items-center gap-3.5 rounded-2xl bg-white p-3.5 pn-cupom" style={{ boxShadow: "0 1px 0 #eadfcd" }}>
             <span className="pn-pct font-display font-black leading-none text-[var(--accent)]">
-              {mixed && <span className="mb-0.5 block text-[13px] font-extrabold">ATÉ</span>}
+              {mixed && <span className="block text-[13px] font-extrabold">ATÉ</span>}
               {pctText}
               <span className="mt-0.5 block text-[13px] font-extrabold">OFF</span>
             </span>
@@ -7208,7 +7208,7 @@ function PartnerBanners({
 
               {/* efeito do toque: onda e faíscas saindo do dedo */}
               {fx && (
-                <span key={fx.n} aria-hidden className="pointer-events-none absolute inset-0 z-[4] overflow-hidden">
+                <span key={fx.n} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
                   <span
                     className="pfx-ripple"
                     style={{
@@ -8587,7 +8587,7 @@ function CatalogView({
                     isSelected
                       ? "bg-[var(--accent)] text-white shadow-[0_6px_14px_-6px_rgba(217,4,41,0.7)]"
                       : "text-[var(--text)] shadow-[inset_0_0_0_1.5px_rgba(0,0,0,0.08)]"
-                  } ${(subcategoryCounts.get(s.key) ?? 0) > 0 ? "" : "pr-3.5"}`}
+                  }`}
                   style={isSelected ? undefined : { backgroundColor: subcategoryTint }}
                 >
                   {s.label}
@@ -9167,7 +9167,7 @@ function ForYouSection({
           </h2>
           <div className="no-scrollbar -mx-4 mt-3 flex gap-3 overflow-x-auto px-4 pb-1">
             {viewed.map((p) => (
-              <div key={p.id} className="w-[46%] shrink-0 sm:w-[30%] lg:w-[23%]">
+              <div key={p.id} className="w-[46%] shrink-0 sm:w-[30%]">
                 <ProductCard
                   product={p}
                   settings={settings}
@@ -9933,7 +9933,7 @@ function SheetShell({
         }}
       >
         <div
-          className={`drawer-in flex h-[100dvh] w-[calc(100%-40px)] flex-col rounded-l-[20px] bg-white pb-safe shadow-[-12px_0_32px_rgba(0,0,0,0.25)] transition-[max-width] duration-300 sm:w-full sm:max-w-[480px] sm:rounded-l-[24px] ${
+          className={`drawer-in flex h-[100dvh] w-[calc(100%-40px)] flex-col rounded-l-[20px] bg-white pb-safe shadow-[-12px_0_32px_rgba(0,0,0,0.25)] transition-[max-width] duration-300 ease-[ease-out] sm:w-full sm:max-w-[480px] sm:rounded-l-[24px] ${
             wide ? "lg:max-w-[1080px] lg:overflow-hidden" : ""
           }`}
         >
@@ -10821,7 +10821,7 @@ function ProductPage({
           <p className="mt-1.5 text-[13px] font-semibold text-[#5b5b5b]">
             Quem leva este costuma levar junto:
           </p>
-          <ul className="-mx-3.5 mt-3 flex snap-x gap-2.5 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
+          <ul className="-mx-3.5 mt-3 flex snap-x gap-2.5 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:overflow-visible sm:px-0">
             {buyTogether.map((x) => {
               const flavors = flavorOptions(x.product).filter((f) => {
                 const st = flavorStock(x.product, f);
@@ -12221,7 +12221,7 @@ function CartSheet({
         type="button"
         onClick={() => void startOnlinePayment()}
         disabled={payBusy}
-        className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#00a651] font-display text-base font-extrabold uppercase text-white disabled:opacity-70"
+        className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#00a651] font-display text-base font-extrabold uppercase text-white"
       >
         {payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
         {payBusy ? "Abrindo pagamento…" : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}

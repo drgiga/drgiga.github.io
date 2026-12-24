@@ -7,6 +7,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Dividir a loja em partes (24/12, passo 5 do plano)
 Um pedaço por vez, com a loja no ar. Só entra o que sair igual ao atual (`loja/testes/comparar-jornada.cjs` e `comparar-visual.cjs`). Ordem: 1 painel antigo do Muse, 2 app.css gerado do código, 3 contas num lugar só, 4 carrinho e finalização, 5 produto e página inicial.
 - Pedaço 1: o modo Gerenciar do Muse saiu do `App.tsx` (20.078 para 14.678 linhas; `app.js` de 768 KB para 629 KB). Os dados e as contas não mudaram. Única diferença possível para o cliente: com a loja sem nenhum produto visível, o aviso "Catálogo sendo montado" perde o botão "Cadastrar produtos", que abria esse painel. Voltar atrás: `git revert`; antes: `93464272`.
+- Pedaço 2: o `app.css` passa a sair do código (279 KB para 70 KB; o do ar eram quatro versões coladas mais remendos à mão). Classes que o código pedia e nunca valeram no ar foram tiradas do código, para nada mudar na tela (lista em "Para aprovação"). A publicação recusa `app.css` que não saiu do código. A janela de retorno do pagamento online, hoje desligado, ganha o fundo escuro e as cores que faltavam. Volta: `7feda333`.
 
 ## Ambiente de teste (24/12)
 Passo 4 do plano aprovado pelo Fernando. Loja, painel e servidor de uma branch num endereço separado, com banco próprio e sem nenhuma chave real.
@@ -110,6 +111,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - Limite de usos e "primeira compra" passam a valer por telefone quando o site usar o servidor.
 
 ## Para aprovação (melhorias visuais da loja pública — NÃO aplicar sem ok)
+- 24/12: ajustes previstos no código que nunca apareceram na loja (saíram no pedaço 2; aplicar só com ok): "Turbine seu resultado" em 3 colunas na página do produto no computador; "Vistos recentemente" com 4 produtos por vez em vez de 3 no computador; selo "Fórmula limpa" 8 px afastado da borda do cartão; botão "Pagar com Pix" mais claro enquanto abre o pagamento online; 2 px sob o "ATÉ" na página do parceiro; mais espaço acima do banner do clube no computador.
 - 24/12: a loja escreve "Sabor" também para camisa (tamanho) e garrafa (cor): cartão do produto, página do produto, carrinho, mensagem do WhatsApp e recibo. Trocar pelo nome certo, como já está no painel. São 6 acessórios hoje.
 - 22/12: MODO MANUTENÇÃO (Fernando: "site realmente fora do ar"; a faixa de fora do horário foi DESCARTADA). Botão No ar / Em manutenção em Configurar > Dados da loja, com confirmação digitada; loja consulta o servidor e só fecha com "sim" explícito (servidor fora = loja no ar); servidor recusa pedidos em manutenção. Sai/volta em até 15 s (novas visitas) e 1 min (página aberta). Proposta e imagem: Claude Doc https://claude.ai/artifact/4RePrbJcxsKj8SMhW9owHu. Mesma doc: categorias Olist x loja e códigos de barras repetidos/faltando.
 

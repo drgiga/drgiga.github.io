@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Depois de mexer em plataforma/loja/src: compila, põe o app.js na raiz e troca o ?v= (senão o celular mostra a versão velha).
+# Depois de mexer em plataforma/loja/src: compila, põe o app.js e o app.css na raiz e troca o ?v= (senão o celular mostra a versão velha).
 # Uso: plataforma/loja/preparar.sh   → depois é só fazer o commit de tudo. O site só muda quando isso entra na branch "oficial".
-# app.css: o do ar NÃO sai do fonte (docs/auditoria, F-005). Não é copiado aqui; se precisar de classe nova, acrescente na raiz e avise.
+# Os dois saem do código (24/12): nunca editar o app.js nem o app.css da raiz à mão.
 set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh >/dev/null
-if cmp -s dist/app.js ../../app.js; then echo "app.js igual: nada a preparar"; exit 0; fi
-cp dist/app.js ../../app.js
-V=$(sha256sum dist/app.js | cut -c1-8)
-sed -i -E "s/(app\.js\?v=)[0-9a-zA-Z]+/\1$V/" ../../index.html
-echo "app.js e index.html prontos (?v=$V). As páginas de produto e categoria são geradas na publicação."
+mudou=""
+for f in app.js app.css; do
+  cmp -s "dist/$f" "../../$f" && continue
+  cp "dist/$f" "../../$f"; V=$(sha256sum "dist/$f" | cut -c1-8); mudou="$mudou $f (?v=$V)"
+  sed -i -E "s/(${f/./\\.}\?v=)[0-9a-zA-Z]+/\1$V/" ../../index.html
+done
+if [ -z "$mudou" ]; then echo "app.js e app.css iguais: nada a preparar"; exit 0; fi
+echo "Prontos, com o index.html:$mudou. As páginas de produto e categoria são geradas na publicação."

@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* source(none): só as classes de src/ entram (site.css). Sem isso o Tailwind lê também testes e scripts desta pasta. */
+@import "tailwindcss" source(none);
 @import "tailwindcss-safe-area";
 
 @theme {

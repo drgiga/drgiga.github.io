@@ -30,7 +30,7 @@ Avaliação de 21/12/2026 (auditoria integral, branch `claude/project-thread-9th
 | Risco | Situação | O que fazer |
 |---|---|---|
 | Chave do GitHub do `/ajustes` no navegador (F-016) | Em aberto, decisão do Fernando | Recomendado: chave com validade curta já; desligar `/ajustes` quando o painel real entrar |
-| `app.css` publicado não sai do fonte (F-005) | Em aberto | Publicar só `app.js` até o Fernando aprovar a troca do CSS |
+| `app.css` publicado não sai do fonte (F-005) | Resolvido em 24/12, sem mudar o visual | O `preparar.sh` gera os dois |
 | Registros de avisos automáticos (webhooks) | Resolvido 21/12: o cron apaga Olist com mais de 30 dias e Asaas com mais de 1 ano (`src/retencao.ts`, aprovado pelo Fernando) | Citar os prazos na política de privacidade |
 | Estoque da loja não baixa com pedido do WhatsApp | Limite do modelo atual | Resolve quando o site chamar `/api/pedido` (reserva) |
 | Pedido cancelado depois de separado não devolve estoque | Regra R2 em aberto | Decisão do Fernando |

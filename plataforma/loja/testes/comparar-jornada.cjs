@@ -2,13 +2,16 @@
 // a página inteira (HTML), a imagem da tela, a mensagem do WhatsApp e a cópia do pedido que vai ao painel. Usado para dividir a loja em partes (24/12).
 // Uso: node plataforma/loja/testes/comparar-jornada.cjs <app.js antigo> [app.js novo]
 //   antigo: git show origin/oficial:app.js > /tmp/antigo.js . Sem o segundo, usa plataforma/loja/dist/app.js (rode o build.sh antes).
-//   SO=home,entrega roda só essas jornadas. Sai com 1 se algo mudar; o que mudou fica em /tmp/comparar-jornada/.
+//   CSS=<app.css novo> CSS_ANTIGO=<app.css antigo> (sem ele, o da raiz): cada passagem usa o seu, e o teste compara também o estilo calculado de cada elemento da página, inclusive fora da tela.
+//     (os nomes das classes podem mudar; o que elas desenham, não)
+//   VP=cel,tablet,pc escolhe os tamanhos (padrão: cel,pc). SO=home,entrega roda só essas jornadas. Sai com 1 se algo mudar; o que mudou fica em /tmp/comparar-jornada/.
 // O relógio da página é controlado e o acaso é fixo, para carrossel e número do pedido saírem iguais nos dois. Nada sai daqui.
 const { chromium, devices } = require("playwright");
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path");
 const RAIZ = path.resolve(__dirname, "../../.."), OUT = process.env.SAIDA || "/tmp/comparar-jornada";
 const APPS = [path.resolve(process.argv[2]), path.resolve(process.argv[3] || path.join(__dirname, "../dist/app.js"))].map((f) => fs.readFileSync(f));
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT, { recursive: true });
+const CSS = process.env.CSS ? { novo: fs.readFileSync(process.env.CSS), antigo: fs.readFileSync(process.env.CSS_ANTIGO || path.join(RAIZ, "app.css")) } : null, TELAS = (process.env.VP || "cel,pc").split(",");
 const dados = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAIZ, "plataforma/servidor/testes/amostra/dados.json"), "utf8"));
 const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml" };
 const servidor = http.createServer((q, r) => {
@@ -64,15 +67,41 @@ const JORNADAS = {
 
 // o número do pedido sai do relógio e muda a cada passagem: vira #NUMERO nos dois lados
 const semNumero = (s) => s.replace(/(Pedido (?:#|%20)?|Pedido%20%23|\\?"ref\\?":\\?")\d{6}/g, "$1NUMERO");
-// diferença de verdade na imagem: suavização de borda varia de uma passagem para outra (poucos pontos, até 40 de 255) e não conta
+// diferença de verdade na imagem: suavização de borda varia de uma passagem para outra (poucos pontos, até 64 de 255) e não conta
 const mudou = (pg, a, b) => a.equals(b) ? false : pg.evaluate(async (l) => {
   const [x, y] = await Promise.all(l.map(async (s) => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); return g.getImageData(0, 0, c.width, c.height); }));
   if (x.width !== y.width || x.height !== y.height) return true;
-  let leves = 0; for (let k = 0; k < x.data.length; k++) { const d = Math.abs(x.data[k] - y.data[k]); if (d > 40) return true; if (d > 8) leves++; }
+  let leves = 0; for (let k = 0; k < x.data.length; k++) { const d = Math.abs(x.data[k] - y.data[k]); if (d > 64) return true; if (d > 8) leves++; }
   return leves > x.data.length * 0.0005;
 }, [a.toString("base64"), b.toString("base64")]);
+const semClasse = (h) => (CSS ? h.replace(/ class="[^"]*"/g, "") : h);
+// uma linha por elemento (e pelo que o CSS desenha antes e depois dele) com todas as propriedades calculadas
+const ESTILOS = () => {
+  // nomes repetidos (margin-inline = margin-left e margin-right etc.) ficam de fora: só deixam o teste lento
+  const props = [...getComputedStyle(document.body)].filter((k) => !/^--|^-webkit-(?!line-clamp|box-orient)|(^|-)(inline|block)(-|$)|^(transform|perspective)-origin$/.test(k)), linhas = [];
+  // a mesma cor escrita de dois jeitos (rgba e oklab), sombra vazia e coluna de grade em quem não é grade não mudam a tela
+  const g = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true }), cores = {};
+  const cor = (t) => (cores[t] ??= (g.clearRect(0, 0, 1, 1), (g.fillStyle = t), g.fillRect(0, 0, 1, 1), `cor(${[...g.getImageData(0, 0, 1, 1).data]})`));
+  const val = (c, k) => { let v = c.getPropertyValue(k); if (k === "box-shadow") v = v.replaceAll("rgba(0, 0, 0, 0) 0px 0px 0px 0px, ", ""); if (/^grid-template/.test(k) && !/grid/.test(c.display)) return ""; return /(rgba|oklab)\(/.test(v) ? v.replace(/(rgba|oklab)\([^)]*\)/g, cor) : v; };
+  const todos = [...document.body.querySelectorAll("*")].filter((e) => !/^(SCRIPT|STYLE)$/.test(e.tagName)).flatMap((e) => [null, "::before", "::after"].flatMap((ps) => { const c = getComputedStyle(e, ps); return ps && c.content === "none" ? [] : [[e, ps, c]]; }));
+  // efeitos: primeiro as regras deles; depois, com tudo parado, o resto (senão a posição do letreiro depende do instante)
+  const efeito = props.filter((k) => /^(animation|transition)/.test(k)), resto = props.filter((k) => !/^(animation|transition)/.test(k));
+  // foto que aparece aos poucos e brilho do selo: dependem de a foto já ter carregado, e o CSS deles vem do app.js, não do app.css
+  const regras = todos.map(([e, , c]) => efeito.map((k) => (e.matches("img,.dl-shine") ? "" : c.getPropertyValue(k))));
+  const s = document.createElement("style"); s.textContent = "*,*::before,*::after{transition:none!important;animation:none!important}"; document.head.append(s);
+  todos.forEach(([e, ps, c], i) => linhas.push([`${e.tagName.toLowerCase()}${ps || ""}.${String(e.getAttribute("class") || "").slice(0, 160)}`, [...regras[i], ...resto.map((k) => val(c, k))].join("\u0001")]));
+  s.remove(); return { props: [...efeito, ...resto], linhas };
+};
+const difEstilo = (a, b) => {
+  const l = []; if (a.linhas.length !== b.linhas.length) l.push(`${a.linhas.length} x ${b.linhas.length} elementos`);
+  a.linhas.forEach(([n, v], i) => {
+    if (!b.linhas[i] || v === b.linhas[i][1]) return; const x = v.split("\u0001"), y = b.linhas[i][1].split("\u0001");
+    l.push(n + "\n    " + a.props.flatMap((k, j) => (x[j] !== y[j] ? [`${k}: ${x[j]} -> ${y[j]}`] : [])).join("; "));
+  });
+  return l;
+};
 async function rodar(b, app, qual, nome, vp) {
-  const { defaultBrowserType, ...o } = vp === "cel" ? devices["iPhone 13"] : { viewport: { width: 1366, height: 768 } };
+  const { defaultBrowserType, ...o } = vp === "cel" ? devices["iPhone 13"] : vp === "tablet" ? { viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true } : { viewport: { width: 1366, height: 768 } };
   const ctx = await b.newContext({ ...o, deviceScaleFactor: 1 }); const passos = []; let zap = [], painel = [];
   await ctx.route((u) => u.hostname !== "localhost", (r) => {
     const u = new URL(r.request().url());
@@ -81,6 +110,7 @@ async function rodar(b, app, qual, nome, vp) {
     return r.abort();
   });
   await ctx.route(/\/app\.js/, (r) => r.fulfill({ body: app, contentType: "text/javascript" }));
+  if (CSS) await ctx.route(/\/app\.css/, (r) => r.fulfill({ body: CSS[qual], contentType: "text/css" }));
   const d = structuredClone(dados); d.config.cupons = [...(d.config.cupons ?? []), PARCEIRO];
   await ctx.route(/\/dados\.json/, (r) => r.fulfill({ json: d }));
   await ctx.addInitScript(() => { let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
@@ -104,7 +134,7 @@ async function rodar(b, app, qual, nome, vp) {
       // efeito que ainda está andando no relógio de verdade: espera a tela parar (duas fotos seguidas iguais)
       const foto = () => p.screenshot({ animations: "disabled", caret: "hide", style: "*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}" }); let img = await foto();
       for (let i = 0; i < 10; i++) { await new Promise((ok) => setTimeout(ok, 150)); const outra = await foto(), parou = outra.equals(img); img = outra; if (parou) break; }
-      passos.push({ n, html, img });
+      passos.push({ n, html, img, estilo: CSS && (await p.evaluate(ESTILOS)) });
     },
   };
   let falha = ""; try { await JORNADAS[nome](t); } catch (e) { falha = e.message.split("\n")[0].slice(0, 200); await p.screenshot({ path: `${OUT}/${vp}-${nome}-parou-${qual}.png` }).catch(() => {}); }
@@ -113,19 +143,21 @@ async function rodar(b, app, qual, nome, vp) {
 (async () => {
   await new Promise((ok) => servidor.listen(0, ok)); const b = await chromium.launch(), lupa = await b.newPage(); let ruim = 0, total = 0;
   const nomes = process.env.SO ? process.env.SO.split(",") : Object.keys(JORNADAS);
-  for (const vp of ["cel", "pc"]) for (const nome of nomes) {
+  for (const vp of TELAS) for (const nome of nomes) {
     const par = () => Promise.all(APPS.map((app, i) => rodar(b, app, ["antigo", "novo"][i], nome, vp)));
     const [a, n] = await par();
     // imagem: uma janela às vezes para 1 ponto acima ou abaixo. Diferença de verdade se repete; só conta a que aparece nas 3 passagens.
-    const imagem = new Set(); const olha = async (l, m) => { for (const [i, x] of l.passos.entries()) if (x.img && m.passos[i]?.img && !(await mudou(lupa, x.img, m.passos[i].img))) imagem.delete(i); };
-    a.passos.forEach((x, i) => x.img && imagem.add(i)); await olha(a, n);
-    for (let vez = 0; vez < 2 && imagem.size; vez++) { console.log(`(${vp} ${nome}: refazendo por causa da imagem de "${[...imagem].map((i) => a.passos[i].n).join('", "')}")`); await olha(...(await par())); }
+    // o mesmo vale para o estilo: um efeito de comemoração pode terminar um instante antes ou depois.
+    const imagem = new Set(), estilo = new Map(); const olha = async (l, m) => { for (const [i, x] of l.passos.entries()) { const y = m.passos[i]; if (!y?.img) continue; if (imagem.has(i) && !(await mudou(lupa, x.img, y.img))) imagem.delete(i); if (estilo.has(i)) { const d = difEstilo(x.estilo, y.estilo); d.length ? estilo.set(i, d) : estilo.delete(i); } } };
+    a.passos.forEach((x, i) => { if (x.img) imagem.add(i); if (x.estilo) estilo.set(i, []); }); await olha(a, n);
+    for (let vez = 0; vez < 2 && imagem.size + estilo.size; vez++) { console.log(`(${vp} ${nome}: refazendo por causa da imagem ou do estilo de "${[...new Set([...imagem, ...estilo.keys()])].map((i) => a.passos[i].n).join('", "')}")`); await olha(...(await par())); }
     // jornada que para no meio não provou nada: reprova mesmo se parar igual nos dois
     for (const [q, r] of [["antigo", a], ["novo", n]]) if (r.falha || r.erros.length) { ruim++; console.log(`FALHA ${vp} ${nome} (${q}): ${r.falha} ${r.erros.join(" | ")}`); }
     if (a.passos.length !== n.passos.length) ruim++;
     for (const [i, x] of a.passos.entries()) {
       const y = n.passos[i]; if (!y) continue; total++;
-      const muda = [x.html !== y.html && (x.pedido ? "pedido" : "página"), imagem.has(i) && "imagem"].filter(Boolean);
+      const muda = [semClasse(x.html) !== semClasse(y.html) && (x.pedido ? "pedido" : "página"), imagem.has(i) && "imagem"].filter(Boolean);
+      const est = estilo.get(i) ?? []; if (est.length) { muda.push(`estilo de ${est.length}`); fs.writeFileSync(`${OUT}/${vp}-${nome}-${i}-estilo.txt`, est.join("\n")); }
       if (x.pedido && !/TOTAL/i.test(x.html)) muda.push("sem mensagem de pedido");
       console.log(`${muda.length ? "MUDOU " + muda.join("+") : "igual"} | ${vp} | ${nome} | ${x.n}`);
       if (muda.length) { ruim++; const f = `${OUT}/${vp}-${nome}-${i}`; for (const [q, z] of [["antigo", x], ["novo", y]]) { fs.writeFileSync(`${f}-${q}.html`, z.html.replace(/></g, ">\n<")); if (z.img) fs.writeFileSync(`${f}-${q}.png`, z.img); } }

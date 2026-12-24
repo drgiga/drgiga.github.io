@@ -3,7 +3,7 @@ Só anotados, nada disto foi mexido. Entram na revisão geral do supervisor. Nen
 
 | # | Achado | Onde |
 |---|---|---|
-| J1 | O `app.css` do ar (279 KB) não sai do código-fonte (71 KB); classe nova precisa ser acrescentada à mão | `app.css`, F-005 |
+| J1 | O `app.css` do ar (279 KB) não sai do código-fonte (71 KB); classe nova precisa ser acrescentada à mão | `app.css`, F-005. Resolvido em 24/12 (pedaço 2 da divisão da loja) |
 | J2 | `App.tsx` com quase toda a loja num arquivo só | `plataforma/loja/src/App.tsx` |
 | J3 | O teste do clube na loja era pulado em silêncio no GitHub (a loja não era compilada lá). Agora roda na publicação da loja; no workflow do servidor continua pulado | `testes/clube-loja.test.ts` |
 | J4 | Os testes do servidor usavam o `dados.json` da raiz: com o catálogo do ar, 16 falhavam. Passaram a usar uma amostra fixa | `plataforma/servidor/testes/amostra` |

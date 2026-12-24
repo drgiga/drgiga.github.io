@@ -26,6 +26,7 @@ A versão oficial do código é a branch **`oficial`**. Tudo sai dela e volta pa
 **Função nova no painel que grava foto em outra pasta ou opção nova no checkout:** ajustar `publicar/regras.mjs` e `testes/fumaca-config.cjs`.
 
 ## Nunca
+- Editar o `app.js` ou o `app.css` da raiz à mão: os dois saem de `plataforma/loja/src` pelo `preparar.sh`, e a publicação recusa se não baterem.
 - Gravar código direto na branch do Pages (`claude/project-thread-3nnckl`). Ela só recebe a publicação automática e o painel. A trava recusa o resto.
 - Copiar o `dados.json` da `oficial` para o ar: o do ar é mais novo. O da raiz serve só para abrir a loja no computador.
 - Desligar, pular ou afrouxar teste para conseguir publicar.
@@ -42,6 +43,7 @@ node plataforma/loja/testes/qa-jornada.cjs cel              # compra completa (c
 node plataforma/loja/testes/comparar-visual.cjs             # a aparência mudou?
 git show origin/oficial:app.js > /tmp/antigo.js               # mudou só por dentro? compara telas, carrinho, frete, cupom e pedido, passo a passo
 node plataforma/loja/testes/comparar-jornada.cjs /tmp/antigo.js   # (usa o app.js do build.sh; não precisa do servidor na 8080)
+#   mexeu em classe ou estilo? git show origin/oficial:app.css > /tmp/antigo.css; CSS=plataforma/loja/dist/app.css CSS_ANTIGO=/tmp/antigo.css VP=cel,tablet,pc antes do node
 ```
 
 ## Como a trava funciona

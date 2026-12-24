@@ -10,7 +10,7 @@ Falhas da auditoria anterior (20/12, Claude Doc) que já foram resolvidas não s
 | F-002 | Média | Servidor / dependências | 3 vulnerabilidades (2 críticas) em ferramentas de teste (vitest/tinypool) | Corrigida e validada |
 | F-003 | Baixa | Servidor / scripts | `npm run e2e` aponta para `testes/e2e.mjs`, que não existe | Corrigida e validada |
 | F-004 | Alta | Loja / versionamento | Código-fonte da loja e da prévia do painel fora do repositório | Corrigida e validada |
-| F-005 | Média | Loja / CSS publicado | `app.css` no ar não é reproduzível e não tem 13 classes usadas pelo código | Aguardando decisão (muda visual) |
+| F-005 | Média | Loja / CSS publicado | `app.css` no ar não é reproduzível e não tem 13 classes usadas pelo código | Corrigida em 24/12 sem mudar o visual (pedaço 2 da divisão da loja) |
 | F-006 | Média | Servidor / pedidos | Falha de rede ao buscar a base de CEP derruba o pedido inteiro (500) | Corrigida e validada |
 | F-007 | Alta | Servidor / pedidos | Dois pedidos ao mesmo tempo pegam o mesmo número: um falha com "acabou o último item" | Corrigida e validada |
 | F-008 | Alta | Servidor / pedidos | Sem idempotência: clique duplo/reenvio cria dois pedidos e reserva o estoque duas vezes | Corrigida e validada |

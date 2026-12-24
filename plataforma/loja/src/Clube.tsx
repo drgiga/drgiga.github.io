@@ -59,7 +59,7 @@ export function BannerClube() {
   if (!r?.banner?.ativo || conta || pediu || tokenClube()) return null;
   const v = r.valor % 100 ? brl(r.valor) : `R$ ${num(r.valor / 100)}`;
   return (
-    <button type="button" className="bcl mt-10 sm:mt-14" onClick={() => abrirClube()}><style>{CSS_BANNER}</style>
+    <button type="button" className="bcl mt-10" onClick={() => abrirClube()}><style>{CSS_BANNER}</style>
       <div className="bcl-t"><h2>{r.banner.titulo}</h2><p>Entre no {r.nome}.<br />É grátis.</p><span className="bcl-b">Quero participar</span></div>
       <div className="bcl-c" aria-hidden><small>{num(r.meta)} pontos</small><b className={v.length > 5 ? "l" : ""}>{v}</b><i /><span>de crédito na loja</span></div>
     </button>
