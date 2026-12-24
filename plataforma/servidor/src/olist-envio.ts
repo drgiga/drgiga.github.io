@@ -50,7 +50,7 @@ export async function contatoNoOlist(env: Env, c: Raw): Promise<number | null> {
 
 /** Monta o pedido no formato da API v3. Confere a conta antes de mandar: o total tem que bater com o que o cliente viu. */
 export async function montarPedidoOlist(env: Env, pedidoId: string, ref: string): Promise<Raw> {
-  const p = await env.DB.prepare("SELECT p.*, c.nome, c.telefone, c.email FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id=?").bind(pedidoId).first<Raw>();
+  const p = await env.DB.prepare("SELECT p.*, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone, c.email FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id=?").bind(pedidoId).first<Raw>();
   if (!p) throw new PrecisaDecidir("Pedido não encontrado.");
   const cfg: Raw = JSON.parse((await Est.get(env, "olist3:envioConfig")) ?? "{}"); // { vendedor, deposito, formas: { pix, cartao, dinheiro } } = ids do Olist
   if (!cfg.vendedor) throw new PrecisaDecidir("Falta configurar o vendedor dos pedidos do site.");

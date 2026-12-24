@@ -101,6 +101,19 @@ describe("conferência do pedido do site", () => {
     expect(await aviso({ ...c, totalCents: c.totalCents - 100, ref: "100008", phone: "81911110008" })).toMatch(/Confira o valor/);
     await importar(env, dados, "teste");
   });
+  it("cupom de primeira compra: avisa quando o telefone já comprou, no site ou no Olist, sem mexer no desconto", async () => {
+    const c = await certo({ couponCode: "PRIMEIRA10", paymentMethod: "cartao" }); expect(c.discountCents).toBeGreaterThan(0);
+    expect(await aviso({ ...c, ref: "300001", phone: "81944440001" }, "9.1.1.1")).toBeNull();
+    expect(await aviso({ ...c, ref: "300002", phone: "5581944440001" }, "9.1.1.1")).toMatch(/^Confira o cupom: PRIMEIRA10 .* já comprou em \d\d\/\d\d\/\d{4} \(pedido nº \d+\)/);
+    expect((await env.DB.prepare("SELECT desconto FROM pedidos WHERE ref_site='300002'").first()).desconto).toBe(c.discountCents);
+    expect(await aviso({ ...(await certo()), ref: "300003", phone: "81944440001" }, "9.1.1.1")).toBeNull(); // sem o cupom não avisa
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, lido_em) VALUES (1,'7001','2026-11-05','X',100,'Entregue','(81) 94444-0002','x'),(2,'7002','2026-11-06','Y',100,'Cancelado','81944440003','x')").run().catch((e: any) => { throw e; });
+    await env.DB.prepare("UPDATE olist_pedidos SET cliente_fone='81944440002' WHERE olist_id=1").run();
+    expect(await aviso({ ...c, ref: "300004", phone: "81944440002" }, "9.1.1.1")).toMatch(/já comprou em 05\/11\/2026 \(venda do Olist nº 7001\)/);
+    expect(await aviso({ ...c, ref: "300005", phone: "81944440003" }, "9.1.1.1")).toBeNull(); // a venda foi cancelada
+    await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE ref_site='300001' OR ref_site='300002' OR ref_site='300003'").run();
+    expect(await aviso({ ...c, ref: "300006", phone: "81944440001" }, "9.1.1.1")).toBeNull();
+  });
   it("cinco envios iguais ao mesmo tempo viram um pedido só", async () => {
     const c = { ...(await certo()), ref: "100009", phone: "81911110009" };
     const js = await Promise.all(Array.from({ length: 5 }, () => enviar(c, "7.7.7.7").then((r) => r.json() as any)));
@@ -114,5 +127,7 @@ describe("conferência do pedido do site", () => {
     const a = await aviso({ ...c, name: "Pedro Silva", email: "pedro@exemplo.com", ref: "100011", phone: "81911110010" }, "8.8.8.8");
     expect(a).toMatch(/^Confira o cliente: .*Rosa Lima.*Pedro Silva.*pedro@exemplo\.com/); expect(await cli()).toEqual({ nome: "Rosa Lima", email: "rosa@exemplo.com" });
     expect(await aviso({ ...c, name: "Rosa", ref: "100012", phone: "81911110010" }, "8.8.8.8")).toBeNull(); // mesmo nome, mais curto
+    const nomes = (await env.DB.prepare("SELECT nome_pedido FROM pedidos WHERE ref_site IN ('100010','100011','100012') ORDER BY ref_site").all()).results.map((x: any) => x.nome_pedido);
+    expect(nomes).toEqual(["Rosa Lima", "Pedro Silva", "Rosa"]); // cada pedido guarda o nome digitado nele
   });
 });

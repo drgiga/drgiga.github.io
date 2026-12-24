@@ -58,7 +58,7 @@ const primeiroNome = (n: unknown) => String(n ?? "").trim().split(/\s+/)[0] || "
 const end = (p: Raw): Raw => { try { return JSON.parse(p.endereco || "null") || {}; } catch { return {}; } };
 
 async function pedidoCompleto(env: Env, id: string) {
-  const p = await env.DB.prepare("SELECT p.*, c.nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id=?").bind(id).first<Raw>();
+  const p = await env.DB.prepare("SELECT p.*, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   return p;
 }
@@ -125,7 +125,7 @@ export async function prepararEntrega(env: Env, id: string, b: Raw, por: string)
 
 async function entregaPorToken(env: Env, tok: string) {
   if (!/^[\w-]{20,40}$/.test(tok)) return null;
-  return env.DB.prepare("SELECT e.*, p.numero, p.situacao, p.entrega, p.endereco, p.pagamento_forma, p.pagamento_status, p.total, p.observacao, c.nome, c.telefone FROM entregas e JOIN pedidos p ON p.id=e.pedido_id LEFT JOIN clientes c ON c.id=p.cliente_id WHERE e.token=?").bind(tok).first<Raw>();
+  return env.DB.prepare("SELECT e.*, p.numero, p.situacao, p.entrega, p.endereco, p.pagamento_forma, p.pagamento_status, p.total, p.observacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM entregas e JOIN pedidos p ON p.id=e.pedido_id LEFT JOIN clientes c ON c.id=p.cliente_id WHERE e.token=?").bind(tok).first<Raw>();
 }
 const ANTES_DE_SAIR = ["novo", "pago", "separando", "nao_entregue"];
 /** Se a loja não marcou "Separando", o entregador saindo já conta como separado (baixa o estoque). */
@@ -139,7 +139,7 @@ const vencido = (e: Raw) => Date.now() > Date.parse(e.expira_em) || (e.entregue_
 /** Página pública "Acompanhe seu pedido". Mostra só o necessário: nada de endereço, telefone ou valores. */
 export async function acompanhar(env: Env, tok: string) {
   if (!/^[\w-]{20,40}$/.test(tok)) throw new ErroUsuario("Link não encontrado. Confira se copiou inteiro.", 404);
-  const p = await env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.entrega, p.rastreio, p.rastreio_empresa, p.rastreio_url, p.criado_em, c.nome FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE acompanhar_token=?").bind(tok).first<Raw>();
+  const p = await env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.entrega, p.rastreio, p.rastreio_empresa, p.rastreio_url, p.criado_em, COALESCE(p.nome_pedido, c.nome) AS nome FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE acompanhar_token=?").bind(tok).first<Raw>();
   if (!p) throw new ErroUsuario("Link não encontrado. Confira se copiou inteiro.", 404);
   const ev = (await env.DB.prepare("SELECT para, em FROM pedido_eventos WHERE pedido_id=? ORDER BY id").bind(p.id).all<Raw>()).results;
   const e = await env.DB.prepare("SELECT link_app, entregador_nome, saiu_em, entregue_em, foto, pos_lat, pos_lng, pos_em FROM entregas WHERE pedido_id=?").bind(p.id).first<Raw>();

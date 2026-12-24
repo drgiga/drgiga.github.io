@@ -54,7 +54,7 @@ export async function listarParceiros(env: Env, so?: number) {
     env.DB.prepare(`SELECT * FROM parceiros ${f} ORDER BY nome`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_taxas ${fp} ORDER BY desde`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_usos ${fp} ORDER BY id DESC`).bind(...arg).all<Raw>(),
-    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.base_cupom, p.criado_em, c.nome AS cliente
+    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.base_cupom, p.criado_em, COALESCE(p.nome_pedido, c.nome) AS cliente
       FROM parceiros r JOIN pedidos p ON (p.cupom=r.cupom OR p.cupom_digitado=r.cupom) LEFT JOIN clientes c ON c.id=p.cliente_id
       WHERE p.teste=0 AND p.situacao NOT IN (${NAO_CONTA.map(() => "?").join(",")}) ${so ? "AND r.id=?" : ""} ORDER BY p.numero DESC`).bind(...NAO_CONTA, ...arg).all<Raw>(),
     env.DB.prepare("SELECT r.id FROM parceiros r WHERE EXISTS (SELECT 1 FROM pedidos p WHERE p.cupom=r.cupom) OR EXISTS (SELECT 1 FROM pedidos p WHERE p.cupom_digitado=r.cupom)").all<{ id: number }>(),

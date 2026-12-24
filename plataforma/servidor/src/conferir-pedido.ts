@@ -1,7 +1,7 @@
 // Conferência do pedido que chega pelo WhatsApp (Fernando, 24/12): o servidor refaz a conta com as regras da loja e avisa no
 // painel quando o valor não bate. Nunca recusa o pedido: a mensagem do cliente já foi, quem decide é a loja.
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario } from "./util";
+import { ErroUsuario, soDigitos } from "./util";
 import { exportar } from "./catalogo";
 import { calcularPedido, normalizar, type Contexto } from "./preco";
 import { lerBase } from "./publicar";
@@ -65,4 +65,21 @@ export function conferirAtraso(segundos: unknown, agora = Date.now()): string | 
   if (!(s >= 600 && s <= 48 * 3600)) return null;
   const quando = new Date(agora - s * 1000).toLocaleString("pt-BR", { timeZone: "America/Recife", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   return `Confira se já foi atendido: o cliente fez este pedido em ${quando}, mas ele só chegou ao painel agora.`;
+}
+
+/** Cupom de primeira compra: a loja só sabe do aparelho. Aqui olha o telefone (8 últimos números) no site e nas vendas do Olist.
+ *  Só avisa; o desconto fica como o cliente viu. Rodar antes de gravar o pedido novo. */
+export async function conferirPrimeiraCompra(env: Env, cupom: Raw | null, telefone: string): Promise<string | null> {
+  if (!cupom?.primeira) return null;
+  const fone = soDigitos(telefone).slice(-8);
+  try {
+    const site = await env.DB.prepare(`SELECT p.numero, substr(datetime(p.criado_em,'-3 hours'),1,10) AS dia FROM pedidos p JOIN clientes c ON c.id=p.cliente_id
+      WHERE substr(c.telefone,-8)=? AND p.teste=0 AND p.situacao NOT IN ('cancelado','expirado') ORDER BY p.criado_em LIMIT 1`).bind(fone).first<{ numero: number; dia: string }>();
+    const olist = site ? null : await env.DB.prepare(`SELECT numero, substr(data,1,10) AS dia FROM olist_pedidos
+      WHERE substr(cliente_fone,-8)=? AND COALESCE(situacao,'') NOT LIKE 'Cancel%' ORDER BY data LIMIT 1`).bind(fone).first<{ numero: string; dia: string }>();
+    const v = site ?? olist;
+    if (!v) return null;
+    const dia = String(v.dia ?? "").split("-").reverse().join("/");
+    return `Confira o cupom: ${cupom.codigo} é só para a primeira compra, e este WhatsApp já comprou em ${dia} (${site ? "pedido" : "venda do Olist"} nº ${v.numero}). Você decide se mantém o desconto.`;
+  } catch (e) { console.log("conferir primeira compra", String(e).slice(0, 200)); return null; }
 }
