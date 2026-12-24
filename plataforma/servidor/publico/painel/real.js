@@ -3,7 +3,7 @@
    O resto continua prévia (dados de exemplo, não salva) e a faixa do topo diz isso. */
 (() => {
   "use strict";
-  const { S, render, IMG, toast, closeSheet, pedSheet, FLOW, stOf } = window.__painel;
+  const { S, render, IMG, toast, closeSheet, pedSheet, FLOW, stOf, olSt, rorOk } = window.__painel;
   const API = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } })
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -401,6 +401,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       quando: o.criado ? quando(new Date(em).toISOString()) : new Date(em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
       tot: Number(o.total || 0), pag: o.forma || "", ent: o.origem === "PDV" ? "Balcão" : "Olist", sit: o.situacao || "", st: olSt(o.situacao),
       dias: Math.floor(min / 1440), min, _em: em, itens: (o.itens || []).map((i) => [i.nome || i.sku || "Item", Number(i.q || 0), Number(i.v || 0)]),
+      // para Início e Relatórios
+      _forma: /pix/i.test(o.forma || "") ? "pix" : /cart|cr[ée]d|d[ée]b/i.test(o.forma || "") ? "cartao" : /dinheiro/i.test(o.forma || "") ? "dinheiro" : "", _retira: o.origem === "PDV", _bairro: "",
+      _itens: (o.itens || []).map((i) => ({ nome: i.nome || i.sku || "Item", sab: "", q: Number(i.q || 0), sku: i.sku || "" })),
     };
   }
   let notasPed = {}, fotoNotas = "{}";
@@ -744,7 +747,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const FORMA_REL = { pix: ["Pix", "com o desconto do Pix"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
   function relatorioReal(per) {
-    const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && !p.teste && p.st !== 5 && p._em);
+    // 24/12 (Fernando): somam também Olist e PDV, com o filtro de origem (Todas / Site / Presencial / Digitadas no Olist)
+    const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && !p.teste).concat(S.pedOl || []).filter((p) => p.st !== 5 && p._em && rorOk(p));
     const dia0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
     let buckets = [], prevB = [], lbl, cmp;
     if (per === "hoje") {
@@ -770,7 +774,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const imgDe = (sku) => { const pr = (S.produtos || []).find((x) => x.sku === sku || (sku && sku.startsWith(x.sku))); return pr && IMG ? IMG[pr.k] : undefined; };
     const top = somar(doPeriodo.flatMap((p) => p._itens.map((i) => [i.nome, i.q]))).slice(0, 6).map(([n, v]) => [n, v, imgDe(doPeriodo.flatMap((p) => p._itens).find((i) => i.nome === n)?.sku)]);
     const sab = somar(doPeriodo.flatMap((p) => p._itens.map((i) => [i.sab, i.q]))).slice(0, 5);
-    const reg = somar(doPeriodo.map((p) => [p._retira ? "Retirada na loja" : p._bairro || "Entrega (sem bairro)", p.tot])).slice(0, 6);
+    const reg = somar(doPeriodo.map((p) => [p.ol ? (p.or === "PDV" ? "Balcão (PDV)" : "Pedido digitado no Olist") : p._retira ? "Retirada na loja" : p._bairro || "Entrega (sem bairro)", p.tot])).slice(0, 6);
     const pag = Object.entries(FORMA_REL).map(([k, [n, d]]) => [n, doPeriodo.filter((p) => p._forma === k).reduce((a, p) => a + p.tot, 0), d]);
     const heat = Array.from({ length: 7 }, () => Array(8).fill(0));
     for (const p of doPeriodo) { const d = new Date(p._em); heat[(d.getDay() + 6) % 7][Math.min(7, Math.max(0, Math.floor((d.getHours() - 8) / 2)))]++; }

@@ -219,6 +219,24 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(rel.T).toMatchObject({ pedidos: banco.n, vendas: banco.v });
     expect(rel.hoje).toMatchObject({ pedidos: banco.n, vendas: banco.v }); // todos criados agora
     expect(rel.pag.find((x: any) => x[0] === "Pix")[1]).toBe(banco.v);
+    // 24/12: venda do Olist vinda do servidor vira etiqueta e situação no painel (antes faltava olSt na camada real)
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, itens_ok, lido_em) VALUES (9901,'9901',date('now'),'Balcão',4500,'Entregue',0,'x')").run();
+    await env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, em) VALUES (9901,'9901',1,'x')").run();
+    await p.evaluate(() => (window as any).__painel.go("pedidos", "")); await p.reload(); await p.waitForTimeout(1500);
+    const olp = await p.evaluate(() => (window as any).__painel.S.pedOl.map((o: any) => [o.n, o.or, o.st]));
+    expect(olp).toEqual([["9901", "PDV", 3]]);
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=9901").run();
+    await p.reload(); await p.waitForTimeout(1500);
+    // 24/12: Olist e PDV somam, com o filtro de origem (cancelada não conta)
+    const orig = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, agora = Date.now();
+      const ol = (or: string, tot: number, st = 3) => ({ ol: true, id: tot, n: String(tot), or, cli: "x", tel: "—", quando: "", tot, pag: "Dinheiro", ent: "", sit: "", st, dias: 0, min: 5, _em: agora - 300000, _forma: "dinheiro", _retira: or === "PDV", _bairro: "", itens: [], _itens: [] });
+      const antes = S.pedOl; S.pedOl = [ol("PDV", 5000), ol("Olist", 7000), ol("PDV", 9900, 5)];
+      const t = (k: string) => { S.ror = k; return S.relReal("hoje").T; };
+      const r = { todas: t("todas"), site: t("Site"), pdv: t("PDV"), olist: t("Olist") }; S.ror = "todas"; S.pedOl = antes; return r; });
+    expect(orig.site).toMatchObject({ pedidos: banco.n, vendas: banco.v });
+    expect(orig.pdv).toMatchObject({ pedidos: 1, vendas: 5000 });
+    expect(orig.olist).toMatchObject({ pedidos: 1, vendas: 7000 });
+    expect(orig.todas).toMatchObject({ pedidos: banco.n + 2, vendas: banco.v + 12000 });
     await p.evaluate(() => (window as any).__painel.go("relatorios", "")); await p.waitForTimeout(600);
     const txt = await p.textContent("#main");
     expect(txt).not.toContain("Números de exemplo"); expect(txt).not.toContain("Conversão"); expect(txt).toContain("visitas do site ainda não são medidas");

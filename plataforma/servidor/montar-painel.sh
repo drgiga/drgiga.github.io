@@ -8,7 +8,7 @@ import pathlib
 h = pathlib.Path("../painel-previa/dist/index.html").read_text(encoding="utf-8")
 assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 # a prévia guarda tudo dentro de um bloco; expõe só o necessário para a camada real (no mesmo ponto em que expõe o __qa)
-h = h.replace("window.__qa={", "window.__painel={S,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I};window.__qa={")
+h = h.replace("window.__qa={", "window.__painel={S,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk};window.__qa={")
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 h = h.replace("</body>", f'<script src="/painel/real.js?v={v}"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n</body>')
