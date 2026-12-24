@@ -253,6 +253,11 @@ import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
 import { setFailureNoticeText, actionFields } from "./shim/sdk-client";
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
+import {
+  bandRangeLabel, cartMath, cartUnitPrice, couponPctOf, effectivePrice, formatKm, hasCashDiscount, haversineKm, installmentFor, lessPercent,
+  pixDiscountFor, productUnitsInCart, qtyPercentFor, qtyTiersFor, qtyUnitPrice, quoteShipping, setQtyDiscountConfig, skuCovered,
+  splitCouponOff, stripBaseCents, variantOf, visibleShippingBands, type CupomConta,
+} from "./contas";
 import { buildSearchIndex, searchCatalog, type SearchOutcome } from "./search";
 import { flyToCart } from "./shim/cart-fly";
 import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
@@ -1079,30 +1084,6 @@ function inputToCents(value: string): number | null {
   return Math.round(n * 100);
 }
 
-function variantOf(p: Product, flavor: string) {
-  return p.variants.find((v) => v.label === flavor);
-}
-
-// Preço que vale: o da variação escolhida (quando ela tem preço próprio na
-// Olist), senão o do produto; promoção sempre ganha do preço normal.
-function effectivePrice(p: Product, flavor = ""): number {
-  const variant = flavor ? variantOf(p, flavor) : undefined;
-  return (
-    variant?.promoPriceCents ?? variant?.priceCents ?? p.promoPriceCents ?? p.priceCents
-  );
-}
-
-
-// Desconto progressivo por quantidade (prévia 18/12/2026, ideia de
-// cliente do Fernando, formato "por quantidade do produto"). Config em
-// dados.json config.descontoQuantidade {ativo, faixas:[{min,pct}],
-// skus (SÓ produtos selecionados, pedido do Fernando), acumulaComPromocao}.
-// Regras do Fernando (18/12): soma com os 5% do Pix/dinheiro, NÃO soma
-// com cupom (no carrinho vale o que der mais desconto pro cliente). Conta as unidades do MESMO
-// produto no carrinho, somando sabores (2 wheys de sabores diferentes
-// = 2 un). Desliga sozinho se a config não existir.
-type QtyTier = { min: number; pct: number };
-let QTY_DISCOUNT: { tiers: QtyTier[]; onPromo: boolean; skus: Set<string> } | null = null;
 // Página do parceiro (Fernando aprovou 22/12): o link /?nutri=CUPOM (ou /?cliente=CUPOM, para clientes antigos) abre só a linha do cupom, com ele já aplicado.
 // O cupom (config.cupons) traz "skus" (onde desconta) e "pagina" {nome, titulo, marca}. A indicação fica guardada no
 // aparelho por 30 dias, e os preços da visita já aparecem com o desconto. Outro cupom digitado tira este (não somam).
@@ -1152,79 +1133,13 @@ function setPartnerConfig(raw: unknown) {
   PARTNER = list.find((c) => c.code === code) ?? null;
   PARTNER_ON = !!PARTNER && (!other || other.toUpperCase() === code);
 }
-function skuCovered(p: Product, skus: string[] | null | undefined): boolean {
-  if (!skus) return true;
-  return (!!p.sku && skus.includes(p.sku)) || p.variants.some((v) => !!(v as { sku?: string | null }).sku && skus.includes((v as { sku?: string }).sku!));
-}
-// Desconto próprio do produto dentro do cupom (Fernando 22/12); sem ele vale a porcentagem geral. Igual a preco.ts.
-function couponPctOf(p: Product, general: number, pcts: Record<string, number> | null | undefined): number {
-  if (!pcts) return general;
-  for (const sku of [p.sku, ...p.variants.map((v) => (v as { sku?: string | null }).sku)]) if (sku && pcts[sku] != null) return pcts[sku];
-  return general;
-}
-// Desconto de um cupom sobre os itens que ele cobre. Porcentagens diferentes somam por grupo, uma conta para cada.
-function couponOffFor(
-  c: { discountType: string; discountValue: number; pcts?: Record<string, number> | null },
-  covered: { product: Product; cents: number }[],
-): number {
-  const total = covered.reduce((n, i) => n + i.cents, 0);
-  if (c.discountType !== "percent") return Math.max(0, Math.min(c.discountValue, total));
-  const groups = new Map<number, number>();
-  for (const i of covered) {
-    const pct = couponPctOf(i.product, c.discountValue, c.pcts);
-    groups.set(pct, (groups.get(pct) ?? 0) + i.cents);
-  }
-  let off = 0;
-  for (const [pct, cents] of groups) off += Math.round((cents * pct) / 100);
-  return Math.max(0, Math.min(off, total));
-}
 const pctLabel = (n: number) => `${String(n).replace(".", ",")}%`;
 function partnerPctFor(p: Product): number {
   return PARTNER && PARTNER_ON && skuCovered(p, PARTNER.skus) ? couponPctOf(p, PARTNER.pct, PARTNER.pcts) : 0;
 }
 // Preço mostrado na visita: com o cupom do parceiro quando o produto entra nele.
 function visitPrice(p: Product, flavor = ""): number {
-  const price = effectivePrice(p, flavor);
-  const pct = partnerPctFor(p);
-  return pct > 0 ? price - Math.round((price * pct) / 100) : price;
-}
-
-function setQtyDiscountConfig(raw: unknown) {
-  const c = raw as { ativo?: boolean; faixas?: QtyTier[]; acumulaComPromocao?: boolean; skus?: string[] } | null;
-  if (!c || !c.ativo || !Array.isArray(c.faixas) || c.faixas.length === 0) {
-    QTY_DISCOUNT = null;
-    return;
-  }
-  QTY_DISCOUNT = {
-    tiers: c.faixas.filter((t) => t.min >= 2 && t.pct > 0).sort((a, b) => a.min - b.min),
-    onPromo: !!c.acumulaComPromocao,
-    skus: new Set(c.skus ?? []),
-  };
-}
-function qtyTiersFor(p: Product, flavor = ""): QtyTier[] {
-  if (!QTY_DISCOUNT) return [];
-  const picked = QTY_DISCOUNT.skus;
-  if (!(p.sku && picked.has(p.sku)) && !p.variants.some((v) => v.sku && picked.has(v.sku))) return [];
-  if (!QTY_DISCOUNT.onPromo) {
-    const v = flavor ? variantOf(p, flavor) : undefined;
-    const promo = v ? v.promoPriceCents ?? p.promoPriceCents : p.promoPriceCents;
-    if (promo != null && promo < (v?.priceCents ?? p.priceCents)) return [];
-  }
-  return QTY_DISCOUNT.tiers;
-}
-function qtyPercentFor(p: Product, units: number, flavor = ""): number {
-  let pct = 0;
-  for (const t of qtyTiersFor(p, flavor)) if (units >= t.min) pct = t.pct;
-  return pct;
-}
-function productUnitsInCart(cart: CartLine[], productId: number): number {
-  return cart.reduce((n, l) => (l.productId === productId ? n + l.qty : n), 0);
-}
-// Preço unitário da linha do carrinho já com o desconto por quantidade.
-function cartUnitPrice(p: Product, flavor: string, cart: CartLine[]): number {
-  const base = effectivePrice(p, flavor);
-  const pct = qtyPercentFor(p, productUnitsInCart(cart, p.id), flavor);
-  return pct > 0 ? Math.round(base * (1 - pct / 100)) : base;
+  return lessPercent(effectivePrice(p, flavor), partnerPctFor(p));
 }
 
 // Percentual de desconto do selinho no topo da foto (pedido do
@@ -1255,71 +1170,11 @@ function isOfferProduct(p: Product): boolean {
   return productDiscountRatio(p) > OFFER_MIN_DISCOUNT_RATIO;
 }
 
-// Condições de pagamento (regra da loja, configurável no Gerenciar):
-// desconto no Pix e parcelamento sem juros no cartão, calculados
-// sobre o preço que vale (promoção é a base). Mesma conta do
-// servidor no fechamento do pedido.
-// Pix e dinheiro têm o mesmo desconto à vista (regra do Fernando, 2026-12-17).
-const hasCashDiscount = (method: string) => method === "pix" || method === "dinheiro";
-
-function pixDiscountFor(cents: number, settings: Settings): number {
-  const conditions = settings.paymentConditions;
-  if (!conditions.visible || !settings.paymentMethods.pix) return 0;
-  return Math.max(
-    0,
-    Math.min(Math.round((cents * conditions.pixDiscountPercent) / 100), cents),
-  );
-}
-
-function installmentFor(
-  cents: number,
-  settings: Settings,
-): { count: number; valueCents: number } | null {
-  const conditions = settings.paymentConditions;
-  if (
-    !conditions.visible ||
-    !settings.paymentMethods.cartao ||
-    conditions.maxInstallments <= 1
-  ) {
-    return null;
-  }
-  return {
-    count: conditions.maxInstallments,
-    valueCents: Math.round(cents / conditions.maxInstallments),
-  };
-}
-
-
-// --- Frete por raio/faixas (mesma regra do servidor) ---------------------
-// Bairro nomeado vale a primeira faixa mesmo sem distância; senão a
-// distância estimada em linha reta (coordenadas do CEP do cliente
-// pela BrasilAPI pública, sem chave) escolhe a faixa pelo raio; fora
-// das faixas ou sem como calcular, "a confirmar no WhatsApp" — a
-// compra nunca trava. Frete grátis sobre o valor final dos produtos.
-function visibleShippingBands(settings: Settings): ShippingBand[] {
-  return settings.shipping.bands
-    .filter((band) => band.visible)
-    .sort((a, b) => a.maxKm - b.maxKm);
-}
-
-function formatKm(km: number): string {
-  return `${String(Math.round(km * 10) / 10).replace(".", ",")} km`;
-}
-
 // "Candeias, Piedade e Boa Viagem (ou até 10 km da loja)" — o texto
 // curto da área de frete grátis pras telas do cliente.
 function freeShippingAreaLabel(settings: Settings): string {
   const first = visibleShippingBands(settings)[0];
   return settings.freeShippingAreas.trim() || (first ? `até ${formatKm(first.maxKm)} da loja` : "");
-}
-
-// "De 5 a 10 km da loja" / "Até 5 km da loja": faixa pela anterior.
-function bandRangeLabel(settings: Settings, band: ShippingBand): string {
-  const bands = visibleShippingBands(settings);
-  const prev = bands[bands.findIndex((b) => b.id === band.id) - 1];
-  return prev
-    ? `De ${formatKm(prev.maxKm).replace(" km", "")} a ${formatKm(band.maxKm)} da loja`
-    : `Até ${formatKm(band.maxKm)} da loja`;
 }
 
 // Frete grátis "da vez" pro cliente (faixas por distância, 17/12/2026):
@@ -1346,80 +1201,6 @@ function normalizeAreaName(value: string): string {
     .toLowerCase()
     .trim()
     .replace(/\s+/g, " ");
-}
-
-function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const rad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = rad(lat2 - lat1);
-  const dLng = rad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-type ShippingQuote = {
-  status: "free" | "fee" | "to-confirm";
-  band: ShippingBand | null;
-  feeCents: number | null;
-  missingCents: number;
-  distanceKm: number | null;
-  matchedArea: string | null;
-  label: string;
-};
-
-function quoteShippingClient(
-  settings: Settings,
-  neighborhood: string,
-  distanceKm: number | null,
-  amountCents: number,
-): ShippingQuote {
-  const bands = visibleShippingBands(settings);
-  const normalized = normalizeAreaName(neighborhood);
-  const matchedArea =
-    normalized.length > 0
-      ? (settings.shipping.freeAreas.find((area) => {
-          const areaNormalized = normalizeAreaName(area);
-          return normalized === areaNormalized || normalized.startsWith(`${areaNormalized} `);
-        }) ?? null)
-      : null;
-  const distance =
-    distanceKm !== null && Number.isFinite(distanceKm) && distanceKm >= 0
-      ? Math.round(distanceKm * 10) / 10
-      : null;
-  const band = matchedArea
-    ? (bands[0] ?? null)
-    : distance !== null
-      ? (bands.find((candidate) => distance <= candidate.maxKm) ?? null)
-      : null;
-  if (!band) {
-    return {
-      status: "to-confirm",
-      band: null,
-      feeCents: null,
-      missingCents: 0,
-      distanceKm: distance,
-      matchedArea,
-      label:
-        distance !== null
-          ? `Fora das faixas de entrega (distância estimada de ${formatKm(distance)} da loja)`
-          : "Fora da área de frete calculado",
-    };
-  }
-  const missingCents =
-    band.freeAboveCents !== null ? Math.max(0, band.freeAboveCents - amountCents) : 0;
-  const label = matchedArea
-    ? `${matchedArea} (bairro do frete grátis)`
-    : `${bandRangeLabel(settings, band)}${
-        distance !== null ? ` · distância estimada ${formatKm(distance)}` : ""
-      }`;
-  if (band.freeAboveCents !== null && missingCents === 0) {
-    return { status: "free", band, feeCents: 0, missingCents: 0, distanceKm: distance, matchedArea, label };
-  }
-  if (band.feeCents !== null) {
-    return { status: "fee", band, feeCents: band.feeCents, missingCents, distanceKm: distance, matchedArea, label };
-  }
-  return { status: "to-confirm", band, feeCents: null, missingCents, distanceKm: distance, matchedArea, label };
 }
 
 // --- CEP salvo no aparelho (faixa de frete do topo + checkout) -----------
@@ -1490,14 +1271,7 @@ function useSavedCep(): SavedCep | null {
 // frete grátis da faixa do topo e da barra do pedido (Fernando,
 // 17/12/2026: frete grátis = produtos depois do cupom; Pix não conta).
 const COUPON_INFO_KEY = "drgiga-cupom-info";
-type SavedCouponInfo = {
-  skus?: string[] | null;
-  // porcentagem própria de alguns produtos; os outros usam discountValue
-  pcts?: Record<string, number> | null;
-  discountType: "percent" | "fixed";
-  discountValue: number;
-  minSubtotalCents: number | null;
-};
+type SavedCouponInfo = CupomConta;
 function readCouponInfo(): SavedCouponInfo | null {
   try {
     const raw = window.localStorage.getItem(COUPON_INFO_KEY);
@@ -1560,7 +1334,7 @@ function savedCepShipping(settings: Settings, saved: SavedCep | null, amountCent
     saved.lat !== null && saved.lng !== null && originLat !== null && originLng !== null
       ? haversineKm(originLat, originLng, saved.lat, saved.lng)
       : null;
-  return quoteShippingClient(settings, saved.neighborhood, distanceKm, amountCents);
+  return quoteShipping(settings, saved.neighborhood, distanceKm, amountCents);
 }
 
 /* ---------------------- Faixa de frete no topo ---------------------- */
@@ -4235,43 +4009,23 @@ export function App() {
     catalog.data !== undefined &&
     productPageProduct === null;
   const cartCount = cart.reduce((sum, line) => sum + line.qty, 0);
-  const cartTotal = useMemo(
+  const cartItems = useMemo(
     () =>
-      cart.reduce((sum, line) => {
+      cart.flatMap((line) => {
         const product = products.find((p) => p.id === line.productId);
-        return product ? sum + cartUnitPrice(product, line.flavor, cart) * line.qty : sum;
-      }, 0),
+        return product ? [{ product, flavor: line.flavor, qty: line.qty }] : [];
+      }),
     [cart, products],
   );
+  const cartTotal = useMemo(() => cartMath(cartItems, null, () => 0).totalCents, [cartItems]);
   // Base do frete grátis: produtos depois do cupom (sem o Pix).
   const savedCouponInfo = useSavedCouponInfo();
   const partnerInfo = PARTNER && PARTNER_ON ? PARTNER : null;
   const shippingBaseCents = useMemo(() => {
     const c: SavedCouponInfo | null =
       savedCouponInfo ?? (partnerInfo ? { discountType: "percent", discountValue: partnerInfo.pct, minSubtotalCents: null, skus: partnerInfo.skus, pcts: partnerInfo.pcts } : null);
-    if (c?.skus) {
-      const covered: { product: Product; cents: number }[] = [];
-      let plain = 0;
-      let sub = 0;
-      for (const l of cart) {
-        const p = products.find((x) => x.id === l.productId);
-        if (!p || !skuCovered(p, c.skus)) continue;
-        covered.push({ product: p, cents: effectivePrice(p, l.flavor) * l.qty });
-        plain += effectivePrice(p, l.flavor) * l.qty;
-        sub += cartUnitPrice(p, l.flavor, cart) * l.qty;
-      }
-      if (c.minSubtotalCents != null && plain < c.minSubtotalCents) return cartTotal;
-      const off = couponOffFor(c, covered);
-      return off > 0 && off >= plain - sub ? cartTotal - sub + plain - off : cartTotal;
-    }
-    if (!c || cartTotal <= 0) return cartTotal;
-    if (c.minSubtotalCents != null && cartTotal < c.minSubtotalCents) return cartTotal;
-    const off =
-      c.discountType === "percent"
-        ? Math.round((cartTotal * c.discountValue) / 100)
-        : c.discountValue;
-    return Math.max(0, cartTotal - Math.max(0, Math.min(off, cartTotal)));
-  }, [cart, products, cartTotal, savedCouponInfo, partnerInfo]);
+    return stripBaseCents(cartItems, c);
+  }, [cartItems, savedCouponInfo, partnerInfo]);
   // Barra do pedido: com cupom por produto (parceiro) já mostra o valor com ele; nos outros cupons segue como antes.
   const barTotal = savedCouponInfo ? (savedCouponInfo.skus ? shippingBaseCents : cartTotal) : partnerInfo ? shippingBaseCents : cartTotal;
 
@@ -10570,10 +10324,10 @@ function ProductPage({
                   {rows.map((r, i) => {
                     const next = rows[i + 1];
                     const label = next && next.min > r.min + 1 ? `${r.min} a ${next.min - 1} un.` : !next && i > 0 ? `${r.min} ou mais` : `${r.min} ${r.min === 1 ? "unidade" : "unidades"}`;
-                    const unit = Math.round(price * (1 - r.pct / 100));
-                    const unitPix = unit - Math.round((unit * pixPct) / 100);
+                    const unit = qtyUnitPrice(price, r.pct);
+                    const unitPix = lessPercent(unit, pixPct);
                     const isActive = r.pct === activePct && (r.pct > 0 || qty < (tiers[0]?.min ?? 2));
-                    const pixOne = price - Math.round((price * pixPct) / 100);
+                    const pixOne = lessPercent(price, pixPct);
                     const save = (pixOne - unitPix) * r.min;
                     return (
                       <li key={r.min} className="border-t border-[var(--border)] first:border-t-0">
@@ -11003,18 +10757,9 @@ type CheckoutResult = {
   notConfigured: boolean;
 };
 
-type AppliedCoupon = {
+type AppliedCoupon = CupomConta & {
   code: string;
-  discountType: "percent" | "fixed";
-  discountValue: number;
-  minSubtotalCents: number | null;
   firstPurchaseOnly: boolean;
-  // false = não soma com o desconto do Pix/dinheiro (painel, Fernando 22/12). Sem o campo = soma.
-  stacksWithPix?: boolean;
-  // Lista de produtos onde o cupom desconta. Sem a lista = loja toda.
-  skus?: string[] | null;
-  // porcentagem própria de alguns produtos; os outros usam discountValue
-  pcts?: Record<string, number> | null;
 };
 
 // Deslizar o item do carrinho pro lado pra tirar (prévia 19/12/2026).
@@ -11505,37 +11250,17 @@ function CartSheet({
     }
   }, [items.length, step, onClose, removed]);
 
-  // totalCents é o subtotal dos produtos. O cupom desconta dele, o
-  // desconto do Pix incide sobre o valor já com cupom e o frete
-  // grátis é calculado sobre o valor FINAL pago (depois de cupom e
-  // Pix) — as contas aparecem abertas no resumo, sem surpresa.
-  // Leve mais, pague menos x cupom (Fernando 18/12: não somam). Vale o
-  // que der mais desconto pro cliente; o outro fica de fora e avisa.
-  const plainTotalCents = items.reduce((sum, i) => sum + effectivePrice(i.product, i.line.flavor) * i.line.qty, 0);
-  const qtySavingCents = Math.max(0, plainTotalCents - totalCents);
-  // Cupom com lista de produtos (Fernando 22/12): desconta só neles e a comparação com o "leve mais" é só entre eles;
-  // o resto do carrinho segue como se não houvesse cupom. Mesma conta de preco.ts.
-  const couponCovers = (p: Product) => skuCovered(p, appliedCoupon?.skus);
-  const coveredPlainCents = items.reduce((n, i) => n + (couponCovers(i.product) ? effectivePrice(i.product, i.line.flavor) * i.line.qty : 0), 0);
-  const coveredCents = items.reduce((n, i) => n + (couponCovers(i.product) ? cartUnitPrice(i.product, i.line.flavor, cart) * i.line.qty : 0), 0);
-  const outsideCents = totalCents - coveredCents;
-  const couponHasItems = !appliedCoupon?.skus || coveredPlainCents > 0;
-  const couponMinMissing =
-    couponHasItems && appliedCoupon?.minSubtotalCents != null && coveredPlainCents < appliedCoupon.minSubtotalCents
-      ? appliedCoupon.minSubtotalCents - coveredPlainCents
-      : 0;
-  const couponOnPlainCents =
-    appliedCoupon && couponMinMissing === 0
-      ? couponOffFor(appliedCoupon, items.filter((i) => couponCovers(i.product)).map((i) => ({ product: i.product, cents: effectivePrice(i.product, i.line.flavor) * i.line.qty })))
-      : 0;
-  const withCouponCents = Math.max(0, coveredPlainCents - couponOnPlainCents) + outsideCents;
-  // Cupom que não soma com o Pix/dinheiro (painel, Fernando 22/12): à vista vale o que deixar os produtos mais
-  // baratos, o cupom sozinho ou o resto sem ele (empate = cupom). No cartão nada muda. Mesma conta de preco.ts.
-  const couponWinsCard = couponOnPlainCents > 0 && couponOnPlainCents >= coveredPlainCents - coveredCents;
-  const couponNoStack = appliedCoupon?.stacksWithPix === false && pixDiscountFor(totalCents, settings) > 0;
-  const couponWinsCash =
-    couponWinsCard && (!couponNoStack || withCouponCents <= totalCents - pixDiscountFor(totalCents, settings));
-  const couponBlocksPix = couponWinsCash && couponNoStack;
+  // Toda a conta de cupom, leve mais e Pix está em contas.ts (cartMath):
+  // aqui só se escolhe o que mostrar.
+  const conta = cartMath(
+    items.map((i) => ({ product: i.product, flavor: i.line.flavor, qty: i.line.qty, key: i.line.key })),
+    appliedCoupon,
+    (cents) => pixDiscountFor(cents, settings),
+  );
+  const {
+    covers: couponCovers, plainTotalCents, coveredPlainCents, outsideCents, qtySavingCents, couponHasItems, couponMinMissing,
+    couponOnPlainCents, couponWinsCard, couponWinsCash, couponBlocksPix, cardPayableCents, cashPayableCents,
+  } = conta;
   // No carrinho a forma ainda não foi escolhida: as linhas seguem a conta do cartão e o Pix aparece à parte.
   const cashView = step !== "pedido" && hasCashDiscount(payment);
   const couponWins = cashView ? couponWinsCash : couponWinsCard;
@@ -11544,21 +11269,11 @@ function CartSheet({
     couponWins && couponCovers(product) ? effectivePrice(product, flavor) : cartUnitPrice(product, flavor, cart);
   const subtotalCents = couponWins ? coveredPlainCents + outsideCents : totalCents;
   const discountCents = couponWins ? couponOnPlainCents : 0;
-  // Desconto do cupom em cada item do resumo (Fernando 22/12). Os centavos que sobram do arredondamento entram nas
-  // linhas com maior fração, para a soma dos itens dar exatamente o desconto do pedido.
-  const couponLineOff = new Map<string, { pct: number; cents: number }>();
-  if (settings.couponPerItem && couponWins && appliedCoupon?.skus && appliedCoupon.discountType === "percent") {
-    const parts = items
-      .filter((i) => couponCovers(i.product))
-      .map((i) => {
-        const pct = couponPctOf(i.product, appliedCoupon.discountValue, appliedCoupon.pcts);
-        const exact = (effectivePrice(i.product, i.line.flavor) * i.line.qty * pct) / 100;
-        return { key: i.line.key, pct, cents: Math.floor(exact), rest: exact - Math.floor(exact) };
-      });
-    let left = discountCents - parts.reduce((n, x) => n + x.cents, 0);
-    for (const x of [...parts].sort((m, n) => n.rest - m.rest)) if (left > 0) { x.cents++; left--; }
-    for (const x of parts) couponLineOff.set(x.key, { pct: x.pct, cents: x.cents });
-  }
+  // Desconto do cupom em cada item do resumo (Fernando 22/12).
+  const couponLineOff: Map<string, { pct: number; cents: number }> =
+    settings.couponPerItem && couponWins && appliedCoupon?.skus && appliedCoupon.discountType === "percent"
+      ? splitCouponOff(items.filter((i) => couponCovers(i.product)).map((i) => ({ key: i.line.key, product: i.product, flavor: i.line.flavor, qty: i.line.qty })), appliedCoupon, discountCents)
+      : new Map();
   // Linha "Desconto leve 2: -R$ X" nos totais (nenhuma regra escondida).
   const qtyShownCents = couponWins ? Math.max(0, plainTotalCents - coveredPlainCents - outsideCents) : qtySavingCents;
   const qtyDiscountLabel = (() => {
@@ -11571,8 +11286,6 @@ function CartSheet({
     return got.size === 1 ? `Desconto leve ${[...got.values()][0]}` : "Desconto leve mais, pague menos";
   })();
   const payableCents = Math.max(0, subtotalCents - discountCents);
-  const cardPayableCents = couponWinsCard ? withCouponCents : totalCents;
-  const cashPayableCents = couponWinsCash ? withCouponCents : totalCents;
   // Crédito do clube: sai antes do Pix; não soma com cupom nem com o leve mais. O painel confere de novo.
   const leveMais = items.some((i) => !(couponWins && couponCovers(i.product)) && qtyPercentFor(i.product, productUnitsInCart(cart, i.product.id), i.line.flavor) > 0);
   const creditoPode = clube && contaClube?.estado === "ativo" ? creditoPara(clube, contaClube.saldo, totalCents) : { pontos: 0, centavos: 0 };
@@ -11605,7 +11318,7 @@ function CartSheet({
       : null;
   const shippingQuote =
     delivery === "entrega"
-      ? quoteShippingClient(settings, neighborhood, distanceKm, payableCents)
+      ? quoteShipping(settings, neighborhood, distanceKm, payableCents)
       : null;
   const shippingFeeCents = shippingQuote?.status === "fee" ? (shippingQuote.feeCents ?? 0) : 0;
   // Meta de frete grátis do carrinho: faixa do CEP (digitado aqui ou
@@ -12632,7 +12345,7 @@ function CartSheet({
     const base = hasCashDiscount(method) ? pixFinalCents : cardPayableCents - clubeCents;
     const quote =
       delivery === "entrega"
-        ? quoteShippingClient(settings, neighborhood, distanceKm, hasCashDiscount(method) ? cashPayableCents : cardPayableCents)
+        ? quoteShipping(settings, neighborhood, distanceKm, hasCashDiscount(method) ? cashPayableCents : cardPayableCents)
         : null;
     return base + (quote?.status === "fee" ? (quote.feeCents ?? 0) : 0);
   };
@@ -13154,7 +12867,7 @@ function CartSheet({
                               const baseCents = linePrice(product, line.flavor) * line.qty;
                               const lineCents =
                                 appliedCoupon?.skus && appliedCoupon.discountType === "percent" && couponWins && couponCovers(product)
-                                  ? baseCents - Math.round((baseCents * couponPctOf(product, appliedCoupon.discountValue, appliedCoupon.pcts)) / 100)
+                                  ? lessPercent(baseCents, couponPctOf(product, appliedCoupon.discountValue, appliedCoupon.pcts))
                                   : baseCents;
                               const plainCents = effectivePrice(product, line.flavor) * line.qty;
                               const linePixCents = couponBlocksPix ? lineCents : lineCents - pixDiscountFor(lineCents, settings);

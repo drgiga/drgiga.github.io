@@ -1,5 +1,6 @@
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
+import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
 // "Servidor" do Muse rodando dentro do próprio site: lê dados.json e
 // descricoes.json (publicados junto do site) e refaz no navegador as
 // contas que o servidor fazia (cupom, Pix, frete por faixas, pedido).
@@ -282,16 +283,8 @@ function deviceHasOrder(): boolean {
   }
 }
 const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Recife" }).format(new Date());
-// Cupom com lista de produtos (Fernando 22/12): só desconta neles. Sem a lista, vale na loja toda. Igual ao servidor (preco.ts).
-const cupomCobre = (c: Raw | null | undefined, p: Raw | null | undefined) =>
-  !Array.isArray(c?.skus) || (!!p && [p.sku, ...(p.v ?? []).map((v: Raw) => v.sku)].some((s) => !!s && c!.skus.includes(s)));
-// Desconto próprio do produto dentro do cupom (painel, Fernando 22/12); sem ele vale c.valor. Igual ao servidor (preco.ts).
-const cupomPct = (c: Raw, p: Raw | null | undefined): number => {
-  for (const s of p ? [p.sku, ...(p.v ?? []).map((v: Raw) => v.sku)] : []) if (s && c.pcts?.[s] != null) return c.pcts[s];
-  return c.valor;
-};
-// grupos = valor dos produtos cobertos em cada porcentagem (só importa quando há porcentagens diferentes)
-async function checkCoupon(rawCode: string, subtotalCents: number, grupos?: Map<number, number>) {
+// Confere se o cupom vale (existe, prazo, primeira compra, mínimo) e quanto ele dá sobre os itens que cobre.
+async function checkCoupon(rawCode: string, itens: { product: ReturnType<typeof toProduct>; cents: number }[]) {
   const code = rawCode.trim().toUpperCase().replace(/\s+/g, "");
   if (!code) return { valid: false as const, message: "Digite o código do cupom." };
   const d = await loadData();
@@ -309,66 +302,24 @@ async function checkCoupon(rawCode: string, subtotalCents: number, grupos?: Map<
   // Só "percent" e "fixed" têm regra definida (cupom de frete grátis ainda sem regra; igual ao servidor, auditoria 21/12).
   if (c.tipo !== "percent" && c.tipo !== "fixed")
     return { valid: false as const, message: "Esse cupom ainda não vale no site. Fecha o pedido sem ele e fala com a loja no WhatsApp." };
+  const coupon = {
+    code: String(c.codigo).toUpperCase(),
+    discountType: c.tipo as CupomConta["discountType"],
+    discountValue: c.valor as number,
+    minSubtotalCents: (c.min ?? null) as number | null,
+    firstPurchaseOnly: !!c.primeira,
+    stacksWithPix: c.somaComPix !== false,
+    skus: Array.isArray(c.skus) ? (c.skus as string[]) : null,
+    pcts: (c.pcts ?? null) as Record<string, number> | null,
+  };
+  const covered = itens.filter((i) => skuCovered(i.product, coupon.skus));
+  const subtotalCents = covered.reduce((n, i) => n + i.cents, 0);
   if (c.min != null && subtotalCents < c.min && !(Array.isArray(c.skus) && subtotalCents <= 0))
     return {
       valid: false as const,
       message: `Esse cupom vale em compras a partir de ${brl(c.min)}. Faltam ${brl(c.min - subtotalCents)} no seu pedido.`,
     };
-  const raw =
-    c.tipo !== "percent" ? c.valor
-    : c.pcts && grupos ? [...grupos].reduce((n, [pct, cents]) => n + Math.round((cents * pct) / 100), 0)
-    : Math.round((subtotalCents * c.valor) / 100);
-  return {
-    valid: true as const,
-    coupon: {
-      code: String(c.codigo).toUpperCase(),
-      discountType: c.tipo === "percent" ? ("percent" as const) : ("fixed" as const),
-      discountValue: c.valor,
-      minSubtotalCents: c.min ?? null,
-      firstPurchaseOnly: !!c.primeira,
-      stacksWithPix: c.somaComPix !== false,
-      skus: Array.isArray(c.skus) ? (c.skus as string[]) : null,
-      pcts: (c.pcts ?? null) as Record<string, number> | null,
-    },
-    discountCents: Math.max(0, Math.min(raw, subtotalCents)),
-  };
-}
-
-// ---------------- frete ----------------
-function normalizeAreaName(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-function quoteShipping(shipping: Raw, input: { neighborhood: string; distanceKm: number | null; amountCents: number }) {
-  const bands = shipping.bands.filter((b: Raw) => b.visible).sort((a: Raw, b: Raw) => a.maxKm - b.maxKm);
-  const n = normalizeAreaName(input.neighborhood);
-  const matchedArea = n
-    ? (shipping.freeAreas.find((a: string) => {
-        const x = normalizeAreaName(a);
-        return n === x || n.startsWith(`${x} `);
-      }) ?? null)
-    : null;
-  const distanceKm =
-    input.distanceKm !== null && Number.isFinite(input.distanceKm) && input.distanceKm >= 0
-      ? Math.round(input.distanceKm * 10) / 10
-      : null;
-  const km = (x: number) => String(x).replace(".", ",");
-  const band = matchedArea ? (bands[0] ?? null) : distanceKm !== null ? (bands.find((b: Raw) => distanceKm <= b.maxKm) ?? null) : null;
-  if (!band)
-    return {
-      status: "to-confirm" as const, band: null, feeCents: null, freeAboveCents: null, missingCents: 0, distanceKm, matchedArea,
-      label: distanceKm !== null ? `Fora das faixas de entrega (distância estimada de ${km(distanceKm)} km da loja)` : "Fora da área de frete calculado",
-    };
-  const missingCents = band.freeAboveCents !== null ? Math.max(0, band.freeAboveCents - input.amountCents) : 0;
-  const prev = bands[bands.indexOf(band) - 1];
-  const range = prev ? `De ${km(prev.maxKm)} a ${km(band.maxKm)} km da loja` : `Até ${km(band.maxKm)} km da loja`;
-  const label = matchedArea
-    ? `${matchedArea} (bairro do frete grátis)`
-    : `${range}${distanceKm !== null ? ` · distância estimada ${km(distanceKm)} km` : ""}`;
-  if (band.freeAboveCents !== null && missingCents === 0)
-    return { status: "free" as const, band, feeCents: 0, freeAboveCents: band.freeAboveCents, missingCents: 0, distanceKm, matchedArea, label };
-  if (band.feeCents !== null)
-    return { status: "fee" as const, band, feeCents: band.feeCents, freeAboveCents: band.freeAboveCents, missingCents, distanceKm, matchedArea, label };
-  return { status: "to-confirm" as const, band, feeCents: null, freeAboveCents: band.freeAboveCents, missingCents, distanceKm, matchedArea, label };
+  return { valid: true as const, coupon, discountCents: couponOffFor(coupon, covered) };
 }
 
 async function fetchJson(url: string, ms: number): Promise<any> {
@@ -485,12 +436,6 @@ async function lookupCepOnline(cep: string) {
   return { status: notFound ? ("notfound" as const) : ("error" as const), ...empty };
 }
 
-function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number) {
-  const r = (d: number) => (d * Math.PI) / 180;
-  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 // Abre um link fora do iframe da página (mesma aba), como o
 // target="_top" dos links de WhatsApp do Muse.
 export function openTop(url: string) {
@@ -597,22 +542,13 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     ].join("\n");
     return { ok: true, status: "pending", url: number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : null };
   },
-  async validateCoupon({ code, subtotalCents, items }) {
-    const cupons = (await loadData()).config.cupons ?? [];
-    await abrirCupomReservado(cupons, String(code));
-    const cup = cupons.find((x: Raw) => String(x.codigo).toUpperCase() === String(code).trim().toUpperCase().replace(/\s+/g, ""));
-    const grupos = new Map<number, number>();
-    if (Array.isArray(cup?.skus)) {
-      const prods = (await loadData()).produtos;
-      subtotalCents = 0;
-      for (const i of items ?? []) {
-        const p = prods.find((x: Raw) => x.id === i.productId);
-        if (!cupomCobre(cup, p)) continue;
-        subtotalCents += i.cents;
-        grupos.set(cupomPct(cup, p), (grupos.get(cupomPct(cup, p)) ?? 0) + i.cents);
-      }
-    }
-    const check = await checkCoupon(code, subtotalCents, grupos);
+  async validateCoupon({ code, items }) {
+    const produtos = (await loadData()).produtos;
+    const itens = (items ?? []).flatMap((i: Raw) => {
+      const p = produtos.find((x: Raw) => x.id === i.productId);
+      return p ? [{ product: toProduct(p), cents: i.cents }] : [];
+    });
+    const check = await checkCoupon(code, itens);
     if (!check.valid)
       return { valid: false, message: check.message, code: code.trim().toUpperCase(), discountType: null, discountValue: null, discountCents: 0, minSubtotalCents: null, firstPurchaseOnly: false };
     return {
@@ -635,10 +571,6 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     void loadCepFile(String(cep).replace(/\D/g, "").slice(0, 3));
     return null;
   },
-  async quoteShipping(args) {
-    const d = await loadData();
-    return quoteShipping(toSettings(d.config).shipping, args);
-  },
   async placeOrder(args) {
     const d = await loadData();
     const settings = toSettings(d.config);
@@ -646,26 +578,8 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     if (args.delivery === "retirada" && !settings.pickupEnabled) throw new Error("A loja está só com entrega no momento. Escolha entrega pra fechar o pedido.");
     const method = args.paymentMethod ?? "pix";
     if (!(settings.paymentMethods as Raw)[method]) throw new Error("Essa forma de pagamento não está aceita no momento. Escolha outra pra fechar o pedido.");
-    let subtotalCents = 0;
-    let coveredPlainCents = 0; // só os produtos que o cupom cobre (sem lista = todos)
-    let coveredCents = 0;
-    const grupos = new Map<number, number>();
-    await abrirCupomReservado(d.config.cupons, String(args.couponCode ?? ""));
-    const cup = (d.config.cupons ?? []).find((x: Raw) => String(x.codigo).toUpperCase() === String(args.couponCode ?? "").trim().toUpperCase().replace(/\s+/g, ""));
-    // Leve mais, pague menos: unidades do mesmo produto (somando sabores).
-    const qd = d.config.descontoQuantidade;
-    const unitsOf: Record<number, number> = {};
-    for (const item of args.items) unitsOf[item.productId] = (unitsOf[item.productId] ?? 0) + item.qty;
-    const qtyPct = (p: Raw, v: Raw | undefined, units: number) => {
-      if (!qd?.ativo || !Array.isArray(qd.faixas)) return 0;
-      const sk: string[] = qd.skus ?? [];
-      if (!(p.sku && sk.includes(p.sku)) && !(p.v ?? []).some((x: Raw) => x.sku && sk.includes(x.sku))) return 0;
-      const promo = v ? (v.pp ?? p.pp) : p.pp;
-      if (!qd.acumulaComPromocao && promo != null && promo < (v?.pr ?? p.pr)) return 0;
-      let pct = 0;
-      for (const t of qd.faixas) if (t.min >= 2 && units >= t.min && t.pct > pct) pct = t.pct;
-      return pct;
-    };
+    setQtyDiscountConfig(d.config.descontoQuantidade);
+    const lines: { product: ReturnType<typeof toProduct>; flavor: string; qty: number }[] = [];
     for (const item of args.items) {
       const p = d.produtos.find((x: Raw) => x.id === item.productId);
       if (!p || p.at === false || p.pc) throw new Error("Um dos produtos do carrinho não está mais disponível.");
@@ -673,41 +587,25 @@ const actions: Record<string, (args: any) => Promise<any>> = {
       const st = v ? v.st : p.st;
       if (st != null && st <= 0) throw new Error(`${p.n}${item.flavor ? ` (${item.flavor})` : ""} esgotou. Remove do pedido pra continuar.`);
       if (st != null && item.qty > st) throw new Error(`Só restam ${st} un. de ${p.n}${item.flavor ? ` (${item.flavor})` : ""}. Ajusta a quantidade pra fechar o pedido.`);
-      const unit = v?.pp ?? v?.pr ?? p.pp ?? p.pr;
-      const pct = qtyPct(p, v, unitsOf[item.productId] ?? item.qty);
-      const lineCents = (pct > 0 ? Math.round(unit * (1 - pct / 100)) : unit) * item.qty;
-      subtotalCents += lineCents;
-      if (cupomCobre(cup, p)) {
-        coveredPlainCents += unit * item.qty;
-        if (cup) grupos.set(cupomPct(cup, p), (grupos.get(cupomPct(cup, p)) ?? 0) + unit * item.qty);
-        coveredCents += lineCents;
-      }
+      lines.push({ product: toProduct(p), flavor: item.flavor ?? "", qty: item.qty });
     }
     const cond = settings.paymentConditions;
     // Desconto do Pix/dinheiro sobre um valor (0% = desligado).
-    const cashDiscount = (v: number) => (method === "pix" || method === "dinheiro") && cond.visible ? Math.max(0, Math.min(Math.round((v * cond.pixDiscountPercent) / 100), v)) : 0;
-    let discountCents = 0;
-    let couponCode = "";
-    let pixBlocked = false;
+    const cashDiscount = (v: number) => (hasCashDiscount(method) ? cashDiscountOf(v, cond) : 0);
+    let coupon: (CupomConta & { code: string }) | null = null;
     if (String(args.couponCode ?? "").trim()) {
-      // Cupom não soma com o leve mais, pague menos: vale o maior (com lista de produtos, só entre eles).
-      const check = await checkCoupon(args.couponCode, coveredPlainCents, grupos);
+      const check = await checkCoupon(args.couponCode, lines.map((l) => ({ product: l.product, cents: effectivePrice(l.product, l.flavor) * l.qty })));
       if (!check.valid) throw new Error(check.message);
-      // Cupom com somaComPix=false (Fernando 22/12) também não soma com o Pix/dinheiro: vale o que deixar os
-      // produtos mais baratos, o cupom sozinho ou o resto sem ele (empate = cupom). Igual ao servidor (preco.ts).
-      const noStack = !check.coupon.stacksWithPix && cashDiscount(subtotalCents) > 0;
-      const outside = subtotalCents - coveredCents;
-      if ((!check.coupon.skus || coveredPlainCents > 0) && check.discountCents >= coveredPlainCents - coveredCents && (!noStack || coveredPlainCents + outside - check.discountCents <= subtotalCents - cashDiscount(subtotalCents))) {
-        pixBlocked = noStack;
-        subtotalCents = coveredPlainCents + outside;
-        discountCents = check.discountCents;
-        couponCode = check.coupon.code;
-      }
+      coupon = check.coupon;
     }
+    const m = cartMath(lines, coupon, cashDiscount);
+    const subtotalCents = m.couponFitsCash ? m.coveredPlainCents + m.outsideCents : m.totalCents;
+    const discountCents = m.couponFitsCash ? m.couponOnPlainCents : 0;
+    const couponCode = m.couponFitsCash ? coupon!.code : "";
     const after = Math.max(0, subtotalCents - discountCents);
     // crédito do clube: conferido na tela e, de novo, no painel; sai antes do Pix e não muda o frete grátis
     const pay = Math.max(0, after - Math.max(0, args.clubCreditCents ?? 0));
-    const pixDiscountCents = pixBlocked ? 0 : cashDiscount(pay);
+    const pixDiscountCents = m.couponBlocksPix ? 0 : cashDiscount(pay);
     const installments = method === "cartao" ? Math.min(Math.max(1, args.installments ?? 1), cond.visible ? cond.maxInstallments : 1) : 1;
     let totalCents = pay - pixDiscountCents;
     const isDelivery = args.delivery === "entrega";
@@ -716,7 +614,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
       const r = await lookupCepAddress(String(args.cep).replace(/\D/g, ""));
       if (r.lat !== null && r.lng !== null) dist = haversineKm(settings.shipping.originLat, settings.shipping.originLng!, r.lat, r.lng);
     }
-    const q = isDelivery ? quoteShipping(settings.shipping, { neighborhood: args.neighborhood ?? "", distanceKm: dist, amountCents: after /* frete grátis: produtos após cupom, Pix não conta (Fernando 17/12/2026) */ }) : null;
+    const q = isDelivery ? quoteShipping(settings, args.neighborhood ?? "", dist, after /* frete grátis: produtos após cupom, Pix não conta (Fernando 17/12/2026) */) : null;
     const shippingFeeCents = q?.status === "fee" ? (q.feeCents ?? 0) : 0;
     totalCents += shippingFeeCents;
     return {

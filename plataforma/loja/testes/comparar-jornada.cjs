@@ -46,9 +46,23 @@ const compra = (itens, entrega, pag, extra = {}) => async (t) => {
     await campo.fill(extra.cupom); await t.toca(t.D.locator('button[aria-label="Aplicar cupom de desconto"]')); await t.passo("cupom");
   }
   await t.toca(t.D.locator("label:visible,button:visible", { hasText: { pix: /^\s*Pix/i, dinheiro: /Dinheiro/i, cartao: /^\s*Cart/i }[pag] }).first());
-  await t.passo("pagamento");
+  if (extra.credito) await t.toca(t.D.locator("button[role=switch]", { hasText: /Usar meu crédito/ }));
+  await t.passo("pagamento"); if (extra.antes) return extra.antes(t);
   await t.toca(t.D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last()); await t.espera(2000);
   await t.passo("enviado", { pedido: true });
+};
+// Regras diferentes das de hoje, só para estas jornadas: cupons, outro Pix, estoque ao vivo e clube.
+const cupom = (codigo, valor, extra) => (d) => d.config.cupons.push({ codigo, tipo: "percent", valor, ativo: true, ...extra });
+const pix = (n) => (d) => { d.config.pagamento.condicoes.descontoPixPercentual = n; };
+const CLUBE = { regras: { ativo: true, nome: "Clube de Teste", meta: 200, valor: 1000, validade: 180, maxPct: 20, carencia: 7, extras: null, dobro: { skus: ["BYO42"], dias: [] } }, conta: { nome: "Teste", final: "8888", estado: "ativo", codigo: "TESTE", aniversario: false, saldo: 650, credito: 3000, aCaminho: 0, falta: 0, vence: null, comemora: null, extrato: [] } };
+const com = (f, op) => Object.assign(f, op);
+const abreCarrinho = (t) => t.toca(t.p.locator("header button:has(svg.lucide-shopping-cart)").first());
+// Com cupom e frete já calculados: recarrega a loja, muda a quantidade e tira um produto.
+const mexeNoCarrinho = async (t) => {
+  await t.ir("/"); await t.passo("início com carrinho salvo"); await abreCarrinho(t); await t.passo("carrinho reaberto");
+  await t.toca(t.D.locator('button[aria-label^="Aumentar quantidade de Creatina"]').first()); await t.passo("mais uma creatina");
+  await t.toca(t.D.locator('button[aria-label^="Diminuir quantidade de Creatina"]').first()); await t.toca(t.D.locator('button[aria-label^="Diminuir quantidade de Creatina"]').first()); await t.passo("menos duas creatinas");
+  await t.toca(t.D.locator('button[aria-label^="Remover Whey"]').first()); await t.espera(4000); await t.passo("sem o whey");
 };
 const JORNADAS = {
   home: async (t) => { await t.ir("/"); await t.passo("topo"); for (let i = 1; i <= 8; i++) { await t.p.evaluate((y) => scrollTo(0, y), i * 900); await t.espera(400); } await t.passo("rolada"); await t.ir("/"); await t.toca(t.p.locator('button[aria-label^="Favoritar"]').first()); await t.passo("favoritou"); await t.ir("/favoritos/"); await t.passo("favoritos"); },
@@ -62,6 +76,17 @@ const JORNADAS = {
   entrega: compra([[CAFE, "", 1]], "54430050", "cartao"),
   longe: compra([[CREAT, "", 3], [WHEY, "Chocolate", 1]], "50740000", "dinheiro"),
   cupomErrado: compra([[CREAT, "", 3]], "55190000", "pix", { cupom: "NAOEXISTE" }),
+  leve2: compra([[CREAT, "", 2]], "retirada", "pix"),
+  leveComCupomMaior: compra([[CREAT, "", 3]], "54430050", "pix", { cupom: "PRIMEIRA10" }),
+  leveComCupomMenor: com(compra([[CREAT, "", 2], [CAFE, "", 1]], "retirada", "cartao", { cupom: "TESTE4" }), { dados: cupom("TESTE4", 4) }),
+  semPix: com(compra([[CREAT, "", 2], [WHEY, "Chocolate", 1]], "retirada", "pix", { cupom: "PRIMEIRA10" }), { dados: pix(0) }),
+  pix7: com(compra([[CREAT, "", 3], [CAFE, "", 1]], "54430050", "dinheiro"), { dados: pix(7) }),
+  naoSoma: com(compra([[WHEY, "Chocolate", 1]], "retirada", "pix", { cupom: "SOZINHO12" }), { dados: cupom("SOZINHO12", 12, { somaComPix: false }) }),
+  listaDeProdutos: com(compra([[CREAT, "", 2], [WHEY, "Chocolate", 1], [CAFE, "", 1]], "54430050", "pix", { cupom: "LISTA" }), { dados: cupom("LISTA", 9, { skus: ["BYO10", "BYO025"], pcts: { BYO10: 13 } }) }),
+  mexe: compra([[CREAT, "", 2], [WHEY, "Chocolate", 1]], "54430050", "pix", { cupom: "PRIMEIRA10", antes: mexeNoCarrinho }),
+  voltaDoZap: async (t) => { await compra([[CREAT, "", 2]], "retirada", "pix")(t); await t.p.goBack().catch(() => {}); await t.espera(3000); await t.ir("/"); await t.passo("voltou do WhatsApp"); await abreCarrinho(t); await t.passo("carrinho depois do pedido"); },
+  aoVivo: com(compra([[CREAT, "", 2], [WHEY, "Chocolate", 1]], "54430050", "pix"), { vivo: (d) => ({ ativo: true, p: Object.fromEntries(d.produtos.map((p) => [p.id, p.v?.length ? { st: 90, v: Object.fromEntries(p.v.map((v, i) => [v.l, i % 3 ? 90 : 60])) } : { st: 2 }])) }) }),
+  clube: com(compra([[WHEY, "Chocolate", 1], [CAFE, "", 1]], "retirada", "pix", { credito: true }), { vivo: () => ({ ativo: false, clube: CLUBE.regras }), clube: true }),
   parceiro: async (t) => { await t.ir("/?nutri=NUTRITESTE"); await t.passo("página do parceiro"); await compra([[WHEY, "Chocolate", 1]], "retirada", "pix")(t); },
 };
 
@@ -102,21 +127,23 @@ const difEstilo = (a, b) => {
 };
 async function rodar(b, app, qual, nome, vp) {
   const { defaultBrowserType, ...o } = vp === "cel" ? devices["iPhone 13"] : vp === "tablet" ? { viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true } : { viewport: { width: 1366, height: 768 } };
-  const ctx = await b.newContext({ ...o, deviceScaleFactor: 1 }); const passos = []; let zap = [], painel = [];
+  const ctx = await b.newContext({ ...o, deviceScaleFactor: 1 }); const d = structuredClone(dados); d.config.cupons = [...(d.config.cupons ?? []), PARCEIRO]; JORNADAS[nome].dados?.(d); const passos = []; let zap = [], painel = [];
   await ctx.route((u) => u.hostname !== "localhost", (r) => {
     const u = new URL(r.request().url());
     if (/^(wa\.me|api\.whatsapp\.com)$/.test(u.hostname)) { zap.push(decodeURIComponent(u.href)); return r.fulfill({ body: "ok" }); }
+    if (/\/api\/clube\/conta$/.test(u.pathname) && JORNADAS[nome].clube) return r.fulfill({ json: { ...CLUBE.conta, regras: CLUBE.regras }, headers: { "Access-Control-Allow-Origin": "*" } });
+    if (/\/api\/estoque$/.test(u.pathname) && JORNADAS[nome].vivo) return r.fulfill({ json: JORNADAS[nome].vivo(d), headers: { "Access-Control-Allow-Origin": "*" } });
     if (/workers\.dev$/.test(u.hostname)) { const post = r.request().method() === "POST"; if (post) painel.push(u.pathname + " " + r.request().postData()); return r.fulfill({ status: 200, body: post ? "{}" : '{"ativo":false}', headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" } }); }
     return r.abort();
   });
   await ctx.route(/\/app\.js/, (r) => r.fulfill({ body: app, contentType: "text/javascript" }));
   if (CSS) await ctx.route(/\/app\.css/, (r) => r.fulfill({ body: CSS[qual], contentType: "text/css" }));
-  const d = structuredClone(dados); d.config.cupons = [...(d.config.cupons ?? []), PARCEIRO];
   await ctx.route(/\/dados\.json/, (r) => r.fulfill({ json: d }));
   await ctx.addInitScript(() => { let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
     // rolagem suave anda no relógio de verdade: aqui é imediata
     for (const [o, f] of [[Element.prototype, "scrollIntoView"], [Element.prototype, "scrollTo"], [Element.prototype, "scrollBy"], [window, "scrollTo"], [window, "scrollBy"]]) { const de = o[f]; o[f] = function (...a) { return de.apply(this, a[0] && typeof a[0] === "object" ? [{ ...a[0], behavior: "instant" }] : a); }; }
   });
+  if (JORNADAS[nome].clube) await ctx.addInitScript(() => { try { localStorage.setItem("drgiga-clube", "teste"); } catch { /* página em branco */ } });
   const p = await ctx.newPage(); p.setDefaultTimeout(8000); let agora = Date.parse("2026-12-24T12:00:00-03:00"); await p.clock.install({ time: agora }); await p.clock.pauseAt(agora += 60_000);
   const erros = []; p.on("pageerror", (e) => erros.push(e.message));
   // o tempo da página só anda aqui: deixa a rede responder e adianta o relógio em fatias

@@ -1,6 +1,6 @@
-// Cálculo do pedido NO SERVIDOR. Porte fiel de placeOrder/checkCoupon/quoteShipping do site
-// (site-muse/src/shim/local-api.ts). Qualquer mudança de regra comercial precisa mudar nos dois
-// lugares e no teste testes/preco.test.ts. O preço nunca vem do navegador.
+// Cálculo do pedido NO SERVIDOR. Separado de propósito das contas da loja (plataforma/loja/src/contas.ts), para conferir
+// o pedido sem confiar nela. Qualquer mudança de regra comercial precisa mudar nos dois lugares; os testes
+// preco.test.ts e contas-loja.test.ts comparam um com o outro. O preço nunca vem do navegador.
 import type { Raw } from "./tipos";
 import { ErroUsuario } from "./util";
 
