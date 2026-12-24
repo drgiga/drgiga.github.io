@@ -5,7 +5,7 @@ Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJ
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
 ## Busca por marcas (24/12)
-A 1ª versão (7dc3ddc4) entrou na oficial mas não foi para a loja: o Fernando mudou o pedido (menu e páginas só com nomes; logos só numa faixa logo acima dos banners de parceria, passando como o letreiro). A nova só vai ao ar com o ok dele na imagem e no vídeo.
+A 1ª versão (7dc3ddc4) entrou na oficial mas não foi para a loja: o Fernando mudou o pedido (menu e páginas só com nomes; logos só numa faixa logo acima dos banners de parceria, passando como o letreiro). A nova (faixa acima dos banners de parceria) foi aprovada por ele e pelo supervisor em 24/12.
 - A faixa passa sozinha; encostar o dedo ou pôr o mouse em cima para; dá para arrastar; toque rápido abre a marca; segurar mais de 0,45 s não abre; volta a andar em 3 s. Quem pede menos movimento no aparelho só arrasta.
 - Não mexe em produto, preço nem marca do cadastro: lê o campo de marca que já existe. "Genérica" e marca vazia não aparecem (35 produtos).
 - Logos em `banners/marca-*.webp`: oficiais dos sites das marcas em Byopure, Under Labz, Vindix, Nutrata, Dynamo Labz e Adaptogen; Max Titanium de um site de logos; Atlhetica, GNC e Now Foods recortados do rótulo (os sites recusaram o acesso). Dá para trocar pelo painel.
