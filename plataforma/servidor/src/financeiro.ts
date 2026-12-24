@@ -95,17 +95,34 @@ export async function clientesCompletos(env: Env) {
     const dia = (iso: string) => Date.parse(iso) / 86400000;
     const repetido = (sp: Raw) => o.pedidos.some((op: Raw) => op.em && Math.abs(dia(op.em) - dia(sp.em)) <= 3 && Math.abs(op.total - sp.total) <= Math.max(500, sp.total * 0.05));
     const pedidos = [...o.pedidos, ...s.pedidos.filter((sp: Raw) => !repetido(sp))].sort((a, b) => String(a.em).localeCompare(String(b.em)));
-    return { ...o, cpf: s.cpf, cpfOutro: s.cpfOutro, id: s.id, telefone: s.telefone || o.telefone, email: s.email || o.email, endereco: s.endereco ?? o.endereco, site: s.site, pedidos, criado_em: [s.criado_em, o.criado_em].filter(Boolean).sort()[0] };
+    return { ...o, cpf: s.cpf, cpfOutro: s.cpfOutro, id: s.id, telefone: s.telefone || o.telefone, email: s.email || o.email, idOlist: o.id, endereco: s.endereco ?? o.endereco, site: s.site, pedidos, criado_em: [s.criado_em, o.criado_em].filter(Boolean).sort()[0] };
   });
   for (const o of doOlist) if (!usados.has(o)) itens.push(o);
   return { agora: agora(), fonte: "Olist", itens };
 }
 
 // preferências do painel: só estas chaves, até 200 KB cada
-const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra"];
+const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra", "kits"];
 export async function lerEstado(env: Env) {
   const rows = (await env.DB.prepare("SELECT chave, valor FROM painel_estado").all<{ chave: string; valor: string }>()).results;
   return Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)]));
+}
+/** Muda só os itens informados de uma anotação do painel ({ item: valor }, null apaga). O resto fica como está,
+ *  então pedido antigo que o painel não carregou, ou outro aparelho aberto, não perde nada (24/12). */
+const POR_ITEM = ["clExtra", "pedNotas", "prodExtra", "kits"];
+export async function mudarEstado(env: Env, chave: string, itens: unknown, por: string) {
+  if (!POR_ITEM.includes(chave)) throw new ErroUsuario("Ajuste desconhecido.", 404);
+  if (!itens || typeof itens !== "object" || Array.isArray(itens)) throw new ErroUsuario("Dados inválidos.");
+  const pares = Object.entries(itens as Raw);
+  if (!pares.length) return { ok: true };
+  if (pares.length > 500 || pares.some(([k]) => !k || k.length > 80 || /["\\]/.test(k))) throw new ErroUsuario("Dados inválidos.");
+  await env.DB.prepare("INSERT OR IGNORE INTO painel_estado (chave, valor, atualizado_em, por) VALUES (?,'{}',?,?)").bind(chave, agora(), por).run();
+  const atual = await env.DB.prepare("SELECT length(valor) AS n FROM painel_estado WHERE chave=?").bind(chave).first<{ n: number }>();
+  if ((atual?.n ?? 0) + JSON.stringify(itens).length > 900_000) throw new ErroUsuario("Dados grandes demais.", 413);
+  await env.DB.batch(pares.map(([k, v]) => v == null
+    ? env.DB.prepare("UPDATE painel_estado SET valor=json_remove(valor, ?), atualizado_em=?, por=? WHERE chave=?").bind(`$."${k}"`, agora(), por, chave)
+    : env.DB.prepare("UPDATE painel_estado SET valor=json_set(valor, ?, json(?)), atualizado_em=?, por=? WHERE chave=?").bind(`$."${k}"`, JSON.stringify(v), agora(), por, chave)));
+  return { ok: true };
 }
 export async function gravarEstado(env: Env, chave: string, valor: unknown, por: string) {
   if (!CHAVES.includes(chave)) throw new ErroUsuario("Ajuste desconhecido.", 404);

@@ -206,7 +206,7 @@ export async function verEntrega(env: Env, tok: string) {
   if (!e) throw new ErroUsuario("Link não encontrado. Peça um novo à loja.", 404);
   if (vencido(e)) throw new ErroUsuario("Esse link já venceu. Peça um novo à loja.", 410);
   const a = end(e);
-  const linha = [a.street && `${a.street}, ${a.addressNumber || "s/n"}`, a.complement, a.neighborhood, a.city && `${a.city}${a.state ? "/" + a.state : ""}`].filter(Boolean).join(" · ");
+  const linha = [a.street && `${a.street}, ${a.number || a.addressNumber || "s/n"}`, a.complement, a.neighborhood, a.city && `${a.city}${a.state ? "/" + a.state : ""}`].filter(Boolean).join(" · ");
   const itens = (await env.DB.prepare("SELECT SUM(quantidade) AS n FROM pedido_itens WHERE pedido_id=?").bind(e.pedido_id).first<Raw>())?.n ?? 0;
   const pago = e.pagamento_status === "pago";
   const cobrar = pago ? null : e.pagamento_forma === "dinheiro" ? { forma: "Dinheiro", totalCents: e.total, obs: e.observacao || null } : e.pagamento_forma === "cartao" ? { forma: "Cartão (maquininha)", totalCents: e.total, obs: null } : { forma: "Pix", totalCents: e.total, obs: "Confirme com a loja se o Pix já caiu" };

@@ -13,7 +13,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
 import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
-import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado } from "./financeiro";
+import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
@@ -309,6 +309,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mvc && req.method === "POST") return json(await combinarVencimento(env, mvc[1], (await lerJson(req)).vence, por));
   if (rota("GET", "/api/admin/estado")(c)) return json(await lerEstado(env));
   const mes = url.pathname.match(/^\/api\/admin\/estado\/(\w+)$/);
+  if (mes && req.method === "PATCH") return json(await mudarEstado(env, mes[1], (await lerJson(req, 210_000)).itens, por));
   if (mes && req.method === "PUT") return json(await gravarEstado(env, mes[1], (await lerJson(req, 210_000)).valor, por));
   if (rota("GET", "/api/admin/produtos")(c)) {
     const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
@@ -384,6 +385,7 @@ async function painel(c: Ctx): Promise<Response | null> {
       const a = await env.DB.prepare("SELECT id, nome, preco, preco_promo, ativo FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
       if (!a) throw new ErroUsuario("Produto não encontrado: " + x.id, 404);
       if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < a.preco)) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
+      a.sabores = "ordem" in x || "ocultos" in x ? (await env.DB.prepare("SELECT rotulo, ordem, ativo FROM variacoes WHERE produto_id=?").bind(a.id).all<Raw>()).results : [];
       antesProd.push(a);
     }
     if (!novos.length && !prods.length) return json({ publicado: false, muda: false });
@@ -396,12 +398,13 @@ async function painel(c: Ctx): Promise<Response | null> {
       novos[kc][1] = validarCupons(mesclarCupons(b.cuponsVistos, antes[kc] ?? [], novos[kc][1], conf) as Raw[]);
       if (conf.length) throw new ErroUsuario(`Outra tela do painel mudou isto há pouco: ${conf.join(", ")}. Atualize e tente de novo.`, 409);
     }
-    for (const [k, v] of novos) await gravarConfig(env, k, v, por);
-    for (const x of prods) {
-      if ("ativo" in x) { await env.DB.prepare("UPDATE produtos SET ativo=?, atualizado_em=? WHERE id=?").bind(x.ativo ? 1 : 0, agora(), Number(x.id)).run(); await auditar(env, por, "produto", String(x.id), x.ativo ? "mostrar no site" : "esconder do site", null, null); }
-      if ("preco_promo" in x) await mudarPromocao(env, Number(x.id), x.preco_promo ?? null, false, por);
-    }
     try {
+      for (const [k, v] of novos) await gravarConfig(env, k, v, por);
+      for (const x of prods) {
+        if ("ativo" in x) { await env.DB.prepare("UPDATE produtos SET ativo=?, atualizado_em=? WHERE id=?").bind(x.ativo ? 1 : 0, agora(), Number(x.id)).run(); await auditar(env, por, "produto", String(x.id), x.ativo ? "mostrar no site" : "esconder do site", null, null); }
+        if ("preco_promo" in x) await mudarPromocao(env, Number(x.id), x.preco_promo ?? null, false, por);
+        if ("ordem" in x || "ocultos" in x) await salvarVariacoes(env, Number(x.id), { ordem: x.ordem, ocultos: x.ocultos }, por);
+      }
       const r = await publicar(env, "aplicar", por);
       recusarConflito(r);
       return json(r);
@@ -409,6 +412,7 @@ async function painel(c: Ctx): Promise<Response | null> {
       // não publicou: volta o banco como estava, para o painel não mostrar algo que o site não tem
       for (const [i, [k]] of novos.entries()) await gravarConfig(env, k, antes[i], por + " (desfeito: não publicou)");
       for (const a of antesProd) await env.DB.prepare("UPDATE produtos SET ativo=?, preco_promo=? WHERE id=?").bind(a.ativo, a.preco_promo, a.id).run();
+      for (const a of antesProd) for (const v of a.sabores) await env.DB.prepare("UPDATE variacoes SET ordem=?, ativo=? WHERE produto_id=? AND rotulo=?").bind(v.ordem, v.ativo, a.id, v.rotulo).run();
       throw e;
     }
   }
