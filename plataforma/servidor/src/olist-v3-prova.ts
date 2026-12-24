@@ -89,12 +89,27 @@ export async function gravarOrigens(env: Env, l: Raw[]) {
   for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
 }
 
-/** Vendas dos últimos 7 dias que ficaram sem origem (23/12): 1 chamada, e só quando falta alguma. Devolve as chamadas. */
+/** Vendas dos últimos 7 dias que ficaram sem origem (23/12): lê 1 página por vez e só quando falta alguma. A posição fica
+ *  guardada entre uma vez e outra. No fim da volta, a venda que o Olist não devolveu (apagada lá, por exemplo) recebe -1,
+ *  "não encontrada", para não prender a fila; se voltar a aparecer, a origem certa substitui. Devolve as páginas lidas. */
 export async function completarOrigens(env: Env): Promise<number> {
-  const de = horaOlist(Date.now() - 7 * 86_400_000).slice(0, 10), hoje = horaOlist(Date.now()).slice(0, 10);
-  const f = await env.DB.prepare("SELECT MIN(o.data) d FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data>=? AND g.olist_id IS NULL").bind(de).first<Raw>();
-  if (!f?.d) return 0;
-  await gravarOrigens(env, (await olist(env, "GET", `/pedidos?dataInicial=${f.d}&dataFinal=${hoje}&limit=100`))?.itens ?? []);
+  const dia = (ms: number) => horaOlist(ms).slice(0, 10), falta = "FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data>=? AND g.origem IS NULL";
+  const f = await env.DB.prepare(`SELECT MIN(o.data) d ${falta}`).bind(dia(Date.now() - 7 * 86_400_000)).first<Raw>();
+  if (!f?.d) { if (await Est.get(env, "olist3:origemFalta")) await Est.put(env, "olist3:origemFalta", ""); return 0; }
+  const guardada = await Est.get(env, "olist3:origemFalta");
+  const v: { de: string; ini: string; off: number } = guardada ? JSON.parse(guardada) : { de: f.d, ini: new Date().toISOString(), off: 0 };
+  const pg = await olist(env, "GET", `/pedidos?dataInicial=${v.de}&dataFinal=${dia(Date.now())}&limit=100&offset=${v.off}`);
+  const l = (pg?.itens ?? []) as Raw[], total = Number(pg?.paginacao?.total ?? NaN);
+  await gravarOrigens(env, l);
+  const fim = Number.isFinite(total) ? v.off + l.length >= total : l.length < 100;
+  // resposta vazia não prova que a venda sumiu: recomeça a volta sem marcar nada
+  if (!l.length) { await Est.put(env, "olist3:origemFalta", ""); return 1; }
+  // 10 de sobra entre as páginas: se uma venda sair da lista no meio da volta, nenhuma outra é pulada
+  if (!fim) { await Est.put(env, "olist3:origemFalta", JSON.stringify({ ...v, off: v.off + Math.max(1, l.length - 10) })); return 1; }
+  // só as que já existiam no painel quando a volta começou; as que chegaram depois ficam para a próxima
+  await env.DB.prepare(`INSERT INTO olist_pedido_origem (olist_id, numero, origem, em) SELECT o.olist_id, o.numero, -1, ? ${falta} AND o.lido_em<? ON CONFLICT(olist_id) DO UPDATE SET origem=-1, em=excluded.em`)
+    .bind(new Date().toISOString(), v.de, v.ini).run();
+  await Est.put(env, "olist3:origemFalta", "");
   return 1;
 }
 

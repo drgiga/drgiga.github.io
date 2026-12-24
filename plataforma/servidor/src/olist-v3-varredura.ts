@@ -124,7 +124,7 @@ export async function minutoOlistV3(env: Env, esperar: (ms: number) => Promise<u
       if (ultima.erro) break; // tenta de novo no próximo minuto; o rodízio da v2 segue cobrindo
       n = voltasPorMinuto(ultima.limite, ultima.chamadas);
       if (ultima.sobra != null && ultima.sobra < ultima.chamadas + 5) n = feitas; // sem folga para outra volta completa (ou outro sistema usando o limite)
-      // a cada 5 min, completa a origem das vendas que ficaram sem etiqueta (no máximo 1 chamada, e só se faltar)
+      // a cada 5 min, completa a origem das vendas que ficaram sem etiqueta (1 página, e só se faltar; com erro do Olist, olist() repete)
       if (feitas === 1 && new Date(ini).getUTCMinutes() % 5 === 0 && (ultima.sobra == null || ultima.sobra > 6)) {
         try { if (await completarOrigens(env) && ultima.sobra != null) ultima.sobra--; } catch (e) { console.log("olist v3 origens", e); }
       }

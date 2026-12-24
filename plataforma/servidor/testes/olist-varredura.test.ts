@@ -6,7 +6,7 @@ import { minutoOlistV3, voltaOlistV3, vigiarVendas, voltasPorMinuto } from "../s
 import { completarOrigens } from "../src/olist-v3-prova";
 import { releituraOlist } from "../src/olist-v2";
 
-const vendas: any[] = [];
+const vendas: any[] = []; let lista: any[] | null = null;
 let env: any, fim: any, N = 250, modo = "normal", chamadas = 0, sobra = 30; const saldo = new Map<number, number>(); const metodos = new Set<string>();
 const no = async (id: number) => (await env.DB.prepare("SELECT saldo FROM olist_itens WHERE olist_id=?").bind(id).first()).saldo;
 const por = (k: string, v: string) => env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES (?,?,'x') ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").bind(k, v).run();
@@ -20,6 +20,7 @@ beforeAll(async () => {
     const u = new URL(String(url)); metodos.add((init?.method ?? "GET") + (u.pathname.includes("/api2/") ? " v2" : " v3"));
     if (u.pathname.includes("/api2/")) { const id = Number(new URLSearchParams(init.body).get("id")); return Response.json({ retorno: { status: "OK", produto: { saldo: saldo.get(id) ?? 5, saldoReservado: 0 } } }); }
     chamadas++; sobra--;
+    if (u.pathname.endsWith("/pedidos") && u.searchParams.has("dataInicial") && lista) { const o = Number(u.searchParams.get("offset") ?? 0); return Response.json({ itens: modo === "vazio" ? [] : lista.slice(o, o + 100), paginacao: { total: lista.length } }); }
     if (u.pathname.endsWith("/pedidos")) return Response.json({ itens: vendas.map(({ id, situacao, valor, origemPedido }) => ({ id, situacao, valor, origemPedido })) }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
     const mp = u.pathname.match(/\/pedidos\/(\d+)$/), me = u.pathname.match(/\/estoque\/(\d+)$/);
     if (mp) return Response.json({ itens: vendas.find((v) => v.id === Number(mp[1]))!.itens.map((id: number) => ({ produto: { id }, quantidade: 1 })) }, { headers: { "X-RateLimit-Remaining": String(sobra) } });
@@ -97,6 +98,19 @@ describe("leitura completa do estoque (v3)", () => {
     vendas.push({ id: 951, situacao: 1, valor: 100, itens: [12], origemPedido: 1 });
     expect(await completarOrigens(env)).toBe(1); expect(await origem(951)).toBe(1);
     expect(await completarOrigens(env)).toBe(0);
+  });
+  it.each(["crescente", "decrescente"])("mais de 100 vendas sem origem e uma apagada no Olist: completa todas e não trava (lista %s)", async (ordem) => {
+    const base = ordem === "crescente" ? 10_000 : 20_000, ontem = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), org = async (id: number) => (await env.DB.prepare("SELECT origem FROM olist_pedido_origem WHERE olist_id=?").bind(id).first())?.origem ?? null;
+    const ids = Array.from({ length: 130 }, (_, k) => base + k), apagada = base + 500;
+    for (const id of [...ids, apagada]) await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, data, lido_em) VALUES (?,?,'2026-01-01T00:00:00.000Z')").bind(id, ontem).run();
+    await env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, origem, em) VALUES (?,NULL,'x')").bind(base).run(); // linha com origem vazia também é refeita
+    lista = ids.map((id) => ({ id, origemPedido: 1 })); if (ordem === "decrescente") lista.reverse();
+    modo = "vazio"; expect(await completarOrigens(env)).toBe(1); expect(await org(apagada)).toBe(null); modo = "normal"; // vazio não marca nada
+    let paginas = 0; for (let i = 0; i < 12; i++) paginas += await completarOrigens(env);
+    expect(paginas).toBe(2); for (const id of ids) expect(await org(id)).toBe(1);
+    expect(await org(apagada)).toBe(-1);
+    lista = [{ id: apagada, origemPedido: 0 }]; vendas.length = 0; vendas.push({ id: apagada, situacao: 9, valor: 1, itens: [], origemPedido: 0 }); await vigiarVendas(env, true, 30);
+    expect(await org(apagada)).toBe(0); lista = null; // reapareceu: vale a origem certa
   });
   it("só faz GET na v3", () => { expect([...metodos].filter((m) => m.endsWith("v3"))).toEqual(["GET v3"]); });
 });
