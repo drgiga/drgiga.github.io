@@ -5,6 +5,8 @@ import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { PAGINA_INSTALAR } from "./instalar";
 import { limparRegistrosAntigos } from "./retencao";
+import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
+import { codigoDoDrive } from "./copia-drive";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
@@ -160,6 +162,9 @@ async function publicas(c: Ctx): Promise<Response | null> {
     cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env) } }; // clube: uma consulta só para a loja saber das duas coisas
     return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
   }
+  // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
+  if (rota("POST", "/api/copia")(c)) return await entregarCopia(env, req);
+  if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
   // Clube de pontos (23/12): quem tem o link pessoal vê a própria conta (as regras vão junto do estoque ao vivo)
@@ -459,6 +464,13 @@ async function painel(c: Ctx): Promise<Response | null> {
   // Estoque do Olist pela API v2 (token): ler aos poucos, conferir, aplicar (22/12)
   if (rota("GET", "/api/admin/olist2")(c)) return json(await situacaoOlistV2(env));
   if (rota("POST", "/api/admin/olist2/ler")(c)) { const r = await passoOlistV2(env); return json({ ...r, ...(await situacaoOlistV2(env)) }); }
+  if (rota("GET", "/api/admin/copia")(c)) return json(await situacaoCopia(env));
+  if (rota("POST", "/api/admin/copia")(c)) {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe na cópia de segurança.", 403);
+    if ((await lerJson(req)).ligar !== true) { await desligarCopia(env, por); return json(await situacaoCopia(env)); }
+    const chave = await ligarCopia(env, por);
+    return json({ ...(await situacaoCopia(env)), codigo: codigoDoDrive(url.origin, chave) });
+  }
   if (rota("GET", "/api/admin/loja/manutencao")(c)) return json(await situacaoManutencao(env));
   if (rota("POST", "/api/admin/loja/manutencao")(c)) {
     if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono tira o site do ar.", 403);

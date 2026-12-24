@@ -51,5 +51,5 @@ Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Worke
 ## Etapa 5 — Fretes, domínio, rotina
 - [ ] [F] Token SuperFrete; [C] cotação real e etiqueta.
 - [ ] [F] (Opcional) domínio drgiga.com.br no registro.br; [C] apontar para o site e para o servidor.
-- [ ] [C] Backup: exportação diária do banco (D1 Time Travel cobre 30 dias; mais um export semanal para o GitHub privado).
+- [ ] [F] Colar no Google o código da cópia de segurança (painel, Configurar > Cópia de segurança); [C] conferir a primeira cópia no Drive.
 - [ ] [C] Alertas: e-mail/aviso no painel quando Olist desconectar, webhook falhar ou publicação der conflito.

@@ -11,7 +11,8 @@ assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 h = h.replace("window.__qa={", "window.__painel={S,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk};window.__qa={")
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n</body>')
+vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
 # Jeito de aplicativo (Fernando, 22/12): sem zoom nenhum e, na Tela de Início do iPhone, abre em tela cheia com ícone próprio.
 vp = '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">'
