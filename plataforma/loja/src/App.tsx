@@ -174,6 +174,7 @@
 // compra. A mesma regra roda no servidor ao registrar o pedido.
 
 import { enviarPedidoAoPainel } from "./shim/painel-pedido";
+import { estoqueDeAgora } from "./shim/local-api";
 import {
   useCallback,
   Fragment,
@@ -11402,6 +11403,66 @@ function CartSheet({
     .map((line) => ({ line, product: products.find((p) => p.id === line.productId) }))
     .filter((i): i is { line: CartLine; product: Product } => Boolean(i.product));
 
+  // Estoque conferido antes do envio (24/12): alguém pode ter levado o último enquanto o cliente preenchia os dados.
+  // Confere ao chegar no pagamento, ao voltar para a loja e a cada minuto. Nunca segura o toque no WhatsApp esperando
+  // resposta: sem resposta do painel, o pedido segue normal. Depois de enviado não confere mais (o próprio pedido reserva).
+  const [liveStock, setLiveStock] = useState<((id: number, flavor: string) => number | null) | null>(null);
+  useEffect(() => {
+    if (step !== "pagamento" || !settings.stockCheck) return;
+    let alive = true;
+    const check = async () => {
+      if (document.visibilityState !== "visible" || orderRegisteredRef.current) return;
+      const now = await estoqueDeAgora();
+      if (alive && now && !orderRegisteredRef.current) setLiveStock(() => now);
+    };
+    void check();
+    const timer = window.setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [step, settings.stockCheck]);
+  const stockShort = !liveStock
+    ? []
+    : items.flatMap(({ line, product }) => {
+        const left = liveStock(product.id, line.flavor);
+        return left !== null && left < line.qty ? [{ line, product, left: Math.max(0, left) }] : [];
+      });
+  const stockNotice =
+    stockShort.length > 0 ? (
+      <section id="co-stock" role="alert" className="rounded-2xl border-2 border-[var(--accent)] bg-[#fff1f2] p-4">
+        <p className="flex items-center gap-2 text-base font-bold">
+          <TriangleAlert size={19} className="shrink-0 text-[var(--accent)]" aria-hidden />
+          O estoque mudou
+        </p>
+        <ul className="mt-2 flex flex-col gap-2">
+          {stockShort.map(({ line, product, left }) => (
+            <li key={line.key} className="text-sm">
+              <strong>
+                {product.name}
+                {line.flavor ? ` · ${line.flavor}` : ""}
+              </strong>
+              <span className="block font-semibold text-[#9f1239]">
+                {left === 0 ? "Acabou" : `${left === 1 ? "Resta 1 unidade" : `Restam ${left} unidades`}, você pediu ${line.qty}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          onClick={() => {
+            setFormError("");
+            for (const s of stockShort) setLineQty(s.line.key, s.left);
+          }}
+          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-black font-display text-sm font-extrabold uppercase text-white"
+        >
+          Atualizar meu pedido
+        </button>
+      </section>
+    ) : null;
+
   // Botão VOLTAR do celular/navegador dentro do pedido (bug achado
   // pelo Fernando 17/12): antes o pedido ficava aberto e a página de
   // trás mudava (ou o cliente saía do site). Agora o pedido ocupa uma
@@ -11794,6 +11855,9 @@ function CartSheet({
   };
 
   const pagamentoError = (): CheckoutFieldError | null => {
+    if (stockShort.length > 0) {
+      return { step: "pagamento", fieldId: "co-stock", message: "O estoque mudou. Atualize seu pedido antes de enviar." };
+    }
     if (appliedCoupon && couponMinMissing > 0) {
       return {
         step: "pagamento",
@@ -13600,6 +13664,7 @@ function CartSheet({
 
           {step === "pagamento" && (
             <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+              {stockNotice}
               {reviewCard}
               {/* Só quando falta pouco pro frete grátis (até R$ 60): antes
                   chegava a sugerir whey de R$ 256 pra poupar R$ 30 de

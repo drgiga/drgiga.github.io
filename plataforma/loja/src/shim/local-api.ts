@@ -14,13 +14,13 @@ void WA_TARGET_NOTE;
 // Estoque ao vivo (22/12): quando o painel da loja é o dono do estoque, o servidor responde o estoque
 // do momento e ele vale por cima do dados.json (que só muda quando o painel publica). Se o servidor
 // demorar mais de 1,5 s, falhar ou não for o dono, fica o estoque do dados.json, como sempre foi.
-function estoqueAoVivo(): Promise<Raw | null> {
+function estoqueAoVivo(prazo = 1500, cache: RequestCache = "default"): Promise<Raw | null> {
   try {
     const base = document.querySelector('meta[name="painel-servidor"]')?.getAttribute("content")?.trim();
     if (!base || typeof fetch !== "function") return Promise.resolve(null);
     const ctl = typeof AbortController === "function" ? new AbortController() : null;
-    const t = setTimeout(() => ctl?.abort(), 1500);
-    return fetch(base.replace(/\/+$/, "") + "/api/estoque", { signal: ctl?.signal, mode: "cors", credentials: "omit" })
+    const t = setTimeout(() => ctl?.abort(), prazo);
+    return fetch(base.replace(/\/+$/, "") + "/api/estoque", { signal: ctl?.signal, cache, mode: "cors", credentials: "omit" })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .finally(() => clearTimeout(t));
@@ -40,6 +40,17 @@ function aplicarEstoqueAoVivo(d: Raw, vivo: Raw): Raw {
     } else if (typeof x.st === "number") p.st = x.st;
   }
   return d;
+}
+
+// Estoque de agora, para conferir o pedido antes do envio (24/12). null = o painel não respondeu ou não cuida do estoque:
+// aí o pedido segue como sempre. Item ausente ou sem controle de estoque também não trava nada.
+export async function estoqueDeAgora(): Promise<((id: number, sabor: string) => number | null) | null> {
+  const vivo = await estoqueAoVivo(4000, "no-store");
+  if (!vivo || vivo.ativo !== true || !vivo.p) return null;
+  return (id, sabor) => {
+    const x = vivo.p[id], n = sabor ? x?.v?.[sabor] : x?.v ? null : x?.st;
+    return typeof n === "number" ? n : null;
+  };
 }
 
 let dataPromise: Promise<Raw> | null = null;
@@ -135,6 +146,8 @@ function toSettings(c: Raw) {
     checkoutCpf: c.checkoutCpf ?? null,
     // Desconto do cupom em cada item do resumo (painel: Configurar > Pedidos; sem a chave = ligado).
     couponPerItem: c.pagamento?.descontoPorItem !== false,
+    // Conferir o estoque antes do envio (painel: Configurar > Pedido e checkout; sem a chave = ligado).
+    stockCheck: c.pagamento?.conferirEstoque !== false,
     cartReminder: c.carrinhoEspera ?? null,
     whatsappNumber: loja.whatsappNumero ?? "",
     asaasPaymentLink: loja.asaasLinkPagamento ?? "",
