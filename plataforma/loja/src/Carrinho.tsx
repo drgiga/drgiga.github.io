@@ -14,7 +14,7 @@ import { useClube } from "./shim/clube-react";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
 import { api } from "./api";
 import {
-  cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, pixDiscountFor, productUnitsInCart,
+  avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
 import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
@@ -148,7 +148,7 @@ function suggestCompletions(
   const cartMains = new Set(cartProducts.map((p) => mainCategoryOf(p.category) as string));
   const wanted = new Set<string>();
   for (const main of cartMains) for (const w of COMPLEMENT_HINTS[main] ?? []) wanted.add(w);
-  const pixFactor = 1 - (pixDiscountFor(10000, settings) / 10000);
+  const pixFactor = 1 - (avistaDiscountFor(10000, settings) / 10000);
   const scored = products
     .filter(
       (p) =>
@@ -785,7 +785,7 @@ export function CartSheet({
   const conta = cartMath(
     items.map((i) => ({ product: i.product, flavor: i.line.flavor, qty: i.line.qty, key: i.line.key })),
     appliedCoupon,
-    (cents) => pixDiscountFor(cents, settings),
+    (cents) => avistaDiscountFor(cents, settings),
   );
   const {
     covers: couponCovers, plainTotalCents, coveredPlainCents, outsideCents, qtySavingCents, couponHasItems, couponMinMissing,
@@ -824,7 +824,7 @@ export function CartSheet({
     : phone.replace(/\D/g, "").slice(-4) !== contaClube.final ? `Vale só com o celular do seu cadastro, final ${contaClube.final}.`
     : creditoPode.centavos === 0 ? `Vale em pedidos a partir de ${brl(Math.ceil((clube.valor * 100) / clube.maxPct))} em produtos.` : "";
   const clubeCents = usaCredito && step !== "pedido" && step !== "dados" && step !== "entrega" && !creditoMotivo ? creditoPode.centavos : 0;
-  const pixDiscountCents = couponBlocksPix ? 0 : pixDiscountFor(cashPayableCents - clubeCents, settings);
+  const pixDiscountCents = couponBlocksPix ? 0 : avistaDiscountFor(cashPayableCents - clubeCents, settings);
   const pixFinalCents = cashPayableCents - clubeCents - pixDiscountCents;
   // Quanto o Pix/dinheiro economiza em relação ao cartão (igual ao desconto do Pix, menos quando o cupom fica de fora).
   const pixSavesCents = Math.max(0, cardPayableCents - clubeCents - pixFinalCents);
@@ -1933,7 +1933,7 @@ export function CartSheet({
     const price = !appliedCoupon || (PARTNER && appliedCoupon.code === PARTNER.code) ? visitPrice(product, chosen) : effectivePrice(product, chosen);
     const variant = chosen ? variantOf(product, chosen) : undefined;
     const fullPrice = Math.max(variant?.priceCents ?? product.priceCents, price);
-    const pix = price - pixDiscountFor(price, settings);
+    const pix = price - avistaDiscountFor(price, settings);
     const image = flavorImage(product, chosen);
     const go = (step: number) => {
       setOfferPaused(true);
@@ -2014,7 +2014,7 @@ export function CartSheet({
                 <span className="text-[12px] text-[var(--dim)] line-through">{brl(fullPrice)}</span>
               )}
               <span className="font-display text-[14px] font-black text-[#128c4b]">{brl(pix)}</span>
-              {pix < price && <span className="text-[11px] font-bold text-[#128c4b]">no Pix</span>}
+              {pix < price && <span className="text-[11px] font-bold text-[#128c4b]">{settings.paymentMethods.pix ? "no Pix" : "em dinheiro"}</span>}
             </div>
             {unlocksFree && (
               <p className="mt-0.5 flex items-center gap-1 text-[11px] font-extrabold text-[#128c4b]">
@@ -2224,7 +2224,7 @@ export function CartSheet({
                       <p className="text-sm">
                         {pixDiscountCents > 0 && (
                           <span className="font-bold text-[#128c4b]">
-                            {brl(pixFinalCents)} no Pix
+                            {brl(pixFinalCents)} {settings.paymentMethods.pix ? "no Pix" : "em dinheiro"}
                             {pixSavesCents === pixDiscountCents ? ` (-${settings.paymentConditions.pixDiscountPercent}%)` : ""}
                           </span>
                         )}
@@ -2409,7 +2409,7 @@ export function CartSheet({
                                   ? lessPercent(baseCents, couponPctOf(product, appliedCoupon.discountValue, appliedCoupon.pcts))
                                   : baseCents;
                               const plainCents = effectivePrice(product, line.flavor) * line.qty;
-                              const linePixCents = couponBlocksPix ? lineCents : lineCents - pixDiscountFor(lineCents, settings);
+                              const linePixCents = couponBlocksPix ? lineCents : lineCents - avistaDiscountFor(lineCents, settings);
                               return (
                                 <>
                                   <p className="text-[12px] text-[var(--dim)]">
@@ -2422,7 +2422,7 @@ export function CartSheet({
                                   <p className="font-display text-[16px] font-black text-[#128c4b]">
                                     {brl(linePixCents)}
                                     {linePixCents < lineCents && (
-                                      <span className="ml-0.5 font-sans text-[10px] font-bold">Pix</span>
+                                      <span className="ml-0.5 font-sans text-[10px] font-bold">{settings.paymentMethods.pix ? "Pix" : "dinheiro"}</span>
                                     )}
                                   </p>
                                 </>
@@ -3306,7 +3306,7 @@ export function CartSheet({
             {pixDiscountCents > 0 && (
               <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#128c4b]/30 bg-[#f2faf5] px-3 py-2">
                 <span className="leading-tight">
-                  <span className="block text-[13px] font-bold text-[#128c4b]">À vista no Pix ou dinheiro</span>
+                  <span className="block text-[13px] font-bold text-[#128c4b]">{settings.paymentMethods.pix ? "À vista no Pix ou dinheiro" : "À vista em dinheiro"}</span>
                   <span className="block text-[11.5px] text-[#128c4b]">Você economiza <CountUpBrl cents={pixSavesCents} /></span>
                 </span>
                 <span className="font-display text-[20px] font-black text-[#128c4b]">{brl(pixFinalCents)}</span>
