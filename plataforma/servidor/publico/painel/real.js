@@ -394,11 +394,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     return o;
   }
   function converterOlist(o, agoraMs) {
-    const em = o.criado ? Date.parse(String(o.criado).replace(" ", "T") + "-03:00") : Date.parse(o.data + "T12:00:00-03:00");
+    // sem hora (só a data), a venda fica ao meio-dia de Recife, para não sumir do relatório (24/12, verificação)
+    const c = String(o.criado || ""), comHora = /\d{2}:\d{2}/.test(c);
+    let em = comHora ? Date.parse(c.replace(" ", "T").slice(0, 19) + "-03:00") : NaN;
+    if (!Number.isFinite(em)) em = Date.parse(String(c.slice(0, 10) || o.data).slice(0, 10) + "T12:00:00-03:00");
     const min = Math.max(0, Math.round((agoraMs - em) / 60000));
     return {
       ol: true, id: o.olist_id, n: String(o.numero ?? o.olist_id), or: o.origem === "PDV" ? "PDV" : "Olist", cli: o.nome || "Consumidor final", tel: o.telefone || "—",
-      quando: o.criado ? quando(new Date(em).toISOString()) : new Date(em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
+      quando: comHora ? quando(new Date(em).toISOString()) : new Date(em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
       tot: Number(o.total || 0), pag: o.forma || "", ent: o.origem === "PDV" ? "Balcão" : "Olist", sit: o.situacao || "", st: olSt(o.situacao),
       dias: Math.floor(min / 1440), min, _em: em, itens: (o.itens || []).map((i) => [i.nome || i.sku || "Item", Number(i.q || 0), Number(i.v || 0)]),
       // para Início e Relatórios
@@ -776,6 +779,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const sab = somar(doPeriodo.flatMap((p) => p._itens.map((i) => [i.sab, i.q]))).slice(0, 5);
     const reg = somar(doPeriodo.map((p) => [p.ol ? (p.or === "PDV" ? "Balcão (PDV)" : "Pedido digitado no Olist") : p._retira ? "Retirada na loja" : p._bairro || "Entrega (sem bairro)", p.tot])).slice(0, 6);
     const pag = Object.entries(FORMA_REL).map(([k, [n, d]]) => [n, doPeriodo.filter((p) => p._forma === k).reduce((a, p) => a + p.tot, 0), d]);
+    const outras = doPeriodo.filter((p) => !FORMA_REL[p._forma]).reduce((a, p) => a + p.tot, 0); // forma vazia ou "múltiplas" no Olist
+    if (outras) pag.push(["Outras / não informada", outras, "forma não informada no Olist"]);
     const heat = Array.from({ length: 7 }, () => Array(8).fill(0));
     for (const p of doPeriodo) { const d = new Date(p._em); heat[(d.getDay() + 6) % 7][Math.min(7, Math.max(0, Math.floor((d.getHours() - 8) / 2)))]++; }
     return { lbl, n: cur.length, cmp, cur, prev, T: tot(cur), TP: tot(prev), real: { top, sab, reg, pag, heat } };

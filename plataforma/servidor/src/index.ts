@@ -105,23 +105,33 @@ async function pedidosCompletos(env: Env) {
 export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, g.origem, g.ecommerce, g.criado
-    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 400`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
+    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
   const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
   const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
   const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
-  // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir
-  // 23/12 : venda do site lançada à mão com R$ 30 de desconto no frete, o total muda; o nº do site nas observações junta
-  const mesmo = (o: Raw) => reais.some((p) => {
-    const t = Number(o.valor ?? 0), v = Number(p.total ?? 0), dias = Math.abs(dia(o.data) - dia(p.criado_em));
-    const nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3);
-    const fone = f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone);
-    if (fone && dias <= 7 * 86_400_000 && o.obs_nums && nums.some((n) => String(o.obs_nums).includes(" " + n + " "))) return true;
-    // total igual (até 5% ou R$ 5) ou menor só no valor do frete do site (desconto no frete ao lançar)
-    const valor = Math.abs(t - v) <= Math.max(500, v * 0.05) || (t < v && v - t <= Number(p.frete ?? 0) + Math.max(500, v * 0.05));
-    if (dias > 3 * 86_400_000 || !valor) return false;
-    const num = o.ecommerce && nums.includes(String(o.ecommerce).replace(/^#/, ""));
-    return !!num || fone;
-  });
+  // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir.
+  // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
+  // (nas observações, mesmo celular, até 7 dias; ou no nº do e-commerce com data e valor), depois a de valor mais próximo
+  // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número.
+  const usadas = new Set<number>();
+  for (const p of reais) {
+    const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3);
+    let melhor: Raw | null = null, nota = Infinity;
+    for (const o of r.results) {
+      if (usadas.has(o.olist_id)) continue;
+      const t = Number(o.valor ?? 0), dias = Math.abs(dia(o.data) - dia(p.criado_em));
+      const fone = f8(o.cliente_fone).length === 8 && f8(o.cliente_fone) === f8(p.telefone);
+      const valor = Math.abs(t - v) <= Math.max(500, v * 0.05) || (t < v && v - t <= Number(p.frete ?? 0) + Math.max(500, v * 0.05));
+      const numObs = !!o.obs_nums && nums.some((n) => String(o.obs_nums).includes(" " + n + " "));
+      const numEc = !!o.ecommerce && nums.includes(String(o.ecommerce).replace(/^#/, ""));
+      let n = Infinity;
+      if ((fone && numObs && dias <= 7 * 86_400_000) || (numEc && valor && dias <= 3 * 86_400_000)) n = 0;
+      else if (o.origem !== 1 && fone && valor && dias <= 3 * 86_400_000) n = 1 + Math.abs(t - v) / Math.max(1, v);
+      if (n < nota) { nota = n; melhor = o; }
+    }
+    if (melhor) usadas.add(melhor.olist_id);
+  }
+  const mesmo = (o: Raw) => usadas.has(o.olist_id);
   return r.results.filter((o) => !mesmo(o)).map((o) => ({
     olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
     origem: o.origem === 1 ? "PDV" : "Olist", itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],

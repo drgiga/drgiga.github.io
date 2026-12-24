@@ -81,3 +81,29 @@ describe("números das observações do Olist", () => {
     expect(numerosObs({ obs: "" })).toBeNull();
   });
 });
+
+describe("junção um para um e limite (24/12, verificação)", () => {
+  it("um pedido do site esconde só a melhor venda do Olist; PDV só pelo número", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,1,'x')");
+    const org = env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, em) VALUES (?,?,?,'x') ON CONFLICT(olist_id) DO UPDATE SET origem=excluded.origem");
+    await env.DB.batch([
+      ins.bind(601, "8001", hoje, "A", 11500, "Aprovado", "81955550000"), org.bind(601, "8001", 0),
+      ins.bind(602, "8002", hoje, "A", 10000, "Entregue", "81955550000"), org.bind(602, "8002", 1),
+      ins.bind(603, "8003", hoje, "A", 11400, "Entregue", "81955550000"), org.bind(603, "8003", 1),
+      ins.bind(604, "8004", hoje, "A", 11450, "Aprovado", "81955550000"), org.bind(604, "8004", 0),
+    ]);
+    const site = [{ numero: 2001, telefone: "81955550000", total: 11500, frete: 1500, criado_em: new Date().toISOString(), situacao: "novo" }];
+    const v = (await vendasOlist(env, site)).map((o) => o.numero);
+    expect(v.filter((n) => n.startsWith("80")).sort()).toEqual(["8002", "8003", "8004"]); // só a 8001 (valor igual) some
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id BETWEEN 601 AND 604").run();
+  });
+  it("traz todas as vendas dos 60 dias, mesmo com mais de 400", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, itens_ok, lido_em) VALUES (?,?,?,?,?,?,1,'x')");
+    const st = [];
+    for (let i = 0; i < 520; i++) st.push(ins.bind(10_000 + i, String(10_000 + i), new Date(Date.now() - (i % 55) * 86_400_000).toISOString().slice(0, 10), "B", 100, "Entregue"));
+    await env.DB.batch(st);
+    const v = await vendasOlist(env, []);
+    expect(v.filter((o) => Number(o.olist_id) >= 10_000).length).toBe(520);
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id >= 10000").run();
+  });
+});

@@ -123,11 +123,11 @@ for(const [vp,W,H] of [['cel',390,844],['pc',1366,800]]){
  // R25 Pedidos com vendas do Olist e do PDV: etiqueta de origem, filtro por origem, só para ver (sem seleção nem botão de mudar)
  {const p=await P();try{await p.evaluate(()=>go('pedidos'));await p.waitForTimeout(120);
   const vis=()=>p.evaluate(()=>[...new Set([...document.querySelectorAll('[data-ped],[data-pol]')].filter(e=>e.offsetParent).map(e=>e.dataset.ped||('o'+e.dataset.pol)))]);
-  const tudo=await vis(),orb=await p.evaluate(()=>[...document.querySelectorAll('.orb')].filter(e=>e.offsetParent).map(e=>e.textContent));
+  const tudo=await vis(),orb=await p.evaluate(()=>[...document.querySelectorAll('.orb')].filter(e=>e.offsetParent).map(e=>e.textContent));const cor=await p.evaluate(()=>getComputedStyle(document.querySelector('.orseg button.on')).backgroundColor+'|'+getComputedStyle(document.querySelector('.orb.p')).backgroundColor);
   await p.click('[data-oor="PDV"]');await p.waitForTimeout(80);const pdv=await vis(),sel=await p.$$eval('[data-psel]',e=>e.filter(x=>x.offsetParent).length);
   await p.locator('[data-pol]:visible').first().click();await p.waitForTimeout(80);const sh=await p.evaluate(()=>document.querySelector('#layer').innerText),setst=await p.$$eval('#layer [data-setst]',e=>e.length);
   await p.evaluate(()=>closeSheet());await p.click('[data-oor="Site"]');await p.waitForTimeout(80);const site=await vis();await p.click('[data-oor="todas"]');
-  ok('R25 Pedidos: vendas do Olist/PDV com etiqueta, filtro por origem, só para ver',vp,tudo.includes('o9001')&&tudo.includes('o9002')&&orb.some(t=>/PDV/.test(t))&&pdv.join()=='o9001'&&sel==0&&/acompanha o Olist/.test(sh)&&setst==0&&!site.some(x=>x[0]=='o')&&site.length>5&&!p._e.length,JSON.stringify({tudo:tudo.length,pdv,sel,setst,site:site.length,e:p._e}))}catch(e){ok('R25 (erro)',vp,false,'ERRO: '+e.message.split('\n')[0])}await p.close()}
+  ok('R25 Pedidos: vendas do Olist/PDV com etiqueta, filtro por origem, só para ver',vp,tudo.includes('o9001')&&tudo.includes('o9002')&&orb.some(t=>/PDV/.test(t))&&pdv.join()=='o9001'&&sel==0&&/acompanha o Olist/.test(sh)&&setst==0&&!site.some(x=>x[0]=='o')&&site.length>5&&cor=='rgb(17, 17, 17)|rgb(255, 244, 229)'&&!p._e.length,JSON.stringify({cor,tudo:tudo.length,pdv,sel,setst,site:site.length,e:p._e}))}catch(e){ok('R25 (erro)',vp,false,'ERRO: '+e.message.split('\n')[0])}await p.close()}
  await ctx.close()}
 await b.close();
 const f=res.filter(r=>r[0]=='FALHOU');console.log(res.map(r=>r.join(' | ')).join('\n'));console.log(`\n${res.length-f.length} de ${res.length} passaram`);process.exit(f.length?1:0)})();

@@ -225,6 +225,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => (window as any).__painel.go("pedidos", "")); await p.reload(); await p.waitForTimeout(1500);
     const olp = await p.evaluate(() => (window as any).__painel.S.pedOl.map((o: any) => [o.n, o.or, o.st]));
     expect(olp).toEqual([["9901", "PDV", 3]]);
+    expect(await p.evaluate(() => Number.isFinite((window as any).__painel.S.pedOl[0]._em))).toBe(true); // só a data: meio-dia
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=9901").run();
     await p.reload(); await p.waitForTimeout(1500);
     // 24/12: Olist e PDV somam, com o filtro de origem (cancelada não conta)
@@ -232,7 +233,10 @@ describe.skipIf(!pronto)("painel real", () => {
       const ol = (or: string, tot: number, st = 3) => ({ ol: true, id: tot, n: String(tot), or, cli: "x", tel: "—", quando: "", tot, pag: "Dinheiro", ent: "", sit: "", st, dias: 0, min: 5, _em: agora - 300000, _forma: "dinheiro", _retira: or === "PDV", _bairro: "", itens: [], _itens: [] });
       const antes = S.pedOl; S.pedOl = [ol("PDV", 5000), ol("Olist", 7000), ol("PDV", 9900, 5)];
       const t = (k: string) => { S.ror = k; return S.relReal("hoje").T; };
-      const r = { todas: t("todas"), site: t("Site"), pdv: t("PDV"), olist: t("Olist") }; S.ror = "todas"; S.pedOl = antes; return r; });
+      const r: any = { todas: t("todas"), site: t("Site"), pdv: t("PDV"), olist: t("Olist") };
+      S.pedOl = [{ ...ol("Olist", 3000), _forma: "" }]; S.ror = "Olist"; r.outras = S.relReal("hoje").real.pag.find((x: any) => /Outras/.test(x[0]))?.[1];
+      S.ror = "todas"; S.pedOl = antes; return r; });
+    expect(orig.outras).toBe(3000); // forma vazia não some da soma
     expect(orig.site).toMatchObject({ pedidos: banco.n, vendas: banco.v });
     expect(orig.pdv).toMatchObject({ pedidos: 1, vendas: 5000 });
     expect(orig.olist).toMatchObject({ pedidos: 1, vendas: 7000 });
