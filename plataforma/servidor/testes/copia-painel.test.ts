@@ -35,7 +35,8 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("tela Cópia de 
     await p.click("div[data-cpabrir]"); await foto("c2-desligada"); await p.click("[data-cpligar]"); await p.waitForSelector("[data-cpcopiar]"); await foto("c3-ligar");
     await p.click("[data-cpconferir]"); await p.waitForSelector("text=Ainda não chegou");
     await Est.put(env, "copia:ultima", JSON.stringify({ em: new Date().toISOString(), bytes: 4_200_000 }));
-    await p.click("[data-cpconferir]"); await p.waitForSelector("text=Em dia"); expect(await p.innerText(".sbody")).toContain("4,2 MB"); await foto("c4-em-dia");
+    await p.evaluate(() => (window as any).__copiaVer()); // a atualização automática passa antes do toque: Conferir tem que reconhecer a cópia mesmo assim
+    await p.click("[data-cpconferir]"); await p.waitForSelector("text=Em dia"); expect(await p.locator("[data-cpcopiar]").count()).toBe(0); expect(await p.innerText(".sbody")).toContain("4,2 MB"); await foto("c4-em-dia");
     const velho = new Date(Date.now() - 3 * 864e5).toISOString();
     await Est.put(env, "copia:ultima", JSON.stringify({ em: velho, bytes: 4_200_000 })); await Est.put(env, "copia:ligadaEm", velho);
     await p.reload(); await p.waitForSelector("#rl-copia-alerta"); await foto("c5-atrasada");

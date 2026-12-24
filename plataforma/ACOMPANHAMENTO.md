@@ -7,7 +7,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Cópia de segurança do banco (24/12)
 Fernando escolheu o Google Drive da loja. O código do Google (Apps Script, na conta dele) busca `POST /api/copia` todo dia com uma chave e só guarda se vier inteira.
 Controle: Configurar > Cópia de segurança (só o dono); 2 dias sem cópia, aviso vermelho no topo. Guarda 30 dias e a do dia 1º por 1 ano.
-Não vão: senhas, PINs, logins abertos, segredos, avisos do Olist. Restaurar SÓ em banco novo: passo a passo em `servidor/restaurar-copia.mjs`.
+Não vão: senhas, PINs, logins abertos, segredos, avisos do Olist. Também não vão as fotos guardadas no KV (entrega, e as que esperam publicar). Vão os links pessoais do clube, do pedido e do parceiro: a pasta do Drive não pode ser compartilhada. Limite do Google: 50 MB compactado (anotar o tamanho da primeira). Restaurar SÓ em banco novo: passo a passo em `servidor/restaurar-copia.mjs`.
 Erro recente (apagou ou mudou algo): usar antes o D1 Time Travel, que volta até 30 dias (`wrangler d1 time-travel`), mas ele grava por cima do banco inteiro.
 Prova na Cloudflare com dado de teste: mudar `servidor/.copia-teste`. Sem migração. Voltar atrás: `git revert` deste commit.
 
