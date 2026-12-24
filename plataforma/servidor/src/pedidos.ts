@@ -1,5 +1,5 @@
 // Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
-import { conferirValor, conferirCadastro } from "./conferir-pedido";
+import { conferirValor, conferirCadastro, conferirAtraso } from "./conferir-pedido";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, auditar } from "./util";
 import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
@@ -313,7 +313,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
   if (b.cpf) await guardarCpf(env, cli!.id, b.cpf);
   const end = entrega === "entrega" && b.address && typeof b.address === "object" ? JSON.stringify(b.address).slice(0, 2000) : null;
-  const aviso = [await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email)].filter(Boolean).join("\n") || null;
+  const aviso = [await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {

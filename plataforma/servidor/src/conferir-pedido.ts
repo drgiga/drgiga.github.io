@@ -58,3 +58,11 @@ export function conferirCadastro(antes: { nome: string | null; email: string | n
   if (email && antes.email && antes.email.toLowerCase() !== email) a.push(`O e-mail do pedido (${email}) é diferente do cadastro.`);
   return a.length ? "Confira o cliente: " + a.join(" ") : null;
 }
+
+/** A loja reenvia sozinha o pedido que não chegou na hora: avisa, porque ele pode já ter sido atendido pelo WhatsApp. */
+export function conferirAtraso(segundos: unknown, agora = Date.now()): string | null {
+  const s = Number(segundos); // contado pelo próprio aparelho: relógio errado não atrapalha
+  if (!(s >= 600 && s <= 48 * 3600)) return null;
+  const quando = new Date(agora - s * 1000).toLocaleString("pt-BR", { timeZone: "America/Recife", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return `Confira se já foi atendido: o cliente fez este pedido em ${quando}, mas ele só chegou ao painel agora.`;
+}
