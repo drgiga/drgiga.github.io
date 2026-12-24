@@ -109,7 +109,7 @@ describe("parceiros", () => {
     await p.click("[data-rpver]"); await p.waitForTimeout(400); await foto("3-ficha");
     await p.click("[data-rpuso]"); await p.fill("#rpV", "5,00"); await p.fill("#rpO", "1 barra"); await p.click("[data-rpusook]");
     await p.waitForSelector("[data-rpdesf]"); expect(await parceiro()).toMatchObject({ usado: 500, saldo: 172 });
-    await p.click("[data-rpdesf]"); await expect.poll(async () => (await parceiro()).saldo).toBe(672);
+    await p.click("[data-rpdesf]"); await expect.poll(async () => (await parceiro()).saldo).toBe(672); await p.waitForSelector("[data-rpdesf]", { state: "detached" }); // a ficha se redesenha depois de o servidor gravar
     // cupom só na linha: escolhe a marca, tira um produto e ganha a página com link
     expect(await p.textContent(".rl-pg")).toContain("Vale na loja toda");
     const linha = dados.produtos.filter((x: any) => x.b === "Byopure");
