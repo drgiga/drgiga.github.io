@@ -20,6 +20,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Trava do nome (a chave da Cloudflare alcança o servidor de verdade)
+        working-directory: plataforma/teste
+        run: |
+          [ "$(grep -cE '^[[:space:]]*name[[:space:]]*=' wrangler.toml)" = 1 ] && grep -qxF 'name = "drgiga-teste"' wrangler.toml || { echo "::error::wrangler.toml precisa ter só name = \"drgiga-teste\""; exit 1; }
+          if grep -nE '\broutes?\b|^[[:space:]]*\[+env\b|drgiga-plataforma' wrangler.toml; then echo "::error::rota, outro ambiente ou servidor de verdade no wrangler.toml de teste"; exit 1; fi
       - name: Ferramentas
         run: |
           npm i -g bun@1.4.5 --no-audit --no-fund
@@ -45,13 +50,15 @@ jobs:
           ID=$(D1 drgiga-teste); [ -n "$ID" ] || { $W d1 create drgiga-teste > /dev/null; ID=$(D1 drgiga-teste); }
           K=$(KV drgiga-teste-kv); [ -n "$K" ] || { $W kv namespace create drgiga-teste-kv > /dev/null; K=$(KV drgiga-teste-kv); }
           [ -n "$ID" ] && [ -n "$K" ] || { echo "::error::banco ou KV de teste não encontrado"; exit 1; }
-          if [ "$ID" = "$(D1 drgiga)" ] || [ "$K" = "$(KV drgiga-kv)" ]; then echo "::error::o teste apontaria para o banco de verdade"; exit 1; fi
+          ID_REAL=$(D1 drgiga); K_REAL=$(KV drgiga-kv)
+          [ -n "$ID_REAL" ] && [ -n "$K_REAL" ] || { echo "::error::não achei o banco ou o KV de verdade para comparar"; exit 1; }
+          if [ "$ID" = "$ID_REAL" ] || [ "$K" = "$K_REAL" ]; then echo "::error::o teste apontaria para o banco de verdade"; exit 1; fi
           sed -i -e "s/^database_id = .*/database_id = \"$ID\"/" -e "s/^id = .*/id = \"$K\"/" wrangler.toml
           $W d1 migrations apply drgiga-teste --remote -c wrangler.toml
       - name: Subir
         working-directory: plataforma/teste
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" }
-        run: ../servidor/node_modules/.bin/wrangler deploy -c wrangler.toml
+        run: ../servidor/node_modules/.bin/wrangler deploy -c wrangler.toml --name drgiga-teste
       - name: Conferir no ar
         run: |
           for i in $(seq 1 20); do C=$(curl -sS -o /tmp/r.txt -w '%{http_code}' -X POST "$URL/api/teste/preparar" || echo 000); echo "tentativa $i: $C $(head -c 200 /tmp/r.txt)"; [ "$C" = 200 ] && break; sleep 10; done
