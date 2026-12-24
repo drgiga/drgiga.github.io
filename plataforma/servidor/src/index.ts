@@ -24,7 +24,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta } from "./pedidos";
+import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -184,10 +184,12 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip)); }
   if (rota("POST", "/api/pedido")(c)) {
     await recusarSeManutencao(env);
+    if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
     const inp = await lerJson(req);
     const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
     const repetido = await respostaRepetida(env, chave);
     if (repetido) return json(repetido);
+    await limitarPedidos(env, c.ip, inp.phone);
     const p = await criarPedido(env, inp, chave);
     let checkoutUrl: string | null = null;
     if (p.situacao === "aguardando_pagamento") {

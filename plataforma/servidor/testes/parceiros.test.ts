@@ -421,8 +421,10 @@ describe("parceiros", () => {
 
   it("pedido fechado pelo servidor (pagamento online) também guarda o cupom que não descontou", async () => {
     const livre = dados.produtos.find((p: any) => p.at !== false && !p.pc && !p.v?.length && (p.st == null || p.st > 0));
+    Object.assign(env, { PAGAMENTO_ONLINE: "ligado", ASAAS_API_KEY: "chave-falsa" });
     const r = await api("POST", "/api/pedido", { name: "Cliente Online", phone: "81977776666", delivery: "retirada", paymentMethod: "pix", couponCode: "", typedCoupon: "SAMUELNUTRI", items: [{ productId: livre.id, qty: 1 }] });
     expect(r.st).toBe(200);
+    Object.assign(env, { PAGAMENTO_ONLINE: "desligado", ASAAS_API_KEY: undefined });
     expect(await env.DB.prepare("SELECT cupom, cupom_digitado FROM pedidos ORDER BY numero DESC LIMIT 1").first()).toEqual({ cupom: null, cupom_digitado: "SAMUELNUTRI" });
   });
 

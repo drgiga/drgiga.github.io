@@ -93,6 +93,20 @@ export async function guardarResposta(env: Env, chave: string | null, resposta: 
   if (chave) await env.DB.prepare("UPDATE pedido_chaves SET resposta=? WHERE chave=?").bind(JSON.stringify(resposta), chave).run();
 }
 
+// Limites do pedido com pagamento online. Por IP é folgado porque celulares da mesma operadora dividem o mesmo IP.
+export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 };
+export async function limitarPedidos(env: Env, ip: string, telefone: unknown) {
+  const muitos = (m: string) => new ErroUsuario(m, 429);
+  const rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; // IPv6: a casa inteira conta como um
+  const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas")
+    .bind(`rl:pedido:${rede}:${agora().slice(0, 13)}`).first<{ falhas: number }>();
+  if ((n?.falhas ?? 0) > LIMITE_PEDIDOS.ipHora) throw muitos("Muitos pedidos agora. Tente de novo daqui a uma hora ou mande pelo WhatsApp.");
+  const tel = soDigitos(telefone), sem55 = tel.length >= 12 && tel.startsWith("55") ? tel.slice(2) : tel;
+  const r = await env.DB.prepare(`SELECT COALESCE(SUM(p.criado_em>?1),0) hora, COALESCE(SUM(p.reserva_ativa=1 AND p.controla_estoque=1 AND p.situacao IN ('aguardando_pagamento','novo')),0) abertos
+    FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone IN (?2,?3) AND p.teste=0`).bind(new Date(Date.now() - 3600_000).toISOString(), sem55, "55" + sem55).first<{ hora: number; abertos: number }>();
+  if ((r?.abertos ?? 0) >= LIMITE_PEDIDOS.telefoneAbertos || (r?.hora ?? 0) >= LIMITE_PEDIDOS.telefoneHora) throw muitos("Você já tem pedidos em aberto. Fale com a loja pelo WhatsApp para continuar.");
+}
+
 const TENTATIVAS_NUMERO = 5;
 async function proximoNumero(env: Env) {
   const r = await env.DB.prepare("UPDATE contadores SET valor=MAX(valor, (SELECT COALESCE(MAX(numero),1000) FROM pedidos))+1 WHERE nome='pedido' RETURNING valor").first<{ valor: number }>();

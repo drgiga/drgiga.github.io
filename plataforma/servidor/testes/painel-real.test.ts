@@ -144,7 +144,9 @@ describe.skipIf(!pronto)("painel real", () => {
     // dois pedidos de cliente pela API pública (como o site fará)
     const prod = await env.DB.prepare("SELECT p.id, v.rotulo, v.estoque FROM produtos p JOIN variacoes v ON v.produto_id=p.id WHERE v.estoque>=3 AND p.ativo=1 LIMIT 1").first();
     const novo = async (nome: string, tel: string) => (await worker.fetch(new Request(BASE + "/api/pedido", { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ name: nome, phone: tel, items: [{ productId: prod.id, flavor: prod.rotulo, qty: 1 }], delivery: "retirada", paymentMethod: "pix" }) }), env)).json();
+    Object.assign(env, { PAGAMENTO_ONLINE: "ligado", ASAAS_API_KEY: "chave-falsa" }); // esta rota só existe com o pagamento online ligado
     const a: any = await novo("Ana Teste", "81911110001"), b: any = await novo("Bruno Teste", "81911110002");
+    Object.assign(env, { PAGAMENTO_ONLINE: "desligado", ASAAS_API_KEY: undefined });
     expect(a.numero && b.numero).toBeTruthy();
     const est = async () => (await env.DB.prepare("SELECT estoque, reservado FROM variacoes WHERE produto_id=? AND rotulo=?").bind(prod.id, prod.rotulo).first());
     expect((await est()).reservado).toBe(2);

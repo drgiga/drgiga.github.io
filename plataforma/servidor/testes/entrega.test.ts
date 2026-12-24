@@ -100,6 +100,7 @@ describe("acompanhamento de entrega", () => {
     expect((await pub("GET", `/api/entregador/${tok(r2.linkEntregador)}`)).status).toBe(410);
   });
   it("criar pedido pelo site já devolve o link de acompanhamento (botão na tela final)", async () => {
+    Object.assign(env, { PAGAMENTO_ONLINE: "ligado", ASAAS_API_KEY: "chave-falsa" });
     const r = await pub("POST", "/api/pedido", { name: "Ana Lima", phone: "81955554444", items: [{ productId: prod.id, flavor: sab.l, qty: 1 }], delivery: "retirada", paymentMethod: "pix" });
     expect(r.status).toBe(200);
     expect(r.corpo.acompanharUrl).toMatch(/^https:\/\/drgiga\.github\.io\/acompanhar\/\?c=[\w-]{20,}$/);
