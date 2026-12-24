@@ -4,6 +4,10 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Dividir a loja em partes (24/12, passo 5 do plano)
+Um pedaço por vez, com a loja no ar. Só entra o que sair igual ao atual (`loja/testes/comparar-jornada.cjs` e `comparar-visual.cjs`). Ordem: 1 painel antigo do Muse, 2 app.css gerado do código, 3 contas num lugar só, 4 carrinho e finalização, 5 produto e página inicial.
+- Pedaço 1: o modo Gerenciar do Muse saiu do `App.tsx` (20.078 para 14.678 linhas; `app.js` de 768 KB para 629 KB). Os dados e as contas não mudaram. Única diferença possível para o cliente: com a loja sem nenhum produto visível, o aviso "Catálogo sendo montado" perde o botão "Cadastrar produtos", que abria esse painel. Voltar atrás: `git revert`; antes: `93464272`.
+
 ## Ambiente de teste (24/12)
 Passo 4 do plano aprovado pelo Fernando. Loja, painel e servidor de uma branch num endereço separado, com banco próprio e sem nenhuma chave real.
 Como usar, travas e limites: `teste/LEIA-ME.md`. Não muda a loja, o servidor nem o banco de verdade. Voltar atrás: `git revert`, e apagar `drgiga-teste` na Cloudflare.

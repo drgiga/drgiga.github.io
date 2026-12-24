@@ -9,13 +9,6 @@ export const spaceQueryClient = new QueryClient({
 
 export function setFailureNoticeText(_fn: () => string): void {}
 
-export async function fileToBase64(file: File): Promise<{ dataBase64: string; mimeType: string }> {
-  const buf = new Uint8Array(await file.arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]!);
-  return { dataBase64: btoa(bin), mimeType: file.type };
-}
-
 export type ApiRequest<_A = unknown, _K = unknown> = any;
 export type ApiResponse<_A = unknown, _K = unknown> = any;
 

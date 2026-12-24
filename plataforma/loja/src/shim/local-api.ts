@@ -557,7 +557,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
       }
       return out;
     });
-    return { products, settings: toSettings(d.config), canManage: false };
+    return { products, settings: toSettings(d.config) };
   },
   async getProductDetails({ id }) {
     const d = await loadData();
@@ -746,7 +746,7 @@ export const api: any = new Proxy(
   {
     get: (_t, name: string) => async (args: any) => {
       const fn = actions[name];
-      if (!fn) throw new Error("Essa função só existe no painel do Muse.");
+      if (!fn) throw new Error(`Função desconhecida na loja: ${name}`);
       return fn(args ?? {});
     },
   },

@@ -40,6 +40,8 @@ python3 -m http.server 8080 &                               # os próximos preci
 node plataforma/loja/testes/precos-loja-x-servidor.cjs cel  # preço da loja = preço do servidor (cel, pc)
 node plataforma/loja/testes/qa-jornada.cjs cel              # compra completa (cel, pc)
 node plataforma/loja/testes/comparar-visual.cjs             # a aparência mudou?
+git show origin/oficial:app.js > /tmp/antigo.js               # mudou só por dentro? compara telas, carrinho, frete, cupom e pedido, passo a passo
+node plataforma/loja/testes/comparar-jornada.cjs /tmp/antigo.js   # (usa o app.js do build.sh; não precisa do servidor na 8080)
 ```
 
 ## Como a trava funciona

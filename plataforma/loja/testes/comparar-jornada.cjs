@@ -1,0 +1,135 @@
+// "O código mudou por dentro; o cliente percebe alguma coisa?" Faz a mesma navegação com o app.js antigo e com o novo e compara, passo a passo:
+// a página inteira (HTML), a imagem da tela, a mensagem do WhatsApp e a cópia do pedido que vai ao painel. Usado para dividir a loja em partes (24/12).
+// Uso: node plataforma/loja/testes/comparar-jornada.cjs <app.js antigo> [app.js novo]
+//   antigo: git show origin/oficial:app.js > /tmp/antigo.js . Sem o segundo, usa plataforma/loja/dist/app.js (rode o build.sh antes).
+//   SO=home,entrega roda só essas jornadas. Sai com 1 se algo mudar; o que mudou fica em /tmp/comparar-jornada/.
+// O relógio da página é controlado e o acaso é fixo, para carrossel e número do pedido saírem iguais nos dois. Nada sai daqui.
+const { chromium, devices } = require("playwright");
+const http = require("node:http"), fs = require("node:fs"), path = require("node:path");
+const RAIZ = path.resolve(__dirname, "../../.."), OUT = process.env.SAIDA || "/tmp/comparar-jornada";
+const APPS = [path.resolve(process.argv[2]), path.resolve(process.argv[3] || path.join(__dirname, "../dist/app.js"))].map((f) => fs.readFileSync(f));
+fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT, { recursive: true });
+const dados = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAIZ, "plataforma/servidor/testes/amostra/dados.json"), "utf8"));
+const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml" };
+const servidor = http.createServer((q, r) => {
+  let f = path.join(RAIZ, decodeURIComponent(q.url.split("?")[0])); if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");
+  fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { "content-type": TIPOS[path.extname(f)] || "text/plain" }); r.end(e ? "" : d); });
+});
+const WHEY = "whey-2w-concentrado-e-isolado-907g-zero-lactose-byopure-byo10", CREAT = "creatina-100-210g-byopure-byo025", CAFE = "caffeine-200mg-60-capsulas-byopure-byo42";
+const PARCEIRO = { codigo: "NUTRITESTE", tipo: "percent", valor: 15, ativo: true, skus: ["BYO10", "BYO025"], pagina: { nome: "Parceiro de Teste", marca: "Byopure" } };
+
+// Cada jornada recebe { p, D (janela aberta), ir, toca, passo }. "passo" fotografa e guarda o estado.
+const compra = (itens, entrega, pag, extra = {}) => async (t) => {
+  for (const [slug, sabor, vezes] of itens) {
+    await t.ir(`/produto/${slug}/${extra.busca || ""}`);
+    if (sabor) await t.toca(t.p.locator("main button").filter({ hasText: new RegExp(`^${sabor}$`) }).first());
+    for (let i = 1; i < vezes; i++) await t.toca(t.p.locator("[role=group][aria-label^=Quantidade] button").last());
+    await t.toca(t.p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last());
+    await t.passo("carrinho " + slug.slice(0, 12));
+  }
+  const seguir = () => t.toca(t.D.locator("button:visible", { hasText: /^\s*(?:continuar|finalizar compra|ir para o pagamento)/i }).last());
+  await seguir(); await seguir(); await t.passo("dados vazios");
+  await t.D.locator("input[name=customerName]").fill("Teste da Loja"); await t.D.locator("input[name=customerPhone]").pressSequentially("81999998888");
+  await t.passo("dados"); await seguir();
+  if (entrega === "retirada") await t.toca(t.D.locator("button:visible", { hasText: /Retirada/ }).first());
+  else {
+    const cep = t.D.locator("input[name=cep]"); await cep.fill(""); await cep.pressSequentially(entrega); await t.espera(2500);
+    for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Bairro Teste"], ["city", "Cidade Teste"], ["state", "PE"], ["addressNumber", "100"]]) { const i = t.D.locator(`input[name=${n}]:visible`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v); }
+  }
+  await t.espera(500); await t.passo("entrega"); await seguir();
+  if (extra.cupom) {
+    const campo = t.D.locator('input[placeholder="Ex.: PRIMEIRA10"]');
+    if (!(await campo.count())) await t.toca(t.D.locator("button:visible", { hasText: /cupom/i }).first());
+    await campo.fill(extra.cupom); await t.toca(t.D.locator('button[aria-label="Aplicar cupom de desconto"]')); await t.passo("cupom");
+  }
+  await t.toca(t.D.locator("label:visible,button:visible", { hasText: { pix: /^\s*Pix/i, dinheiro: /Dinheiro/i, cartao: /^\s*Cart/i }[pag] }).first());
+  await t.passo("pagamento");
+  await t.toca(t.D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last()); await t.espera(2000);
+  await t.passo("enviado", { pedido: true });
+};
+const JORNADAS = {
+  home: async (t) => { await t.ir("/"); await t.passo("topo"); for (let i = 1; i <= 8; i++) { await t.p.evaluate((y) => scrollTo(0, y), i * 900); await t.espera(400); } await t.passo("rolada"); await t.ir("/"); await t.toca(t.p.locator('button[aria-label^="Favoritar"]').first()); await t.passo("favoritou"); await t.ir("/favoritos/"); await t.passo("favoritos"); },
+  menu: async (t) => { await t.ir("/"); await t.toca(t.p.locator('button[aria-label="Abrir menu de categorias"]').first()); await t.passo("menu"); await t.toca(t.p.locator("[role=dialog] button:visible,[role=dialog] a:visible", { hasText: /^Proteínas/ }).first()); await t.passo("menu aberto"); await t.toca(t.p.locator("[role=dialog] button:visible,[role=dialog] a:visible", { hasText: /Ver tud|Todos|Whey/ }).first()); await t.passo("categoria"); await t.toca(t.p.locator("#filtros-categoria button").nth(1)); await t.passo("tipo"); await t.p.goBack(); await t.espera(800); await t.passo("voltar"); },
+  paginas: async (t) => { for (const r of ["/ofertas/", "/mais-vendidos/", "/categoria/creatinas-aminoacidos/", "/#objetivos", `/produto/${CREAT}/`, "/produto/nao-existe/"]) { await t.ir(r); await t.passo(r); } },
+  busca: async (t) => { await t.ir("/"); const i = t.p.locator("input[type=search],header input").first(); await i.click(); await i.fill("creatina"); await t.espera(900); await t.passo("sugestões"); await i.press("Enter"); await t.espera(900); await t.passo("resultado"); await i.fill("xyzabc"); await i.press("Enter"); await t.espera(900); await t.passo("nada"); },
+  logo: async (t) => { await t.ir(`/produto/${CAFE}/`); await t.p.evaluate(() => scrollTo(0, 1200)); await t.espera(500); await t.passo("produto rolado"); await t.toca(t.p.locator('header button:has(img)').first()); await t.passo("logo volta ao início"); },
+  combo: async (t) => { await t.ir("/"); const s = t.p.locator('section:has-text("Monte seu combo") button:visible').first(); if (await s.count()) await t.toca(s); await t.passo("combo"); },
+  lista: async (t) => { await t.ir("/#lista-" + Buffer.from("BYO025*2|BYO42*1").toString("base64url")); await t.passo("lista recebida"); },
+  retirada: compra([[WHEY, "Chocolate", 1]], "retirada", "pix", { cupom: "PRIMEIRA10" }),
+  entrega: compra([[CAFE, "", 1]], "54430050", "cartao"),
+  longe: compra([[CREAT, "", 3], [WHEY, "Chocolate", 1]], "50740000", "dinheiro"),
+  cupomErrado: compra([[CREAT, "", 3]], "55190000", "pix", { cupom: "NAOEXISTE" }),
+  parceiro: async (t) => { await t.ir("/?nutri=NUTRITESTE"); await t.passo("página do parceiro"); await compra([[WHEY, "Chocolate", 1]], "retirada", "pix")(t); },
+};
+
+// o número do pedido sai do relógio e muda a cada passagem: vira #NUMERO nos dois lados
+const semNumero = (s) => s.replace(/(Pedido (?:#|%20)?|Pedido%20%23|\\?"ref\\?":\\?")\d{6}/g, "$1NUMERO");
+// diferença de verdade na imagem: suavização de borda varia de uma passagem para outra (poucos pontos, até 40 de 255) e não conta
+const mudou = (pg, a, b) => a.equals(b) ? false : pg.evaluate(async (l) => {
+  const [x, y] = await Promise.all(l.map(async (s) => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); return g.getImageData(0, 0, c.width, c.height); }));
+  if (x.width !== y.width || x.height !== y.height) return true;
+  let leves = 0; for (let k = 0; k < x.data.length; k++) { const d = Math.abs(x.data[k] - y.data[k]); if (d > 40) return true; if (d > 8) leves++; }
+  return leves > x.data.length * 0.0005;
+}, [a.toString("base64"), b.toString("base64")]);
+async function rodar(b, app, qual, nome, vp) {
+  const { defaultBrowserType, ...o } = vp === "cel" ? devices["iPhone 13"] : { viewport: { width: 1366, height: 768 } };
+  const ctx = await b.newContext({ ...o, deviceScaleFactor: 1 }); const passos = []; let zap = [], painel = [];
+  await ctx.route((u) => u.hostname !== "localhost", (r) => {
+    const u = new URL(r.request().url());
+    if (/^(wa\.me|api\.whatsapp\.com)$/.test(u.hostname)) { zap.push(decodeURIComponent(u.href)); return r.fulfill({ body: "ok" }); }
+    if (/workers\.dev$/.test(u.hostname)) { const post = r.request().method() === "POST"; if (post) painel.push(u.pathname + " " + r.request().postData()); return r.fulfill({ status: 200, body: post ? "{}" : '{"ativo":false}', headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" } }); }
+    return r.abort();
+  });
+  await ctx.route(/\/app\.js/, (r) => r.fulfill({ body: app, contentType: "text/javascript" }));
+  const d = structuredClone(dados); d.config.cupons = [...(d.config.cupons ?? []), PARCEIRO];
+  await ctx.route(/\/dados\.json/, (r) => r.fulfill({ json: d }));
+  await ctx.addInitScript(() => { let s = 7; Math.random = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+    // rolagem suave anda no relógio de verdade: aqui é imediata
+    for (const [o, f] of [[Element.prototype, "scrollIntoView"], [Element.prototype, "scrollTo"], [Element.prototype, "scrollBy"], [window, "scrollTo"], [window, "scrollBy"]]) { const de = o[f]; o[f] = function (...a) { return de.apply(this, a[0] && typeof a[0] === "object" ? [{ ...a[0], behavior: "instant" }] : a); }; }
+  });
+  const p = await ctx.newPage(); p.setDefaultTimeout(8000); let agora = Date.parse("2026-12-24T12:00:00-03:00"); await p.clock.install({ time: agora }); await p.clock.pauseAt(agora += 60_000);
+  const erros = []; p.on("pageerror", (e) => erros.push(e.message));
+  // o tempo da página só anda aqui: deixa a rede responder e adianta o relógio em fatias
+  const espera = async (ms = 1200) => { for (let i = 0; i < 6; i++) { await p.waitForLoadState("networkidle").catch(() => {}); await p.clock.runFor(Math.ceil(ms / 6)); } };
+  const t = {
+    p, D: p.locator("[role=dialog]"), espera,
+    ir: async (r) => { await p.goto("about:blank"); await p.goto(`http://localhost:${servidor.address().port}${r}`); await espera(3000); },
+    toca: async (l) => { await l.evaluate((e) => { e.scrollIntoView({ block: "center" }); e.click(); }); await espera(); },
+    passo: async (n, { pedido } = {}) => {
+      if (pedido) { passos.push({ n, html: semNumero(JSON.stringify({ zap, painel }, null, 1)), pedido: true }); zap = []; painel = []; return; }
+      await espera(2400); // números que sobem e janelas que deslizam terminam
+      const html = semNumero(await p.evaluate(() => location.pathname + location.search + location.hash + "\n" + document.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g, "").replace(/ data-(dl-seen|nx-fade)="[^"]*"/g, ""))); // essas marcas só dizem que um efeito já passou
+      // só as fotos que estão na tela: as de baixo têm loading="lazy" e não carregam enquanto ninguém rola
+      for (let i = 0; i < 40 && (await p.evaluate(() => [...document.images].some((i) => { const c = i.getBoundingClientRect(); return !i.complete && c.bottom > 0 && c.top < innerHeight && c.right > 0 && c.left < innerWidth; }))); i++) await new Promise((ok) => setTimeout(ok, 50));
+      // efeito que ainda está andando no relógio de verdade: espera a tela parar (duas fotos seguidas iguais)
+      const foto = () => p.screenshot({ animations: "disabled", caret: "hide", style: "*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}" }); let img = await foto();
+      for (let i = 0; i < 10; i++) { await new Promise((ok) => setTimeout(ok, 150)); const outra = await foto(), parou = outra.equals(img); img = outra; if (parou) break; }
+      passos.push({ n, html, img });
+    },
+  };
+  let falha = ""; try { await JORNADAS[nome](t); } catch (e) { falha = e.message.split("\n")[0].slice(0, 200); await p.screenshot({ path: `${OUT}/${vp}-${nome}-parou-${qual}.png` }).catch(() => {}); }
+  await ctx.close(); return { passos, erros, falha };
+}
+(async () => {
+  await new Promise((ok) => servidor.listen(0, ok)); const b = await chromium.launch(), lupa = await b.newPage(); let ruim = 0, total = 0;
+  const nomes = process.env.SO ? process.env.SO.split(",") : Object.keys(JORNADAS);
+  for (const vp of ["cel", "pc"]) for (const nome of nomes) {
+    const par = () => Promise.all(APPS.map((app, i) => rodar(b, app, ["antigo", "novo"][i], nome, vp)));
+    const [a, n] = await par();
+    // imagem: uma janela às vezes para 1 ponto acima ou abaixo. Diferença de verdade se repete; só conta a que aparece nas 3 passagens.
+    const imagem = new Set(); const olha = async (l, m) => { for (const [i, x] of l.passos.entries()) if (x.img && m.passos[i]?.img && !(await mudou(lupa, x.img, m.passos[i].img))) imagem.delete(i); };
+    a.passos.forEach((x, i) => x.img && imagem.add(i)); await olha(a, n);
+    for (let vez = 0; vez < 2 && imagem.size; vez++) { console.log(`(${vp} ${nome}: refazendo por causa da imagem de "${[...imagem].map((i) => a.passos[i].n).join('", "')}")`); await olha(...(await par())); }
+    // jornada que para no meio não provou nada: reprova mesmo se parar igual nos dois
+    for (const [q, r] of [["antigo", a], ["novo", n]]) if (r.falha || r.erros.length) { ruim++; console.log(`FALHA ${vp} ${nome} (${q}): ${r.falha} ${r.erros.join(" | ")}`); }
+    if (a.passos.length !== n.passos.length) ruim++;
+    for (const [i, x] of a.passos.entries()) {
+      const y = n.passos[i]; if (!y) continue; total++;
+      const muda = [x.html !== y.html && (x.pedido ? "pedido" : "página"), imagem.has(i) && "imagem"].filter(Boolean);
+      if (x.pedido && !/TOTAL/i.test(x.html)) muda.push("sem mensagem de pedido");
+      console.log(`${muda.length ? "MUDOU " + muda.join("+") : "igual"} | ${vp} | ${nome} | ${x.n}`);
+      if (muda.length) { ruim++; const f = `${OUT}/${vp}-${nome}-${i}`; for (const [q, z] of [["antigo", x], ["novo", y]]) { fs.writeFileSync(`${f}-${q}.html`, z.html.replace(/></g, ">\n<")); if (z.img) fs.writeFileSync(`${f}-${q}.png`, z.img); } }
+    }
+  }
+  await b.close(); servidor.close(); console.log(ruim ? `${ruim} diferença(s) ou falha(s) em ${total} passos` : `tudo igual em ${total} passos`); process.exit(ruim ? 1 : 0);
+})();
