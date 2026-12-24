@@ -110,6 +110,24 @@ export function validarBannersMeio(l: Raw) {
   if (!Array.isArray(l) || l.length > 4) throw new ErroUsuario("Banners do meio da página: no máximo 4.");
   return validarBanners({ rotacaoSegundos: 5, banners: l }).banners;
 }
+/** Marcas (24/12): carrossel da página inicial, na ordem da lista, e o botão "Marcas" do menu lateral. */
+export function validarMarcas(m: Raw) {
+  if (!Array.isArray(m?.itens) || m.itens.length > 30) throw new ErroUsuario("Marcas: no máximo 30 no carrossel.");
+  texto(m.titulo, 40, "Marcas");
+  if (m.esconder != null && (!Array.isArray(m.esconder) || m.esconder.length > 60 || m.esconder.some((x: unknown) => typeof x !== "string" || !x.trim() || x.length > 80))) throw new ErroUsuario("Marcas que não aparecem: lista inválida.");
+  const vistas = new Set<string>();
+  const itens = m.itens.map((x: Raw) => {
+    texto(x?.marca, 80, "Marcas", false);
+    const marca = String(x?.marca ?? "").trim(), onde = `Marca "${marca}"`;
+    if (!marca) throw new ErroUsuario("Marcas: falta o nome de uma marca.");
+    if (vistas.has(marca.toLowerCase())) throw new ErroUsuario(`${onde}: está repetida.`);
+    vistas.add(marca.toLowerCase());
+    if (x.logo && !/^(c|banners)\/[\w-]+\.(webp|jpg|png)$/.test(String(x.logo))) throw new ErroUsuario(`${onde}: logo inválido.`);
+    if (!/^#[0-9a-fA-F]{6}$/.test(String(x.fundo))) throw new ErroUsuario(`${onde}: cor de fundo inválida.`);
+    return { marca, visivel: x.visivel !== false, logo: x.logo ? String(x.logo) : "", fundo: x.fundo };
+  });
+  return { carrossel: m.carrossel !== false, menu: m.menu !== false, titulo: String(m.titulo ?? "").trim(), esconder: (m.esconder ?? []).map((x: string) => x.trim()), itens };
+}
 export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
 export function validarParcerias(l: Raw) {
   if (!Array.isArray(l)) throw new ErroUsuario("Parcerias inválidas.");

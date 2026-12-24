@@ -42,13 +42,15 @@ export function isOfferProduct(p: Product): boolean {
 
 export function routeHash(): string {
   const h = window.location.hash;
-  if (!PATH_ROUTES || /^#(produto-|categoria-|mais-vendidos$|ofertas$|favoritos$|inicio$)/.test(h)) return h;
+  if (!PATH_ROUTES || /^#(produto-|categoria-|marca-|marcas$|mais-vendidos$|ofertas$|favoritos$|inicio$)/.test(h)) return h;
   const path = window.location.pathname.replace(/\/+$/, "");
   let m = /^\/produto\/(.+)$/.exec(path);
   if (m) return `#produto-${m[1]}`;
   m = /^\/categoria\/(.+)$/.exec(path);
   if (m) return `#categoria-${m[1]}`;
-  m = /^\/(mais-vendidos|ofertas|favoritos)$/.exec(path);
+  m = /^\/marca\/(.+)$/.exec(path);
+  if (m) return `#marca-${m[1]}`;
+  m = /^\/(mais-vendidos|ofertas|favoritos|marcas)$/.exec(path);
   if (m) return `#${m[1]}`;
   return h;
 }
@@ -60,14 +62,17 @@ export function routeUrl(hash: string): string {
   if (m) return `/produto/${m[1]}/${q}`;
   m = /^#categoria-(.+)$/.exec(hash);
   if (m) return `/categoria/${m[1]}/${q}`;
-  m = /^#(mais-vendidos|ofertas|favoritos)$/.exec(hash);
+  m = /^#marca-(.+)$/.exec(hash);
+  if (m) return `/marca/${m[1]}/${q}`;
+  m = /^#(mais-vendidos|ofertas|favoritos|marcas)$/.exec(hash);
   if (m) return `/${m[1]}/${q}`;
   return hash;
 }
 
 // Páginas de seção da home ("Ver todos"): endereço próprio e
 // estável, no mesmo padrão do produto e da categoria.
-export type SectionRoute = "mais-vendidos" | "ofertas" | "favoritos";
+// Marcas (24/12/2026): "marcas" = todas; "marca-<nome>" = os produtos de uma.
+export type SectionRoute = "mais-vendidos" | "ofertas" | "favoritos" | "marcas" | `marca-${string}`;
 
 /* ------------------------- Objetivos (quadradinhos) ------------------------ */
 
@@ -266,7 +271,9 @@ export type MenuNavRequest = {
     | "objetivo"
     | "ofertas"
     | "mais-vendidos"
-    | "favoritos";
+    | "favoritos"
+    | "marca";
+  brandSlug?: string;
   mainKey?: MainCategoryKey;
   subcategory?: Category;
   goalKey?: GoalKey;

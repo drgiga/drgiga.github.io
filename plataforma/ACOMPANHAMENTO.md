@@ -4,6 +4,12 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Busca por marcas (24/12)
+Pronta e testada, esperando o ok do Fernando na imagem; fora do ar. Menu lateral com "Marcas" (todas), carrossel com as 10 principais na página inicial, páginas `/marca/<nome>/` e `/marcas/`.
+- Não mexe em produto, preço nem marca do cadastro: lê o campo de marca que já existe. "Genérica" e marca vazia não aparecem (35 produtos).
+- Logos em `banners/marca-*.webp`: oficiais dos sites das marcas em Byopure, Under Labz, Vindix, Nutrata, Dynamo Labz e Adaptogen; Max Titanium de um site de logos; Atlhetica, GNC e Now Foods recortados do rótulo (os sites recusaram o acesso). Dá para trocar pelo painel.
+- Código: `loja/src/Marcas.tsx`; padrão em `shim/local-api.ts` (`MARCAS_PADRAO`). Testes: `loja/testes/marcas.cjs`, `servidor/testes/marcas.test.ts`. Para voltar atrás: 88d9fe15.
+
 ## Lista de produtos do cupom do parceiro (24/12)
 Clientes > Parceiros (padrão, parceiro e clientes antigos): busca por nome ou SKU e, em cada produto, o preço sem cupom, no cartão e no Pix ou dinheiro (1 unidade, sem frete).
 Só a tela do painel (`real.js`); cupom, cálculo da loja e banco não mudam. O teste em `parceiros.test.ts` compara cada preço da tela com `src/preco.ts`. Sem migração. Voltar atrás: `git revert`.
@@ -138,6 +144,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Compre por marca** (24/12): Loja > Página inicial > Compre por marca. Título, ligar ou desligar o carrossel e o botão do menu, ordem, logo e cor de fundo de cada marca, incluir e tirar marca, e marcas que não aparecem.
 - 24/12: CATEGORIA E SUBCATEGORIA no Editar produto (Fernando escolheu "Liberar categoria e subcategoria"; antes o campo aparecia travado sem avisar). Cartão "Onde aparece na loja": as opções vêm da tabela categorias e a troca só vai para a loja no Publicar (`produtos[].categoria` em /api/admin/config/publicar; só aceita subcategoria, ou principal sem subcategoria; se não publicar, volta). Não mexe no Olist.
   - Objetivo deixou de ser campo: mostra o real, calculado como na loja (`inGoal` do App.tsx: subcategoria, ajuste na mão e beta-alanina). Mudou lá, mudar em `objsLoja`.
   - Avisa quando a categoria nova muda se o estoque segue o Olist (`olist2:fora`). Produto importado "sem categoria" (`pc`) deixa de estar sem ao ganhar uma. Sem migração. Voltar atrás: `git revert` deste commit (não voltar a oficial inteira: a loja está sendo dividida).

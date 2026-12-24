@@ -130,6 +130,20 @@ function toProduct(p: Raw) {
   };
 }
 
+// Marcas principais enquanto config.marcas não existe (mesma lista do painel, MARCAS_PADRAO no real.js). Marca sem produto não aparece.
+const MARCAS_PADRAO: Raw[] = [
+  ["Byopure", "byopure", "#ffffff"],
+  ["Under Labz", "under-labz", "#111111"],
+  ["Max Titanium", "max-titanium", "#ffffff"],
+  ["Atlhetica", "atlhetica", "#111111"],
+  ["Vindix", "vindix", "#1b1717"],
+  ["Nutrata", "nutrata", "#ffffff"],
+  ["Dynamo Labz", "dynamo-labz", "#000000"],
+  ["Adaptogen", "adaptogen", "#ffffff"],
+  ["GNC", "gnc", "#161616"],
+  ["Now Foods", "now-foods", "#ffffff"],
+].map(([marca, arq, fundo]) => ({ marca, logo: `banners/marca-${arq}.webp`, fundo }));
+
 function toSettings(c: Raw) {
   const loja = c.loja ?? {};
   const frete = c.frete ?? {};
@@ -210,6 +224,19 @@ function toSettings(c: Raw) {
       artMobile: b.arteMobile && b.arteMobile !== b.arteDesktop ? String(b.arteMobile) : "",
       destinationFlavor: b.destinationType === "produto" ? String(b.destinationFlavor ?? "") : "",
     })),
+    // Marcas (24/12/2026): carrossel da página inicial e lista do menu (painel: Loja > Marcas).
+    brands: {
+      carousel: c.marcas?.carrossel !== false,
+      menu: c.marcas?.menu !== false,
+      title: String(c.marcas?.titulo ?? "").trim() || "Compre por marca",
+      hidden: (c.marcas?.esconder ?? ["Genérica"]).map(String) as string[],
+      items: (c.marcas?.itens ?? MARCAS_PADRAO).map((m: Raw) => ({
+        name: String(m.marca ?? ""),
+        visible: m.visivel !== false,
+        logo: String(m.logo ?? ""),
+        background: /^#[0-9a-f]{6}$/i.test(m.fundo ?? "") ? String(m.fundo) : "#ffffff",
+      })),
+    },
     campaignRotationSeconds: c.bannersCampanha?.rotacaoSegundos ?? 5,
     benefits: {
       visible: c.faixaBeneficios?.visivel !== false,

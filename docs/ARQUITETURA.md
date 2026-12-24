@@ -38,7 +38,7 @@ Por isso o `dados.json` do repositório pode estar mais novo que qualquer cópia
 | Módulo | Pasta / arquivo | Tecnologia | Estado |
 |---|---|---|---|
 | Loja (storefront) compilada | `/index.html`, `/app.js`, `/app.css`, `/404.html` | React 19, TanStack Query 5, lucide-react, Tailwind 4 | No ar |
-| Fonte da loja | `plataforma/loja/src/` (App.tsx = liga as telas; Vitrine.tsx = página inicial e listas; Inicio.tsx, Combos.tsx e Parceria.tsx = seções; Topo.tsx = menu e barras; Filtros.tsx; navegacao.tsx = objetivos e endereços; Produto.tsx = página do produto; cartao.tsx = cartão do produto; Carrinho.tsx = carrinho e finalização; contas.ts = preço, cupom, Pix e frete; comum.tsx = o que várias telas usam; `shim/` com a "API local") | TS/React, build com bun | Versionada a partir desta auditoria |
+| Fonte da loja | `plataforma/loja/src/` (App.tsx = liga as telas; Vitrine.tsx = página inicial e listas; Inicio.tsx, Combos.tsx e Parceria.tsx = seções; Topo.tsx = menu e barras; Filtros.tsx; Marcas.tsx = carrossel e páginas de marca; navegacao.tsx = objetivos e endereços; Produto.tsx = página do produto; cartao.tsx = cartão do produto; Carrinho.tsx = carrinho e finalização; contas.ts = preço, cupom, Pix e frete; comum.tsx = o que várias telas usam; `shim/` com a "API local") | TS/React, build com bun | Versionada a partir desta auditoria |
 | Dados da loja | `/dados.json` (produtos `id,sku,n,b,c,pr,pp,st,v[]...` + `config`), `/descricoes.json`, `/combos.json` | JSON estático | No ar |
 | Imagens | `/c/N.webp` (fotos), `/g/N.json` (galerias em base64), `/cat/` | WebP | No ar |
 | Base de CEP | `/cep/{50a..54b}.json` (RMR 50000–54999, com coordenadas) | JSON | No ar |
