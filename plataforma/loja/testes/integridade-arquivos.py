@@ -3,7 +3,7 @@
 Uso: python3 plataforma/loja/testes/integridade-arquivos.py   (na raiz ou em qualquer pasta)
 Sai com código 1 se achar problema."""
 import json, os, re, sys
-R = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
+R = os.environ.get("RAIZ_SITE") or os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 os.chdir(R)
 prob = []
 d = json.load(open("dados.json", encoding="utf-8"))

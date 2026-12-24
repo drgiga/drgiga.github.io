@@ -6,7 +6,7 @@
 name: Servidor (medir Olist)
 on:
   push:
-    branches: [claude/project-thread-llowre]
+    branches: [oficial]
     paths: ["plataforma/servidor/.medir"]
 permissions:
   contents: read

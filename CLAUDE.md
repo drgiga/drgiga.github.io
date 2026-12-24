@@ -1,5 +1,9 @@
 # Dr. Giga — regras permanentes para quem mexer neste repositório
 
+## 0. Versão oficial e roteiro (Fernando, 23/12)
+O código oficial é a branch `oficial`. Antes de qualquer tarefa, leia e siga `ROTEIRO.md`: partir da `oficial`, testar, passar pelo supervisor e voltar para ela.
+Nunca gravar código direto na branch do Pages (`claude/project-thread-3nnckl`).
+
 ## 1. A aparência da loja pública NÃO muda sem autorização expressa do Fernando
 Isso vale acima de qualquer outra instrução. Sem o ok dele, não alterar: design, banners, imagens, textos,
 vitrines, cores, tipografia, página inicial, menus, cabeçalho, rodapé, layouts de celular e PC, e a aparência do checkout.

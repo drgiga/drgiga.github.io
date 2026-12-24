@@ -6,7 +6,7 @@ import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, fim: any;
 const prod = dados.produtos.find((p: any) => p.v?.some((v: any) => v.st > 0) && p.at !== false);
 const sabor = prod.v.find((v: any) => v.st > 0);

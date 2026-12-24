@@ -1,0 +1,48 @@
+# TRAVA DA LOJA. Este arquivo mora na branch do Pages; a cópia oficial é plataforma/loja/publicar/loja-no-ar.yml (branch "oficial").
+# Roda a cada gravação aqui: publicação da loja, painel, ajustes ou estoque. Confere se o código é o da versão oficial e se,
+# com esses dados, dá para abrir a loja e mandar um pedido. Só então publica. Reprovou: o site continua na última versão boa.
+# Só segura de verdade com Settings > Pages > Source = "GitHub Actions". Em "Deploy from a branch" ele só avisa (fica vermelho).
+name: Loja (trava e site no ar)
+on:
+  push:
+    branches: [claude/project-thread-3nnckl]
+permissions:
+  contents: read
+  pages: read
+concurrency: { group: loja-no-ar, cancel-in-progress: false }
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs: { modo: "${{ steps.modo.outputs.modo }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: site }
+      - uses: actions/checkout@v4
+        with: { path: oficial, ref: oficial, fetch-depth: 0 }
+      - name: Código da versão oficial e dados válidos
+        run: node oficial/plataforma/loja/publicar/conferir.mjs oficial site
+      - name: Abrir a loja e mandar um pedido de teste (nada sai daqui)
+        run: |
+          mkdir pw && (cd pw && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright@1.63.0 --no-audit --no-fund --silent)
+          NODE_PATH=$PWD/pw/node_modules CANAL=chrome node oficial/plataforma/loja/testes/fumaca.cjs site
+      - name: Como o Pages está configurado
+        id: modo
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          M=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type || echo desconhecido)
+          echo "modo=$M" >> $GITHUB_OUTPUT; echo "Pages: $M"
+          [ "$M" = workflow ] || echo "::warning::O Pages ainda publica direto da branch: a trava só avisa. Mudar em Settings > Pages > Source para GitHub Actions."
+      - if: steps.modo.outputs.modo == 'workflow'
+        uses: actions/upload-pages-artifact@v4
+        with: { path: site }
+  publicar:
+    needs: conferir
+    if: needs.conferir.outputs.modo == 'workflow'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

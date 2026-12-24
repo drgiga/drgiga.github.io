@@ -10,7 +10,7 @@ import { importar } from "../src/catalogo";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico");
-const DADOS = readFileSync(resolve(__dirname, "../../../dados.json"), "utf8");
+const DADOS = readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8");
 const dados = JSON.parse(DADOS);
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
 const comSabor = dados.produtos.find((p: any) => p.v?.length >= 2 && p.at !== false);

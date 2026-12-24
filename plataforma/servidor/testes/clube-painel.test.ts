@@ -13,7 +13,7 @@ const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", FOT
 let env: any, fim: any, nav: any;
 const J = { "Content-Type": "application/json" };
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste" })); await importar(env, JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8")), "teste"); nav = await chromium.launch();
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste" })); await importar(env, JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), "teste"); nav = await chromium.launch();
   await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: J, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Dono", email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env);
 });
 afterAll(async () => { await nav?.close(); await fim?.(); });

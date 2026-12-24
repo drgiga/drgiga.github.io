@@ -6,7 +6,7 @@ import { ambiente } from "./ambiente";
 import { importar, exportar } from "../src/catalogo";
 import { salvarVariacoes, fotoVariacao, arquivosPendentes } from "../src/variacoes";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const p = dados.produtos.find((x: any) => x.v?.length >= 3);
 const rot = p.v.map((v: any) => v.l);
 let env: any, fim: any;

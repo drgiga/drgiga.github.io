@@ -8,7 +8,7 @@ import { importar } from "../src/catalogo";
 import { mudarSituacao, criarPedido } from "../src/pedidos";
 import { PADRAO, apurarClube, cadastrarClube, contaClube, creditoPara, mudarMembro, novoMembro, painelClube, pontosEmDobro, regrasPublicas, sairClube, saldoDe, salvarRegras, validarRegras, aniversarioClube, vistoClube } from "../src/clube";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length && p.st > 5 && p.pr > 5000 && !p.pp);
 let env: any, fim: any, ref = 1000;
 beforeAll(async () => { ({ env, fim } = await ambiente({ SETUP_TOKEN: "x-setup-token-teste" })); await importar(env, dados, "teste"); });

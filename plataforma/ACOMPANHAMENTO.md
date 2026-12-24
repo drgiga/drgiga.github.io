@@ -4,6 +4,11 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Versão oficial única (23/12)
+Branch `oficial` = servidor e painel (9thjkr `a25e664d`) + fonte da loja (`c9881020`) + loja no ar (Pages `51530726`) + medição (`43b20fea`). As 17 branches de trabalho estão contidas nela.
+Como trabalhar e publicar: `ROTEIRO.md`. O que foi achado e não mexido: `docs/auditoria/ACHADOS-JUNCAO.md`.
+Voltar atrás: loja, Pages `51530726`; servidor, `a25e664d`.
+
 ## Situação das integrações
 | Item | Situação | O que falta |
 |---|---|---|

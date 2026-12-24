@@ -12,7 +12,7 @@ import { abrirCupomReservado } from "../../loja/src/shim/selo";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let GRAVAR: (() => Response | null) | null = null; // simula o GitHub recusando a gravação
 let env: any, fim: any, nav: any, cookie = "", NO_SITE = JSON.stringify(dados);
 const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length);

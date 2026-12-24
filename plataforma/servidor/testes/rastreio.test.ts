@@ -8,7 +8,7 @@ import { criarPedido, mudarSituacao } from "../src/pedidos";
 import { tokenAcompanhar, acompanhar } from "../src/entrega";
 import { classificar, registrarRastreio, salvarInfoRastreio } from "../src/rastreio";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const [prod, sab] = dados.produtos.filter((p: any) => p.at !== false && !p.pc && p.v?.length).flatMap((p: any) => p.v.map((v: any) => [p, v])).sort((a: any, b: any) => (b[1].st ?? 0) - (a[1].st ?? 0))[0];
 let env: any, fim: any;
 async function pedido(entrega: "entrega" | "retirada" = "entrega") {

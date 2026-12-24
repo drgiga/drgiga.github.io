@@ -14,7 +14,7 @@ describe("migração 0015: linha Byopure com preço cheio", () => {
   it("tira só as 4 promoções e as 5 creatinas, sem conflito ao publicar e sem nada para o Olist", async () => {
     const { env, fim } = await ambiente();
     try {
-      const antes = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+      const antes = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
       for (const p of antes.produtos) if (PROMO[p.sku]) p.pp = PROMO[p.sku];
       const q = antes.config.descontoQuantidade;
       q.skus = [...CREATINAS, ...q.skus.filter((s: string) => !CREATINAS.includes(s))];

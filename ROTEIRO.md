@@ -1,0 +1,46 @@
+# Roteiro de toda tarefa (vale para qualquer tópico)
+
+A versão oficial do código é a branch **`oficial`**. Tudo sai dela e volta para ela. Não existe outra "mais nova".
+
+| O que muda | Onde mexer | Como vai ao ar |
+|---|---|---|
+| Loja (telas, textos, regras) | `plataforma/loja/src`, depois `plataforma/loja/preparar.sh` | Sozinho, quando entra na `oficial` (workflow "Loja: testar e publicar") |
+| Servidor e painel | `plataforma/servidor`, `plataforma/painel-previa/fonte` | Sozinho, quando entra na `oficial` (workflow "Servidor") |
+| Preço, estoque, cupom, frete, banner | **Pelo painel** | O painel grava no `dados.json` do ar |
+
+## Os 8 passos
+1. **Anotar** em uma frase o que vai mudar, e se mexe em visual, regra comercial, dados ou custo (aí precisa do ok do Fernando).
+2. **Partir da oficial:** `git fetch origin oficial && git merge origin/oficial` na branch do seu tópico.
+3. **Mostrar imagem** antes, se o cliente ou o Fernando vai ver diferença. Esperar o ok.
+4. **Fazer**, em commits pequenos.
+5. **Testar** o que mudou (comandos abaixo). Defeito corrigido ganha teste.
+6. **Supervisor:** mandar o commit e o que deve acontecer ao tópico "Supervisionar código e estrutura do site" e esperar o ok.
+7. **Publicar:** trazer a `oficial` de novo e `git push origin HEAD:oficial`, sem forçar. Se for recusado, alguém publicou antes: volte ao passo 2.
+   Acompanhe o workflow até ficar verde e confira no ar.
+8. **Registrar** em `plataforma/ACOMPANHAMENTO.md`: o que mudou e o commit anterior (para voltar atrás).
+
+**Voltar atrás:** `git revert <commit>` na `oficial`. Passa pelos mesmos testes e publica de novo.
+
+## Nunca
+- Gravar código direto na branch do Pages (`claude/project-thread-3nnckl`). Ela só recebe a publicação automática e o painel. A trava recusa o resto.
+- Copiar o `dados.json` da `oficial` para o ar: o do ar é mais novo. O da raiz serve só para abrir a loja no computador.
+- Desligar, pular ou afrouxar teste para conseguir publicar.
+- Segredo, chave ou dado de cliente no repositório: ele é público.
+
+## Testes
+```
+cd plataforma/servidor && ./montar-painel.sh && npx vitest run --no-file-parallelism   # servidor e painel (compile a loja antes, para o teste do clube rodar)
+export NODE_PATH=$PWD/node_modules; cd ../..
+node plataforma/loja/testes/fumaca.cjs .                    # rápido: abre a loja e manda um pedido de teste
+python3 -m http.server 8080 &                               # os próximos precisam da loja aberta nesta porta
+node plataforma/loja/testes/precos-loja-x-servidor.cjs cel  # preço da loja = preço do servidor (cel, pc)
+node plataforma/loja/testes/qa-jornada.cjs cel              # compra completa (cel, pc)
+node plataforma/loja/testes/comparar-visual.cjs             # a aparência mudou?
+```
+
+## Como a trava funciona
+1. `loja-publicar.yml` (na `oficial`) compila, testa e só então grava na branch do Pages.
+2. `loja-no-ar.yml` (na branch do Pages; cópia oficial em `plataforma/loja/publicar/`) confere cada gravação, inclusive as do painel: código igual ao da
+   `oficial`, dados válidos e pedido de teste. Só então o site é trocado. Reprovou: continua a última versão boa.
+3. Isso depende de Settings > Pages > Source = **GitHub Actions**. Em "Deploy from a branch" a trava só avisa.
+   Emergência (GitHub Actions fora do ar): voltar para "Deploy from a branch", branch `claude/project-thread-3nnckl`, pasta `/`.

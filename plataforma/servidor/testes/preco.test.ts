@@ -9,7 +9,7 @@ import { validarCupons } from "../src/validar";
 import { selarCupons } from "../src/selo";
 
 const RAIZ = resolve(__dirname, "../../..");
-const dados = JSON.parse(readFileSync(resolve(RAIZ, "dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const lerCep = (nome: string) => { const f = resolve(RAIZ, "cep", nome + ".json"); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
 const arqCep = (cep: string) => `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
 let site: any;

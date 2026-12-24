@@ -9,7 +9,7 @@ import { importar } from "../src/catalogo";
 import { mudarSituacao, expirarReservas } from "../src/pedidos";
 
 const RAIZ = resolve(__dirname, "../../..");
-const dados = JSON.parse(readFileSync(resolve(RAIZ, "dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const ORIG = "https://drgiga.github.io";
 let env: any, fim: () => Promise<void>;
 let cepFora = false; // simula o site (base de CEP) fora do ar

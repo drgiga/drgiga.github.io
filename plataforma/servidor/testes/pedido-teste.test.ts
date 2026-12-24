@@ -9,7 +9,7 @@ import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "..
 import { clientesCompletos } from "../src/financeiro";
 import { conferirOlistV2 } from "../src/olist-v2";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any;
 beforeAll(async () => { ({ env } = await ambiente()); await importar(env, dados, "teste"); });
 

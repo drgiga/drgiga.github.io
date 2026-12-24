@@ -8,7 +8,7 @@ import { ambiente } from "./ambiente";
 import { importar } from "../src/catalogo";
 import { Est } from "../src/estado-sync";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 const links: any[] = [], checks: any[] = [], asaas: any[] = [];
 let pagoValor = 0;

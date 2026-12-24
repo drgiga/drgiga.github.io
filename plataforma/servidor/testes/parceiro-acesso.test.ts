@@ -8,7 +8,7 @@ import worker from "../src/index";
 import { importar } from "../src/catalogo";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste", dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste", dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const SEGREDOS = ["Maria Paciente Segredo", "81977776666", "Rua Sigilosa", "obs confidencial", "nota interna", "d@exemplo.com", "Outro Parceiro", "OUTROCUPOM", "Whey Comprado", "DG7"];
 let env: any, fim: any, nav: any, admin = "";
 const req = (c: string, b: any, ck = "", h: any = {}) => worker.fetch(new Request(BASE + c, { method: "POST", headers: { "Content-Type": "application/json", Cookie: ck, "CF-Connecting-IP": "1.1.1.1", ...h }, body: JSON.stringify(b) }), env);

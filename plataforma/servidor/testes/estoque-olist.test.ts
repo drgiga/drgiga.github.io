@@ -8,7 +8,7 @@ import { importar } from "../src/catalogo";
 import { ajustarEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite } from "../src/estoque";
 import { sincronizarDoOlist, cifrar } from "../src/olist";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, fim: any;
 const chamadas: { metodo: string; url: string; corpo?: any }[] = [];
 const simples = dados.produtos.find((p: any) => !p.v?.length && p.st != null && p.at !== false);

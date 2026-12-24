@@ -9,7 +9,7 @@ import worker from "../src/index";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico");
-const DADOS = readFileSync(resolve(__dirname, "../../../dados.json"));
+const DADOS = readFileSync(resolve(__dirname, "./amostra/dados.json"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
 let env: any, fim: any, nav: any;
 let NO_SITE: Buffer = DADOS; const PUTS: any[] = []; // dados.json "no GitHub" e cada publicação feita

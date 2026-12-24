@@ -6,7 +6,7 @@ import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { copiarDoSite, espelhoAtivo } from "../src/espelho-site";
 
-const original = readFileSync(resolve(__dirname, "../../../dados.json"), "utf8");
+const original = readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8");
 let env: any, fim: any, servido = original, leituras = 0;
 beforeAll(async () => {
   ({ env, fim } = await ambiente());

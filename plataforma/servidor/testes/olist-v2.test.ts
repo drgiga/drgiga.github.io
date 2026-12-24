@@ -8,7 +8,7 @@ import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { passoOlistV2, conferirOlistV2, cronOlistV2, dataOlist } from "../src/olist-v2";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const simples = dados.produtos.find((p: any) => !p.v?.length && p.st != null && p.at !== false);
 const comSabor = dados.produtos.find((p: any) => p.v?.length >= 3);
 const [s1, s2, s3] = comSabor.v.map((v: any) => v.l);

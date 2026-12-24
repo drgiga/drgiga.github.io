@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { calcularPedido } from "../../servidor/src/preco";
 const RAIZ = resolve(import.meta.dir, "../../..");
-const dados = JSON.parse(readFileSync(resolve(RAIZ, "dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(process.env.DADOS_JSON ?? resolve(RAIZ, "dados.json"), "utf8"));
 const inp = JSON.parse(process.argv[2]);
 const r = await calcularPedido(dados, inp, {
   hoje: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Recife" }).format(new Date()),

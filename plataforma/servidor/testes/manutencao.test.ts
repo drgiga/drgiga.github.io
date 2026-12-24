@@ -7,7 +7,7 @@ import { ambiente } from "./ambiente";
 import { importar } from "../src/catalogo";
 import { mudarManutencao, situacaoManutencao, estadoLoja } from "../src/manutencao";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 beforeAll(async () => { ({ env } = await ambiente({})); await importar(env, dados, "teste"); ({ default: worker } = await import("../src/index")); });
 const estado = async (ver = "") => (await (await worker.fetch(new Request("https://srv/api/loja/estado" + (ver ? "?ver=" + ver : ""), { headers: { Origin: "https://drgiga.github.io" } }), env)).json()) as any;

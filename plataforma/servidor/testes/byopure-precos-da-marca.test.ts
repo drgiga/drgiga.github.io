@@ -17,7 +17,7 @@ describe("migração 0017: preços da marca Byopure", () => {
     expect(linhas.length).toBe(32);
     const { env, fim } = await ambiente({ CHAVE_CRIPTO: "chave-de-teste-com-mais-de-32-caracteres!!", OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y", OLIST_V3: "ligado" });
     try {
-      const antes = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+      const antes = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
       for (const l of linhas) { const p = antes.produtos.find((x: any) => x.sku === l.sku); p.pr = l.antes; p.pp = null; }
       const site = structuredClone(antes);
       for (const l of linhas) site.produtos.find((x: any) => x.sku === l.sku).pr = l.novo;

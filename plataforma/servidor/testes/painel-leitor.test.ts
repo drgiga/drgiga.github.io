@@ -10,7 +10,7 @@ import { importar } from "../src/catalogo";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
-const DADOS = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
 const UPC = "680193736445", EAN = "7891000100103", REPETIDO = "7897395002213", FORA = "7894900011517", NOVO = "7896004000855";
 let env: any, fim: any, nav: any, p: any, A: any, B: any, S1: any, aba: string[] = [];

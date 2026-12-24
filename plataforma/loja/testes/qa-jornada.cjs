@@ -2,6 +2,7 @@ const {chromium,devices}=require('playwright');
 const MODE=process.argv[2]||'cel';const BASE=process.env.BASE||'http://localhost:8080';
 (async()=>{const b=await chromium.launch();const opt=MODE==='pc'?{viewport:{width:1366,height:768}}:devices['iPhone 13'];
 const c=await b.newContext({...opt,deviceScaleFactor:1});const wa=[];await c.route(/wa\.me|api\.whatsapp|maps\.google|google\.com\/maps/,r=>{wa.push(r.request().url());r.fulfill({body:'ok'})});
+await c.route(u=>/workers\.dev$/.test(u.hostname),r=>r.fulfill({status:200,body:r.request().method()==='POST'?'{}':'{"ativo":false}',headers:{'Access-Control-Allow-Origin':'*','Content-Type':'application/json'}})); // o servidor real nunca é chamado
 const p=await c.newPage();p.setDefaultTimeout(6000);const errs=[];p.on('pageerror',e=>errs.push('PAGEERR '+e.message));p.on('console',m=>{if(m.type()==='error')errs.push('console '+m.text().slice(0,160))});
 const R=[];let n=0;
 const T=async(name,fn)=>{n++;const e0=errs.length;try{const r=await fn();R.push(['OK',name,r||'']);console.log('OK |',name,'|',r||'');}catch(e){R.push(['FALHA',name,e.message.split('\n')[0].slice(0,160)]);console.log('FALHA |',name,'|',e.message.split('\n')[0].slice(0,160));await p.screenshot({path:`/tmp/qa/${MODE}-${n}.png`}).catch(()=>{});}
@@ -58,4 +59,6 @@ await T('combo: abrir e voltar',async()=>{await go('#inicio');const s=p.locator(
 await T('favoritos',async()=>{await go('#favoritos');const t=await p.locator('main').innerText();return t.slice(0,60).replace(/\n/g,' ')});
 await T('recarregar mantém carrinho',async()=>{await go(PROD);await p.locator('button').filter({hasText:/^Chocolate$/}).first().click();await p.locator('button:visible').filter({hasText:/^\s*comprar(\s*[•·].*)?\s*$/i}).last().click();await p.waitForTimeout(1200);await p.reload();await p.waitForTimeout(1500);const v=await p.evaluate(()=>localStorage.getItem('drgiga-carrinho'));return v&&v.length>5?'mantém':'perdeu'});
 await T('rolagem longa da home sem travar',async()=>{await go('#inicio');for(let k=0;k<12;k++){await p.mouse.wheel(0,900);await p.waitForTimeout(120)}return 'scrollY '+await p.evaluate(()=>scrollY)});
-console.log(JSON.stringify(R,null,0).replace(/\],\[/g,']\n['));console.log('ERROS JS TOTAL',errs.length);await b.close()})();
+console.log(JSON.stringify(R,null,0).replace(/\],\[/g,']\n['));console.log('ERROS JS TOTAL',errs.length);await b.close();
+// a trava da publicação usa o código de saída: falha de passo ou erro de JavaScript da página reprova (aviso de rede no console não)
+const ruins=R.filter(r=>r[0]==='FALHA').length+errs.filter(e=>e.startsWith('PAGEERR')).length;console.log(MODE+': '+(ruins?ruins+' falha(s)':'jornada completa sem falha'));process.exit(ruins?1:0)})();

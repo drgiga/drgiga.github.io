@@ -16,7 +16,7 @@ const FOTOS = process.env.FOTOS;
 const TIPOS: Record<string, string> = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", webp: "image/webp", png: "image/png", svg: "image/svg+xml", jpg: "image/jpeg" };
 let env: any, fim: any, nav: any, whats: string[] = [];
 beforeAll(async () => {
-  ({ env, fim } = await ambiente()); await importar(env, JSON.parse(readFileSync(join(SITE, "dados.json"), "utf8")), "teste");
+  ({ env, fim } = await ambiente()); await importar(env, JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), "teste");
   await env.KV.put("dono:estoque", "plataforma"); nav = await chromium.launch();
 });
 afterAll(async () => { await nav?.close(); await fim?.(); });
@@ -34,7 +34,7 @@ async function abrir(caminho = "/", opt: any = devices["iPhone 13"]) {
     }
     if (/wa\.me|whatsapp/.test(u.hostname)) { whats.push(decodeURIComponent(q.url())); return rt.fulfill({ body: "ok" }); }
     if (u.origin === LOJA) {
-      let f = u.pathname === "/app.js" ? APP : join(SITE, decodeURIComponent(u.pathname)); if (existsSync(f) && statSync(f).isDirectory()) f = join(f, "index.html");
+      let f = u.pathname === "/app.js" ? APP : u.pathname === "/dados.json" ? resolve(__dirname, "./amostra/dados.json") : join(SITE, decodeURIComponent(u.pathname)); if (existsSync(f) && statSync(f).isDirectory()) f = join(f, "index.html");
       return existsSync(f) ? rt.fulfill({ body: readFileSync(f), contentType: TIPOS[f.split(".").pop()!] ?? "application/octet-stream" }) : rt.fulfill({ status: 404, body: "" });
     }
     if (FOTOS && /fonts\./.test(u.hostname)) return rt.continue().catch(() => rt.abort());
@@ -120,7 +120,7 @@ describe.skipIf(!existsSync(APP))("clube na loja", () => {
   }, 150_000);
 
   it("Meus pontos: extrato, aniversário, convite de amigo, menu, produtos em dobro; cupom bloqueia o crédito", async () => {
-    const dados = JSON.parse(readFileSync(join(SITE, "dados.json"), "utf8")), sku = dados.produtos.find((p: any) => p.at !== false && p.sku).sku;
+    const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), sku = dados.produtos.find((p: any) => p.at !== false && p.sku).sku;
     await modo("ligado", { dobro: { skus: [sku], dias: [] } }); const m = await membro("81999998888"); await mudarMembro(env, m.id, { acao: "ajuste", pontos: 260, nota: "Acerto da loja" }, "dono");
     await env.DB.prepare("UPDATE clube_membros SET credito_visto=99999 WHERE id=?").bind(m.id).run();
     const a = await abrir("/?clube=" + m.token); await a.p.waitForSelector("text=Meus pontos"); await a.foto("6-meus-pontos");

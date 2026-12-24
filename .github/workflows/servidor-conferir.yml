@@ -3,7 +3,7 @@
 name: Servidor (conferir Olist)
 on:
   push:
-    branches: [claude/project-thread-9thjkr]
+    branches: [oficial]
     paths: ["plataforma/servidor/.conferir"]
 permissions:
   contents: read

@@ -12,7 +12,7 @@ const NOVO = JSON.parse(/'(\[\{.*\}\])'/.exec(SQL)![1]);
 it("migração 0029: banners do meio iguais aos do site, sem conflito e sem repetir", async () => {
   const { env, fim } = await ambiente();
   try {
-    const antes = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8")); delete antes.config.bannersMeio;
+    const antes = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")); delete antes.config.bannersMeio;
     const site = structuredClone(antes); site.config.bannersMeio = NOVO;
     await importar(env, antes, "teste");
     for (let i = 0; i < 2; i++) await env.DB.prepare(SQL).run();

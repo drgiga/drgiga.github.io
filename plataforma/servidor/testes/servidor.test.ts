@@ -8,7 +8,7 @@ import { importar } from "../src/catalogo";
 import { expirarReservas } from "../src/pedidos";
 
 const RAIZ = resolve(__dirname, "../../..");
-const dados = JSON.parse(readFileSync(resolve(RAIZ, "dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, fim: () => Promise<void>, cookie = "";
 const ORIG = "https://drgiga.github.io";
 const chamar = async (metodo: string, caminho: string, corpo?: unknown, extra: Record<string, string> = {}) => {

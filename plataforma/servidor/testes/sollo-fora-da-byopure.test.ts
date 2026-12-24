@@ -11,7 +11,7 @@ const sql = (n: string) => readFileSync(resolve(__dirname, "../migrations/" + n)
 it("migração 0023: marca e nome Sollo, fora dos descontos de parceiro, sem conflito com o site", async () => {
   const { env, fim } = await ambiente();
   try {
-    const antes = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8")), acha = (d: any) => d.produtos.find((x: any) => x.sku === "SOL013");
+    const antes = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), acha = (d: any) => d.produtos.find((x: any) => x.sku === "SOL013");
     Object.assign(acha(antes), { n: "Maca Peruana Negra 120 Capsulas / Byopure", b: "Byopure" });
     const comum = { codigo: "PRIMEIRA10", tipo: "percent", valor: 10, min: null, primeira: true, ativo: true };
     const cupom = (skus: string[], pcts?: any) => ({ codigo: "SAMUELNUTRI", tipo: "percent", valor: 20, min: null, primeira: false, ativo: true, skus, ...(pcts ? { pcts } : {}), pagina: { nome: "Samuel", titulo: "Indicação", marca: "Byopure" } });

@@ -13,7 +13,7 @@ it("migração 0021: muda só os 9 preços e trava contra o Olist", async () => 
   expect(linhas.length).toBe(9);
   const { env, fim } = await ambiente();
   try {
-    const antes = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+    const antes = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
     for (const l of linhas) { const p = antes.produtos.find((x: any) => x.sku === l.sku); p.pr = l.antes; p.pp = null; }
     const site = structuredClone(antes);
     for (const l of linhas) site.produtos.find((x: any) => x.sku === l.sku).pr = l.novo;

@@ -2,6 +2,7 @@
 // e confere se o TOTAL, o frete e os descontos da mensagem batem com o cálculo do SERVIDOR (preco.ts).
 // Uso: na raiz do repositório, `python3 -m http.server 8080` e depois
 //      node plataforma/loja/testes/precos-loja-x-servidor.cjs [cel|tablet|pc]
+// DADOS_JSON=<arquivo>: usa outro catálogo nos dois lados (a trava usa a amostra fixa dos testes do servidor).
 // Requisitos: Playwright (Chromium) e bun. Nada é enviado: o wa.me é interceptado.
 const { chromium, devices } = require("playwright");
 const { execFileSync } = require("node:child_process");
@@ -31,7 +32,7 @@ const TODOS = [
 const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",").includes(String(i + 1))) : TODOS;
 
 (async () => {
-  const dados = require(path.resolve(__dirname, "../../../dados.json"));
+  const dados = require(path.resolve(process.env.DADOS_JSON || path.join(__dirname, "../../../dados.json")));
   const porSlug = (slug) => dados.produtos.find((p) => slug.endsWith("-" + String(p.sku).toLowerCase()));
   const b = await chromium.launch();
   const res = [];

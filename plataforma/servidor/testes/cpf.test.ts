@@ -8,7 +8,7 @@ import { importar, exportar } from "../src/catalogo";
 import { clientesCompletos } from "../src/financeiro";
 import { cpfValido } from "../src/cpf";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length);
 let env: any, fim: any, ref = 100;
 beforeAll(async () => { ({ env, fim } = await ambiente({ OLIST_TOKEN: "x" })); await importar(env, dados, "teste"); });

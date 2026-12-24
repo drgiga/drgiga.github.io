@@ -1,0 +1,77 @@
+# PUBLICA A LOJA. Roda quando a branch "oficial" recebe mudança em arquivo da loja.
+# Compila, testa e só então grava na branch do Pages. Se um teste falhar, nada é gravado e a loja fica como está.
+# dados.json e as fotos que o painel põe no ar não são tocados (plataforma/loja/publicar/regras.mjs).
+# LOJA_GITHUB_TOKEN = a mesma chave que o painel usa para publicar (segredo do GitHub, nunca no código).
+name: Loja (testar e publicar)
+on:
+  workflow_dispatch:
+  push:
+    branches: [oficial]
+    paths: ["**", "!plataforma/servidor/**", "!plataforma/painel-previa/**", "!plataforma/paginas/**", "!docs/**", "!**.md", "!.github/workflows/servidor-*.yml"]
+permissions:
+  contents: read
+concurrency: loja-publicar
+env:
+  PAGES: claude/project-thread-3nnckl
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/oficial'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: oficial, fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { path: no-ar, ref: "${{ env.PAGES }}", fetch-depth: 0, token: "${{ secrets.LOJA_GITHUB_TOKEN }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Ferramentas
+        run: |
+          npm i -g bun@1.4.5 --no-audit --no-fund
+          (cd oficial/plataforma/servidor && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
+          echo "NODE_PATH=$PWD/oficial/plataforma/servidor/node_modules" >> $GITHUB_ENV
+      - name: O app.js é o do código-fonte?
+        run: |
+          oficial/plataforma/loja/build.sh > /dev/null
+          cmp oficial/plataforma/loja/dist/app.js oficial/app.js || { echo "::error::app.js da raiz não saiu deste código-fonte. Rode plataforma/loja/preparar.sh e grave o resultado."; exit 1; }
+          v() { grep -oE "$2\?v=[0-9a-zA-Z]+" "$1/index.html"; }
+          for f in app.js app.css; do
+            if ! cmp -s oficial/$f no-ar/$f && [ "$(v oficial $f)" = "$(v no-ar $f)" ]; then echo "::error::$f mudou e o ?v= do index.html não (o celular mostraria a versão velha)"; exit 1; fi
+          done
+      - name: Montar a publicação
+        run: node oficial/plataforma/loja/publicar/montar.mjs oficial no-ar
+      - name: Testes com os dados do ar
+        run: |
+          RAIZ_SITE=$PWD/no-ar python3 oficial/plataforma/loja/testes/integridade-arquivos.py
+          node oficial/plataforma/loja/testes/fumaca.cjs no-ar
+      - name: Testes de compra e de preço (catálogo fixo)
+        run: |
+          export DADOS_JSON=$PWD/oficial/plataforma/servidor/testes/amostra/dados.json
+          mkdir amostra && rsync -a --exclude .git no-ar/ amostra/ && cp "$DADOS_JSON" amostra/dados.json
+          (cd amostra && python3 -m http.server 8080 > /dev/null 2>&1 &)
+          sleep 2; T=oficial/plataforma/loja/testes; ruim=0
+          node $T/precos-loja-x-servidor.cjs cel > t1.txt 2>&1 & A=$!
+          node $T/precos-loja-x-servidor.cjs pc  > t2.txt 2>&1 & B=$!
+          node $T/qa-jornada.cjs cel > t3.txt 2>&1 & C=$!
+          node $T/qa-jornada.cjs pc  > t4.txt 2>&1 & D=$!
+          for p in $A $B $C $D; do wait $p || ruim=1; done
+          cat t1.txt t2.txt; grep -hE "FALHA|PAGEERR|falha" t3.txt t4.txt || true
+          [ $ruim = 0 ] || { echo "::error::teste de compra ou de preço falhou: a loja NÃO foi publicada"; exit 1; }
+          (cd oficial/plataforma/servidor && npx vitest run --no-file-parallelism testes/preco.test.ts testes/clube-loja.test.ts)
+      - name: Gravar na branch do Pages
+        run: |
+          set -euo pipefail
+          cd no-ar
+          git config user.name "Loja (publicação automática)"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for vez in 1 2 3; do
+            if [ -z "$(git status --porcelain)" ]; then echo "Nada mudou no site." | tee -a $GITHUB_STEP_SUMMARY; exit 0; fi
+            ANTES=$(git rev-parse --short HEAD); OF=$(git -C ../oficial rev-parse --short HEAD)
+            git add -A
+            git commit -q -m "Loja: versão oficial $OF" -m "$(git -C ../oficial log -1 --format=%s)" -m "Antes: $ANTES"
+            node ../oficial/plataforma/loja/publicar/conferir.mjs ../oficial .
+            if git push -q origin "HEAD:$PAGES"; then echo "Publicado: $(git rev-parse --short HEAD) (oficial $OF, antes $ANTES)" | tee -a $GITHUB_STEP_SUMMARY; exit 0; fi
+            # o painel gravou no mesmo instante: pega a versão dele e monta de novo por cima
+            git fetch -q origin "$PAGES"; git reset -q --hard FETCH_HEAD
+            node ../oficial/plataforma/loja/publicar/montar.mjs ../oficial .
+          done
+          echo "::error::não consegui gravar depois de 3 tentativas"; exit 1

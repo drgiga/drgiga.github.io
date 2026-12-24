@@ -8,7 +8,7 @@ import { importar } from "../src/catalogo";
 import { criarPedido, mudarSituacao } from "../src/pedidos";
 import { entregaDoPedido, prepararEntrega, acompanhar, verEntrega, marcarEntrega, salvarMensagensEntrega } from "../src/entrega";
 
-const dados = JSON.parse(readFileSync(resolve(__dirname, "../../../dados.json"), "utf8"));
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const [prod, sab] = dados.produtos.filter((p: any) => p.at !== false && !p.pc && p.v?.length).flatMap((p: any) => p.v.map((v: any) => [p, v])).sort((a: any, b: any) => (b[1].st ?? 0) - (a[1].st ?? 0))[0];
 let env: any, fim: any;
 const ENDERECO = { cep: "54430050", street: "Rua Antônio Ferreira Campos", addressNumber: "100", complement: "Apto 2", neighborhood: "Candeias", city: "Jaboatão", state: "PE", reference: "Perto da praça" };

@@ -8,8 +8,8 @@ name: Servidor (teste)
 on:
   workflow_dispatch:
   push:
-    branches: [claude/project-thread-9thjkr]
-    paths: ["plataforma/servidor/**", "!plataforma/servidor/.conferir", "plataforma/painel-previa/fonte/**", "plataforma/loja/src/shim/**", ".github/workflows/servidor-teste.yml"]
+    branches: [oficial]
+    paths: ["plataforma/servidor/**", "!plataforma/servidor/.conferir", "!plataforma/servidor/.medir", "plataforma/painel-previa/fonte/**", "plataforma/loja/src/shim/**", ".github/workflows/servidor-teste.yml"]
 permissions:
   contents: read
 concurrency: servidor-teste
