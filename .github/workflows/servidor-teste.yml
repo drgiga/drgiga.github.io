@@ -1,5 +1,5 @@
-# Sobe o servidor da plataforma (Cloudflare Workers + D1 + KV) em MODO DE TESTE.
-# Roda quando esta branch recebe mudanças em plataforma/servidor. Não mexe na loja (GitHub Pages).
+# Sobe o servidor e o painel (Cloudflare Workers + D1 + KV). Versão oficial: branch "oficial" (ROTEIRO.md).
+# Roda quando a "oficial" recebe mudança no servidor, no painel ou no shim da loja. A loja sobe pelo loja-publicar.yml.
 # Segredos do GitHub (Settings > Secrets and variables > Actions), NUNCA no código:
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, SETUP_TOKEN (código de instalação escolhido pelo Fernando)
 # CHAVE_CRIPTO é gerada aqui na primeira vez e guardada só na Cloudflare (ninguém vê).

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compila a loja a partir desta pasta: src/ -> dist/app.js e dist/app.css
 # Requisitos: Node 20+ e bun (https://bun.sh). Uso: plataforma/loja/build.sh [--verificar]
+# Para publicar uma mudança da loja use o preparar.sh, que chama este aqui e põe o app.js na raiz (ROTEIRO.md).
 #   --verificar  compara dist/app.js e dist/app.css com os arquivos publicados na raiz do repositório.
 set -euo pipefail
 cd "$(dirname "$0")"
