@@ -344,7 +344,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const k = "r" + p.id;
     if (p.img && IMG) IMG[k] = LOJA + p.img;
     real[p.sku] = { id: p.id, rotulos: p.variacoes.map((v) => v.rotulo) };
-    const base = { k, sku: p.sku, cat: p.cat, sub: p.sub, marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
+    const base = { k, id: p.id, sku: p.sku, cat: p.cat, sub: p.semCat ? "" : p.sub, marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.vh = p.variacoes.filter((v) => !v.ativo).map((v) => v.rotulo); base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
     else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
     const ex = prodExtra[p.sku]; if (ex) { if (ex.f) base.f = ex.f; if (ex.chs) base.chs = ex.chs; if (ex.vt) base.vtM = ex.vt; } // ficha do produto (peso, medidas, vídeo...) gravada no painel
@@ -363,8 +363,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; est = e; } catch {}
     const r = await API("/api/admin/produtos?completo=1");
     S.produtos = r.itens.map(converter);
+    { const cs = r.categorias || []; S.catsLoja = cs.filter((c) => !c.pai).map((c) => [c.chave, c.nome, cs.filter((s) => s.pai === c.chave && s.chave !== c.chave).map((s) => [s.chave, s.nome])]); S.estFora = r.estoqueFora || []; }
     fotoEst = mapaEstoque(); fotoCod = mapaCodigos(); fotoProdEx = JSON.stringify(mapaProdEx());
-    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, cat: p.cat, fdesc: p.f?.desc, ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, fdesc: p.f?.desc, ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
       fotoItens = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(POR_ITEM).map(([k, f]) => [k, f()])))); }
@@ -621,6 +622,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo } });
   function aplicarConfig(c) {
     CFG = c;
+    // objetivo e "aparece também em" da ficha do produto: a mesma conta da loja (categorias do objetivo + ajuste na mão)
+    { const cur = c.curadoriaObjetivos || {}, ids = (m, k) => (cur[m]?.[k] || []).map(Number); S.objsLoja = (c.objetivos || []).filter((o) => !(cur.objetivosOcultos || []).includes(o.chave)).map((o) => ({ k: o.chave, l: o.rotulo, c: o.categorias || [], inc: ids("incluirManual", o.chave), exc: ids("excluirManual", o.chave) })); S.extrasLoja = c.subcategoriasExtrasPorSku || {}; }
     if (c.cupons) S.cupons = c.cupons.map((x) => ({ c: x.codigo, tipo: x.tipo === "percent" ? String(x.valor).replace(".", ",") + "% de desconto" : x.tipo === "fixed" ? reais(x.valor) + " de desconto" : "Frete grátis",
       regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : Array.isArray(x.skus) ? `Só em ${x.skus.length} produto${x.skus.length === 1 ? "" : "s"}` : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, px: x.somaComPix !== false, usos: "—", _cfg: x }));
     if (c.frete?.faixasKm) S.faixas = c.frete.faixasKm.map((f) => ({ km: f.ateKm, tx: (f.taxaCentavos ?? 0) / 100, gr: (f.freteGratisAPartirDeCentavos ?? 0) / 100, reg: f.regiaoTexto || "", _cfg: f }));
@@ -645,7 +648,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.pgOnline = !!int?.asaas?.ligado; situInt = { int, ol2 };
     S.temOl = !!(ol2?.token || int?.olist?.conectado); S.olEsc = !!int?.olist?.escrita;
   }
-  // produtos: mostrar/esconder e promoção vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
+  // produtos: mostrar/esconder, promoção e categoria vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
   function montarProdutos() {
     const out = [], naoVao = new Set();
     for (const p of S.produtos || []) {
@@ -661,7 +664,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         if (JSON.stringify(vh) !== JSON.stringify(b.vh)) x.ocultos = vh;
       }
       if (p.pr !== b.pr) naoVao.add("preço (vem do Olist)");
-      if (b.cat !== undefined && p.cat !== b.cat) naoVao.add("categoria (a da loja não muda pelo painel)");
+      if (p.sub && p.sub !== b.sub) x.categoria = p.sub;
       if ((p.f?.desc || "").trim() && p.f.desc !== b.fdesc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
       if (Object.keys(x).length > 1) out.push(x);
     }
