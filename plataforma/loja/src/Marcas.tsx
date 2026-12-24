@@ -42,9 +42,9 @@ function isDark(hex: string): boolean {
   return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 150;
 }
 
-function BrandLogo({ brand }: { brand: Brand }) {
+function BrandLogo({ brand, now }: { brand: Brand; now: boolean }) {
   if (brand.logo)
-    return <img src={brand.logo} alt="" loading="lazy" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />;
+    return <img src={brand.logo} alt="" loading={now ? "eager" : "lazy"} decoding="sync" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />;
   return (
     <span
       className="line-clamp-2 text-center font-display text-[17px] font-black uppercase leading-tight tracking-tight"
@@ -57,16 +57,19 @@ function BrandLogo({ brand }: { brand: Brand }) {
 
 const RESUME_MS = 3000; // soltou sem tocar: volta a andar depois disto
 const HOLD_MS = 450; // segurar mais que isto é só para olhar; o toque rápido abre a marca
+const COPIES = 15;
+const MIDDLE = 7;
 const MIN_TILES = 8; // com poucas marcas, repete a lista até encher a tela do computador
 
-// Faixa de logos em cima dos banners de parceria, perto do fim da página inicial: passa sozinha, sem parar, como o letreiro. Encostou o dedo (ou o mouse em cima),
-// para e destaca a marca; dá para arrastar para os dois lados; um toque abre a marca. Quem pede menos movimento só arrasta.
-// A lista aparece três vezes seguidas: ao passar de uma cópia para a outra, volta uma lista inteira e ninguém percebe.
+// Faixa de logos em cima dos banners de parceria, perto do fim da página inicial: passa sozinha, sem parar, como o letreiro.
+// Encostou o dedo (ou o mouse em cima), para e destaca a marca; dá para arrastar para os dois lados; um toque abre a marca. Quem pede menos movimento só arrasta.
+// A lista aparece várias vezes seguidas, e a faixa começa na cópia do meio: tem marca de sobra para os dois lados.
 export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand[]; title: string; speed: number; onOpen: (section: SectionRoute) => void }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const drag = useRef({ down: false, touch: false, x: 0, y: 0, left: 0, at: 0, moved: false });
   const resumeAt = useRef(0);
   const [held, setHeld] = useState<number | null>(null);
+  const [near, setNear] = useState(false); // chegando perto, carrega todos os logos de uma vez: nenhum aparece no meio do movimento
   const mains = brands.filter((b) => b.main);
   const lap = mains.length ? Array.from({ length: Math.ceil(MIN_TILES / mains.length) }, () => mains).flat() : [];
   const count = lap.length;
@@ -76,31 +79,39 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
     if (!el || count === 0) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
     const mouse = window.matchMedia("(hover: hover) and (pointer: fine)"); // no iPhone o :hover fica preso depois do toque
-    const lapWidth = () => (el.children[count] as HTMLElement).offsetLeft - (el.children[0] as HTMLElement).offsetLeft;
-    let pos = lapWidth();
+    const turn = () => (el.children[count] as HTMLElement).offsetLeft - (el.children[0] as HTMLElement).offsetLeft;
+    // Volta para a cópia do meio, na mesma marca. Mexer na posição com a faixa à vista dá uma tremida no iPhone: só fora da tela
+    // ou, parada, quando faltam menos de uma lista e meia para a ponta (minutos olhando sem parar, ou dezenas de marcas arrastadas).
+    const center = () => {
+      const off = Math.round(el.scrollLeft / turn()) - MIDDLE;
+      if (off) el.scrollLeft -= off * turn();
+      pos = seen = el.scrollLeft;
+    };
+    const nearEnd = () => el.scrollLeft < turn() * 1.5 || el.scrollLeft > turn() * (COPIES - 1.5) - el.clientWidth;
+    let pos = turn() * MIDDLE;
     let last = 0;
     let frame = 0;
     let inView = false;
     el.scrollLeft = pos;
+    let seen = el.scrollLeft; // o que o navegador guardou da última vez (o iPhone arredonda)
     const step = (now: number) => {
       frame = window.requestAnimationFrame(step);
       const dt = Math.min(now - last, 100);
       last = now;
-      if (drag.current.down) return;
-      // rolou por fora daqui (dedo, inércia, roda do mouse): acompanha e espera assentar
-      if (Math.abs(el.scrollLeft - pos) > 1.5) {
-        pos = el.scrollLeft;
-        resumeAt.current = Math.max(resumeAt.current, Date.now() + RESUME_MS);
+      // rolou por fora daqui (dedo, embalo, roda do mouse): só acompanha, sem mexer, até assentar
+      const at = el.scrollLeft;
+      if (drag.current.down || Math.abs(at - seen) > 0.5) {
+        if (at !== seen) resumeAt.current = Date.now() + RESUME_MS;
+        pos = seen = at;
         return;
       }
-      const stopped = Date.now() < resumeAt.current;
-      if (!stopped) setHeld(null);
-      const w = lapWidth();
-      if (!stopped && !calm.matches && !(mouse.matches && el.matches(":hover")) && !el.querySelector(":focus-visible")) pos += (speed * dt) / 1000;
-      else if (pos > w * 0.5 && pos < w * 1.5) return;
-      if (pos >= w * 1.5) pos -= w;
-      else if (pos <= w * 0.5) pos += w;
+      if (Date.now() < resumeAt.current) return;
+      setHeld(null);
+      if (nearEnd()) center();
+      if (calm.matches || (mouse.matches && el.matches(":hover")) || el.querySelector(":focus-visible")) return;
+      pos += (speed * dt) / 1000;
       el.scrollLeft = pos;
+      seen = el.scrollLeft;
     };
     const io = new IntersectionObserver((entries) => {
       const now = entries[entries.length - 1].isIntersecting;
@@ -110,12 +121,15 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
       if (inView) {
         last = performance.now();
         frame = window.requestAnimationFrame(step);
-      }
+      } else center();
     });
     io.observe(el);
+    const ahead = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "800px 0px" });
+    ahead.observe(el);
     return () => {
       window.cancelAnimationFrame(frame);
       io.disconnect();
+      ahead.disconnect();
     };
   }, [count, speed]);
 
@@ -171,10 +185,10 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
         className="no-scrollbar -mx-4 mt-2 flex cursor-grab gap-3 overflow-x-auto px-4 pb-7 pt-3 active:cursor-grabbing sm:[mask-image:linear-gradient(90deg,transparent,#000_7%,#000_93%,transparent)]"
         style={{ WebkitTouchCallout: "none" }}
       >
-        {[0, 1, 2].flatMap((copy) =>
+        {Array.from({ length: COPIES }, (_, copy) => copy).flatMap((copy) =>
           lap.map((brand, j) => {
             const i = copy * count + j;
-            const real = copy === 1 && j < mains.length; // só uma cópia existe para o teclado e o leitor de tela
+            const real = copy === MIDDLE && j < mains.length; // só uma cópia existe para o teclado e o leitor de tela
             const section: SectionRoute = `marca-${brand.slug}`;
             return (
               <a
@@ -189,14 +203,14 @@ export function BrandsCarousel({ brands, title, speed, onOpen }: { brands: Brand
                 aria-hidden={real ? undefined : true}
                 tabIndex={real ? undefined : -1}
                 draggable={false}
-                className={`flex aspect-[8/5] w-[38vw] max-w-[168px] shrink-0 select-none items-center justify-center overflow-hidden rounded-[18px] px-[22px] py-[18px] ring-1 transition duration-200 ${
+                className={`flex aspect-[8/5] w-[148px] sm:w-[168px] shrink-0 select-none items-center justify-center overflow-hidden rounded-[18px] px-[22px] py-[18px] ring-1 transition duration-200 ${
                   held === i
                     ? "scale-[1.07] shadow-[0_18px_28px_-12px_rgba(0,0,0,0.5)] ring-2 ring-[var(--accent)]"
                     : "shadow-[0_10px_20px_-14px_rgba(0,0,0,0.5)] ring-black/10 hover:scale-[1.04]"
                 }`}
                 style={{ backgroundColor: brand.background }}
               >
-                <BrandLogo brand={brand} />
+                <BrandLogo brand={brand} now={near} />
               </a>
             );
           }),
