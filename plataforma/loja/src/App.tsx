@@ -3879,7 +3879,15 @@ export function App() {
     subcategory: "todas",
     goalKey: null,
   });
+  // Cópia em ref pro onNavigate (registrado uma vez só) saber qual
+  // categoria a vitrine já mostra.
+  const catalogNavRef = useRef<CatalogNavState>({
+    tab: "geral",
+    subcategory: "todas",
+    goalKey: null,
+  });
   const handleCatalogNavChange = useCallback((nav: CatalogNavState) => {
+    catalogNavRef.current = nav;
     setCatalogNav((prev) =>
       prev.tab === nav.tab &&
       prev.subcategory === nav.subcategory &&
@@ -4077,7 +4085,16 @@ export function App() {
           catalogScrollRef.current = scroller.scrollTop;
         }
       }
-      if (category) {
+      // Voltar de um produto pra categoria que já está aberta atrás dele
+      // (o endereço da categoria acompanha a vitrine): não refaz a
+      // navegação, mantém filtro, ordem e o lugar onde a pessoa estava.
+      const nav = catalogNavRef.current;
+      const sameCategory =
+        !!category &&
+        !nav.goalKey &&
+        nav.tab === category.mainKey &&
+        nav.subcategory === (category.subcategory ?? "todas");
+      if (category && !sameCategory) {
         setView("catalogo");
         setInitialCategory(category);
         setMenuNavRequest((prev) => ({
@@ -4095,7 +4112,7 @@ export function App() {
       sectionRouteRef.current = nextSection;
       setSectionRoute(nextSection);
       scrollCatalogTo(
-        slug || category
+        slug || (category && !sameCategory)
           ? 0
           : nextSection
             ? sectionScrollRef.current
@@ -7912,7 +7929,7 @@ function CatalogView({
   // Endereço com # que não é rota da vitrine (link de lista, retorno de
   // pagamento) fica como veio: quem lê esse # o tira depois.
   useEffect(() => {
-    if (productPage || sectionPage) return;
+    if (productPage || productNotFound || sectionPage) return;
     const h = window.location.hash;
     if (h && !/^#(inicio$|categoria-)/.test(h)) return;
     const key =
@@ -7931,7 +7948,7 @@ function CatalogView({
     } catch {
       // Sem histórico disponível, a navegação continua pelo estado.
     }
-  }, [tab, subcategory, goalKey, searching, productPage, sectionPage]);
+  }, [tab, subcategory, goalKey, searching, productPage, productNotFound, sectionPage]);
 
   // Começa marcando o pedido atual como já tratado: se a vitrine
   // remontar (logo voltando ao início, ida e volta do Gerenciar), o
