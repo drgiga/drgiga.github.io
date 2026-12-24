@@ -61,3 +61,6 @@ jobs:
           Q "SELECT m.em, m.por, m.delta FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE p.categoria='energia-pre-treino' AND m.em >= $D ORDER BY m.em"
           echo "== baixas de pré-treino na loja desde que o painel virou dono do estoque (só total)"
           Q "SELECT COUNT(*) movimentos, SUM(m.delta) soma, COUNT(DISTINCT m.produto_id||COALESCE(m.rotulo,'')) itens FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE p.categoria='energia-pre-treino' AND m.em >= '2026-12-22T06:00:00Z'"
+          echo "== vendas dos últimos 7 dias por origem (1 = PDV, 0 = pedido de venda, -1 = não encontrada no Olist; só contagens)"
+          Q "SELECT g.origem, COUNT(*) n FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data>=date('now','-3 hours','-7 days') GROUP BY g.origem"
+          Q "SELECT chave, LENGTH(valor) tamanho, em FROM estado_sync WHERE chave='olist3:origemFalta'"
