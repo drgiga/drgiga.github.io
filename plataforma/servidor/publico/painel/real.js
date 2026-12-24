@@ -143,11 +143,15 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
 
   // ---------- Atualizar o painel (22/12): no app da Tela de Início do iPhone não há botão de recarregar ----------
   // Botão "↻ Atualizar" na faixa, puxar a tela para baixo no topo, e versão nova baixada sozinha ao abrir o app.
-  // Nunca recarrega sozinho com janela aberta, mudança não publicada ou gravação em andamento.
+  // Só recarrega sozinho se ninguém mexeu na tela desde que ela abriu; depois disso, mostra o botão "Nova versão" (24/12: olhava se o botão
+  // Publicar existia, e ele existe sempre: nunca recarregava, e o Atualizar perguntava mesmo sem nada a perder).
+  let mexeu = false;
+  for (const ev of ["pointerdown", "keydown", "input"]) addEventListener(ev, () => { mexeu = true; }, { capture: true, passive: true });
   const VERSAO = document.querySelector('meta[name="painel-versao"]')?.content || "";
   function temAlteracao() {
     if ([...document.querySelectorAll("#rl-login input")].some((i) => i.value)) return true;
-    return !!document.querySelector("#pubGo") || !!document.querySelector("#layer [role=dialog]") || Object.keys(pend).length > 0 || publicando;
+    return S.pend.length > 0 || !!document.querySelector("#layer [role=dialog], #rl-ol2-jan") || Object.keys(pend).length > 0 || publicando
+      || !!S.nf?.cur || Object.keys(S.share?.sel || {}).length > 0; // nota aberta na entrada e lista montada em Compartilhar também se perdem
   }
   function atualizarPainel() {
     if (temAlteracao() && !confirm("Tem uma janela aberta ou mudança não publicada. Atualizar mesmo assim? O que não foi publicado se perde.")) return;
@@ -159,7 +163,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       const v = (await r.json()).v;
       if (!VERSAO || !v || v === VERSAO) return;
       const tentou = sessionStorage.getItem("painel-versao-tentou");
-      if (!temAlteracao() && tentou !== v) { sessionStorage.setItem("painel-versao-tentou", v); location.reload(); return; }
+      if (!mexeu && !temAlteracao() && tentou !== v) { sessionStorage.setItem("painel-versao-tentou", v); location.reload(); return; }
       if (!document.getElementById("rl-nova")) {
         const a = document.createElement("button"); a.id = "rl-nova"; a.textContent = "Nova versão do painel: toque para atualizar";
         a.style.cssText = "background:#e01837!important;border-color:#e01837!important;color:#fff";

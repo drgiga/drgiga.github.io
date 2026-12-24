@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
 const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
-let nav: any, p: any, erros: string[] = [], publicado: any = null, soltar: () => void = () => {};
+let nav: any, ctx: any, versao = "", p: any, erros: string[] = [], publicado: any = null, soltar: () => void = () => {};
 const CAMPO = 'textarea[data-lj="cab.letreiro.msgs.0.t"]';
 const tela = () => p.evaluate(() => ({ n: (window as any).__painel.S.pend.length, faixa: !document.querySelector("#pub")!.classList.contains("hide"), msg: (window as any).__painel.S.lj?.cab.letreiro.msgs[0].t }));
 
@@ -18,13 +18,14 @@ beforeAll(async () => {
   if (!pronto) return;
   const preso = new Promise<void>((ok) => { soltar = ok; });
   nav = await chromium.launch();
-  const ctx = await nav.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
+  ctx = await nav.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
   p = await ctx.newPage(); p.setDefaultTimeout(15_000); p.on("pageerror", (e: any) => erros.push(String(e)));
   await p.addInitScript(() => addEventListener("change", (e) => { if ((window as any).__safari) e.stopImmediatePropagation(); }, true));
   await ctx.route("**/*", async (r: any) => {
     const u = new URL(r.request().url()), j = (x: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(x) });
     if (u.origin !== BASE) return r.abort();
     if (u.pathname === "/api/admin/config/publicar") { publicado = r.request().postDataJSON(); return j({ publicado: true, muda: true }); }
+    if (u.pathname === "/painel/versao.json") return j(versao ? { v: versao } : JSON.parse(readFileSync(resolve(PUB, "painel/versao.json"), "utf8")));
     if (u.pathname === "/api/admin/eu") return j({ nome: "Fernando", email: "dono@exemplo.com", papel: "dono" });
     if (u.pathname === "/api/admin/config") return j({ config: DADOS.config, publicar: true });
     if (u.pathname === "/api/admin/produtos") return j({ itens: [], categorias: [] });
@@ -65,5 +66,25 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     await p.locator('[data-act="ljUndo"]').evaluate((e: any) => e.click());
     expect((await tela()).msg).toBe(antes);
     expect(erros).toEqual([]);
+  }, 60_000);
+
+  const abrir = async (mexer: boolean) => {
+    versao = "";
+    const q = await ctx.newPage(), perguntas: string[] = []; let cargas = 0;
+    q.on("dialog", (d: any) => { perguntas.push(d.message()); d.accept(); });
+    q.on("load", () => cargas++);
+    await q.goto(BASE + "/painel/"); await q.waitForFunction(() => (window as any).__painel?.S.temOl !== undefined);
+    versao = "versao-nova"; if (mexer) await q.locator("h1, h2").first().click();
+    await q.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await q.waitForTimeout(900);
+    return { q, perguntas, cargas: () => cargas, botao: () => q.locator("#rl-nova").count() };
+  };
+  it("versão nova: baixa sozinha com a tela intocada; depois de um toque, só mostra o botão", async () => {
+    const a = await abrir(false); expect([a.cargas(), a.perguntas]).toEqual([2, []]); await a.q.close();
+    const b = await abrir(true); expect([b.cargas(), await b.botao()]).toEqual([1, 1]); // nunca recarrega na mão de quem está usando
+    await b.q.locator("#rl-nova").click(); await b.q.waitForTimeout(600);
+    expect([b.cargas(), b.perguntas]).toEqual([2, []]); await b.q.close(); // nada a perder: não pergunta
+    const c = await abrir(true); await c.q.evaluate(() => { (window as any).__painel.S.pend.push("Loja: teste"); });
+    await c.q.locator("#rl-nova").click(); await c.q.waitForTimeout(600);
+    expect(c.perguntas.length).toBe(1); expect(c.perguntas[0]).toContain("não publicada"); await c.q.close();
   }, 60_000);
 });
