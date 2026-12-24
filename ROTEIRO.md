@@ -14,6 +14,7 @@ A versão oficial do código é a branch **`oficial`**. Tudo sai dela e volta pa
 3. **Mostrar imagem** antes, se o cliente ou o Fernando vai ver diferença. Esperar o ok.
 4. **Fazer**, em commits pequenos.
 5. **Testar** o que mudou (comandos abaixo). Defeito corrigido ganha teste.
+   Para usar loja e painel juntos sem tocar em nada de verdade: ambiente de teste (`plataforma/teste/LEIA-ME.md`).
 6. **Supervisor:** mandar o commit e o que deve acontecer ao tópico "Supervisionar código e estrutura do site" e esperar o ok.
 7. **Publicar:** só o tópico "Juntar código numa versão oficial" grava na `oficial` (decisão do Fernando, 23/12). Mande a ele o commit, em cima da
    `oficial` mais nova, com o ok do supervisor. Ele leva (`git push origin HEAD:oficial`, sem forçar), acompanha o workflow até ficar verde e avisa.

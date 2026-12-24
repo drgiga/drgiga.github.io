@@ -1,0 +1,84 @@
+// Ambiente de teste: a loja, o painel e o servidor da branch escolhida, juntos num endereço só e com banco próprio.
+import "./saida"; // primeiro: tranca a saída antes de carregar o servidor
+import { trancarSaida, dadosDaLoja, fotoPublicada, doPacote, type EnvTeste } from "./saida";
+import servidor from "../servidor/src/index";
+import { importar } from "../servidor/src/catalogo";
+import { gravarBase } from "../servidor/src/publicar";
+import { adminDaSessao } from "../servidor/src/auth";
+import { json } from "../servidor/src/util";
+import type { Raw } from "../servidor/src/tipos";
+import { paginaTeste, paginaZap } from "./paginas";
+
+const pacote = async (env: EnvTeste, f: string): Promise<Raw> => (await doPacote(env, `_teste/${f}`)).json();
+
+/** Apaga tudo do banco de TESTE (menos o login) e deixa como no primeiro dia: catálogo da fotografia e pedidos de exemplo. */
+export async function recomecar(env: EnvTeste, ctx?: ExecutionContext) {
+  if (env.AMBIENTE !== "teste") throw new Error("só no ambiente de teste");
+  const inicio: Record<string, Raw[]> = await pacote(env, "banco-inicial.json"); // toda tabela, com o que as migrações põem nela
+  const st = [env.DB.prepare("PRAGMA defer_foreign_keys=on")];
+  for (const t of Object.keys(inicio)) if (t !== "admins" && t !== "sessoes") st.push(env.DB.prepare(`DELETE FROM "${t}"`));
+  for (const [t, linhas] of Object.entries(inicio)) for (const l of linhas) {
+    const c = Object.keys(l);
+    st.push(env.DB.prepare(`INSERT INTO "${t}" (${c.map((x) => `"${x}"`).join(",")}) VALUES (${c.map(() => "?").join(",")})`).bind(...c.map((x) => l[x])));
+  }
+  st.push(env.DB.prepare("INSERT INTO admins (email, nome, senha_hash, papel, criado_em) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET senha_hash=excluded.senha_hash")
+    .bind(env.TESTE_EMAIL, "Teste", env.TESTE_SENHA_HASH, "dono", new Date().toISOString()));
+  await env.DB.batch(st);
+  for (let cursor: string | undefined; ;) {
+    const l = await env.KV.list({ cursor });
+    await Promise.all(l.keys.map((k) => env.KV.delete(k.name)));
+    if (l.list_complete) break;
+    cursor = l.cursor;
+  }
+  // sem Olist, a central do estoque é este sistema: dá para mudar o estoque no painel e ver na loja
+  await env.KV.put("dono:estoque", "plataforma");
+  const txt = await dadosDaLoja(env);
+  const r = await importar(env, JSON.parse(txt), "ambiente de teste");
+  await gravarBase(env, txt);
+  // pedidos de exemplo pela mesma rota que a loja usa
+  const exemplos: Raw[] = await pacote(env, "pedidos.json");
+  let pedidos = 0;
+  for (const [i, p] of exemplos.entries()) {
+    const x = await servidor.fetch(new Request(`${env.SITE_URL}/api/pedido/site`, { method: "POST", headers: { "Content-Type": "text/plain", "CF-Connecting-IP": `192.0.2.${i + 1}` }, body: JSON.stringify(p) }), env, ctx);
+    if (x.ok) pedidos++; else console.log("pedido de exemplo recusado", await x.text());
+  }
+  return { ok: true, produtos: r.produtos, pedidos };
+}
+
+const html = (corpo: string, status = 200) => new Response(corpo, { status, headers: {
+  "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+} });
+
+export default {
+  async fetch(req: Request, env: EnvTeste, ctx: ExecutionContext): Promise<Response> {
+    trancarSaida(env);
+    const url = new URL(req.url), p = url.pathname;
+    if (p === "/teste" || p === "/teste/") return html(paginaTeste(await pacote(env, "versao.json"), env.TESTE_EMAIL));
+    if (p.startsWith("/teste/zap/")) return html(paginaZap(p.slice("/teste/zap/".length), url.searchParams.get("text") ?? ""));
+    if (p === "/api/teste/preparar" && req.method === "POST") {
+      // sem login, só age com o banco vazio (primeira subida)
+      if (await env.DB.prepare("SELECT 1 FROM produtos LIMIT 1").first()) {
+        await env.DB.prepare("UPDATE admins SET senha_hash=? WHERE email=? AND senha_hash<>?").bind(env.TESTE_SENHA_HASH, env.TESTE_EMAIL, env.TESTE_SENHA_HASH).run();
+        return json({ ok: true, jaTinha: true });
+      }
+      return json(await recomecar(env, ctx));
+    }
+    if (p === "/api/teste/recomecar" && req.method === "POST") {
+      if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
+      if (!(await adminDaSessao(env, req))) return json({ erro: "Entre no painel de teste primeiro." }, 401);
+      return json(await recomecar(env, ctx));
+    }
+    if (p === "/dados.json") return new Response(await dadosDaLoja(env), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache" } });
+    if (p.startsWith("/api/") || p === "/instalar") return servidor.fetch(req, env, ctx);
+    const foto = /^\/(v|banners|parceiros)\/[^/]+$/.test(p) ? await fotoPublicada(env, p.slice(1)) : null;
+    if (foto) return foto;
+    // igual ao GitHub Pages: endereço sem arquivo abre o 404.html, que é a própria loja
+    const nf = await doPacote(env, "404.html");
+    return new Response(nf.body, { status: 404, headers: nf.headers });
+  },
+  async scheduled(ev: ScheduledEvent, env: EnvTeste, ctx: ExecutionContext) {
+    trancarSaida(env);
+    return servidor.scheduled(ev, env, ctx);
+  },
+};

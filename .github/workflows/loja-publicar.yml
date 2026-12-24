@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [oficial]
-    paths: ["**", "!plataforma/servidor/**", "!plataforma/painel-previa/**", "!plataforma/paginas/**", "!docs/**", "!**.md", "!.github/workflows/servidor-*.yml"]
+    paths: ["**", "!plataforma/servidor/**", "!plataforma/painel-previa/**", "!plataforma/paginas/**", "!plataforma/teste/**", "!docs/**", "!**.md", "!.github/workflows/servidor-*.yml", "!.github/workflows/ambiente-teste.yml"]
 permissions:
   contents: read
 concurrency: loja-publicar

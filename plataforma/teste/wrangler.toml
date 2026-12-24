@@ -1,0 +1,38 @@
+# AMBIENTE DE TESTE. Nome, banco e KV próprios: nada aqui aponta para o servidor de verdade (plataforma/servidor/wrangler.toml).
+# Não recebe NENHUM segredo real (Olist, Asaas, InfinitePay, GitHub). Leia LEIA-ME.md.
+name = "drgiga-teste"
+main = "entrada.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+AMBIENTE = "teste"
+SITE_URL = "https://drgiga-teste.drgiga.workers.dev"
+ALLOWED_ORIGINS = "https://drgiga-teste.drgiga.workers.dev"
+ASAAS_ENV = "sandbox"
+PAGAMENTO_ONLINE = "desligado"
+OLIST_ESCRITA = "desligado"
+PUBLICAR_SITE = "ligado"                 # publica na loja de TESTE (o GitHub é simulado em entrada.ts)
+GITHUB_REPO = "teste/loja-de-teste"      # não existe: a chamada nunca sai do servidor
+GITHUB_BRANCH = "teste"
+GITHUB_TOKEN = "simulado"                # não é chave de verdade
+OLIST_REDIRECT_URI = "https://drgiga-teste.drgiga.workers.dev/api/olist/retorno"
+TESTE_EMAIL = "teste@exemplo.com"
+TESTE_SENHA_HASH = "pbkdf2-sha256$100000$5hQ5IyXv05v5/zMXrvZTsg==$j6CWb1fnjhr5vORKJs6AHpNOJZY8XM5/y4WuqZmvNtA="
+
+[assets]
+directory = "./.montado"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "drgiga-teste"
+database_id = "PREENCHER_NO_DEPLOY"
+migrations_dir = "../servidor/migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "PREENCHER_NO_DEPLOY"
+
+# Só o de 3 em 3 horas (solta reserva vencida). O de cada minuto é do Olist, que aqui não existe.
+[triggers]
+crons = ["17 */3 * * *"]

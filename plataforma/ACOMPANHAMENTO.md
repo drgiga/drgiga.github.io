@@ -4,6 +4,10 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Ambiente de teste (24/12)
+Passo 4 do plano aprovado pelo Fernando. Loja, painel e servidor de uma branch num endereço separado, com banco próprio e sem nenhuma chave real.
+Como usar, travas e limites: `teste/LEIA-ME.md`. Não muda a loja, o servidor nem o banco de verdade. Voltar atrás: `git revert`, e apagar `drgiga-teste` na Cloudflare.
+
 ## Cópia de segurança do banco (24/12)
 Fernando escolheu o Google Drive da loja. O código do Google (Apps Script, na conta dele) busca `POST /api/copia` todo dia com uma chave e só guarda se vier inteira.
 Controle: Configurar > Cópia de segurança (só o dono); 2 dias sem cópia, aviso vermelho no topo. Guarda 30 dias e a do dia 1º por 1 ano.

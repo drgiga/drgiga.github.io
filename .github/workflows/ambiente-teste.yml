@@ -1,0 +1,60 @@
+# Põe no AMBIENTE DE TESTE a versão da branch que pediu. Não toca na loja, no servidor nem no banco de verdade.
+# Como pedir: um commit na branch do tópico com [teste] na mensagem (plataforma/teste/LEIA-ME.md). Vale o último pedido.
+# Usa só a chave da Cloudflare, e só para o servidor "drgiga-teste". Nenhum outro segredo entra aqui.
+name: Ambiente de teste
+on:
+  push:
+    branches: [oficial, "claude/**"]
+permissions:
+  contents: read
+concurrency: ambiente-teste
+jobs:
+  subir:
+    if: contains(github.event.head_commit.message, '[teste]') && github.ref_name != 'claude/project-thread-3nnckl'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      URL: https://drgiga-teste.drgiga.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Ferramentas
+        run: |
+          npm i -g bun@1.4.5 --no-audit --no-fund
+          (cd plataforma/servidor && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
+          echo "NODE_PATH=$PWD/plataforma/servidor/node_modules" >> $GITHUB_ENV
+      - name: Conferir numa cópia local antes de subir
+        run: |
+          (cd plataforma/servidor && npx vitest run testes/ambiente-teste.test.ts)
+          node plataforma/teste/local.mjs > /tmp/local.log 2>&1 & PID=$!
+          for i in $(seq 90); do grep -q "Ambiente de teste aberto" /tmp/local.log && break; sleep 1; done
+          SENHA=teste-local-123 node plataforma/teste/conferir.cjs || { tail -40 /tmp/local.log; exit 1; }
+          kill $PID
+      - name: Montar para o endereço de teste
+        run: node plataforma/teste/montar.mjs
+      - name: Banco e KV de teste (cria se não existir)
+        working-directory: plataforma/teste
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" }
+        run: |
+          set -euo pipefail
+          W=../servidor/node_modules/.bin/wrangler
+          D1() { $W d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name===process.argv[1])?.uuid??""))' "$1"; }
+          KV() { $W kv namespace list | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.title===process.argv[1])?.id??""))' "$1"; }
+          ID=$(D1 drgiga-teste); [ -n "$ID" ] || { $W d1 create drgiga-teste > /dev/null; ID=$(D1 drgiga-teste); }
+          K=$(KV drgiga-teste-kv); [ -n "$K" ] || { $W kv namespace create drgiga-teste-kv > /dev/null; K=$(KV drgiga-teste-kv); }
+          [ -n "$ID" ] && [ -n "$K" ] || { echo "::error::banco ou KV de teste não encontrado"; exit 1; }
+          if [ "$ID" = "$(D1 drgiga)" ] || [ "$K" = "$(KV drgiga-kv)" ]; then echo "::error::o teste apontaria para o banco de verdade"; exit 1; fi
+          sed -i -e "s/^database_id = .*/database_id = \"$ID\"/" -e "s/^id = .*/id = \"$K\"/" wrangler.toml
+          $W d1 migrations apply drgiga-teste --remote -c wrangler.toml
+      - name: Subir
+        working-directory: plataforma/teste
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" }
+        run: ../servidor/node_modules/.bin/wrangler deploy -c wrangler.toml
+      - name: Conferir no ar
+        run: |
+          for i in $(seq 1 20); do C=$(curl -sS -o /tmp/r.txt -w '%{http_code}' -X POST "$URL/api/teste/preparar" || echo 000); echo "tentativa $i: $C $(head -c 200 /tmp/r.txt)"; [ "$C" = 200 ] && break; sleep 10; done
+          [ "$C" = 200 ] || { echo "::error::o ambiente de teste não respondeu"; exit 1; }
+          node plataforma/teste/conferir.cjs "$URL"
+          echo "Ambiente de teste: $URL/teste/ (${GITHUB_SHA::8}, $GITHUB_REF_NAME)" >> $GITHUB_STEP_SUMMARY
