@@ -1,4 +1,5 @@
 // Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
+import { conferirValor, conferirCadastro } from "./conferir-pedido";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, auditar } from "./util";
 import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
@@ -95,12 +96,15 @@ export async function guardarResposta(env: Env, chave: string | null, resposta: 
 
 // Limites do pedido com pagamento online. Por IP é folgado porque celulares da mesma operadora dividem o mesmo IP.
 export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 };
+/** Conta mais um pedido desta rede na hora atual e devolve quantos já foram. */
+async function contarPorRede(env: Env, tipo: string, ip: string) {
+  const rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; // IPv6: a casa inteira conta como um
+  return (await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas")
+    .bind(`rl:${tipo}:${rede}:${agora().slice(0, 13)}`).first<{ falhas: number }>())?.falhas ?? 0;
+}
 export async function limitarPedidos(env: Env, ip: string, telefone: unknown) {
   const muitos = (m: string) => new ErroUsuario(m, 429);
-  const rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; // IPv6: a casa inteira conta como um
-  const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas")
-    .bind(`rl:pedido:${rede}:${agora().slice(0, 13)}`).first<{ falhas: number }>();
-  if ((n?.falhas ?? 0) > LIMITE_PEDIDOS.ipHora) throw muitos("Muitos pedidos agora. Tente de novo daqui a uma hora ou mande pelo WhatsApp.");
+  if ((await contarPorRede(env, "pedido", ip)) > LIMITE_PEDIDOS.ipHora) throw muitos("Muitos pedidos agora. Tente de novo daqui a uma hora ou mande pelo WhatsApp.");
   const tel = soDigitos(telefone), sem55 = tel.length >= 12 && tel.startsWith("55") ? tel.slice(2) : tel;
   const r = await env.DB.prepare(`SELECT COALESCE(SUM(p.criado_em>?1),0) hora, COALESCE(SUM(p.reserva_ativa=1 AND p.controla_estoque=1 AND p.situacao IN ('aguardando_pagamento','novo')),0) abertos
     FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone IN (?2,?3) AND p.teste=0`).bind(new Date(Date.now() - 3600_000).toISOString(), sem55, "55" + sem55).first<{ hora: number; abertos: number }>();
@@ -132,7 +136,7 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   const t = agora();
   const expira = new Date(Date.now() + (online ? RESERVA_ONLINE_MIN * 60_000 : (await horasReservaWhatsapp(env)) * 3600_000)).toISOString();
   // cliente (um por telefone)
-  await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES (?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome").bind(tel, nome, t).run();
+  await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES (?,?,?) ON CONFLICT(telefone) DO NOTHING").bind(tel, nome, t).run();
   const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
   if (inp.cpf) await guardarCpf(env, cli!.id, inp.cpf);
   // Número sequencial vem de um contador atômico (auditoria 21/12: antes era MAX+1 e dois pedidos simultâneos
@@ -267,9 +271,9 @@ export async function expirarReservas(env: Env) {
 
 /**
  * Pedido feito no site e mandado pelo WhatsApp: o site manda uma cópia para o painel (22/12).
- * Os valores são os que o cliente viu na mensagem (o site calcula); o servidor só confere formato e tamanho.
+ * Os valores gravados são os que o cliente viu na mensagem; o servidor refaz a conta e deixa um aviso se não bater (conferir-pedido.ts).
  * Não reserva nem baixa estoque (controla_estoque=0) e não cobra nada: é o registro do que chegou no WhatsApp.
- * Repetição (mesmo número do site + mesmo telefone) devolve o pedido já registrado.
+ * Repetição (mesmo número do site + mesmo telefone) devolve o pedido já registrado; quem garante é a chave única no banco.
  */
 export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const nome = String(b.name ?? "").trim().slice(0, 80);
@@ -285,13 +289,14 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const valores = { subtotal: inteiro(b.subtotalCents), desconto: inteiro(b.discountCents), pix: inteiro(b.pixDiscountCents), frete: inteiro(b.shippingFeeCents), total: inteiro(b.totalCents), clube: inteiro(b.clube?.credito ?? 0) };
   const forma = ["pix", "cartao", "dinheiro"].includes(b.paymentMethod) ? b.paymentMethod : "pix";
   const entrega = b.delivery === "entrega" ? "entrega" : "retirada";
-  // limite contra abuso: 30 pedidos por hora por IP
-  const hora = new Date().toISOString().slice(0, 13), rk = `rl:site:${ip}:${hora}`;
-  const usados = Number((await env.KV.get(rk)) ?? 0);
-  if (usados >= 30) throw new ErroUsuario("Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
-  const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>();
-  if (ja) return { ok: true, id: ja.id, numero: ja.numero, repetido: true };
-  await env.KV.put(rk, String(usados + 1), { expirationTtl: 7200 });
+  const registrado = async () => {
+    const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>();
+    return ja && { ok: true, id: ja.id, numero: ja.numero, repetido: true };
+  };
+  const repetido = await registrado();
+  if (repetido) return repetido;
+  // limite contra abuso: 30 pedidos por hora por IP (a repetição do mesmo pedido não conta)
+  if ((await contarPorRede(env, "site", ip)) > 30) throw new ErroUsuario("Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
   // nomes do próprio catálogo quando o produto existe (não confia no texto do navegador para isso)
   const ids = [...new Set(itens.map((i: Raw) => i.produto_id))];
   const cat = ids.length ? (await env.DB.prepare(`SELECT id, nome, sku FROM produtos WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<Raw>()).results : [];
@@ -303,18 +308,21 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
     { desconto: valores.desconto, pix: valores.pix, aplicado: cupomDigitado(b.couponCode) === digitado }) : null;
   const t = agora();
   const email = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(String(b.email ?? "").trim()) ? String(b.email).trim().toLowerCase() : null;
-  await env.DB.prepare("INSERT INTO clientes (telefone, nome, email, criado_em, primeira_compra_em) VALUES (?,?,?,?,?) ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome, email=COALESCE(excluded.email, clientes.email)").bind(tel, nome, email, t, t).run();
+  const antes = await env.DB.prepare("SELECT nome, email FROM clientes WHERE telefone=?").bind(tel).first<{ nome: string | null; email: string | null }>();
+  await env.DB.prepare("INSERT INTO clientes (telefone, nome, email, criado_em, primeira_compra_em) VALUES (?,?,?,?,?) ON CONFLICT(telefone) DO UPDATE SET email=COALESCE(clientes.email, excluded.email)").bind(tel, nome, email, t, t).run();
   const cli = await env.DB.prepare("SELECT id FROM clientes WHERE telefone=?").bind(tel).first<{ id: number }>();
   if (b.cpf) await guardarCpf(env, cli!.id, b.cpf);
   const end = entrega === "entrega" && b.address && typeof b.address === "object" ? JSON.stringify(b.address).slice(0, 2000) : null;
+  const aviso = [await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email)].filter(Boolean).join("\n") || null;
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {
       await env.DB.batch([
         env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, base_cupom, desconto_pix, frete, total, observacao,
-          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?)`)
+          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, aviso, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?,?)`)
           .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, digitado, baseCupom,
-            valores.pix, valores.frete, valores.total, String(b.notes ?? "").slice(0, 500) || null, ref, t, t),
+            valores.pix, valores.frete, valores.total, String(b.notes ?? "").slice(0, 500) || null, ref, aviso, t, t),
+        env.DB.prepare("INSERT INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(`site:${ref}:${tel}`, id, t),
         ...itens.map((i: Raw, k: number) => env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)")
           .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),
         env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, "novo", "Pedido do site pelo WhatsApp (nº " + ref + ")", "cliente", t),
@@ -324,6 +332,8 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
       return { ok: true, id, numero: num };
     } catch (e: any) {
+      // o mesmo pedido chegou duas vezes ao mesmo tempo: só um grava, os outros recebem o que ficou
+      if (/UNIQUE constraint failed: pedido_chaves/.test(String(e?.message))) { const r = await registrado(); if (r) return r; }
       if (/UNIQUE constraint failed: pedidos\.(numero|id)/.test(String(e?.message)) && tentativa < TENTATIVAS_NUMERO) continue;
       throw e;
     }

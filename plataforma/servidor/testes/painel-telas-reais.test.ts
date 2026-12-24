@@ -222,5 +222,14 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     }
     await p.evaluate(() => { const S = (window as any).__painel.S; S.prq = S.estq = S.pcat = ""; S.pfil = "todos"; S.ef = "todos"; S.pview = "produtos"; });
   });
+  it("pedido com algo a conferir mostra o aviso na lista e na ficha, sem interpretar o que o cliente digitou", async () => {
+    const id = (await env.DB.prepare("SELECT id, numero FROM pedidos WHERE situacao='novo' AND teste=0 ORDER BY numero DESC LIMIT 1").first()) as any;
+    await env.DB.prepare("UPDATE pedidos SET aviso=? WHERE id=?").bind("Confira o valor: o pedido chegou com R$ 0,02 e a conta do painel dá R$ 90,00.\nConfira o cliente: veio em nome de <b id=xss>Zé</b>.", id.id).run();
+    await recarregar(); await ir("pedidos"); expect(await p.textContent("#main")).toContain("Confira o valor");
+    await p.evaluate((n: number) => (window as any).__painel.pedSheet(n), id.numero); const t = await p.textContent("#layer");
+    expect(t).toContain("Confira antes de separar"); expect(t).toContain("R$ 90,00"); expect(t).toContain("<b id=xss>Zé</b>"); expect(await p.locator("#xss").count()).toBe(0);
+    if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO });
+    await p.evaluate(() => (window as any).__painel.closeSheet());
+  });
   it("sem erro de tela em nada disso", () => { expect(erros).toEqual([]); expect(alertas).toEqual([]); });
 });

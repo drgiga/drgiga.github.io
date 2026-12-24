@@ -402,6 +402,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.reserva_ativa && p.reserva_expira_em) o.resH = Math.max(0, Math.round((Date.parse(p.reserva_expira_em) - agoraMs) / 3600000));
     if (p.rastreio) o.rastreio = p.rastreio;
     if (p.cupom) o.cup = p.cupom;
+    { const av = [...String(p.aviso || "").split("\n"), p.clube_aviso && "Confira o clube: " + p.clube_aviso].filter(Boolean); if (av.length) o.avisos = av; }
     if (p.situacao === "nao_entregue") o.falta = "Entrega não deu certo: marque Saiu p/ entrega quando sair de novo";
     if (p.situacao === "aguardando_pagamento") o.falta = "Esperando o pagamento no site";
     if (p.observacao) o.obs = p.observacao;

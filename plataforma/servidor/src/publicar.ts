@@ -37,7 +37,7 @@ export async function gravarBase(env: Env, txt: string) {
   await Est.put(env, QUAL, chave);
   if (antes && antes !== chave) await env.KV.delete(antes);
 }
-async function lerBase(env: Env) {
+export async function lerBase(env: Env) {
   const chave = await Est.get(env, QUAL);
   return (chave && (await env.KV.get(chave))) || (await env.KV.get(BASE));
 }
