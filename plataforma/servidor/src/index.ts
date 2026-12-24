@@ -288,6 +288,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
   if (rota("GET", "/api/admin/eu")(c)) return json(a);
   if (rota("POST", "/api/admin/importar")(c)) {
+    // só na instalação, com o painel vazio: depois disso quem manda no catálogo é o painel, e importar apagaria o que só existe aqui
+    if (await env.DB.prepare("SELECT 1 FROM produtos LIMIT 1").first()) throw new ErroUsuario("O catálogo já está no painel. A importação é só para a primeira vez.", 409);
     const r = await copiarDoSite(env, por, true);
     // estoque já segue o Olist: o catálogo do site não pode trazer de volta o número antigo do estoque
     if ((await Est.get(env, "olist2:auto")) === "1" && (await Est.get(env, "olist2:fase")) === "pronto") await aplicarOlistV2(env, por);

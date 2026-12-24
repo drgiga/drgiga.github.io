@@ -73,7 +73,11 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(await p.textContent("#rl-imp")).toContain("Importar catálogo");
     p.on("dialog", (d: any) => { if (d.type() === "alert") erros.push("alerta: " + d.message()); d.accept(); });
     await p.click("#rl-mais"); await p.click("#rl-imp");
-    await expect.poll(async () => (await p.textContent("#rl-imp")) + erros.join(";"), { timeout: 20000 }).toContain("Atualizar");
+    await expect.poll(async () => (await p.locator("#rl-imp").count()) + erros.join(";"), { timeout: 20000 }).toBe("0"); // só existe com o painel vazio
+    { // já com catálogo: o servidor recusa importar de novo e nada muda
+      const foto = async () => JSON.stringify([(await env.DB.prepare("SELECT * FROM produtos ORDER BY id").all()).results, (await env.DB.prepare("SELECT * FROM variacoes ORDER BY produto_id, ordem, rotulo").all()).results]);
+      const antes = await foto(); expect(await p.evaluate(async () => (await fetch("/api/admin/importar", { method: "POST" })).status)).toBe(409); expect(await foto()).toBe(antes);
+    }
     const n = await p.evaluate(() => (window as any).__painel.S.produtos.length);
     expect(n).toBe(JSON.parse(DADOS.toString()).produtos.length);
 

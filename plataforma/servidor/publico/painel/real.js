@@ -73,7 +73,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
     const f = document.createElement("div"); f.id = "rl-faixa";
     // faixa fina (Fernando, 22/12: painel mais organizado): na barra só o Atualizar; o resto fica no Mais
     f.innerHTML = `<span class="st"><i></i>Ligado à loja</span><span style="flex:1"></span><button id="rl-atualizar">↻ Atualizar</button><button id="rl-mais" aria-expanded="false">⋯ Mais</button>
-<div class="mn" hidden>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : '<button id="rl-imp">Atualizar catálogo</button>'}<button id="rl-sair">Sair</button><p><b>Dados de verdade.</b> O que você muda na aparência da loja, nos cupons e nas promoções só vai para o site quando toca em Publicar.</p></div>`;
+<div class="mn" hidden>${vazio ? '<button id="rl-imp">Importar catálogo da loja</button>' : ""}<button id="rl-sair">Sair</button><p><b>Dados de verdade.</b> O que você muda na aparência da loja, nos cupons e nas promoções só vai para o site quando toca em Publicar.</p></div>`;
     f.querySelector("#rl-atualizar").onclick = () => atualizarPainel();
     { const mn = f.querySelector(".mn"), mais = f.querySelector("#rl-mais"), abrir = (v) => { mn.hidden = !v; mais.setAttribute("aria-expanded", v); };
       mais.onclick = () => abrir(mn.hidden);
@@ -123,12 +123,10 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       history.replaceState(null, "", location.pathname);
     }
     f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
-    f.querySelector("#rl-imp").onclick = async (e) => {
-      if (!vazio && !confirm("Trazer de novo o catálogo da loja (dados.json publicado)? Os produtos do painel ficam iguais aos da loja agora.")) return;
+    if (vazio) f.querySelector("#rl-imp").onclick = async (e) => {
       const b = e.target; b.disabled = true; b.textContent = "Importando...";
-      try { const r = await API("/api/admin/importar", { method: "POST" }); toast(`${r.produtos} produtos importados da loja.`); await carregar(); b.textContent = "Atualizar catálogo"; }
-      catch (x) { alert(x.message); b.textContent = vazio ? "Importar catálogo da loja" : "Atualizar catálogo"; }
-      finally { b.disabled = false; }
+      try { const r = await API("/api/admin/importar", { method: "POST" }); toast(`${r.produtos} produtos importados da loja.`); await carregar(); b.remove(); }
+      catch (x) { alert(x.message); b.textContent = "Importar catálogo da loja"; b.disabled = false; }
     };
   }
 
