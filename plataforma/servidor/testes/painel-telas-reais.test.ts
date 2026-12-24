@@ -36,7 +36,7 @@ beforeAll(async () => {
   cookie = (await api("POST", "/api/admin/entrar", { email: "dono@exemplo.com", senha: "Senha-forte-123" })).r.headers.get("set-cookie")!.split(";")[0];
   await pedido(1001, "entrega"); await pedido(1002, "retirada");
   nav = await chromium.launch();
-  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } }); p = await ctx.newPage();
+  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.FOTOCAT ? 2 : 1 }); p = await ctx.newPage();
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: BASE }]);
   p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { alertas.push(d.message()); d.accept(); });
   await p.route("**/*", async (rt: any) => {
@@ -70,6 +70,33 @@ describe("anotações gravadas por item", () => {
     githubFora = true;
     try { expect((await api("POST", "/api/admin/config/publicar", { config: {}, produtos: [{ id: x.id, ordem: a.map((v: any) => v.rotulo).reverse(), ocultos: [a[0].rotulo] }] })).st).toBeGreaterThanOrEqual(400); } finally { githubFora = false; }
     expect(await ler()).toEqual(a);
+  });
+});
+
+describe("categoria do produto na publicação (Fernando 24/12)", () => {
+  const ler = (id: number) => env.DB.prepare("SELECT categoria, extra FROM produtos WHERE id=?").bind(id).first() as Promise<any>;
+  const pub = (produtos: any[]) => api("POST", "/api/admin/config/publicar", { config: {}, produtos });
+  it("recusa categoria que não existe e categoria principal sem a subcategoria; nada muda", async () => {
+    const x = site.produtos.find((q: any) => q.c === "peso-termogenico"), a = await ler(x.id);
+    for (const c of ["nao-existe", "proteinas", "", null]) expect((await pub([{ id: x.id, ativo: false, categoria: c }])).st, String(c)).toBe(400);
+    expect((await api("PATCH", `/api/admin/produtos/${x.id}`, { categoria: "proteinas" })).st).toBe(400);
+    expect(await ler(x.id)).toEqual(a);
+  });
+  it("se o site recusar, a categoria volta como estava; publicada, só ela muda no dados.json", async () => {
+    const x = site.produtos.find((q: any) => q.c === "peso-termogenico"), a = await ler(x.id), antes = JSON.parse(JSON.stringify(site));
+    githubFora = true;
+    try { expect((await pub([{ id: x.id, categoria: "energia-pre-treino" }])).st).toBeGreaterThanOrEqual(400); } finally { githubFora = false; }
+    expect(await ler(x.id)).toEqual(a);
+    expect((await pub([{ id: x.id, categoria: "energia-pre-treino" }])).j.publicado).toBe(true);
+    antes.produtos.find((q: any) => q.id === x.id).c = "energia-pre-treino"; expect(site).toEqual(antes);
+    expect((await pub([{ id: x.id, categoria: "peso-termogenico" }])).j.publicado).toBe(true);
+  });
+  it("produto importado sem categoria deixa de estar sem quando ganha uma, e volta se não publicar", async () => {
+    const x = site.produtos.find((q: any) => q.pc); expect(x).toBeTruthy(); const a = await ler(x.id);
+    githubFora = true; try { await pub([{ id: x.id, categoria: "outros" }]); } finally { githubFora = false; }
+    expect(await ler(x.id)).toEqual(a);
+    expect((await pub([{ id: x.id, categoria: "outros" }])).st).toBe(200);
+    expect(site.produtos.find((q: any) => q.id === x.id)).toEqual({ ...x, c: "outros", pc: false });
   });
 });
 
@@ -231,5 +258,33 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO });
     await p.evaluate(() => (window as any).__painel.closeSheet());
   });
+  it("Editar produto: escolhe categoria e subcategoria, mostra o objetivo de verdade e muda a loja só no Publicar (Fernando 24/12)", async () => {
+    await recarregar(); await ir("produtos");
+    const x = site.produtos.find((q: any) => q.c === "peso-termogenico" && q.at !== false), noSite = () => site.produtos.find((q: any) => q.id === x.id).c;
+    const abrir = async (sku = x.sku) => { await p.evaluate(() => (window as any).__painel.closeSheet()); await p.click(`[data-prod="${sku}"]`); await p.waitForTimeout(100); };
+    const foto = async (n: string) => { if (process.env.FOTOCAT) { await p.locator("#plInfo").evaluate((e: any) => e.scrollIntoView({ block: "center" })); await p.waitForTimeout(400); await p.screenshot({ path: `${process.env.FOTOCAT}-${n}.png` }); } };
+    const abertos = async () => p.locator("#layer [data-act=pSave]").count();
+    await abrir(); expect([await p.inputValue("#plCat"), await p.inputValue("#plSub")]).toEqual(["perder-peso", "peso-termogenico"]);
+    expect(await p.isEnabled("#plCat")).toBe(true); expect(await p.locator('#layer [data-pf="obj"]').count()).toBe(0);
+    expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Emagrecimento"]); await foto("1");
+    // só a categoria, sem a subcategoria: não salva
+    await p.selectOption("#plCat", "pre-treino-energia"); expect(await p.inputValue("#plSub")).toBe("");
+    await p.click("#layer [data-act=pSave]"); expect(await abertos()).toBe(1);
+    await p.selectOption("#plSub", "energia-pre-treino"); expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Ganho de Massa", "Energia"]); await foto("2");
+    await p.click("#layer [data-act=pSave]"); expect(await abertos()).toBe(0); expect(noSite()).toBe("peso-termogenico"); // salvar não muda a loja
+    await publicar(); expect(noSite()).toBe("energia-pre-treino"); expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+    await recarregar(); await ir("produtos"); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
+    // categoria sem subcategoria: o segundo campo some; Descartar volta
+    await p.selectOption("#plCat", "acessorios"); expect(await p.isVisible("#plSub")).toBe(false); expect(await p.textContent("#plInfo")).toContain("Nenhum");
+    await p.click("#layer [data-act=pSave]"); await p.click("#pubDis"); await p.waitForTimeout(600); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
+    await p.selectOption("#plCat", "perder-peso"); await p.selectOption("#plSub", "peso-termogenico"); await p.click("#layer [data-act=pSave]"); await publicar(); expect(noSite()).toBe("peso-termogenico");
+    // estoque separado do Olist: avisa ao trocar de lado
+    await (await import("../src/estado-sync")).Est.put(env, "olist2:fora", '["acessorios"]');
+    await recarregar(); await ir("produtos"); await abrir(); await p.selectOption("#plCat", "acessorios"); expect(await p.textContent("#plInfo")).toContain("não acompanha o Olist"); await foto("3");
+    // no PC a janela é outra: os campos cabem e continuam abertos para escolher
+    await p.setViewportSize({ width: 1366, height: 768 }); await abrir(); await p.selectOption("#plCat", "vitaminas-saude"); await p.selectOption("#plSub", "saude-sono"); await foto("pc");
+    expect(await p.evaluate(() => { const l = document.querySelector("#layer [role=dialog]") as HTMLElement; return l.scrollWidth <= l.clientWidth + 1; })).toBe(true);
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.setViewportSize({ width: 390, height: 844 });
+  }, 60_000);
   it("sem erro de tela em nada disso", () => { expect(erros).toEqual([]); expect(alertas).toEqual([]); });
 });
