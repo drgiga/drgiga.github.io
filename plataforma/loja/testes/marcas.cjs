@@ -52,6 +52,13 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
         confere((await anda()) < a - 100 && onde(p) === noInicio, "pc: dá para arrastar com o mouse, sem abrir a marca"); await p.mouse.move(2, 2);
       }
       confere(await andou(), `${modo}: depois volta a passar`);
+      if (modo === "celular") { // mais de uma volta inteira com o dedo, depois solta e deixa andar: a posição nunca pula (no iPhone o pulo aparece como tremida)
+        await sec.locator("[role=group]").evaluate((e) => { let a = e.scrollLeft; window.__pulo = 0; window.__ida = 0; (function v() { const d = e.scrollLeft - a; a = e.scrollLeft; window.__ida += d; window.__pulo = Math.max(window.__pulo, Math.abs(d)); requestAnimationFrame(v); })(); });
+        for (let n = 0; n < 7; n++) { await dedo("touchStart", 360); for (let i = 1; i <= 12; i++) { await dedo("touchMove", 360 - i * 27); await p.waitForTimeout(16); } await dedo("touchEnd"); await p.waitForTimeout(80); }
+        await p.waitForTimeout(4500);
+        const [pulo, ida] = await p.evaluate(() => [window.__pulo, window.__ida]);
+        confere(ida > 1600 && pulo < 400, `celular: dá a volta inteira sem pulo (andou ${Math.round(ida)} px, maior passo ${Math.round(pulo)})`);
+      }
       const antes = await rola(p);
       if (modo === "celular") { // toque de verdade na marca que está no meio da tela
         const alvo = await sec.locator("[role=group] a").evaluateAll((l) => l.map((x) => [x.getAttribute("aria-label").slice(13), x.getBoundingClientRect()]).find(([, r]) => r.left > 20 && r.right < innerWidth - 10)?.map((v) => v.x === undefined ? v : v.x + v.width / 2));
