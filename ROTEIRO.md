@@ -15,8 +15,9 @@ A versão oficial do código é a branch **`oficial`**. Tudo sai dela e volta pa
 4. **Fazer**, em commits pequenos.
 5. **Testar** o que mudou (comandos abaixo). Defeito corrigido ganha teste.
 6. **Supervisor:** mandar o commit e o que deve acontecer ao tópico "Supervisionar código e estrutura do site" e esperar o ok.
-7. **Publicar:** trazer a `oficial` de novo e `git push origin HEAD:oficial`, sem forçar. Se for recusado, alguém publicou antes: volte ao passo 2.
-   Acompanhe o workflow até ficar verde e confira no ar.
+7. **Publicar:** só o tópico "Juntar código numa versão oficial" grava na `oficial` (decisão do Fernando, 23/12). Mande a ele o commit, em cima da
+   `oficial` mais nova, com o ok do supervisor. Ele leva (`git push origin HEAD:oficial`, sem forçar), acompanha o workflow até ficar verde e avisa.
+   Quem fez a mudança confere no ar.
 8. **Registrar** em `plataforma/ACOMPANHAMENTO.md`: o que mudou e o commit anterior (para voltar atrás).
 
 **Voltar atrás:** `git revert <commit>` na `oficial`. Passa pelos mesmos testes e publica de novo. Rodar de novo um workflow antigo não funciona: é recusado.
