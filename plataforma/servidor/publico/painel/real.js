@@ -438,13 +438,22 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       _itens: (o.itens || []).map((i) => ({ nome: i.nome || i.sku || "Item", sab: "", q: Number(i.q || 0), sku: i.sku || "" })),
     };
   }
-  let notasPed = {}; // anotações como estão no servidor
+  // anotações como estão no servidor. Só mudam junto com S.pedidos: comparar nota nova com tela velha parecia "apagou" e
+  // mandava apagar a nota escrita em outro aparelho (24/12, achado do supervisor)
+  let notasPed = {}, seqNota = 0;
+  const notaSalva = {}; // nº -> { v, seq }: gravada por esta tela enquanto uma leitura estava no meio do caminho
   async function carregarPedidos() {
-    try { const e = await API("/api/admin/estado"); notasPed = e.pedNotas || {}; prodExtra = e.prodExtra || {}; } catch {}
-    const r = await API("/api/admin/pedidos?completo=1");
+    const r = await API("/api/admin/pedidos?completo=1"), seq = ++seqNota;
+    let notas = notasPed;
+    try { const e = await API("/api/admin/estado"); notas = e.pedNotas || {}; prodExtra = e.prodExtra || {}; } catch {}
+    // daqui até trocar S.pedidos não há espera: as duas coisas mudam juntas
+    for (const [n, x] of Object.entries(notaSalva)) if (x.seq > seq) { if (x.v) notas[n] = x.v; else delete notas[n]; }
+    const digitando = (S.pedidos || []).filter((p) => p.real && (p.nota || "") !== (notasPed[p.n] || "")).map((p) => [p.n, p.nota]);
+    notasPed = notas;
     situacoes = r.situacoes || {};
     const agoraMs = Date.parse(r.agora) || Date.now();
     S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
+    for (const [n, v] of digitando) { const p = S.pedidos.find((x) => x.n === n); if (p) p.nota = v; } // o que ainda não gravou continua na tela
     // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
     S.pedOl = (r.olist || []).map((o) => converterOlist(o, agoraMs));
     await carregarRecebimentos(); // o "a receber" de exemplo não vale no modo real
@@ -530,12 +539,21 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     for (let i = 0; i < L.length; i += 200) await API("/api/admin/estado/" + chave, { method: "PATCH", body: JSON.stringify({ itens: Object.fromEntries(L.slice(i, i + 200)) }) });
   }
   const diferenca = (a, b) => { const m = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) m[k] = b[k] ?? null; return m; };
-  async function gravarFichasENotas() {
+  async function gravarFichas() {
     // manda só o que mudou: o que não está carregado nesta tela (ou foi escrito em outro aparelho) fica como está (24/12)
     const ex = JSON.stringify(mapaProdEx());
     if (ex !== fotoProdEx) { await mudarItens("prodExtra", diferenca(JSON.parse(fotoProdEx || "{}"), JSON.parse(ex))); fotoProdEx = ex; }
+  }
+  async function gravarNotas() {
     const nt = {}; for (const p of S.pedidos || []) if (p.real && (p.nota || "") !== (notasPed[p.n] || "")) nt[p.n] = p.nota || null;
-    if (Object.keys(nt).length) { await mudarItens("pedNotas", nt); for (const [n, v] of Object.entries(nt)) if (v) notasPed[n] = v; else delete notasPed[n]; }
+    if (!Object.keys(nt).length) return;
+    await mudarItens("pedNotas", nt);
+    for (const [n, v] of Object.entries(nt)) {
+      const p = (S.pedidos || []).find((x) => String(x.n) === n);
+      if (p && (p.nota || "") === (notasPed[n] || "")) p.nota = v || ""; // a lista foi trocada durante a gravação
+      if (v) notasPed[n] = v; else delete notasPed[n];
+      notaSalva[n] = { v, seq: ++seqNota };
+    }
   }
   // motivo escolhido em "Chegou mercadoria", "Saída ou perda" e "Balanço": guardado ao confirmar e enviado com a mudança
   const motivoPend = {};
@@ -900,19 +918,25 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   function conferirMudancas() {
     if (!logado) return Promise.resolve();
     gravando = gravando.then(async () => {
+      // cada gravação por conta própria: uma recusada não segura as outras (um kit com defeito não pode travar um recebimento)
+      let falha = null;
+      const passo = async (f) => { try { await f(); } catch (e) { if (e.status === 401) throw e; falha ||= e; } };
       try {
-        await gravarEstoqueDaTela();
-        await gravarCodigosDaTela();
-        await gravarFichasENotas();
-        if (fotoItens) for (const [chave, f] of Object.entries(POR_ITEM)) {
+        await passo(gravarEstoqueDaTela);
+        await passo(gravarCodigosDaTela);
+        await passo(gravarFichas);
+        await passo(gravarNotas);
+        if (fotoItens) for (const [chave, f] of Object.entries(POR_ITEM)) await passo(async () => {
           const m = JSON.parse(JSON.stringify(f())), d = diferenca(fotoItens[chave], m);
           if (Object.keys(d).length) { await mudarItens(chave, d); fotoItens[chave] = m; }
-        }
-        if (fotoResh && S.ped?.resh !== fotoResh) {
+        });
+        await passo(async () => {
+          if (!fotoResh || S.ped?.resh === fotoResh) return;
           const antes = fotoResh; fotoResh = S.ped.resh;
           try { await API("/api/admin/ajustes/reserva", { method: "PUT", body: JSON.stringify({ horas: +S.ped.resh }) }); toast(`Salvo: pedido pelo WhatsApp segura o estoque por ${S.ped.resh} h`); }
           catch (e) { fotoResh = S.ped.resh = antes; render(); throw e; }
-        }
+        });
+        await passo(async () => {
         // recebimentos novos
         for (const r of (S.recs || []).filter((r) => !recSrv.has(r.id) && pedReal[r.n])) {
           const x = await API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ pedidoId: pedReal[r.n], valor: r.v, forma: r.f, parcelas: r.parc, conta: r.conta, em: r.em, obs: r.obs, liquido: r.liq }) });
@@ -927,6 +951,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           for (const [n, v] of agora.v) if ((va[n] ?? null) !== v && pedReal[n]) await API(`/api/admin/pedidos/${pedReal[n]}/vencimento`, { method: "POST", body: JSON.stringify({ vence: v }) });
           fotoFin = f;
         }
+        });
+        await passo(async () => {
         const c = fotoClientes();
         if (c !== fotoCl) {
           const atual = JSON.parse(c), antes = JSON.parse(fotoCl || "{}"), mud = {};
@@ -939,6 +965,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           await mudarItens("clExtra", mud);
           fotoCl = c;
         }
+        });
+        await passo(async () => {
         const l = JSON.stringify([S.clListas || [], S.rcTaxa || null, S.fnContas || null]);
         if (l !== fotoListas) {
           const [a, b, cc] = JSON.parse(l), [a0, b0, c0] = JSON.parse(fotoListas || "[[],null,null]");
@@ -947,6 +975,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           if (JSON.stringify(cc) !== JSON.stringify(c0)) await API("/api/admin/estado/fnContas", { method: "PUT", body: JSON.stringify({ valor: cc }) });
           fotoListas = l;
         }
+        });
+        if (falha) throw falha;
       } catch (e) {
         if (e.status === 401) return location.reload();
         toast("Não salvou: " + e.message);

@@ -97,6 +97,34 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
     const e = (await lerEstado(env)).pedNotas; expect([e["777"], e[n]]).toEqual(["de outro aparelho", "Portão azul"]);
   });
+  it("nota de outro aparelho não some se tocar na tela com os pedidos demorando ou falhando", async () => {
+    const [a, b] = await p.evaluate(() => (window as any).__painel.S.pedidos.map((x: any) => x.n));
+    const nota = async (n: number) => (await lerEstado(env)).pedNotas[n];
+    const mudarB = (st: number) => p.evaluate(([n, st]: any) => { const P = (window as any).__painel; P.closeSheet(); const c = document.createElement("button"); c.dataset.dost = `${n}|${st}`; document.body.append(c); c.click(); c.remove(); }, [b, st]);
+    const toques = async (ms: number) => { for (let i = 0; i < ms / 300; i++) { await p.evaluate(() => document.body.click()); await p.waitForTimeout(300); } };
+    let chamadas = 0;
+    for (const modo of ["lento", "erro"]) {
+      await mudarEstado(env, "pedNotas", { [a]: "de fora " + modo }, "outro"); chamadas = 0;
+      await p.route("**/api/admin/pedidos?*", async (rt: any) => { chamadas++; if (modo === "erro") return rt.fulfill({ status: 500, body: "{}" }); await new Promise((f) => setTimeout(f, 1800)); return rt.fallback(); });
+      await mudarB(modo === "lento" ? 1 : 2); await toques(3300); await gravou();
+      expect(chamadas, modo).toBeGreaterThan(0); expect(await nota(a), modo).toBe("de fora " + modo);
+      await p.unroute("**/api/admin/pedidos?*");
+    }
+    // o que está sendo digitado enquanto a lista recarrega também não se perde
+    await recarregar();
+    await p.route("**/api/admin/pedidos?*", async (rt: any) => { await new Promise((f) => setTimeout(f, 1200)); return rt.fallback(); });
+    const pediu = p.waitForRequest("**/api/admin/pedidos?*"); await mudarB(3); await pediu;
+    await p.evaluate((n: number) => { (window as any).__painel.S.pedidos.find((x: any) => x.n === n).nota = "digitada no meio"; document.body.click(); }, a);
+    await p.waitForTimeout(2500); await gravou(); await p.unroute("**/api/admin/pedidos?*");
+    expect(await nota(a)).toBe("digitada no meio");
+    expect(await p.evaluate((n: number) => (window as any).__painel.S.pedidos.find((x: any) => x.n === n).nota, a)).toBe("digitada no meio");
+  }, 40_000);
+  it("um kit recusado pelo servidor não impede a lista de clientes de gravar", async () => {
+    await p.route("**/api/admin/estado/kits", (rt: any) => rt.fulfill({ status: 400, contentType: "application/json", body: '{"erro":"Dados inválidos."}' }));
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.share.kits.push({ id: "k9", nome: "Ruim", cup: "", itens: [{ p: S.produtos[0], sab: "", q: 1 }] }); S.clListas = [...(S.clListas || []), { id: "l9", nome: "VIP", cor: "az", tipo: "manual", ids: [], F: null }]; document.body.click(); }); await gravou();
+    expect((await lerEstado(env)).clListas?.map((l: any) => l.nome)).toContain("VIP");
+    await p.unroute("**/api/admin/estado/kits"); await recarregar();
+  });
   it("WhatsApp de cliente e de cobrança abre no número certo", async () => {
     await ir("receber"); await p.click('[data-fngo^="ab|"]'); await p.waitForTimeout(150);
     await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "todos"; P.go("clientes", ""); }); await p.waitForTimeout(200);
