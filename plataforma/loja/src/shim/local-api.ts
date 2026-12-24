@@ -610,7 +610,9 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     let totalCents = pay - pixDiscountCents;
     const isDelivery = args.delivery === "entrega";
     let dist: number | null = isDelivery ? (args.shippingDistanceKm ?? null) : null;
-    if (isDelivery && dist === null && String(args.cep ?? "").replace(/\D/g, "").length === 8 && settings.shipping.originLat !== null) {
+    // O checkout já manda a distância que mostrou ao cliente (null = não deu para calcular): não consulta o CEP de novo,
+    // senão o fechamento espera a internet e pode dar um frete diferente do da mensagem.
+    if (isDelivery && args.shippingDistanceKm === undefined && String(args.cep ?? "").replace(/\D/g, "").length === 8 && settings.shipping.originLat !== null) {
       const r = await lookupCepAddress(String(args.cep).replace(/\D/g, ""));
       if (r.lat !== null && r.lng !== null) dist = haversineKm(settings.shipping.originLat, settings.shipping.originLng!, r.lat, r.lng);
     }

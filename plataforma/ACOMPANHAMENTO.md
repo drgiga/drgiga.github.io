@@ -15,6 +15,7 @@ Um pedaço por vez, com a loja no ar. Só entra o que sair igual ao atual (`loja
   - Terceira diferença, para melhor: cupom com porcentagem por produto e sem lista de produtos dizia "Você ganhou R$ 0,00" ao aplicar, com o pedido certo; agora mostra o valor. O painel não cria cupom assim.
 - Correção à parte: em aparelho lento, o WhatsApp abria antes de a loja atualizar, e o pedido já enviado voltava no carrinho. Agora o carrinho guardado é esvaziado assim que o pedido fecha. Teste: `loja/testes/carrinho-apos-envio.cjs`.
 - Pedaço 4: a janela do carrinho e da finalização saiu do `App.tsx` para `loja/src/Carrinho.tsx`; o que mais de uma tela usa (tipos, categorias, fotos, CEP, janelas) foi para `loja/src/comum.tsx`. Só mudou de lugar: nenhuma linha de código foi reescrita. `App.tsx`: 14.415 para 10.027 linhas. O gerador das páginas de produto lia a lista de fotos no `App.tsx`; agora lê no `comum.tsx` e para com erro se ela sair de lá (senão produto só com foto embutida sairia do Google em silêncio; hoje não há nenhum). Volta: `7f1c15be`.
+- Correção à parte: na entrega em CEP sem distância calculada (fora da Grande Recife), o fechamento consultava o CEP de novo na internet; se ela demorasse, o carrinho voltava cheio, e o frete podia sair diferente do mostrado. Agora usa a distância que o cliente viu. Caso no `carrinho-apos-envio.cjs`.
 
 ## Ambiente de teste (24/12)
 Passo 4 do plano aprovado pelo Fernando. Loja, painel e servidor de uma branch num endereço separado, com banco próprio e sem nenhuma chave real.
