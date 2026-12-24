@@ -16,7 +16,7 @@ if (!base.includes('<base href="/">')) throw new Error('index.html precisa ter <
 const dados = JSON.parse(readFileSync(join(RAIZ, "dados.json"), "utf8"));
 const desc = JSON.parse(readFileSync(join(RAIZ, "descricoes.json"), "utf8"));
 
-// igual ao slugify/productSlug do App.tsx (não mudar um sem o outro)
+// igual ao slugify/productSlug do cartao.tsx (não mudar um sem o outro)
 const slugify = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/g, "");
 const productSlug = (p) => `${slugify(p.n) || "produto"}-${slugify(p.sku) || p.id}`;
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
