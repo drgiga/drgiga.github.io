@@ -97,4 +97,24 @@ describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
       }
     }
   }, 120000);
+
+  // 24/12 (Fernando): ao descer em Ver loja o dedo "travava": a caixa da prévia tinha rolagem própria (4 px de sobra) e segurava o gesto.
+  it("no celular quem rola é a página, não a caixa da prévia", async () => {
+    const { p } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(1500);
+    await p.evaluate(() => { const q = (window as any).__painel; q.S.vmode = "loja"; q.go("vitrine", ""); });
+    for (const d of ["cel", "pc"]) {
+      await p.click(`[data-vdev=${d}]`);
+      const r = await p.evaluate(() => { // nada entre a prévia e a página pode rolar sozinho
+        const out: string[] = [];
+        for (let e: any = document.querySelector("#ljPrev .mk .ez"); e && e !== document.body; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) out.push(e.className || e.id);
+        return out;
+      });
+      expect({ d, r }).toEqual({ d, r: [] });
+      await p.evaluate(() => scrollTo(0, 0)); await p.mouse.move(195, 600); await p.mouse.wheel(0, 300); await p.waitForTimeout(300);
+      expect(await p.evaluate(() => scrollY)).toBeGreaterThan(250);
+    }
+  }, 60000);
 });

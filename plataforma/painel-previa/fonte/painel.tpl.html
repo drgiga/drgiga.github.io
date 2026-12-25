@@ -246,7 +246,7 @@ nav.bot{display:none}
 .mk-bar{display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:10px;flex-wrap:wrap}
 .mk{width:300px;max-width:100%;border:9px solid #1a1a1a;border-radius:34px;overflow:hidden auto;max-height:calc(100vh - 190px);background:#fff;box-shadow:0 10px 30px #0003;font-family:Archivo,Inter,sans-serif}
 .mk.pc{width:min(560px,100%);border-radius:10px;border-width:22px 6px 6px}
-@media(max-width:860px){.mk{max-height:none;width:100%;border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 3px #0001}.mk.pc{width:100%}}
+@media(max-width:860px){/* no celular quem rola é a página: com rolagem própria a caixa prendia o dedo no iPhone (24/12) */.mk{overflow:hidden;overflow:clip;max-height:none;width:100%;border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 3px #0001}.mk.pc{width:100%}}
 .ez{position:relative;cursor:pointer}
 .ez:hover,.ez:focus-visible{outline:2px solid #2c6ecb;outline-offset:-2px}
 .ez .tag{position:absolute;top:4px;right:4px;z-index:2;display:flex;gap:3px;align-items:center;background:#2c6ecb;color:#fff;font:600 10px/1 Inter,sans-serif;padding:4px 6px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .15s}
