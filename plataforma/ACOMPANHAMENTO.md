@@ -13,7 +13,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Checkup geral do painel (25/12, pedido do Fernando)
 207 telas e janelas abertas em tamanho de iPhone, larguras 360, 375, 430 e 1366, e 19 telas comparadas com o painel de 23/12 e do começo de 24/12: nada que funcionava parou com as mudanças de 24/12; os defeitos abaixo já existiam.
 - Cortado ou espremido: olhinhos em Loja > Editar, seções Faixa de benefícios e Rodapé mais largas que a tela, inicial do cliente em Receber de quem, etiqueta "Agora", unidades (km, %, x) coladas na borda, menus "⋯" sem estilo.
-- Ao rolar: o topo (logo, busca, sino) ficava meio escondido atrás da faixa "Ligado à loja", e no computador a barra de selecionados também. No celular o topo sobe com a página; no computador para embaixo da faixa (`--fx` = altura da faixa).
+- Ao rolar: o topo (logo, busca, sino) ficava meio escondido atrás da faixa "Ligado à loja", e no computador a barra de selecionados também. No celular o topo sobe com a página; no computador para embaixo da faixa (`--fx` = altura da faixa). A faixa Publicar cobria os botões da seleção de clientes; agora eles sobem.
 - Exemplo que parecia real: sino com interruptores que não faziam nada (agora lista os pedidos novos), foto antiga da loja, carrinhos abandonados de exemplo, "↑ 0%" sem período anterior, pedidos antes das 8h contados como 8h, "alteraçãoões".
 - Se as configurações da loja não carregarem, as telas de loja, cupons, entrega e pagamento avisam e oferecem "Tentar de novo", em vez de mostrar cupons e textos de exemplo.
 - Só painel, sem migração. Testes: `servidor/testes/painel-checkup.test.ts`. Volta: a oficial anterior (ccc40757, ou 560c90f1 se o conserto da barra tiver entrado antes).

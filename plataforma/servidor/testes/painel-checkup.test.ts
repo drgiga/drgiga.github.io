@@ -95,6 +95,15 @@ describe.skipIf(!pronto)("checkup do painel no iPhone", () => {
     await p.setViewportSize({ width: 390, height: 844 });
   });
 
+  it("clientes marcados e algo a publicar: a faixa Publicar não cobre os botões da seleção", async () => {
+    await p.evaluate(() => { const q = (window as any).__painel; q.S.pend = ["a"]; q.go("clientes", ""); });
+    await p.waitForTimeout(400);
+    await p.evaluate(() => document.querySelector("#main")!.insertAdjacentHTML("beforeend", '<div class="clselb" style="height:100px"></div>'));
+    const r = await p.evaluate(() => document.querySelector("#pub")!.getBoundingClientRect().top - document.querySelector(".clselb")!.getBoundingClientRect().bottom);
+    expect(r).toBeGreaterThanOrEqual(0);
+    await p.evaluate(() => { const q = (window as any).__painel; q.S.pend = []; q.go("inicio", ""); });
+  });
+
   it("sem as configurações da loja, a tela avisa em vez de mostrar cupom e texto de exemplo", async () => {
     await p.route("**/api/admin/config", (rt: any) => rt.fulfill({ status: 500, contentType: "application/json", body: '{"erro":"fora do ar"}' }));
     await p.goto(BASE + "/painel/?r=1"); await p.waitForSelector("#rl-faixa");
