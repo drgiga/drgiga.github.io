@@ -130,20 +130,22 @@ export function validarMarcas(m: Raw) {
   });
   return { carrossel: m.carrossel !== false, menu: m.menu !== false, velocidadePxPorSegundo: vel, titulo: String(m.titulo ?? "").trim(), esconder: (m.esconder ?? []).map((x: string) => x.trim()), itens };
 }
+/** Enfeites de cada tema, os mesmos de TEMAS no painel e de /temas/<id>.js. */
+const TEMAS: Record<string, string[]> = { carnaval: ["sombrinha", "mascara", "fitas", "confete"], saojoao: ["foguete", "chapeu", "bandeirinhas", "faiscas"] };
 /** Temas de datas (24/12): um item por tema. modo "datas" liga e desliga sozinho, do dia `de` ao dia `ate` (inclusive). */
 export function validarTemas(t: Raw) {
   if (!Array.isArray(t?.itens) || t.itens.length > 10) throw new ErroUsuario("Temas: lista inválida.");
   const dia = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v + "T00:00:00Z").toJSON()?.slice(0, 10) === v;
   const vistos = new Set<string>();
   const itens = t.itens.map((x: Raw) => {
-    if (!["carnaval"].includes(x?.id) || vistos.has(x.id)) throw new ErroUsuario("Tema desconhecido ou repetido.");
+    if (!Object.hasOwn(TEMAS, String(x?.id)) || vistos.has(x.id)) throw new ErroUsuario("Tema desconhecido ou repetido.");
     vistos.add(x.id);
     if (!["desligado", "agora", "datas"].includes(x.modo)) throw new ErroUsuario("Tema: escolha Desligado, Ligar agora ou Por data.");
     if (x.modo === "datas" && !(dia(x.de) && dia(x.ate))) throw new ErroUsuario("Tema por data: preencha o começo e o fim.");
     if (x.modo === "datas" && x.de > x.ate) throw new ErroUsuario("Tema por data: o fim precisa ser depois do começo.");
     texto(x.frase, 80, "Frase do tema");
     return { id: x.id, modo: x.modo, de: dia(x.de) ? x.de : "", ate: dia(x.ate) ? x.ate : "", frase: String(x.frase ?? "").trim(),
-      efeitos: Object.fromEntries(["sombrinha", "mascara", "fitas", "confete"].map((k) => [k, x.efeitos?.[k] !== false])) };
+      efeitos: Object.fromEntries(TEMAS[x.id].map((k) => [k, x.efeitos?.[k] !== false])) };
   });
   if (itens.filter((x: Raw) => x.modo === "agora").length > 1) throw new ErroUsuario("Só um tema pode ficar ligado de cada vez.");
   return { itens };

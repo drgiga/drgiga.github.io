@@ -35,6 +35,14 @@ it("validação dos temas", () => {
   expect(() => validarTemas(null)).toThrow("lista inválida");
 });
 it("todo tema aceito tem a arte na loja e a imagem no painel", () => {
-  for (const f of ["../../../temas/carnaval.js", "../publico/painel/tema-carnaval.webp"]) expect(existsSync(resolve(__dirname, f)), f).toBe(true);
+  const painel = readFileSync(resolve(__dirname, "../../painel-previa/fonte/painel.tpl.html"), "utf8");
+  for (const [id, efeitos] of [["carnaval", ["sombrinha", "mascara", "fitas", "confete"]], ["saojoao", ["foguete", "chapeu", "bandeirinhas", "faiscas"]]] as const) {
+    const y = { ...x, id, efeitos: Object.fromEntries(efeitos.map((k) => [k, true])) };
+    expect(validarTemas({ itens: [y] })).toEqual({ itens: [y] });
+    expect(temaDeHoje({ itens: [{ ...y, modo: "agora" }] }, null)?.id).toBe(id);
+    const arte = readFileSync(resolve(__dirname, `../../../temas/${id}.js`), "utf8"), nomes = painel.slice(painel.indexOf("const TEMAS="));
+    for (const k of efeitos) { expect(arte, k).toContain(`quer("${k}")`); expect(nomes, k).toContain(`['${k}','`); }
+    expect(existsSync(resolve(__dirname, `../publico/painel/tema-${id}.webp`)), id).toBe(true);
+  }
   expect(readFileSync(resolve(__dirname, "../src/index.ts"), "utf8")).toContain("'temas'");
 });

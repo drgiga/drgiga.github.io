@@ -28,7 +28,7 @@ const tema = (x) => ({ itens: [{ id: "carnaval", modo: "desligado", de: "2027-01
     try {
       await p.goto(BASE + "/" + busca); await p.locator("header button > img[src*='358']").waitFor();
       const alt = () => p.locator("header").first().evaluate((e) => e.offsetHeight), antes = await alt();
-      const conta = () => p.evaluate((f) => ({ fitas: document.querySelectorAll(".cv-fitas svg").length, mascara: document.querySelectorAll(".cv-mascara").length, voo: document.querySelectorAll(".cv-voo").length, frase: document.body.innerText.toLowerCase().includes(f.toLowerCase()) }), FRASE);
+      const conta = () => p.evaluate((f) => ({ fitas: document.querySelectorAll(".cv-fitas svg,.cv-varal svg").length, mascara: document.querySelectorAll(".cv-mascara,.cv-chapeu").length, voo: document.querySelectorAll(".cv-voo").length, frase: document.body.innerText.toLowerCase().includes(f.toLowerCase()) }), FRASE);
       let r; for (let i = 0; i < 45; i++) { await p.waitForTimeout(100); r = await conta(); if (r.voo) break; }
       r = await conta();
       await depois?.({ p, r, pedidos, altura: (await alt()) - antes, conta });
@@ -38,6 +38,7 @@ const tema = (x) => ({ itens: [{ id: "carnaval", modo: "desligado", de: "2027-01
   };
   const nada = (n) => ({ r, pedidos }) => confere(!pedidos.length && !r.fitas && !r.mascara && !r.voo && !r.frase, `${n}: nada do tema na loja`);
   const tudo = (n) => ({ r, pedidos }) => confere(pedidos.length === 1 && r.fitas === 1 && r.mascara === 1 && r.voo === 1 && r.frase, `${n}: enfeite e frase na loja ${JSON.stringify(r)}`);
+  const SJ = { id: "saojoao", de: "2027-06-10", ate: "2027-06-29", frase: FRASE, efeitos: { foguete: true, chapeu: true, bandeirinhas: true, faiscas: true } };
   const PC = { viewport: { width: 1366, height: 768 } }, datas = tema({ modo: "datas" });
   const casos = [
     ["sem a configuração", { temas: undefined, depois: nada("sem a configuração") }],
@@ -51,11 +52,13 @@ const tema = (x) => ({ itens: [{ id: "carnaval", modo: "desligado", de: "2027-01
     ["ver na loja", { temas: tema({}), busca: "?tema=carnaval", depois: tudo("desligado, com o link Ver na loja") }],
     ["efeitos desligados", { temas: tema({ modo: "agora", frase: "", efeitos: { sombrinha: false, mascara: false, fitas: true, confete: false } }), depois: ({ r }) => confere(r.fitas === 1 && !r.mascara && !r.voo && !r.frase, "só as fitas ligadas: só elas aparecem") }],
     ["reduzir movimento", { temas: tema({ modo: "agora" }), extra: { reducedMotion: "reduce" }, depois: ({ r }) => confere(r.fitas === 1 && r.mascara === 1 && !r.voo, "reduzir movimento: só o que é parado") }],
-    ...[["celular", devices["iPhone 13"]], ["pc", PC]].map(([n, opt]) => [n, { temas: tema({ modo: "agora" }), opt, depois: async (t) => {
+    ["São João por data", { temas: { itens: [...tema({}).itens, { ...SJ, modo: "datas" }] }, em: "2027-06-24T12:00:00Z", depois: tudo("São João no dia, com o Carnaval desligado") }],
+    ["São João, reduzir movimento", { temas: { itens: [{ ...SJ, modo: "agora" }] }, extra: { reducedMotion: "reduce" }, depois: ({ r }) => confere(r.fitas === 1 && r.mascara === 1 && !r.voo, "São João, reduzir movimento: só o que é parado") }],
+    ...[["celular", devices["iPhone 13"], {}], ["pc", PC, {}], ["São João, celular", devices["iPhone 13"], SJ], ["São João, pc", PC, SJ]].map(([n, opt, x]) => [n, { temas: tema({ ...x, modo: "agora" }), opt, depois: async (t) => {
       const { p } = t; tudo(n)(t);
       confere(t.altura === 0, `${n}: o topo não muda de altura`);
       confere(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n}: não aparece rolagem para o lado`);
-      confere(await p.evaluate(() => [...document.querySelectorAll(".cv-fitas,.cv-mascara,.cv-voo")].every((e) => getComputedStyle(e).pointerEvents === "none")), `${n}: o enfeite não recebe toque`);
+      confere(await p.evaluate(() => [...document.querySelectorAll(".cv-fitas,.cv-varal,.cv-mascara,.cv-chapeu,.cv-voo")].every((e) => getComputedStyle(e).pointerEvents === "none")), `${n}: o enfeite não recebe toque`);
       await p.waitForFunction(() => !document.querySelector(".cv-voo"), null, { timeout: 9000 });
       await p.evaluate(() => { window.__bits = 0; new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((x) => x.classList?.contains("cv-bit") && window.__bits++))).observe(document.body, { childList: true }); });
       await p.locator("button:visible").filter({ hasText: /^\s*comprar/i }).first().click();
@@ -65,7 +68,7 @@ const tema = (x) => ({ itens: [{ id: "carnaval", modo: "desligado", de: "2027-01
       }
       confere(await p.evaluate(() => window.__bits > 0), `${n}: confete ao pôr no carrinho`);
       await p.waitForFunction(() => !document.querySelector(".cv-bit"), null, { timeout: 5000 }); // some sozinho
-      await p.reload(); await p.locator(".cv-mascara").waitFor({ state: "attached" });
+      await p.reload(); await p.locator(".cv-mascara,.cv-chapeu").waitFor({ state: "attached" });
       confere(!(await p.locator(".cv-voo").count()), `${n}: na mesma visita a sombrinha não passa de novo`);
     } }]),
   ];

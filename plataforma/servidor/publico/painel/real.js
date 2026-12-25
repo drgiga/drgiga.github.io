@@ -3,7 +3,7 @@
    O resto continua prévia (dados de exemplo, não salva) e a faixa do topo diz isso. */
 (() => {
   "use strict";
-  const { S, IMG, toast, closeSheet, pedSheet, FLOW, stOf, olSt, rorOk } = window.__painel;
+  const { S, TEMAS, IMG, toast, closeSheet, pedSheet, FLOW, stOf, olSt, rorOk } = window.__painel;
   // O servidor responde quando quer, e redesenhar troca o campo que a pessoa está preenchendo. O Safari não avisa a mudança nesse caso
   // (24/12): sai do campo antes, para o que foi digitado valer. Busca fica de fora: a tela já devolve o cursor para ela.
   const BUSCA = '[id$="Q"],[data-pq],[data-prq],[data-estq],[data-catq],[data-shq]';
@@ -795,10 +795,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       } else if (k === "temas") {
         const quando = (x) => (x.modo === "agora" ? "ligado agora" : x.modo === "datas" ? `de ${ddmm(x.de)} a ${ddmm(x.ate)}` : "desligado");
         for (const x of d.itens) {
-          const y = (a.itens || []).find((z) => z.id === x.id) || TEMAS_PADRAO.find((z) => z.id === x.id), n = maiusc(x.id);
+          const y = (a.itens || []).find((z) => z.id === x.id) || TEMAS_PADRAO.find((z) => z.id === x.id), n = TEMAS[x.id].n;
           if (quando(y) !== quando(x)) P.de(`Tema ${n}`, quando(y), quando(x));
           campos(P, y, x, [["frase", `Frase do tema ${n}`]]);
-          for (const [e, l] of [["sombrinha", "sombrinha"], ["mascara", "máscara na logo"], ["fitas", "fitas"], ["confete", "confete"]]) if ((y.efeitos?.[e] !== false) !== (x.efeitos[e] !== false)) P.txt(`${n}, ${l}: ${sn(x.efeitos[e])}`);
+          for (const [e, l] of TEMAS[x.id].ef) if ((y.efeitos?.[e] !== false) !== (x.efeitos[e] !== false)) P.txt(`${n}, ${l.toLowerCase()}: ${sn(x.efeitos[e])}`);
         }
       } else if (k === "faixaBeneficios") { olho(P, a.visivel !== false, d.visivel, "Faixa de benefícios"); campos(P, a, d, [["textoEntrega", "Entrega"], ["textoPagamento", "Pagamento"], ["textoRetirada", "Retirada"]]); }
       else if (k === "bannersParceria") lista(P, a, d, { id: (x) => x.id, nome: (x) => `parceria "${x.titulo}"`, on: (x) => x.visivel !== false, ver: (y, x) => campos(P, y, x, [["eyebrow", "Texto de cima"], ["titulo", "Título"], ["botao", "Botão"], ["mensagemWhatsapp", "Mensagem do WhatsApp"]]) });

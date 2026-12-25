@@ -5,7 +5,8 @@ Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJ
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
 ## Temas de datas (24/12)
-Pedido do Fernando: Carnaval primeiro (depois São João, Natal e Páscoa), ligado por um menu no painel, sem pesar nem bagunçar. Ele escolheu a primeira versão da prévia, sem frase.
+Pedido do Fernando: Carnaval primeiro (depois Natal e Páscoa), ligado por um menu no painel, sem pesar nem bagunçar. Ele escolheu a primeira versão da prévia, sem frase.
+- São João aprovado por ele em 24/12 (22h31): foguetinho (ideia dele), bandeirinhas, chapéu de palha e faíscas, em `temas/saojoao.js`; datas sugeridas de 10/06 a 29/06.
 - Arte em `temas/carnaval.js`, baixada pela loja só com o tema ligado e depois de aberta. `loja/src/temas.ts` decide se há tema hoje (dia de Pernambuco). Sem `config.temas` ou desligado, nada é baixado e a loja fica igual (`comparar-jornada.cjs`; a única diferença é a posição da faixa de marcas, que anda sozinha e varia também entre duas passagens do mesmo código).
 - `?tema=carnaval` no endereço mostra o tema mesmo desligado (botão "Ver na loja"). Carrinho, pagamento e página do parceiro não têm enfeite.
 - Tema novo: a arte em `temas/<id>.js`, o id em `loja/src/temas.ts` e `servidor/src/validar.ts`, e nome, efeitos e imagem no painel (`TEMAS`, `S.temas`, `tema-<id>.webp`).
@@ -155,7 +156,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
-- **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); sombrinha, máscara, fitas e confete, cada um com seu botão; Ver na loja.
+- **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); cada enfeite com seu botão. Carnaval e São João, um ligado por vez; Ver na loja.
 - **Compre por marca** (24/12): Loja > Página inicial > Compre por marca. Título, velocidade (Devagar, Normal, Rápida), ligar ou desligar a faixa e o botão do menu, ordem, logo e cor de fundo de cada marca, incluir e tirar marca, e marcas que não aparecem.
 - **Whey Protein com os tipos dentro e Zero Lactose como característica** (24/12, tipos ditos por Fernando por voz: Concentradas, Isoladas (pura, com concentrada ou com hidrolisada), 3W e Blends; ao lado do Whey só Proteína da Carne e Hipercalórico; MUDA A LOJA: só publicar com o ok dele na tela pronta; migração 0043): Editar produto > Onde aparece na loja ganhou "Tipo de whey" (só dentro de Whey Protein) e a chave "Zero Lactose". Compartilhar também mostra os tipos dentro do Whey.
   - Na loja: `SubcategoryDef` (comum.tsx) tem `group` (é tipo de outra subcategoria, aparece na segunda linha) e `mark` (característica, vira filtro). No dados.json e na tabela categorias: `grupo`, `marca` e `textoTipos` da subcategoria. Os dois precisam andar juntos.

@@ -604,14 +604,15 @@ describe.skipIf(!pronto)("painel real", () => {
       await p.locator('[data-tema="0|ate"]').fill("2027-01-10"); await p.locator('[data-tema="0|ate"]').dispatchEvent("change");
       await expect.poll(() => p.locator(".err").allInnerTexts().then((l) => l.join())).toContain("depois do começo");
       await p.locator('[data-tema="0|ate"]').fill("2027-02-08"); await p.locator('[data-tema="0|ate"]').dispatchEvent("change");
-      await expect.poll(() => p.locator('[data-tema]').count().then(async (n) => n === 3 && !(await p.locator(".err").count()))).toBe(true);
+      await expect.poll(() => p.locator('[data-tema]').count().then(async (n) => n === 4 && !(await p.locator(".err").count()))).toBe(true);
       expect(await p.locator('[data-tema="0|frase"]').inputValue()).toBe(""); // sem frase, como o Fernando escolheu
       await p.locator('[data-tema="0|frase"]').fill("Bom Carnaval"); await p.locator('[data-tema="0|frase"]').dispatchEvent("change");
       await p.locator('[data-sw="tema_0_confete"]').evaluate((e: any) => e.click());
       if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/temas.png" });
       await confirmar(p, alertas);
       await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 4);
-      expect(PUTS[nAntes + 3].config.temas).toEqual({ itens: [{ id: "carnaval", modo: "datas", de: "2027-01-23", ate: "2027-02-08", frase: "Bom Carnaval", efeitos: { sombrinha: true, mascara: true, fitas: true, confete: false } }] });
+      expect(alertas.at(-1)).toContain("Tema Carnaval"); expect(alertas.at(-1)).toContain("confete"); // o resumo diz o que muda
+      expect(PUTS[nAntes + 3].config.temas).toEqual({ itens: [{ id: "carnaval", modo: "datas", de: "2027-01-23", ate: "2027-02-08", frase: "Bom Carnaval", efeitos: { sombrinha: true, mascara: true, fitas: true, confete: false } }, { id: "saojoao", modo: "desligado", de: "2027-06-10", ate: "2027-06-29", frase: "", efeitos: { foguete: true, chapeu: true, bandeirinhas: true, faiscas: true } }] });
       expect({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, temas: 0 } }).toEqual({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, temas: 0 } }); // o resto igual
       PUTS.splice(nAntes, 4);
     }
