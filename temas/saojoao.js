@@ -1,6 +1,7 @@
 // Tema de São João da loja (24/12/2026, ideia do Fernando: foguetinho cruzando o topo; painel: Configurar > Temas da loja).
 // Mesmo jeito do Carnaval: só enfeite, sem receber toque; quem pede menos movimento vê só o que é parado (bandeirinhas e chapéu).
 // ligar({ efeitos }) -> função que tira tudo.
+let voou = false; // vale enquanto a página está aberta: voltar da página do parceiro religa o tema
 export function ligar({ efeitos = {} } = {}) {
   const quer = (k) => efeitos[k] !== false;
   let ligado = true;
@@ -111,10 +112,8 @@ export function ligar({ efeitos = {} } = {}) {
     if (quer("chapeu")) logo.insertAdjacentHTML("beforeend", CHAPEU);
     if (quer("bandeirinhas")) { linha.appendChild(f); medir(); olhaLinha.observe(linha); }
   }
-  // o foguetinho passa uma vez por visita
-  let visto = false;
-  try { visto = sessionStorage.getItem("drgiga-tema-voo") === "saojoao"; sessionStorage.setItem("drgiga-tema-voo", "saojoao"); } catch { /* navegação privada */ }
-  if (!visto) voar();
+  // o foguetinho passa toda vez que a página abre ou é atualizada (Fernando, 24/12); não repete ao navegar pela loja
+  if (!voou) { voou = true; voar(); }
 
   return () => {
     ligado = false;

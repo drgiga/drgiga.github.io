@@ -68,8 +68,8 @@ const tema = (x) => ({ itens: [{ id: "carnaval", modo: "desligado", de: "2027-01
       }
       confere(await p.evaluate(() => window.__bits > 0), `${n}: confete ao pôr no carrinho`);
       await p.waitForFunction(() => !document.querySelector(".cv-bit"), null, { timeout: 5000 }); // some sozinho
-      await p.reload(); await p.locator(".cv-mascara,.cv-chapeu").waitFor({ state: "attached" });
-      confere(!(await p.locator(".cv-voo").count()), `${n}: na mesma visita a sombrinha não passa de novo`);
+      confere(!(await p.locator(".cv-voo").count()), `${n}: navegando pela loja, a sombrinha não passa de novo`);
+      for (const x of [1, 2]) { await p.reload(); confere(await p.locator(".cv-voo").waitFor({ state: "attached", timeout: 9000 }).then(() => true, () => false), `${n}: atualizou (${x}ª vez), passa de novo`); }
     } }]),
   ];
   while (casos.length) await Promise.all(casos.splice(0, 4).map(([n, c]) => ver(n, c)));
