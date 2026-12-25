@@ -5,7 +5,7 @@ import { Check, ChevronRight, LayoutGrid, Package, Plus, Search, ShoppingCart, T
 import { api } from "./api";
 import { effectivePrice, installmentFor, pixDiscountFor } from "./contas";
 import {
-  brl, flavorOptions, flavorStock, freeShippingAreaLabel, inStorefront, isOutOfStock, type Product, productImage, type Settings, SheetShell,
+  brl, flavorOptions, flavorStock, freeShippingAreaLabel, inStorefront, inSubcategory, isOutOfStock, type Product, productImage, type Settings, SheetShell,
   useBackLayer, useSheetDismiss,
 } from "./comum";
 
@@ -71,7 +71,7 @@ function resolveCombos(data: CombosData | undefined, products: Product[], settin
       const terms = s.excludeTerms.map((t) => normalizeAreaName(t)).filter(Boolean);
       const rest = s.categories.length
         ? products
-            .filter((p) => s.categories.includes(p.category) && !seen.has(p.id) && ok(p))
+            .filter((p) => s.categories.some((k) => inSubcategory(p, k)) && !seen.has(p.id) && ok(p))
             .filter((p) => !terms.some((t) => normalizeAreaName(p.name).includes(t)))
             .sort((a, b) => Number(b.bestSeller) - Number(a.bestSeller) || a.name.localeCompare(b.name, "pt-BR"))
         : [];

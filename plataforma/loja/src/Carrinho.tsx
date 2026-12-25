@@ -22,7 +22,7 @@ import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
 import {
   brl, buildListMessage, type CartLine, COUPON_INFO_KEY, type DeviceOrder, FIELDS, flavorImage, flavorOptions, flavorStock, formatCepDigits,
-  formatCpf, formatPhoneBR, freeShippingTarget, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, PARTNER, pctLabel, type Product,
+  formatCpf, formatPhoneBR, freeShippingTarget, groupCategoryOf, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, PARTNER, pctLabel, type Product,
   QuantityStepper, readDeviceOrders, readSavedCep, savedCepShipping, type SavedCouponInfo, type Settings, SheetShell, ShippingBandsList, useBackLayer,
   useSavedCep, useSheetDismiss, visitPrice, whatsappLinkProps, whatsappUrl, writeSavedCep,
 } from "./comum";
@@ -154,7 +154,7 @@ function suggestCompletions(
       (p) =>
         !inCart.has(p.id) &&
         // Nada do mesmo tipo do que já está no carrinho (2 creatinas, 2 wheys).
-        !cartProducts.some((c) => c.category === p.category) &&
+        !cartProducts.some((c) => groupCategoryOf(c.category) === groupCategoryOf(p.category)) &&
         inStorefront(p, settings) &&
         !isOutOfStock(p) &&
         !NO_SUGGEST_MAINS.has(mainCategoryOf(p.category)),
@@ -196,9 +196,9 @@ function suggestCompletions(
       if (out.length >= limit) break;
       const k = `${mainCategoryOf(x.product.category)}|${x.product.brand}`;
       if (seen.has(k)) continue;
-      if (pass === 0 && usedCat.has(String(x.product.category))) continue;
+      if (pass === 0 && usedCat.has(groupCategoryOf(x.product.category))) continue;
       seen.add(k);
-      usedCat.add(String(x.product.category));
+      usedCat.add(groupCategoryOf(x.product.category));
       out.push({ product: x.product, flavor: x.flavor, priceCents: x.priceCents, unlocksFree: x.unlocksFree });
     }
   }
