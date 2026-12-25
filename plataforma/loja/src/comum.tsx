@@ -222,7 +222,23 @@ type MainCategoryDef = {
   icon: LineIcon;
   iconClass: string;
   chipPrompt: string;
-  subcategories: { key: Category; label: string }[];
+  subcategories: SubcategoryDef[];
+};
+
+// Dois casos não são "mais uma subcategoria" (Fernando, 24/12/2026):
+// - group: é um TIPO de outra subcategoria (Concentradas é um tipo de
+//   whey). Aparece numa segunda linha, só com o grupo aberto, e o
+//   grupo mostra todos os tipos dele juntos. typesPrompt é o título
+//   dessa linha.
+// - mark: é uma característica (Zero lactose), que vale junto com
+//   qualquer subcategoria. Vira filtro, não botão de tipo.
+// Os endereços /categoria/<chave>/ de todos continuam valendo.
+export type SubcategoryDef = {
+  key: Category;
+  label: string;
+  group?: Category;
+  typesPrompt?: string;
+  mark?: boolean;
 };
 
 export const TAXONOMY: MainCategoryDef[] = [
@@ -234,13 +250,14 @@ export const TAXONOMY: MainCategoryDef[] = [
     iconClass: "bg-white",
     chipPrompt: "Tipo de proteína:",
     subcategories: [
-      { key: "proteinas-whey", label: "Whey Protein" },
-      { key: "proteinas-concentrado", label: "Concentrado" },
-      { key: "proteinas-isolado-hidrolisado", label: "Isolado/Hidrolisado" },
-      { key: "proteinas-blends", label: "Blends" },
+      { key: "proteinas-whey", label: "Whey Protein", typesPrompt: "Tipo de whey" },
+      { key: "proteinas-concentrado", label: "Concentradas", group: "proteinas-whey" },
+      { key: "proteinas-isolado-hidrolisado", label: "Isoladas", group: "proteinas-whey" },
+      { key: "proteinas-3w", label: "3W", group: "proteinas-whey" },
+      { key: "proteinas-blends", label: "Blends", group: "proteinas-whey" },
+      { key: "proteinas-carne", label: "Proteína da Carne" },
       { key: "proteinas-hipercalorico", label: "Hipercalórico" },
-      { key: "proteinas-carne", label: "Beef Protein / Proteína da Carne" },
-      { key: "proteinas-zero-lactose", label: "Zero Lactose" },
+      { key: "proteinas-zero-lactose", label: "Zero Lactose", mark: true },
     ],
   },
   {
@@ -357,6 +374,40 @@ const MAIN_BY_CATEGORY = new Map<Category, MainCategoryDef>(
 
 export function mainCategoryOf(category: Category): MainCategoryKey {
   return MAIN_BY_CATEGORY.get(category)?.key ?? "outros";
+}
+
+const SUB_BY_CATEGORY = new Map<Category, SubcategoryDef>(
+  TAXONOMY.flatMap((main) => main.subcategories.map((sub) => [sub.key, sub] as const)),
+);
+
+export function subcategoryOf(category: Category): SubcategoryDef | undefined {
+  return SUB_BY_CATEGORY.get(category);
+}
+
+// Subcategoria de primeiro nível: a do próprio produto ou, quando ele
+// está num tipo (Concentrado), a do grupo (Whey Protein).
+export function groupCategoryOf(category: Category): Category {
+  return SUB_BY_CATEGORY.get(category)?.group ?? category;
+}
+
+// A vitrine está nesta subcategoria, ou num tipo dela? (menu e barra do rodapé)
+export function isCurrentSub(current: string, key: Category): boolean {
+  return current !== "todas" && groupCategoryOf(current as Category) === key;
+}
+
+// Chaves extras do produto, vindas do dados.json por SKU
+// (config.subcategoriasExtrasPorSku): hoje, a marca de zero lactose.
+function extraCategoriesOf(p: Product): string[] {
+  return (p as Product & { extraCategories?: string[] }).extraCategories ?? [];
+}
+
+// Tudo em que o produto entra: a subcategoria dele, o grupo dela e as extras.
+export function categoryKeysOf(p: Product): string[] {
+  return [...new Set<string>([p.category, groupCategoryOf(p.category), ...extraCategoriesOf(p)])];
+}
+
+export function inSubcategory(p: Product, key: string): boolean {
+  return categoryKeysOf(p).includes(key);
 }
 
 // Fotos reais dos produtos do teste zero lactose (material do catálogo de
@@ -625,6 +676,7 @@ function storefrontBlockReason(p: Product, settings: Settings): string | null {
   if (p.needsCategory) return "sem categoria";
   if (!productImage(p)) return "sem foto";
   if (settings.hiddenCategories.includes(p.category)) return "categoria oculta";
+  if (settings.hiddenCategories.includes(groupCategoryOf(p.category))) return "categoria oculta";
   if (settings.hiddenCategories.includes(mainCategoryOf(p.category)))
     return "categoria oculta";
   return null;

@@ -3,7 +3,7 @@
 import { Heart, Leaf, Package, ShoppingCart, Star, TicketPercent } from "lucide-react";
 import { effectivePrice, installmentFor, pixDiscountFor, qtyTiersFor, variantOf } from "./contas";
 import {
-  brl, type Category, flavorOptions, isOutOfStock, PARTNER_ON, partnerPctFor, type Product, productImage, type Settings, TAXONOMY, visitPrice,
+  brl, type Category, flavorOptions, groupCategoryOf, inSubcategory, isOutOfStock, PARTNER_ON, partnerPctFor, type Product, productImage, type Settings, subcategoryOf, TAXONOMY, visitPrice,
 } from "./comum";
 
 // Vistos recentemente (ideia 5, 17/12/2026): ids no aparelho.
@@ -19,14 +19,23 @@ export function readViewedProducts(): number[] {
 
 // Rótulo completo da categoria do produto (Gerenciar, busca): a
 // subcategoria carrega a categoria principal junto.
-export const CATEGORY_LABELS: Record<Category, string> = Object.fromEntries(
+const CATEGORY_LABELS: Record<Category, string> = Object.fromEntries(
   TAXONOMY.flatMap((main) =>
     main.subcategories.map((sub) => [
       sub.key,
-      main.subcategories.length > 1 ? `${main.label} · ${sub.label}` : main.label,
+      main.subcategories.length > 1
+        ? `${main.label} · ${(subcategoryOf(groupCategoryOf(sub.key)) ?? sub).label}`
+        : main.label,
     ]),
   ),
 ) as Record<Category, string>;
+
+// Rótulo de reserva: os dados podem chegar com uma categoria que esta
+// versão da loja ainda não conhece (celular com a página guardada). O
+// produto aparece em Outros e a loja continua abrindo.
+export function categoryLabelOf(category: Category): string {
+  return CATEGORY_LABELS[category] ?? CATEGORY_LABELS["outros" as Category];
+}
 
 // Percentual de desconto do selinho no topo da foto (pedido do
 // Fernando, estilo Atacadão Maromba): calculado do preço normal pro
@@ -160,7 +169,7 @@ export function ProductBadges({
           Esgotado
         </span>
       )}
-      {product.category === "proteinas-zero-lactose" && product.sku !== "ATL009" && (
+      {inSubcategory(product, "proteinas-zero-lactose") && product.sku !== "ATL009" && (
         <span className="rounded-md bg-[#128c4b] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
           Zero lactose
         </span>

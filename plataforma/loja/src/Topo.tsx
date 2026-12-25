@@ -11,7 +11,7 @@ import { api } from "./api";
 import { formatKm, variantOf } from "./contas";
 import { getWatches, removeWatch, onWatchesChange } from "./shim/novidades";
 import {
-  brl, type Category, CreatinePotIcon, flavorStock, formatCepDigits, freeShippingAreaLabel, helpUrl, inStorefront, isOutOfStock, type LineIcon,
+  brl, type Category, CreatinePotIcon, flavorStock, formatCepDigits, freeShippingAreaLabel, helpUrl, inStorefront, inSubcategory, isCurrentSub, isOutOfStock, type LineIcon,
   type MainCategoryKey, mainCategoryOf, type Product, productImage, ProteinBarIcon, savedCepShipping, type Settings, ShakerIcon, ShippingBandsList,
   shortBrl, TAXONOMY, useBackLayer, useSavedCep, whatsappLinkProps, WheyPotIcon, writeSavedCep,
 } from "./comum";
@@ -517,7 +517,7 @@ export function CategoryDrawer({
   const countForMain = (key: MainCategoryKey) =>
     active.filter((p) => mainCategoryOf(p.category) === key).length;
   const countForSub = (key: Category) =>
-    active.filter((p) => p.category === key).length;
+    active.filter((p) => inSubcategory(p, key)).length;
   const visibleGoals = GOALS.filter(
     (goal) => !settings.goalCuration.hiddenGoals.includes(goal.key),
   );
@@ -527,7 +527,7 @@ export function CategoryDrawer({
   const isWheyCurrent =
     !currentNav.goalKey &&
     currentNav.tab === "proteinas" &&
-    currentNav.subcategory === "proteinas-whey";
+    isCurrentSub(currentNav.subcategory, "proteinas-whey");
   const lojaHelpUrl = helpUrl(settings.whatsappNumber);
   // Sem quantidade de produtos pro cliente (pedido do Fernando em
   // 15/12/2026): contador só dentro do Gerenciar. Categoria/objetivo
@@ -856,7 +856,7 @@ export function CategoryDrawer({
               const Icon = DRAWER_CATEGORY_ICONS[main.key];
               const count = countForMain(main.key);
               const subs = main.subcategories.filter(
-                (sub) => !settings.hiddenCategories.includes(sub.key),
+                (sub) => !sub.group && !settings.hiddenCategories.includes(sub.key),
               );
               const expandable = subs.length > 1;
               const isExpanded = expanded.has(main.key);
@@ -950,7 +950,7 @@ export function CategoryDrawer({
                       {subs.map((sub) => {
                         const subCount = countForSub(sub.key);
                         const subCurrent =
-                          isCurrent && currentNav.subcategory === sub.key;
+                          isCurrent && isCurrentSub(currentNav.subcategory, sub.key);
                         return (
                           <li key={sub.key}>
                             <button

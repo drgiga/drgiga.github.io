@@ -6,11 +6,11 @@ import { api } from "./api";
 import { effectivePrice, installmentFor, lessPercent, pixDiscountFor, qtyPercentFor, qtyTiersFor, qtyUnitPrice, variantOf } from "./contas";
 import { isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
 import {
-  brl, FIELDS, flavorImage, flavorOptions, flavorStock, helpUrl, inStorefront, isOutOfStock, mainCategoryOf, PARTNER, partnerPctFor, type Product,
-  PRODUCT_IMAGES, productImage, QuantityStepper, type Settings, TAXONOMY, visitPrice, whatsappLinkProps, whatsappUrl,
+  brl, FIELDS, flavorImage, flavorOptions, flavorStock, groupCategoryOf, helpUrl, inStorefront, inSubcategory, isOutOfStock, mainCategoryOf, PARTNER, partnerPctFor, type Product,
+  PRODUCT_IMAGES, productImage, QuantityStepper, type Settings, subcategoryOf, TAXONOMY, visitPrice, whatsappLinkProps, whatsappUrl,
 } from "./comum";
 import {
-  CATEGORY_LABELS, CleanFormulaSeal, discountPercent, PATH_ROUTES, ProductBadges, productSlug, readViewedProducts, Stars, VIEWED_KEY,
+  categoryLabelOf, CleanFormulaSeal, discountPercent, PATH_ROUTES, ProductBadges, productSlug, readViewedProducts, Stars, VIEWED_KEY,
 } from "./cartao";
 
 // "Leve junto" (18/12/2026): par certo pra cada tipo de produto, com o
@@ -64,12 +64,13 @@ function leveJunto(
   const out: { product: Product; flavor: string; why: string }[] = [];
   for (const pair of rule.pairs) {
     if (out.length >= 3) break;
+    const catIndex = (p: Product) => pair.cats.findIndex((key) => inSubcategory(p, key));
     const pick = products
       .filter(
         (p) =>
           !used.has(p.id) &&
-          p.category !== product.category &&
-          pair.cats.includes(String(p.category)) &&
+          groupCategoryOf(p.category) !== groupCategoryOf(product.category) &&
+          catIndex(p) !== -1 &&
           !/sach|dose|salgad/i.test(p.name) &&
           inStorefront(p, settings) &&
           !isOutOfStock(p),
@@ -84,7 +85,7 @@ function leveJunto(
       .filter((x): x is { p: Product; flavor: string } => x !== null)
       .sort(
         (a, b) =>
-          pair.cats.indexOf(String(a.p.category)) - pair.cats.indexOf(String(b.p.category)) ||
+          catIndex(a.p) - catIndex(b.p) ||
           Number(b.p.bestSeller) - Number(a.p.bestSeller) ||
           effectivePrice(a.p, a.flavor) - effectivePrice(b.p, b.flavor),
       )[0];
@@ -498,8 +499,7 @@ export function ProductPage({
   const mainCategory = TAXONOMY.find((m) => m.key === mainCategoryOf(product.category));
   const subcategoryLabel =
     mainCategory && mainCategory.subcategories.length > 1
-      ? (mainCategory.subcategories.find((sub) => sub.key === product.category)?.label ??
-        null)
+      ? (subcategoryOf(groupCategoryOf(product.category))?.label ?? null)
       : null;
 
   // Descrição completa vem sob demanda (não pesa na lista do catálogo).
@@ -758,7 +758,7 @@ export function ProductPage({
           </h1>
           <p className="mt-1 text-sm font-medium text-[var(--dim)]">
             {product.brand ? `${product.brand} · ` : ""}
-            {CATEGORY_LABELS[product.category]}
+            {categoryLabelOf(product.category)}
           </p>
 
           <div className="mt-3">

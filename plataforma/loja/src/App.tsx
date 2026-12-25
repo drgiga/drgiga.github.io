@@ -190,13 +190,13 @@ import { flyToCart } from "./shim/cart-fly";
 import { buzz, confetti, heartBurst } from "./shim/delight";
 import { setPreselect } from "./shim/novidades";
 import {
-  brl, buildListMessage, type CartLine, type Category, COUPON_INFO_KEY, flavorImage, flavorOptions, flavorStock, formatCpf, formatPhoneBR,
-  freeShippingTarget, inStorefront, isOutOfStock, isValidCpf, type MainCategoryKey, PARTNER, PARTNER_ON, PARTNER_VIEW_KEY, type Product, productImage,
+  brl, buildListMessage, type CartLine, type Category, categoryKeysOf, COUPON_INFO_KEY, flavorImage, flavorOptions, flavorStock, formatCpf, formatPhoneBR,
+  freeShippingTarget, inStorefront, isCurrentSub, isOutOfStock, isValidCpf, type MainCategoryKey, PARTNER, PARTNER_ON, PARTNER_VIEW_KEY, type Product, productImage,
   readDeviceOrders, readPartnerParam, savedCepShipping, type SavedCouponInfo, setPartnerConfig, type Settings, sheetHistory, startPartnerVisit,
   TAXONOMY, useBackLayer, useSavedCep, visitPrice, whatsappLinkProps, whatsappUrl,
 } from "./comum";
 import { CartSheet } from "./Carrinho";
-import { CATEGORY_LABELS, productSlug, slugify } from "./cartao";
+import { categoryLabelOf, productSlug, slugify } from "./cartao";
 import {
   type BottomNavKey, type CatalogNavState, logoDrGiga, type MenuNavRequest, routeHash, routeUrl, type SectionRoute, WhatsAppGlyph,
 } from "./navegacao";
@@ -902,7 +902,7 @@ export function App() {
     () =>
       buildSearchIndex(
         (settings ? products.filter((p) => inStorefront(p, settings)) : [])
-          .map((p) => ({ ...p, categoryLabel: CATEGORY_LABELS[p.category] })),
+          .map((p) => ({ ...p, categoryLabel: categoryLabelOf(p.category), categoryKeys: categoryKeysOf(p) })),
       ),
     [products, settings],
   );
@@ -1288,7 +1288,7 @@ export function App() {
           : catalogNav.goalKey
             ? "objetivos"
             : catalogNav.tab === "proteinas" &&
-                catalogNav.subcategory === "proteinas-whey"
+                isCurrentSub(catalogNav.subcategory, "proteinas-whey")
               ? "whey"
               : catalogNav.tab !== "geral"
                 ? "categorias"
@@ -1578,7 +1578,7 @@ export function App() {
                           {product.name}
                         </span>
                         <span className="text-[13px] font-medium text-[var(--dim)]">
-                          {CATEGORY_LABELS[product.category]}
+                          {categoryLabelOf(product.category)}
                         </span>
                       </span>
                       <span className="shrink-0 font-display text-[15px] font-black">
