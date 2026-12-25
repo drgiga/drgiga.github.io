@@ -116,5 +116,14 @@ describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
       await p.evaluate(() => scrollTo(0, 0)); await p.mouse.move(195, 600); await p.mouse.wheel(0, 300); await p.waitForTimeout(300);
       expect(await p.evaluate(() => scrollY)).toBeGreaterThan(250);
     }
+    // no PC a prévia rola dentro da caixa, até o fim, nas duas opções (Computador ficava cortada na metade)
+    await p.setViewportSize({ width: 1440, height: 844 }); await p.evaluate(() => { (window as any).__painel.go("vitrine", ""); scrollTo(0, 0); });
+    for (const d of ["cel", "pc"]) {
+      await p.click(`[data-vdev=${d}]`); await p.waitForTimeout(500); // a troca de tamanho e de opção precisa assentar
+      const c = await p.evaluate(() => { const b = document.querySelector("#ljPrev .mk")!.getBoundingClientRect(); return [b.left + b.width / 2, b.top + 150]; });
+      await p.mouse.move(c[0], c[1]); await p.mouse.wheel(0, 9000); await p.waitForTimeout(400);
+      const f = await p.evaluate(() => { const e = document.querySelector("#ljPrev .mk")!; return { sobra: e.scrollHeight > e.clientHeight + 100, falta: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop) }; });
+      expect({ d, sobra: f.sobra, noFim: f.falta <= 1 }).toEqual({ d, sobra: true, noFim: true });
+    }
   }, 60000);
 });
