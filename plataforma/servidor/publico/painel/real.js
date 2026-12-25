@@ -57,7 +57,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
   // Sem zoom nenhum, como aplicativo (pedido do Fernando, só no painel): o Safari do iPhone ignora user-scalable=no,
   // então os gestos de pinça são barrados aqui; o toque duplo já é barrado por touch-action no CSS.
   const semZoom = document.createElement("style");
-  semZoom.textContent = "html,body{touch-action:pan-x pan-y}";
+  semZoom.textContent = "html,body,#rol{touch-action:pan-x pan-y}";
   document.head.appendChild(semZoom);
   for (const g of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
   document.addEventListener("touchmove", (e) => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault(); }, { passive: false });
@@ -94,7 +94,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       mais.onclick = () => abrir(mn.hidden);
       document.addEventListener("click", (e) => { if (!mn.hidden && !mais.contains(e.target) && !mn.contains(e.target)) abrir(false); }, true);
       mn.addEventListener("click", (e) => { if (e.target.closest("button")) abrir(false); }); }
-    document.body.prepend(f);
+    document.getElementById("rol").prepend(f);
     // A última publicação não chegou à loja (trava ou GitHub): avisa em vermelho até resolver
     { const alerta = (i) => {
         let a = f.querySelector("#rl-site-alerta");
@@ -381,7 +381,6 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   // avisos da prévia que não valem mais nas partes reais
   function limparAvisos() {
-    document.querySelector(".demo")?.remove(); // a faixa preta de cima já diz o que é real
     const b = document.querySelector("#bellN"); if (b) { b.textContent = ""; b.style.display = "none"; }
     for (const el of document.querySelectorAll("#main p.tiny")) if (el.textContent.startsWith("Pedidos de exemplo")) el.remove();
   }
@@ -1802,21 +1801,26 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     } catch (e) { toast("Não abriu o histórico: " + e.message); }
   }, true);
 
+  // Capa de abertura (25/12, vídeo do Fernando): até os dados reais chegarem, a tela de exemplo aparecia como se fosse a loja dele.
+  const abriu = () => { document.body.classList.remove("rl-abrindo"); document.getElementById("rl-abrindo")?.remove(); };
+  const naoAbriu = (msg) => window.__naoAbriu?.(msg);
+
   (async () => {
     let eu;
     try { eu = await API("/api/admin/eu"); }
-    catch (x) { return telaLogin(x.status === 401 ? "" : x.message); }
+    catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
     S.pedidos = []; S.recs = []; S.cl = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);
     let n = 0;
-    try { n = await carregar(); } catch (x) { toast("Não consegui carregar os produtos: " + x.message); }
+    try { n = await carregar(); } catch (x) { return naoAbriu("Não consegui carregar os produtos: " + x.message); } // sem eles, só haveria produto de exemplo na tela
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
     try { await carregarManutencao(); } catch {}
     try { await carregarConfig(); quem = eu.email || ""; await abrirRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
+    render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
     limparAvisos();
