@@ -9,7 +9,7 @@ import { mesclar } from "../src/mesclar";
 type Raw = Record<string, any>;
 const ler = (n: string) => readFileSync(resolve(__dirname, n), "utf8");
 const MUDA: Record<string, Raw> = {
-  BTD001: { b: "Under Labz" }, UND521: { b: "Under Labz" }, JK01: { b: "USPlabs" },
+  BTD001: { b: "Under Labz" }, UND521: { b: "Under Labz" }, JK01: { b: "USP Labs" },
   DRG004: { b: "Empire Labz", c: "peso-termogenico", at: false, pc: false }, LEV01: { c: "proteinas-concentrado", at: false, pc: false },
 };
 const migrar = async (env: any) => { for (const s of ler("../migrations/0045_suplementos_sem_marca.sql").replace(/^--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean)) await env.DB.prepare(s).run(); };
