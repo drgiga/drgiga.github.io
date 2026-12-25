@@ -111,7 +111,7 @@ export function ligar({ efeitos = {} } = {}) {
     if (quer("chapeu")) logo.insertAdjacentHTML("beforeend", CHAPEU);
     if (quer("bandeirinhas")) { linha.appendChild(f); medir(); olhaLinha.observe(linha); }
   }
-  // a sombrinha passa uma vez por visita
+  // o foguetinho passa uma vez por visita
   let visto = false;
   try { visto = sessionStorage.getItem("drgiga-tema-voo") === "saojoao"; sessionStorage.setItem("drgiga-tema-voo", "saojoao"); } catch { /* navegação privada */ }
   if (!visto) voar();
