@@ -1180,9 +1180,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   const fotoClientes = () => JSON.stringify(Object.fromEntries((S.cl || []).filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
+  let pedindoPor = false;
   async function carregarClientes() {
     estado = await API("/api/admin/estado");
-    if (!S.recPor) try { S.recPor = (await API("/api/admin/recompra/porcoes")).itens || {}; } catch {} // sem isto, a duração é estimada pelo nome
+    // porções das embalagens: chegam por fora, sem segurar a lista de clientes. Sem elas, a duração é estimada pelo nome.
+    if (!S.recPor && !pedindoPor) {
+      pedindoPor = true;
+      API("/api/admin/recompra/porcoes").then((x) => { S.recPor = x.itens || {}; if (S.cl?.length && !document.querySelector("#layer .sheet") && !document.activeElement?.matches?.("input,textarea,select")) render(); }).catch(() => {}).finally(() => { pedindoPor = false; });
+    }
     const r = await API("/api/admin/clientes");
     const agoraMs = Date.parse(r.agora) || Date.now();
     // sem fichas editadas, o "original" de cada cliente serve para guardar só o que mudou

@@ -107,5 +107,18 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     await p.waitForTimeout(100); expect(Object.keys(await lista())).not.toContain("Termogenico");
     await gravou(); const g = (await lerEstado(env)).recompra as any; expect(g["d:BYO18"]).toBe(0); expect(g.cfg.antes).toBe(0);
   });
+  it("mesmo item em duas linhas soma a quantidade no carrinho; melatonina de 120 dura 120 dias", async () => {
+    await env.DB.prepare("INSERT INTO olist_contatos (olist_id, codigo, nome, celular, situacao, detalhe_ok, lido_em) VALUES (120,'c120','Duas Linhas','81980000120','A',1,?)").bind(iso(0)).run();
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_codigo, itens, itens_ok, lido_em) VALUES (9998,'8',?,'Duas Linhas',9000,'Entregue','c120',?,1,?)").bind(iso(200), JSON.stringify([1, 1].map((q) => ({ sku: "ATL17", nome: "x", q, v: 9000 }))), iso(0)).run();
+    await abrir();
+    const t = new URL(await p.locator('[data-recok="120"]').getAttribute("href")).searchParams.get("text")!;
+    expect(Buffer.from(t.match(/#lista-([\w-]+)/)![1], "base64url").toString()).toBe("ATL17*2");
+    await p.click("[data-reccfg]"); await p.click("[data-recdur]"); await p.fill("#recQ", "Melatonina 3mg 120tbs"); expect(await p.inputValue('[data-recd="GNC012"]')).toBe("120");
+  });
+  it("porções sem resposta não seguram a lista de clientes", async () => {
+    await p.route("**/api/admin/recompra/porcoes", () => {}); // nunca responde
+    await abrir(); expect(Object.keys(await lista())).toContain("Duas Linhas");
+    await p.unroute("**/api/admin/recompra/porcoes");
+  });
   it("sem erro de página", () => expect(erros).toEqual([]));
 });

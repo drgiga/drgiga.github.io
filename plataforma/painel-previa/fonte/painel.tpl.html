@@ -2168,9 +2168,9 @@ function recDur(p){const m=(S.rec||{})['d:'+p.sku];if(m!=null)return {dias:+m,po
  let por=x.por||0,de='rotulo';
  if(!por&&caps&&x.cd)por=caps/x.cd;
  if(!por){de='nome';const dose=/^proteinas/.test(s)?(s=='proteinas-hipercalorico'?150:30):s=='amino-creatina'?3:/^amino/.test(s)?5:s=='energia-pre-treino'?10:s=='energia-palatinose'?30:0;
-  por=caps?caps/(/^(peso|hormonal)/.test(s)||caps>100?2:1):g&&dose?g/dose:0}
+  por=caps?caps/(/^(peso|hormonal)/.test(s)||caps>100&&s!='saude-sono'?2:1):g&&dose?g/dose:0}
  let d=por/(x.dia||1);if(s=='energia-pre-treino')d=d*7/5; // pré-treino: só nos dias de treino, uns 5 por semana
- d=Math.round(d);return d>=10?{dias:Math.min(365,d),por:de}:{dias:0,por:''}}
+ d=Math.round(d);return d>=10?{dias:Math.min(365,d),por:de}:{dias:0,por:'',falta:!por}}
 let _recC={};
 function recBase(){ // índice de produtos e ritmo geral; refeito só quando clientes, produtos ou durações mudam
  const mud=Object.keys(S.rec||{}).filter(k=>k.startsWith('d:')).map(k=>k+S.rec[k]).join();
@@ -2199,9 +2199,9 @@ function recChamados(){const out=[];recBase().cli.forEach((L,c)=>{const it=L.map
  return out.sort((a,b)=>a.em<b.em?1:-1)}
 const recNome=L=>{const n=[...new Set(L.flatMap(x=>x.u.it.map(i=>pN(i.p))))];return n.length>1?n.slice(0,-1).join(', ')+' e '+n[n.length-1]:n[0]||''};
 const recTem=i=>i.p.site&&stk(i.p)>0;
-function recLink(L){const cod=L.flatMap(x=>x.u.it).filter(recTem).map(i=>{const k=(i.p.v||[]).findIndex(v=>v[0]==i.rot),ok=k>=0&&i.p.v[k][1]>0&&!(i.p.vh||[]).includes(i.rot); // sabor em falta: o cliente escolhe outro na loja
-   return (ok?(i.p.vsku||[])[k]||i.p.sku+'@'+i.rot:i.p.sku)+'*'+Math.max(1,Math.min(99,Math.round(i.q)))});
- if(!cod.length)return '';let b='';new TextEncoder().encode([...new Set(cod)].join('|')).forEach(x=>b+=String.fromCharCode(x));return SITE+'#lista-'+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function recLink(L){const cod=new Map();L.flatMap(x=>x.u.it).filter(recTem).forEach(i=>{const k=(i.p.v||[]).findIndex(v=>v[0]==i.rot),ok=k>=0&&i.p.v[k][1]>0&&!(i.p.vh||[]).includes(i.rot); // sabor em falta: o cliente escolhe outro na loja
+   const s=ok?(i.p.vsku||[])[k]||i.p.sku+'@'+i.rot:i.p.sku;cod.set(s,(cod.get(s)||0)+i.q)});
+ if(!cod.size)return '';let b='';new TextEncoder().encode([...cod].map(([s,q])=>s+'*'+Math.max(1,Math.min(99,Math.round(q)))).join('|')).forEach(x=>b+=String.fromCharCode(x));return SITE+'#lista-'+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function recTxt(o){const l=recLink(o.it);return (l?recCfg().msg:REC_SEM).replace(/\{nome\}/g,()=>o.c.nome.split(' ')[0]).replace(/\{produto\}/g,()=>recNome(o.it)).replace(/\{link\}/g,()=>l)+CP_SAIR}
 const recQuando=f=>f>1?`acaba em ${f} dias`:f==1?'acaba amanhã':f==0?'acaba hoje':f==-1?'acabou ontem':`acabou há ${-f} dias`;
 const recPq=x=>`Comprou em ${rcDataBR(recIso(x.u.t))}. ${{voce:`Dura ${x.dias} dias, como você definiu.`,ritmo:`Costuma voltar a cada ${x.dias} dias.`,clientes:`Dura uns ${x.dias} dias, pelo ritmo dos seus clientes.`,rotulo:`Dura uns ${x.dias} dias, pelas porções da embalagem.`,nome:`Dura uns ${x.dias} dias (estimativa).`}[x.por]}`;
@@ -2220,15 +2220,15 @@ function recCfgSheet(){const C=recCfg();sheet('Ajustar aviso',`<div class="sbody
  <label class="f">Mensagem<textarea class="in" id="recM" rows="6" maxlength="600">${esc(C.msg)}</textarea><small class="tiny" style="margin:0">{nome}, {produto} e {link} são trocados pelos dados de cada cliente.</small></label>
  <div class="am"><button class="am-i" data-recdur><span class="ai">${I('clock','s')}</span><span>Quanto dura cada produto<small>Corrija os dias ou desligue o aviso de um produto</small></span>${I('chev','s')}</button></div></div>`,`<button class="btn t" data-recpad>Voltar ao texto padrão</button><span style="flex:1"></span><button class="btn p" data-reccfgok>Salvar</button>`)}
 function recDurSheet(){sheet('Quanto dura cada produto',`<div class="sbody"><p class="sub" style="margin-top:0">Dias que uma unidade dura. Coloque 0 para não avisar. O que você corrigir vale para todos os clientes.</p><div class="pxsearch">${I('search','s')}<input id="recQ" placeholder="Buscar produto" autocomplete="off" aria-label="Buscar produto"></div><div id="recL"></div></div>`,`<span style="flex:1"></span><button class="btn p" data-close>Pronto</button>`);recDurList()}
-function recDurList(){const el=$('#recL');if(!el)return;const q=norm($('#recQ').value||''),L=S.produtos.filter(p=>p.site!==false&&(q?buscaTem(norm(p.n+' '+p.sku),q):recDur(p).dias||recDur(p).por=='voce')),lb={voce:'você definiu',rotulo:'porções da embalagem',nome:'estimativa'};
- el.innerHTML=L.slice(0,60).map(p=>{const d=recDur(p);return `<div class="recd"><img class="thumb" src="${fotoK(p.k)}" alt=""><div class="t"><b>${esc(pN(p))}</b><small>${lb[d.por]||'sem aviso'}</small></div><input class="in" type="number" inputmode="numeric" min="0" max="365" value="${d.dias}" data-recd="${esc(p.sku)}" aria-label="Dias que dura ${esc(pN(p))}"></div>`}).join('')+(L.length>60?`<p class="tiny">Mostrando 60 de ${L.length}. Busque para achar os outros.</p>`:L.length?'':'<p class="sub">Nenhum produto com esse nome.</p>')}
+function recDurList(){const el=$('#recL');if(!el)return;const q=norm($('#recQ').value||''),L=S.produtos.filter(p=>p.site!==false&&(q?buscaTem(norm(p.n+' '+p.sku),q):recDur(p).dias||recDur(p).falta||recDur(p).por=='voce')).sort((a,b)=>!!recDur(b).falta-!!recDur(a).falta),lb={voce:'você definiu',rotulo:'porções da embalagem',nome:'estimativa'};
+ el.innerHTML=L.slice(0,60).map(p=>{const d=recDur(p);return `<div class="recd"><img class="thumb" src="${fotoK(p.k)}" alt=""><div class="t"><b>${esc(pN(p))}</b><small>${lb[d.por]||(d.falta?'sem aviso: diga quantos dias dura':'sem aviso')}</small></div><input class="in" type="number" inputmode="numeric" min="0" max="365" value="${d.dias}" data-recd="${esc(p.sku)}" aria-label="Dias que dura ${esc(pN(p))}"></div>`}).join('')+(L.length>60?`<p class="tiny">Mostrando 60 de ${L.length}. Busque para achar os outros.</p>`:L.length?'':'<p class="sub">Nenhum produto com esse nome.</p>')}
 document.addEventListener('input',e=>{if(e.target.id=='recQ')recDurList()});
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.recd;if(k==null)return;const v=e.target.value.trim(),n=Math.round(+v);if(v===''){recSet('d:'+k,null)}else if(!(n>=0&&n<=365)){toast('Use de 0 a 365 dias')}else recSet('d:'+k,n);const y=$('#layer .sheet>div').scrollTop;recDurList();$('#layer .sheet>div').scrollTop=y;render()});
 function recClick(t,d){
  if(d.recgo!==undefined){S.clModo='rec';S.recAba='';S.clF={};S.clQ='';S.clFx=false;S.clSel=null;S.clMais=0;go('clientes');return true}
  if(d.recaba!==undefined){S.recAba=d.recaba;S.clMais=0;render();return true}
  if(d.recv){recSheet(d.recv);return true}
- if(d.recok){const o=recAchar(d.recok);if(o)setTimeout(()=>{recMarcar(o,'env');closeSheet();toast('Marcado em "Já chamei"');render()},300);return false}
+ if(d.recok){const o=recAchar(d.recok);if(o){recMarcar(o,'env');window.__painelReal?.conferirMudancas()}if(o)setTimeout(()=>{closeSheet();toast('Marcado em "Já chamei"');render()},300);return false}
  if(d.recnao){const o=recAchar(d.recnao);if(o){recMarcar(o,'nao');closeSheet();toast('Fora da lista até a próxima compra');render()}return true}
  if(d.recvolta){const o=recChamados().find(x=>x.c.id==d.recvolta);if(o){o.it.forEach(x=>{recSet('c:'+o.c.id+':'+x.g,null);if(o.c.idO)recSet('c:'+o.c.idO+':'+x.g,null)});closeSheet();toast('Voltou para a lista');render()}return true}
  if(d.reccfg!==undefined){recCfgSheet();return true}

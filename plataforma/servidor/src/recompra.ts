@@ -28,7 +28,7 @@ export async function porcoesDaLoja(env: Env) {
   const g = await env.KV.get(CHAVE);
   if (g) return { itens: JSON.parse(g) };
   try {
-    const r = await fetch(`${env.SITE_URL}/descricoes.json`, { headers: { "User-Agent": "drgiga-plataforma" } });
+    const r = await fetch(`${env.SITE_URL}/descricoes.json`, { headers: { "User-Agent": "drgiga-plataforma" }, signal: AbortSignal.timeout(5000) });
     if (!r.ok) return { itens: {} };
     const itens: Raw = {};
     for (const [id, h] of Object.entries((await r.json()) as Raw)) { const x = porcoesDe(String(h ?? "")); if (Object.keys(x).length) itens[id] = x; }
