@@ -372,7 +372,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   S.share.kits = []; // o kit da prévia é exemplo
   // entrada por nota: as notas que já entraram (para não somar duas vezes) e o que você ligou a cada código do fornecedor
   const limpo = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k && k.length <= 80 && !/["\\]/.test(k)));
-  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}) };
+  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}), recompra: () => limpo(S.rec || {}) };
   let fotoItens = null; // como estão no servidor; null = ainda não carregou, então não grava
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
@@ -402,7 +402,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
-      fotoItens = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(POR_ITEM).map(([k, f]) => [k, f()])))); }
+      S.rec = { ...(est.recompra || {}) }; // aviso de recompra: quem já foi chamado, duração corrigida à mão e a mensagem
+      fotoItens = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(POR_ITEM).map(([k, f]) => [k, f()]))));
+      { const velho = new Date(Date.now() - 400 * 86400e3).toISOString(); for (const [k, v] of Object.entries(S.rec)) if (k.startsWith("c:") && v?.em < velho) delete S.rec[k]; } } // chamado de mais de um ano sai na próxima gravação
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
     return r.itens.length;
@@ -1163,8 +1165,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: e.neighborhood || "", cidade: e.city || "", uf: e.state || "",
       nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
       ped: c.pedidos.length, dias: ult ? dias(ult.em) : null, tot: c.pedidos.reduce((a, p) => a + p.total, 0),
-      compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em) }))),
-      site: c.site, optout: false, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
+      compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em), em: String(p.em || "").slice(0, 10) }))),
+      site: c.site, idO: c.idOlist, optout: false, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
     };
     if (c.olist) Object.assign(o, { // ficha do Olist (22/12)
       doc: c.olist.doc || "", tipo: c.olist.tipo || "Física", fant: c.olist.fant || "", fone: c.olist.fone ? fone(c.olist.fone) : "",
@@ -1180,6 +1182,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   async function carregarClientes() {
     estado = await API("/api/admin/estado");
+    if (!S.recPor) try { S.recPor = (await API("/api/admin/recompra/porcoes")).itens || {}; } catch {} // sem isto, a duração é estimada pelo nome
     const r = await API("/api/admin/clientes");
     const agoraMs = Date.parse(r.agora) || Date.now();
     // sem fichas editadas, o "original" de cada cliente serve para guardar só o que mudou

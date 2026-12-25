@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Aviso de recompra (25/12, pedido do Fernando)
+- Clientes > "Faça agora" e um quadro no Início mostram quem está com o produto acabando. Um toque abre o WhatsApp do cliente com a mensagem e o link `#lista-` (já existia na loja; a loja não mudou). Nada é enviado sozinho.
+- Quando acaba = última compra + duração. Duração: a corrigida no painel > porções da embalagem (`descricoes.json`, lido em `src/recompra.ts`, guardado 1 dia no KV) > estimativa pelo nome. Depois se ajusta pelo ritmo do cliente (3+ compras) ou dos outros clientes (8+ recompras do mesmo tipo).
+- Trocar de marca conta como recompra em whey, creatina, pré-treino etc. (`REC_TIPOS`); vitaminas diferentes não se misturam. Snacks, acessórios, bebidas, sachês, doses e a categoria "outros" não avisam, a não ser que se ponha a duração à mão.
+- Gravado em `painel_estado` > `recompra`, por item. Substitui a linha "devem comprar de novo nesta semana", que usava 35 dias para todo mundo.
+- Testes: `testes/recompra.test.ts`. Sem migração. Voltar atrás: reverter o commit.
+
 ## Painel no app do iPhone: barra solta e tela de exemplo (25/12, vídeos do Fernando)
 - Barra de baixo e faixa Publicar subiam com a lista. Os estilos da barra e da rolagem são os mesmos desde 22/12 (comparados versão a versão) e o ícone novo só trocou imagens: tudo indica defeito do iOS em app da Tela de Início depois de abrir e fechar o teclado (WebKit 297779), que só passa fechando o app. Não dá para reproduzir no Chromium.
 - Conserto: no celular quem rola é `#rol`, não a página. Código que lê ou muda a rolagem usa `rolY()` e `rolTo(y)`, nunca `scrollY`/`scrollTo`. Barras e janelas ficam fora de `#rol`. No computador continua a rolagem da página.
@@ -172,6 +179,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).
 - **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); cada enfeite com seu botão. Carnaval e São João, um ligado por vez; Ver na loja.
 - **Compre por marca** (24/12): Loja > Página inicial > Compre por marca. Título, velocidade (Devagar, Normal, Rápida), ligar ou desligar a faixa e o botão do menu, ordem, logo e cor de fundo de cada marca, incluir e tirar marca, e marcas que não aparecem.
 - **Whey Protein com os tipos dentro e Zero Lactose como característica** (24/12, tipos ditos por Fernando por voz: Concentradas, Isoladas (pura, com concentrada ou com hidrolisada), 3W e Blends; ao lado do Whey só Proteína da Carne e Hipercalórico; NO AR e conferido em 25/12 00h15 de Recife, com o ok dele ("Publicar assim"): loja 6f01369f, painel e migração 0043 em bdfb9206, dados publicados às 23h52): Editar produto > Onde aparece na loja ganhou "Tipo de whey" (só dentro de Whey Protein) e a chave "Zero Lactose". Compartilhar também mostra os tipos dentro do Whey.
