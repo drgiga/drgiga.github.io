@@ -43,7 +43,6 @@ export async function apagarPedidoTeste(env: Env, id: string, por: string) {
 
 /** Teste do Asaas pelo painel (22/12): pedido de teste + checkout NO SANDBOX. Clientes não veem nada. */
 export async function testeAsaas(env: Env, forma: string, por: string) {
-  if (env.ASAAS_ENV !== "sandbox") throw new ErroUsuario("O teste só roda no modo sandbox do Asaas.", 409);
   if (!env.ASAAS_API_KEY) throw new ErroUsuario("Falta a chave do Asaas (segredo ASAAS_API_KEY).", 409);
   const { criarCheckout } = await import("./asaas");
   const r = await criarPedidoTeste(env, por);

@@ -96,6 +96,19 @@ export async function guardarResposta(env: Env, chave: string | null, resposta: 
 
 // Limites do pedido com pagamento online. Por IP é folgado porque celulares da mesma operadora dividem o mesmo IP.
 export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 };
+export type LimitesPedido = typeof LIMITE_PEDIDOS;
+export const FAIXA_LIMITES: Record<keyof LimitesPedido, [number, number]> = { ipHora: [5, 500], telefoneHora: [1, 50], telefoneAbertos: [1, 20] };
+/** Limites do pedido online (Fernando ajusta em Configurar > Pedido e checkout). Fica no KV; valor fora da faixa = padrão. */
+export async function limitesPedido(env: Env): Promise<LimitesPedido> {
+  let v: Raw = null;
+  try { v = JSON.parse((await env.KV.get("ajuste:limitesPedido")) ?? "null"); } catch { /* padrão */ }
+  const out = { ...LIMITE_PEDIDOS };
+  for (const k of Object.keys(FAIXA_LIMITES) as (keyof LimitesPedido)[]) {
+    const n = Number(v?.[k]), [a, b] = FAIXA_LIMITES[k];
+    if (Number.isInteger(n) && n >= a && n <= b) out[k] = n;
+  }
+  return out;
+}
 /** Conta mais um pedido desta rede na hora atual e devolve quantos já foram. */
 async function contarPorRede(env: Env, tipo: string, ip: string) {
   const rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; // IPv6: a casa inteira conta como um
@@ -104,11 +117,12 @@ async function contarPorRede(env: Env, tipo: string, ip: string) {
 }
 export async function limitarPedidos(env: Env, ip: string, telefone: unknown) {
   const muitos = (m: string) => new ErroUsuario(m, 429);
-  if ((await contarPorRede(env, "pedido", ip)) > LIMITE_PEDIDOS.ipHora) throw muitos("Muitos pedidos agora. Tente de novo daqui a uma hora ou mande pelo WhatsApp.");
+  const L = await limitesPedido(env);
+  if ((await contarPorRede(env, "pedido", ip)) > L.ipHora) throw muitos("Muitos pedidos agora. Tente de novo daqui a uma hora ou mande pelo WhatsApp.");
   const tel = soDigitos(telefone), sem55 = tel.length >= 12 && tel.startsWith("55") ? tel.slice(2) : tel;
   const r = await env.DB.prepare(`SELECT COALESCE(SUM(p.criado_em>?1),0) hora, COALESCE(SUM(p.reserva_ativa=1 AND p.controla_estoque=1 AND p.situacao IN ('aguardando_pagamento','novo')),0) abertos
     FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone IN (?2,?3) AND p.teste=0`).bind(new Date(Date.now() - 3600_000).toISOString(), sem55, "55" + sem55).first<{ hora: number; abertos: number }>();
-  if ((r?.abertos ?? 0) >= LIMITE_PEDIDOS.telefoneAbertos || (r?.hora ?? 0) >= LIMITE_PEDIDOS.telefoneHora) throw muitos("Você já tem pedidos em aberto. Fale com a loja pelo WhatsApp para continuar.");
+  if ((r?.abertos ?? 0) >= L.telefoneAbertos || (r?.hora ?? 0) >= L.telefoneHora) throw muitos("Você já tem pedidos em aberto. Fale com a loja pelo WhatsApp para continuar.");
 }
 
 const TENTATIVAS_NUMERO = 5;
@@ -130,7 +144,7 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   await conferirCredito(env, inp.clube, tel, { produtos: calc.subtotalCents - calc.discountCents, comCupom: !!(inp.typedCoupon || inp.couponCode), leveMais: calc.leveMais });
   if (inp.delivery === "entrega" && calc.shippingStatus === "to-confirm" && inp.online) throw new ErroUsuario("O frete pro seu endereço é combinado pelo WhatsApp. Mande o pedido por lá.");
   // Fernando (22/12): com o pagamento online ligado, não há cartão na maquininha (nem na retirada); cartão só pelo site.
-  if (((env.PAGAMENTO_ONLINE === "ligado" && !!env.ASAAS_API_KEY) || opc.teste) && inp.paymentMethod === "cartao" && !inp.online)
+  if (((env.PAGAMENTO_ONLINE === "ligado" && !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY)) || opc.teste) && inp.paymentMethod === "cartao" && !inp.online)
     throw new ErroUsuario("O cartão é pago pelo site. Escolha Cartão de crédito.", 400, "paymentMethod");
   const online = !!inp.online && inp.paymentMethod !== "dinheiro";
   const t = agora();

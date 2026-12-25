@@ -1,6 +1,7 @@
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
 import { temaDeHoje } from "../temas";
+import { reservaPropria } from "./pagamento-online";
 import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
 // "Servidor" do Muse rodando dentro do próprio site: lê dados.json e
 // descricoes.json (publicados junto do site) e refaz no navegador as
@@ -30,8 +31,24 @@ function estoqueAoVivo(prazo = 1500, cache: RequestCache = "default"): Promise<R
     return Promise.resolve(null);
   }
 }
-function aplicarEstoqueAoVivo(d: Raw, vivo: Raw): Raw {
-  if (!vivo || vivo.ativo !== true || !vivo.p || !Array.isArray(d?.produtos)) return d;
+// O estoque ao vivo já desconta o que o próprio cliente reservou num pagamento online ainda aberto. Soma de volta,
+// senão quem volta da página de pagamento sem pagar vê "Acabou" por causa do próprio pedido (25/12).
+function semReservaPropria(vivo: Raw): Raw {
+  const minha = reservaPropria();
+  if (!minha.size || !vivo?.p) return vivo;
+  const p: Raw = {};
+  for (const k of Object.keys(vivo.p)) p[k] = { ...vivo.p[k], ...(vivo.p[k]?.v ? { v: { ...vivo.p[k].v } } : {}) };
+  for (const [chave, qtd] of minha) {
+    const i = chave.indexOf("|"), id = chave.slice(0, i), sabor = chave.slice(i + 1), x = p[id];
+    if (!x) continue;
+    if (sabor && x.v && typeof x.v[sabor] === "number") x.v[sabor] += qtd;
+    else if (!sabor && typeof x.st === "number") x.st += qtd;
+  }
+  return { ...vivo, p };
+}
+function aplicarEstoqueAoVivo(d: Raw, vivo0: Raw): Raw {
+  if (!vivo0 || vivo0.ativo !== true || !vivo0.p || !Array.isArray(d?.produtos)) return d;
+  const vivo = semReservaPropria(vivo0);
   for (const p of d.produtos) {
     const x = vivo.p[p.id];
     if (!x) continue;
@@ -47,8 +64,9 @@ function aplicarEstoqueAoVivo(d: Raw, vivo: Raw): Raw {
 // Estoque de agora, para conferir o pedido antes do envio (24/12). null = o painel não respondeu ou não cuida do estoque:
 // aí o pedido segue como sempre. Item ausente ou sem controle de estoque também não trava nada.
 export async function estoqueDeAgora(): Promise<((id: number, sabor: string) => number | null) | null> {
-  const vivo = await estoqueAoVivo(4000, "no-store");
-  if (!vivo || vivo.ativo !== true || !vivo.p) return null;
+  const vivo0 = await estoqueAoVivo(4000, "no-store");
+  if (!vivo0 || vivo0.ativo !== true || !vivo0.p) return null;
+  const vivo = semReservaPropria(vivo0);
   return (id, sabor) => {
     const x = vivo.p[id], n = sabor ? x?.v?.[sabor] : x?.v ? null : x?.st;
     return typeof n === "number" ? n : null;

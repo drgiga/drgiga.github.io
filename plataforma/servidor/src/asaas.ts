@@ -5,13 +5,21 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, json } from "./util";
 import { mudarSituacao } from "./pedidos";
 
-export const asaasBase = (env: Env) => (env.ASAAS_ENV === "producao" ? "https://api.asaas.com/v3" : "https://api-sandbox.asaas.com/v3");
-export const pagamentoOnlineAtivo = (env: Env) => env.PAGAMENTO_ONLINE === "ligado" && !!env.ASAAS_API_KEY;
+// Duas contas (25/12): a de testes (sandbox, ASAAS_API_KEY) continua para o teste do painel e a página de teste;
+// a REAL (ASAAS_API_KEY_PRODUCAO) só vale com ASAAS_ENV=producao, para os clientes.
+const SANDBOX = "https://api-sandbox.asaas.com/v3", PRODUCAO = "https://api.asaas.com/v3";
+export function contaAsaas(env: Env, teste = false): { base: string; chave?: string } {
+  if (!teste && env.ASAAS_ENV === "producao") return { base: PRODUCAO, chave: env.ASAAS_API_KEY_PRODUCAO };
+  return { base: SANDBOX, chave: env.ASAAS_API_KEY };
+}
+export const asaasBase = (env: Env) => contaAsaas(env).base;
+export const pagamentoOnlineAtivo = (env: Env) => env.PAGAMENTO_ONLINE === "ligado" && !!contaAsaas(env).chave;
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="; // o Asaas exige imagem por item
 
 export async function criarCheckout(env: Env, pedido: { id: string; total: number; parcelas: number; forma: string; nome: string; telefone: string; resumo: string }, maxParcelas: number, testeSandbox = false, retornoBase?: string) {
   // teste do painel (22/12): só no sandbox, com a chave, sem ligar o pagamento para os clientes
-  const testeOk = testeSandbox && env.ASAAS_ENV === "sandbox" && !!env.ASAAS_API_KEY;
+  const conta = contaAsaas(env, testeSandbox);
+  const testeOk = testeSandbox && !!conta.chave;
   if (!testeOk && !pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
   const back = (s: string) => `${retornoBase ?? env.SITE_URL + "/"}#pagamento-${s}-${pedido.id}`;
   const cartao = pedido.forma === "cartao";
@@ -25,7 +33,7 @@ export async function criarCheckout(env: Env, pedido: { id: string; total: numbe
     // sem customerData: o Asaas valida tudo (CPF, e-mail, endereço) quando vai pela metade; sem ele, o pagador preenche na página do Asaas (22/12)
   };
   if (cartao && maxParcelas > 1) body.installment = { maxInstallmentCount: maxParcelas };
-  const r = await fetch(`${asaasBase(env)}/checkouts`, { method: "POST", headers: { "Content-Type": "application/json", access_token: env.ASAAS_API_KEY!, "User-Agent": "drgiga-plataforma" }, body: JSON.stringify(body) });
+  const r = await fetch(`${conta.base}/checkouts`, { method: "POST", headers: { "Content-Type": "application/json", access_token: conta.chave!, "User-Agent": "drgiga-plataforma" }, body: JSON.stringify(body) });
   const out: Raw = await r.json().catch(() => ({}));
   if (!r.ok || !out.link) {
     console.log("asaas erro", r.status, JSON.stringify(out).slice(0, 500));
@@ -43,7 +51,10 @@ export async function criarCheckout(env: Env, pedido: { id: string; total: numbe
 
 /** Aviso do Asaas. Confere a senha do header, ignora repetidos e só muda situações permitidas. */
 export async function webhookAsaas(env: Env, req: Request) {
-  if (!env.ASAAS_WEBHOOK_TOKEN || !iguaisSeguro(req.headers.get("asaas-access-token") ?? "", env.ASAAS_WEBHOOK_TOKEN)) return json({ ok: false }, 401);
+  // aceita o aviso da conta de testes e o da conta real, cada um com a sua senha
+  const recebido = req.headers.get("asaas-access-token") ?? "";
+  const senhas = [env.ASAAS_WEBHOOK_TOKEN, env.ASAAS_WEBHOOK_TOKEN_PRODUCAO].filter((s): s is string => !!s);
+  if (!senhas.some((s) => iguaisSeguro(recebido, s))) return json({ ok: false }, 401);
   const ev: Raw = await req.json().catch(() => null);
   if (!ev?.event) return json({ ok: false }, 400);
   const evId = String(ev.id ?? `${ev.event}:${ev.checkout?.id ?? ev.payment?.id}`);

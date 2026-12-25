@@ -111,7 +111,7 @@ describe("situação do pedido", () => {
 
 describe("pagamento online (Asaas sandbox simulado)", () => {
   it("abre checkout no sandbox, webhook confere a senha, paga uma vez só", async () => {
-    const r = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81977778888", online: true, couponCode: "PRIMEIRA10" }));
+    const r = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81977778888", online: true, paymentMethod: "cartao", couponCode: "PRIMEIRA10" }));
     expect(r.status, JSON.stringify(r.corpo)).toBe(200);
     expect(r.corpo.situacao).toBe("aguardando_pagamento");
     expect(r.corpo.checkoutUrl).toMatch(/sandbox/);
@@ -129,12 +129,27 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
     expect(de_novo.corpo.erro).toMatch(/primeira compra/);
   });
   it("pagamento não feito no prazo expira e devolve o estoque", async () => {
-    const r = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81966665555", online: true }));
+    const r = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81966665555", online: true, paymentMethod: "cartao" }));
     const a = await reservado(comSabor.id, saborOk.l);
     await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00Z' WHERE id=?").bind(r.corpo.id).run();
     expect(await expirarReservas(env)).toBeGreaterThanOrEqual(1);
     expect((await reservado(comSabor.id, saborOk.l)).reservado).toBe(a.reservado - 2);
     expect((await chamar("GET", `/api/pedido/${r.corpo.id}?c=${new URL(r.corpo.acompanharUrl).searchParams.get("c")}`)).corpo.situacao).toBe("expirado");
+  });
+});
+
+describe("limites do pedido online (25/12)", () => {
+  it("padrão 30/6/3; o painel muda; fora da faixa é barrado; o limite novo vale no próximo pedido", async () => {
+    expect((await chamar("GET", "/api/admin/ajustes/limites-pedido")).corpo).toMatchObject({ ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 });
+    expect((await chamar("PUT", "/api/admin/ajustes/limites-pedido", { telefoneAbertos: 0 })).status).toBe(400);
+    expect((await chamar("PUT", "/api/admin/ajustes/limites-pedido", { ipHora: 2.5 })).status).toBe(400);
+    expect((await chamar("PUT", "/api/admin/ajustes/limites-pedido", { telefoneAbertos: 1 })).corpo).toMatchObject({ ok: true, ipHora: 30, telefoneHora: 6, telefoneAbertos: 1 });
+    const um = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81933332222", online: true, paymentMethod: "cartao" }));
+    expect(um.status, JSON.stringify(um.corpo)).toBe(200);
+    const dois = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81933332222", online: true, paymentMethod: "cartao" }));
+    expect(dois.status).toBe(429);
+    expect((await chamar("PUT", "/api/admin/ajustes/limites-pedido", { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 })).status).toBe(200);
+    expect((await chamar("GET", "/api/admin/auditoria")).corpo.itens.some((x: any) => x.chave === "limitesPedido")).toBe(true);
   });
 });
 

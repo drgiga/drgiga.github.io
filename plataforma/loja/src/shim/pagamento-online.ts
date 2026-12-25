@@ -14,7 +14,7 @@ export function servidorPagamento(): string | null {
 }
 const rota = () => document.querySelector('meta[name="pagamento-rota"]')?.getAttribute("content")?.trim() || "/api/pedido";
 
-export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number }
+export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number; itens?: { productId: number; flavor: string; qty: number }[] }
 
 export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, forma: "pix" | "cartao", waUrl: string): Promise<void> {
   const base = servidorPagamento();
@@ -29,7 +29,10 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok || !j.checkoutUrl) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
   const c = (() => { try { return new URL(j.acompanharUrl).searchParams.get("c") ?? ""; } catch { return ""; } })();
-  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now() };
+  // itens: o pedido online reserva o estoque por 60 min; guardados para a loja não mostrar "Acabou" ao próprio cliente
+  // que volta sem pagar (25/12). A página de teste não reserva, então não guarda.
+  const itens = rota() === "/api/pedido" && Array.isArray(corpo.items) ? (corpo.items as PagamentoGuardado["itens"]) : undefined;
+  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now(), itens };
   try { localStorage.setItem(CHAVE, JSON.stringify(g)); } catch { /* sem armazenamento: só não mostra o status depois */ }
   // Mesma aba (regra da loja: nada abre em aba nova).
   location.href = j.checkoutUrl;
@@ -38,6 +41,18 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
 export function pagamentoGuardado(): PagamentoGuardado | null {
   try { const v = JSON.parse(localStorage.getItem(CHAVE) ?? "null"); return v && v.id ? v : null; } catch { return null; }
 }
+const RESERVA_MS = 60 * 60_000; // igual a RESERVA_ONLINE_MIN do servidor
+
+/** Quanto o próprio cliente tem reservado num pagamento aberto, por produto e sabor ("id|sabor"). Vazio depois de 60 min,
+ *  depois de pago (o pagamento é esquecido) ou de cancelado/expirado. */
+export function reservaPropria(agora = Date.now()): Map<string, number> {
+  const m = new Map<string, number>();
+  const g = pagamentoGuardado();
+  if (!g?.itens || !(agora - g.em < RESERVA_MS)) return m;
+  for (const i of g.itens) if (i && typeof i.qty === "number" && i.qty > 0) m.set(`${i.productId}|${i.flavor ?? ""}`, (m.get(`${i.productId}|${i.flavor ?? ""}`) ?? 0) + i.qty);
+  return m;
+}
+
 export function esquecerPagamento() { try { localStorage.removeItem(CHAVE); } catch { /* */ } }
 
 /** Volta do Asaas/InfinitePay: #pagamento-<ok|cancelado|expirado>-<id> (ou ?order_nsu= da InfinitePay). */

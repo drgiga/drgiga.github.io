@@ -26,7 +26,7 @@ export function PagamentoRetorno() {
       const s = await situacaoPedido(g.id, g.c);
       if (!vivo) return;
       if (s && (s.pagamento === "pago" || ["pago", "separando", "enviado", "em_transito", "entregue", "concluido"].includes(s.situacao))) { setPago(true); esquecerPagamento(); try { localStorage.removeItem("drgiga-carrinho"); } catch { /* */ } return; }
-      if (s && ["expirado", "cancelado"].includes(s.situacao)) { setDesistiu(true); return; }
+      if (s && ["expirado", "cancelado"].includes(s.situacao)) { setDesistiu(true); esquecerPagamento(); return; } // reserva já devolvida
       if (++n < 40) setTimeout(olhar, 3000);
     };
     void olhar();

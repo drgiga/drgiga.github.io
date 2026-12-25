@@ -73,6 +73,8 @@ jobs:
           OLIST_TOKEN: "${{ secrets.OLIST_TOKEN }}"
           ASAAS_API_KEY: "${{ secrets.ASAAS_API_KEY }}"
           ASAAS_WEBHOOK_TOKEN: "${{ secrets.ASAAS_WEBHOOK_TOKEN }}"
+          ASAAS_API_KEY_PRODUCAO: "${{ secrets.ASAAS_API_KEY_PRODUCAO }}"
+          ASAAS_WEBHOOK_TOKEN_PRODUCAO: "${{ secrets.ASAAS_WEBHOOK_TOKEN_PRODUCAO }}"
           INFINITEPAY_API_KEY: "${{ secrets.INFINITEPAY_API_KEY }}"
           INFINITEPAY_HANDLE: "${{ secrets.INFINITEPAY_HANDLE }}"
           GITHUB_TOKEN_LOJA: "${{ secrets.LOJA_GITHUB_TOKEN }}"
@@ -85,6 +87,8 @@ jobs:
           if [ -n "$OLIST_TOKEN" ]; then printf '%s' "$OLIST_TOKEN" | npx wrangler secret put OLIST_TOKEN >/dev/null; fi
           if [ -n "$ASAAS_API_KEY" ]; then printf '%s' "$ASAAS_API_KEY" | npx wrangler secret put ASAAS_API_KEY >/dev/null; fi
           if [ -n "$ASAAS_WEBHOOK_TOKEN" ]; then printf '%s' "$ASAAS_WEBHOOK_TOKEN" | npx wrangler secret put ASAAS_WEBHOOK_TOKEN >/dev/null; fi
+          if [ -n "$ASAAS_API_KEY_PRODUCAO" ]; then printf '%s' "$ASAAS_API_KEY_PRODUCAO" | npx wrangler secret put ASAAS_API_KEY_PRODUCAO >/dev/null; fi
+          if [ -n "$ASAAS_WEBHOOK_TOKEN_PRODUCAO" ]; then printf '%s' "$ASAAS_WEBHOOK_TOKEN_PRODUCAO" | npx wrangler secret put ASAAS_WEBHOOK_TOKEN_PRODUCAO >/dev/null; fi
           if [ -n "$INFINITEPAY_API_KEY" ]; then printf '%s' "$INFINITEPAY_API_KEY" | npx wrangler secret put INFINITEPAY_API_KEY >/dev/null; fi
           if [ -n "$INFINITEPAY_HANDLE" ]; then printf '%s' "$INFINITEPAY_HANDLE" | npx wrangler secret put INFINITEPAY_HANDLE >/dev/null; fi
           if [ -n "$GITHUB_TOKEN_LOJA" ]; then printf '%s' "$GITHUB_TOKEN_LOJA" | npx wrangler secret put GITHUB_TOKEN >/dev/null; fi

@@ -121,7 +121,7 @@ describe("mudança de situação ao mesmo tempo", () => {
 describe("webhook do Asaas", () => {
   const H = { "asaas-access-token": "senha-webhook-teste" };
   it("dois avisos iguais ao mesmo tempo: processa um", async () => {
-    const r = await chamar("POST", "/api/pedido", pedido("81944440000", { online: true }));
+    const r = await chamar("POST", "/api/pedido", pedido("81944440000", { online: true, paymentMethod: "cartao" }));
     const ev = { id: "evt_dup_1", event: "CHECKOUT_PAID", checkout: { id: "chk_a" + checkoutN } };
     const rs = await Promise.all([chamar("POST", "/api/asaas/webhook", ev, H), chamar("POST", "/api/asaas/webhook", ev, H)]);
     expect(rs.filter((x) => x.corpo.resultado === "pago").length).toBe(1);
@@ -129,7 +129,7 @@ describe("webhook do Asaas", () => {
     expect(n).toBe(1);
   });
   it("pagamento que chega com o pedido já expirado fica registrado com alerta", async () => {
-    const r = await chamar("POST", "/api/pedido", pedido("81944440001", { online: true }));
+    const r = await chamar("POST", "/api/pedido", pedido("81944440001", { online: true, paymentMethod: "cartao" }));
     await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00Z' WHERE id=?").bind(r.corpo.id).run();
     await expirarReservas(env);
     const w = await chamar("POST", "/api/asaas/webhook", { id: "evt_tarde_1", event: "CHECKOUT_PAID", checkout: { id: "chk_a" + checkoutN } }, H);
