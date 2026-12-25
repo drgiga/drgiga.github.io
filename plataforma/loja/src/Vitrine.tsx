@@ -10,8 +10,8 @@ import { effectivePrice, formatKm, visibleShippingBands } from "./contas";
 import { type SearchOutcome } from "./search";
 import { setPreselect } from "./shim/novidades";
 import {
-  brl, type CartLine, type Category, type DeviceOrder, flavorOptions, flavorStock, freeShippingAreaLabel, helpUrl, inStorefront, isOutOfStock,
-  type MainCategoryKey, mainCategoryOf, type Product, productImage, readDeviceOrders, type Settings, sheetHistory, TAXONOMY, whatsappLinkProps,
+  brl, type CartLine, type Category, categoryKeysOf, type DeviceOrder, flavorOptions, flavorStock, freeShippingAreaLabel, groupCategoryOf, helpUrl, inStorefront, inSubcategory, isOutOfStock,
+  type MainCategoryKey, mainCategoryOf, type Product, productImage, readDeviceOrders, type Settings, sheetHistory, subcategoryOf, TAXONOMY, whatsappLinkProps,
 } from "./comum";
 import { PATH_ROUTES, ProductCard, productSlug } from "./cartao";
 import { ProductPage } from "./Produto";
@@ -69,12 +69,6 @@ const CATEGORY_SHOWCASE_BANNERS: CategoryShowcaseBanner[] = [
   },
   { key: "vitaminas-saude", label: "Vitaminas e Saúde", image: imgCatVitaminas },
 ];
-
-// Tipos extras do produto (além do principal), vindos do dados.json
-// por SKU: o produto aparece nos dois filtros.
-function extraCategoriesOf(p: Product): string[] {
-  return (p as Product & { extraCategories?: string[] }).extraCategories ?? [];
-}
 
 export function CatalogView({
   products,
@@ -142,9 +136,23 @@ export function CatalogView({
   // várias categorias); a logo continua voltando ao início porque
   // remonta esta vitrine (homeKey no App).
   const [tab, setTab] = useState<Tab>(initialCategory?.mainKey ?? "geral");
-  const [subcategory, setSubcategory] = useState<SubcategoryFilter>(
-    initialCategory?.subcategory ?? "todas",
+  // Zero lactose é característica, não tipo (Fernando, 24/12/2026): o
+  // endereço e os atalhos dela abrem a categoria inteira com o filtro
+  // ligado. Trocar de tipo pelos botões mantém o filtro; chegar por
+  // menu, banner ou link começa sem ele.
+  const markOf = (value?: SubcategoryFilter): Category | "" =>
+    value && value !== "todas" && subcategoryOf(value)?.mark ? value : "";
+  const [mark, setMark] = useState<Category | "">(markOf(initialCategory?.subcategory));
+  const [subcategory, pickSubcategory] = useState<SubcategoryFilter>(
+    mark ? "todas" : (initialCategory?.subcategory ?? "todas"),
   );
+  const setSubcategory = (value: SubcategoryFilter) => {
+    const nextMark = markOf(value);
+    setMark(nextMark);
+    pickSubcategory(nextMark ? "todas" : value);
+  };
+  // O que vai pro endereço e pro menu.
+  const currentSub: SubcategoryFilter = subcategory === "todas" && mark ? mark : subcategory;
   const [goalKey, setGoalKey] = useState<GoalKey | null>(null);
   // Favoritos vêm do App (guardados no aparelho, sem login).
   const active = products.filter((p) => inStorefront(p, settings));
@@ -382,8 +390,8 @@ export function CatalogView({
   // volta pra home e rola até a seção. Busca ativa é limpa pra
   // navegação valer; carrinho não é tocado.
   useEffect(() => {
-    onNavStateChange({ tab, subcategory, goalKey });
-  }, [tab, subcategory, goalKey, onNavStateChange]);
+    onNavStateChange({ tab, subcategory: currentSub, goalKey });
+  }, [tab, currentSub, goalKey, onNavStateChange]);
 
   // Barra de endereço acompanha a categoria aberta (Fernando, 24/12:
   // ao compartilhar pela barra do navegador ia só a página inicial).
@@ -402,8 +410,8 @@ export function CatalogView({
       if (h && !/^#(inicio$|categoria-)/.test(h)) return;
       const key =
         !searching && !currentGoal && tab !== "geral"
-          ? subcategory !== "todas"
-            ? subcategory
+          ? currentSub !== "todas"
+            ? currentSub
             : tab
           : null;
       const next = routeUrl(key ? `#categoria-${key}` : "#inicio");
@@ -422,7 +430,7 @@ export function CatalogView({
     return () => {
       sheetHistory.onSettled.delete(gravarEndereco);
     };
-  }, [tab, subcategory, goalKey, searching, productPage, productNotFound, sectionPage]);
+  }, [tab, currentSub, goalKey, searching, productPage, productNotFound, sectionPage]);
 
   // Começa marcando o pedido atual como já tratado: se a vitrine
   // remontar (logo voltando ao início, ida e volta do Gerenciar), o
@@ -733,13 +741,7 @@ export function CatalogView({
     const filtered = active.filter((p) => {
       if (tab === "geral") return true;
       if (mainCategoryOf(p.category) !== tab) return false;
-      if (
-        subcategory !== "todas" &&
-        p.category !== subcategory &&
-        !extraCategoriesOf(p).includes(subcategory)
-      )
-        return false;
-      return true;
+      return subcategory === "todas" || inSubcategory(p, subcategory);
     });
     if (tab === "geral") {
       // Prateleira "Continue explorando" da home: preço promocional
@@ -767,19 +769,22 @@ export function CatalogView({
   const visible = useMemo<Product[]>(() => {
     let list = visibleUnsorted;
     if (filtersOn)
-      list = lfApply(list, { brands: brandFilter, price: priceFilter, stockOnly, sort: sortMode }, settings);
+      list = lfApply(list, { brands: brandFilter, price: priceFilter, stockOnly, mark, sort: sortMode }, settings);
     return sortMode === "padrao" || searching || tab === "geral"
       ? list
       : sortCategoryProducts(list, sortMode);
-  }, [visibleUnsorted, sortMode, searching, tab, filtersOn, brandFilter, priceFilter, stockOnly, settings]);
-  const lfState: LfState = { brands: brandFilter, price: priceFilter, stockOnly, sort: sortMode };
+  }, [visibleUnsorted, sortMode, searching, tab, filtersOn, brandFilter, priceFilter, stockOnly, mark, settings]);
+  const lfState: LfState = { brands: brandFilter, price: priceFilter, stockOnly, mark, sort: sortMode };
   const lfSet = (patch: Partial<LfState>) => {
     if (patch.brands) setBrandFilter(patch.brands);
     if (patch.price !== undefined) setPriceFilter(patch.price);
     if (patch.stockOnly !== undefined) setStockOnly(patch.stockOnly);
+    if (patch.mark !== undefined) setMark(patch.mark);
     if (patch.sort) setSortMode(patch.sort);
   };
-  const showFilterBar = filtersOn && visibleUnsorted.length > 3;
+  const showFilterBar = filtersOn && (visibleUnsorted.length > 3 || mark !== "");
+  const markDef = currentMain?.subcategories.find((s) => s.mark && !settings.hiddenCategories.includes(s.key));
+  const markOption = markDef ? { key: markDef.key, label: markDef.label } : null;
   const stickyTypes = !searching && !currentGoal && !!currentMain && currentMain.subcategories.length > 1;
   // Os botões de tipo usam a mesma cor suave do cartão da categoria.
   const subcategoryTint = currentMain
@@ -795,18 +800,23 @@ export function CatalogView({
     for (const p of active) {
       if (mainCategoryOf(p.category) !== currentMain.key) continue;
       counts.set("todas", (counts.get("todas") ?? 0) + 1);
-      counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
-      for (const extra of extraCategoriesOf(p)) {
-        if (extra !== p.category) counts.set(extra, (counts.get(extra) ?? 0) + 1);
-      }
+      for (const key of categoryKeysOf(p)) counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return counts;
   }, [active, currentMain]);
 
-  const subcategoryLabel =
-    subcategory === "todas"
-      ? null
-      : (currentMain?.subcategories.find((s) => s.key === subcategory)?.label ?? null);
+  // Segunda linha: os tipos da subcategoria aberta (Whey Protein:
+  // Concentrado, Isolado...). Tipo sem produto não aparece.
+  const currentGroup = subcategory === "todas" ? null : groupCategoryOf(subcategory);
+  const groupTypes = (currentMain?.subcategories ?? []).filter(
+    (s) =>
+      currentGroup !== null &&
+      s.group === currentGroup &&
+      !settings.hiddenCategories.includes(s.key) &&
+      (subcategoryCounts.has(s.key) || s.key === subcategory),
+  );
+
+  const subcategoryLabel = currentSub === "todas" ? null : (subcategoryOf(currentSub)?.label ?? null);
   const sectionTitle = searching
     ? `Resultados para “${search.trim()}”`
     : currentGoal
@@ -1111,16 +1121,16 @@ export function CatalogView({
               [
                 { key: "todas" as SubcategoryFilter, label: "Todas" },
                 ...currentMain.subcategories.filter(
-                  (sub) => !settings.hiddenCategories.includes(sub.key),
+                  (sub) => !sub.group && !sub.mark && !settings.hiddenCategories.includes(sub.key),
                 ),
               ] satisfies { key: SubcategoryFilter; label: string }[]
             ).map((s) => {
-              const isSelected = subcategory === s.key;
+              const isSelected = (currentGroup ?? "todas") === s.key;
               return (
                 <button
                   key={s.key}
                   type="button"
-                  onClick={() => setSubcategory(s.key)}
+                  onClick={() => pickSubcategory(s.key)}
                   aria-pressed={isSelected}
                   aria-label={
                     s.key === "todas"
@@ -1148,11 +1158,44 @@ export function CatalogView({
               );
             })}
           </div>
-          {showFilterBar && <FilterBar f={lfState} set={lfSet} onOpen={() => setFilterOpen(true)} />}
+          {currentGroup && groupTypes.length > 0 && (
+            <>
+              <p className="mt-2 font-display text-[11.5px] font-black uppercase tracking-wide text-[var(--dim)]">
+                {subcategoryOf(currentGroup)?.typesPrompt ?? "Tipo"}
+              </p>
+              <div
+                id="tipos-subcategoria"
+                className="no-scrollbar -mx-4 mt-1 flex snap-x gap-1.5 overflow-x-auto scroll-px-4 px-4 py-0.5 lg:flex-wrap lg:overflow-visible"
+                role="group"
+                aria-label={`Tipos de ${subcategoryOf(currentGroup)?.label}`}
+              >
+                {[{ key: currentGroup, label: "Todos" }, ...groupTypes].map((s) => {
+                  const isSelected = subcategory === s.key;
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => pickSubcategory(s.key)}
+                      aria-pressed={isSelected}
+                      className={`flex min-h-8 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3 font-display text-[12.5px] font-bold transition-transform active:scale-95 ${
+                        isSelected
+                          ? "text-[var(--accent)] shadow-[inset_0_0_0_1.5px_var(--accent)]"
+                          : "text-[var(--text)] shadow-[inset_0_0_0_1.5px_rgba(0,0,0,0.12)]"
+                      }`}
+                    >
+                      {s.label}
+                      <span className="text-[11px] font-black">{subcategoryCounts.get(s.key) ?? 0}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          {showFilterBar && <FilterBar base={visibleUnsorted} markOption={markOption} f={lfState} set={lfSet} onOpen={() => setFilterOpen(true)} />}
         </div>
       )}
       {filterOpen && showFilterBar && (
-        <FilterSheet base={visibleUnsorted} f={lfState} set={lfSet} settings={settings} onClose={() => setFilterOpen(false)} />
+        <FilterSheet base={visibleUnsorted} markOption={markOption} f={lfState} set={lfSet} settings={settings} onClose={() => setFilterOpen(false)} />
       )}
 
       {currentGoal && (
@@ -1212,7 +1255,7 @@ export function CatalogView({
             </div>
           </div>
           {showFilterBar && !stickyTypes && (
-            <FilterBar f={lfState} set={lfSet} onOpen={() => setFilterOpen(true)} />
+            <FilterBar base={visibleUnsorted} markOption={markOption} f={lfState} set={lfSet} onOpen={() => setFilterOpen(true)} />
           )}
           {(!currentMain || searching || currentGoal) && (
             <p className="mt-1 max-w-xl text-sm text-[var(--dim)]">{sectionHint}</p>
@@ -1249,7 +1292,7 @@ export function CatalogView({
           <SlidersHorizontal size={34} className="mx-auto text-[var(--dim)]" aria-hidden />
           <b>Nenhum produto com esses filtros</b>
           <p>Tire um filtro ou limpe tudo pra ver os {visibleUnsorted.length} produtos.</p>
-          <button type="button" onClick={() => lfSet({ brands: [], price: "", stockOnly: false })}>
+          <button type="button" onClick={() => lfSet({ brands: [], price: "", stockOnly: false, mark: "" })}>
             Limpar filtros
           </button>
         </div>
@@ -1342,7 +1385,7 @@ export function CatalogView({
             </button>
           ) : subcategory !== "todas" ? (
             <div className="mt-4 flex flex-wrap justify-center gap-2.5">
-              {tab === "proteinas" && subcategory !== "proteinas-zero-lactose" && (
+              {tab === "proteinas" && !mark && (
                 <button
                   type="button"
                   onClick={() => setSubcategory("proteinas-zero-lactose")}
