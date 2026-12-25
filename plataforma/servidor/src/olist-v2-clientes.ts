@@ -174,9 +174,17 @@ export async function clientesDoOlist(env: Env) {
         avulsos.set(k, c); out.set("a" + p.olist_id, c);
       }
     }
-    c.pedidos.push({ id: p.olist_id, numero: p.numero, em: p.data ? p.data + "T12:00:00.000Z" : null, total: p.valor ?? 0, canal: p.canal, forma: p.forma, itens: p.itens ? JSON.parse(p.itens) : [] });
+    c.pedidos.push({ id: p.olist_id, numero: p.numero, em: p.data ? p.data + "T12:00:00.000Z" : null, total: p.valor ?? 0, canal: p.canal, mkt: marketplace(p.canal), lendo: !p.itens, forma: p.forma, itens: p.itens ? JSON.parse(p.itens) : [] });
   }
   return [...out.values()];
+}
+
+/** Nome do marketplace da venda, ou "" se foi direta (balcão, WhatsApp, loja própria como Nuvemshop ou Yampi). */
+export function marketplace(canal: unknown): string {
+  const c = String(canal ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const M: [RegExp, string][] = [[/mercado\s*li[bv]re|\bmeli\b/i, "Mercado Livre"], [/shopee/i, "Shopee"], [/amazon/i, "Amazon"], [/magalu|magazine\s*luiza/i, "Magalu"], [/tik\s*tok/i, "TikTok Shop"], [/shein/i, "Shein"], [/temu/i, "Temu"],
+    [/americanas|submarino|b2w/i, "Americanas"], [/casas\s*bahia|via\s*varejo/i, "Casas Bahia"], [/netshoes/i, "Netshoes"], [/centauro/i, "Centauro"], [/carrefour/i, "Carrefour"], [/ifood/i, "iFood"], [/rappi/i, "Rappi"], [/olist\s*store|marketplace/i, "marketplace"]];
+  return M.find(([r]) => r.test(c))?.[1] ?? "";
 }
 
 /** Números de 3 a 8 dígitos das observações do pedido no Olist (ex.: "Pedido do site #123456"), para juntar com o pedido do site. */

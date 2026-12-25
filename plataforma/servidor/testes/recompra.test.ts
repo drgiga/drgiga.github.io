@@ -8,6 +8,7 @@ import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { lerEstado } from "../src/financeiro";
 import { porcoesDe } from "../src/recompra";
+import { marketplace } from "../src/olist-v2-clientes";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", site = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
@@ -72,6 +73,8 @@ describe("porções lidas da descrição", () => {
   ])("%s", (t, r) => expect(porcoesDe(t as string)).toEqual(r));
 });
 
+it.each([["Mercado Livre", "Mercado Livre"], ["MercadoLivre Full", "Mercado Livre"], ["Shopee - loja", "Shopee"], ["Nuvemshop", ""], ["Yampi", ""], ["Site Dr. Giga", ""], [null, ""]])("canal %s", (c, m) => expect(marketplace(c)).toBe(m));
+
 describe.skipIf(!pronto)("aviso de recompra no painel", () => {
   it("entra quem está acabando; não entra quem recomprou, sumiu, levou mais ou não quer mensagem", async () => {
     const L = await lista();
@@ -121,6 +124,45 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     await p.click("[data-reccfg]"); await p.fill("#recG", "3"); await p.click("[data-reccfgok]"); expect(await dias()).toBe("100");
     await p.click("[data-reccfg]"); await p.fill("#recG", "6"); await p.click("[data-reccfgok]"); await gravou();
     expect(((await lerEstado(env)).recompra as any).cfg.creat).toBe(6);
+  });
+  it("quem nunca comprou pelo site recebe a apresentação com o cupom; quem já comprou, a mensagem de sempre", async () => {
+    await cliente(130, "Nunca No Site", [[50, "ATL17"]]); await cliente(131, "Ja No Site", [[50, "ATL17"]]);
+    const c = await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES ('81980000131','Ja No Site',?) RETURNING id").bind(iso(200)).first();
+    await env.DB.prepare("INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, subtotal, desconto, desconto_pix, frete, total, ref_site, criado_em, atualizado_em) VALUES ('ped131',99131,?,'entregue','pix',1,'retirada',9000,0,0,0,9000,'r131',?,?)").bind(c.id, iso(200), iso(200)).run();
+    const msg = (n: string) => p.evaluate((n: string) => new URL(([...document.querySelectorAll(".recr")].find((x: any) => x.querySelector("b").textContent === n) as any).querySelector("[data-recok]").href).searchParams.get("text"), n);
+    await abrir();
+    const a = await msg("Nunca No Site"); expect(a).toContain("loja online"); expect(a).toContain("10% de desconto com o cupom *PRIMEIRA10*"); expect(a).toContain("#lista-"); expect(a).not.toMatch(/[{}]/);
+    const b = await msg("Ja No Site"); expect(b).not.toContain("loja online"); expect(b).not.toContain("PRIMEIRA10"); expect(b).toContain("#lista-");
+    // cupom desligado depois: a linha some, o resto vai
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.cupons.forEach((x: any) => (x.on = false)); (window as any).__painel.render?.(); }); await p.click('[data-recaba="cham"]'); await p.click('[data-recaba=""]');
+    const s = await msg("Nunca No Site"); expect(s).toContain("loja online"); expect(s).not.toMatch(/cupom|undefined|[{}]/);
+    await abrir(); await p.click("[data-reccfg]"); await p.selectOption("#recC", ""); await p.click("[data-reccfgok]"); expect(await msg("Nunca No Site")).not.toContain("cupom");
+    await p.click("[data-reccfg]"); await p.click("label.sw:has(#recNv)"); expect(await p.isVisible("#recMN")).toBe(false); await p.click("[data-reccfgok]"); expect(await msg("Nunca No Site")).not.toContain("loja online");
+    await gravou(); expect(((await lerEstado(env)).recompra as any).cfg).toMatchObject({ novo: false, cup: "" });
+  });
+  it("fora: quem só comprou no Mercado Livre, recomprou por lá ou não tem WhatsApp; celular antigo ganha o 9", async () => {
+    await cliente(140, "So Mercado", [[50, "ATL17"]]); await cliente(141, "Recomprou La", [[90, "BYO18"], [30, "BYO18"]]); await cliente(142, "Tambem Direto", [[200, "BYO18"], [50, "ATL17"]]); await cliente(143, "Tel Fixo", [[50, "ATL17"]]); await cliente(144, "Celular Antigo", [[50, "ATL17"]]); await cliente(145, "Sem Numero", [[50, "ATL17"]]);
+    await env.DB.prepare("UPDATE olist_pedidos SET canal='Mercado Livre - Conta 1' WHERE cliente_codigo='c140' OR (cliente_codigo='c141' AND data=?) OR (cliente_codigo='c142' AND data=?)").bind(iso(30), iso(200)).run();
+    for (const [id, f] of [[143, "8133330143"], [144, "(81) 8888-0144"], [145, "(00) 00000-0000"]] as const) await env.DB.prepare("UPDATE olist_contatos SET celular=? WHERE olist_id=?").bind(f, id).run();
+    await p.evaluate(() => {}); await abrir(); await p.click("[data-reccfg]"); await p.selectOption("#recA", "5"); await p.click("[data-reccfgok]"); const L = Object.keys(await lista());
+    for (const n of ["So Mercado", "Recomprou La", "Tel Fixo", "Sem Numero"]) expect(L).not.toContain(n);
+    expect(L).toContain("Tambem Direto"); expect(await p.locator('[data-recok="144"]').getAttribute("href")).toContain("/5581988880144?");
+    // a mesma regra vale para "Mandar promoção"
+    const n = await p.evaluate(() => { const S = (window as any).__painel.S; return S.cl.find((c: any) => c.id == 140).soMkt; }); expect(n).toBe("Mercado Livre");
+    await p.click('[data-clmodo=""]'); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]').catch(() => {});
+    const t = await p.locator(".sheet").innerText(); expect(t).toContain("marketplace");
+  });
+  it("textos com {cupom} fora do lugar, configuração que falhou, celular 11 91xxx e pedido ainda não lido", async () => {
+    await cliente(150, "Sao Paulo", [[50, "ATL17"]]); await env.DB.prepare("UPDATE olist_contatos SET celular='(11) 91234-5670' WHERE olist_id=150").run();
+    await cliente(151, "Ainda Lendo", [[50, "ATL17"]]); await env.DB.prepare("UPDATE olist_pedidos SET itens=NULL, itens_ok=0 WHERE cliente_codigo='c151'").run();
+    await abrir(); const txt = () => p.locator('[data-recok="150"]').getAttribute("href").then((h: string) => { const u = new URL(h); return u.pathname + " " + u.searchParams.get("text"); });
+    expect(await p.evaluate(() => (window as any).__painel.S.cl.find((c: any) => c.id == 151).lendo)).toBe(true);
+    await p.click("[data-reccfg]"); await p.fill("#recM", "Oi {nome} {link} {desconto}"); await p.click("[data-reccfgok]"); expect(await p.locator("#recM").count()).toBe(1); // mesma linha do link
+    await p.fill("#recM", "Oi {nome}\n{link}\n{desconto} com {cupom}"); await p.evaluate(() => { const x = document.querySelector("#recNv") as any; if (x.checked) x.click(); }); await p.click("[data-reccfgok]");
+    let t = await txt(); expect(t).toContain("/5511912345670 "); expect(t).toContain("#lista-"); expect(t).not.toMatch(/undefined|[{}]| com /);
+    await p.click("[data-reccfg]"); await p.click("[data-recpad]"); await p.click("label.sw:has(#recNv)"); await p.selectOption("#recC", "PRIMEIRA10"); await p.click("[data-reccfgok]"); expect(await txt()).toContain("PRIMEIRA10");
+    await p.evaluate(() => { (window as any).__painel.S.cfgFalhou = true; }); await p.click('[data-recaba="cham"]'); await p.click('[data-recaba=""]'); t = await txt(); expect(t).toContain("loja online"); expect(t).not.toContain("PRIMEIRA10");
+    await p.evaluate(() => { (window as any).__painel.S.cfgFalhou = false; });
   });
   it("porções sem resposta não seguram a lista de clientes", async () => {
     await p.route("**/api/admin/recompra/porcoes", () => {}); // nunca responde
