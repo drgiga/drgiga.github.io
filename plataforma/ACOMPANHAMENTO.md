@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Temas de datas (24/12)
+Pedido do Fernando: Carnaval primeiro (depois São João, Natal e Páscoa), ligado por um menu no painel, sem pesar nem bagunçar. Ele escolheu a primeira versão da prévia, sem frase.
+- Arte em `temas/carnaval.js`, baixada pela loja só com o tema ligado e depois de aberta. `loja/src/temas.ts` decide se há tema hoje (dia de Pernambuco). Sem `config.temas` ou desligado, nada é baixado e a loja fica igual (`comparar-jornada.cjs`; a única diferença é a posição da faixa de marcas, que anda sozinha e varia também entre duas passagens do mesmo código).
+- `?tema=carnaval` no endereço mostra o tema mesmo desligado (botão "Ver na loja"). Carrinho, pagamento e página do parceiro não têm enfeite.
+- Tema novo: a arte em `temas/<id>.js`, o id em `loja/src/temas.ts` e `servidor/src/validar.ts`, e nome, efeitos e imagem no painel (`TEMAS`, `S.temas`, `tema-<id>.webp`).
+- Testes: `loja/testes/temas.cjs`, `servidor/testes/temas.test.ts` e a parte 2h de `painel-real.test.ts`. Volta: 159a0f35, sem migração.
+
 ## Busca por marcas (24/12)
 A 1ª versão (7dc3ddc4) entrou na oficial mas não foi para a loja: o Fernando mudou o pedido (menu e páginas só com nomes; logos só numa faixa logo acima dos banners de parceria, passando como o letreiro). A nova (faixa acima dos banners de parceria) foi aprovada por ele e pelo supervisor em 24/12.
 - A faixa passa sozinha; encostar o dedo ou pôr o mouse em cima para; dá para arrastar; toque rápido abre a marca; segurar mais de 0,45 s não abre; volta a andar em 3 s. Quem pede menos movimento no aparelho só arrasta.
@@ -148,6 +155,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); sombrinha, máscara, fitas e confete, cada um com seu botão; Ver na loja.
 - **Compre por marca** (24/12): Loja > Página inicial > Compre por marca. Título, velocidade (Devagar, Normal, Rápida), ligar ou desligar a faixa e o botão do menu, ordem, logo e cor de fundo de cada marca, incluir e tirar marca, e marcas que não aparecem.
 - 24/12: CATEGORIA E SUBCATEGORIA no Editar produto (Fernando escolheu "Liberar categoria e subcategoria"; antes o campo aparecia travado sem avisar). Cartão "Onde aparece na loja": as opções vêm da tabela categorias e a troca só vai para a loja no Publicar (`produtos[].categoria` em /api/admin/config/publicar; só aceita subcategoria, ou principal sem subcategoria; se não publicar, volta). Não mexe no Olist.
   - Objetivo deixou de ser campo: mostra o real, calculado como na loja (`inGoal` do App.tsx: subcategoria, ajuste na mão e beta-alanina). Mudou lá, mudar em `objsLoja`.

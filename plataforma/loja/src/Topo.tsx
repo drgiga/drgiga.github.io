@@ -302,9 +302,11 @@ export function ArrivedSheet({
 export function MarqueeStrip({
   messages,
   speed,
+  highlight,
 }: {
   messages: string[];
   speed: number;
+  highlight?: string; // frase do tema de data, na cor de destaque
 }) {
   const [paused, setPaused] = useState(false);
   const [duration, setDuration] = useState(30);
@@ -343,6 +345,7 @@ export function MarqueeStrip({
                 ? "font-black"
                 : "font-bold opacity-90"
             }
+            style={highlight && message === highlight ? { color: "var(--accent)" } : undefined}
           >
             {message}
           </span>
