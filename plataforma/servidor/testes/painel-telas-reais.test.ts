@@ -228,7 +228,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
   it("menus enxutos (Fernando 24/12): só o que funciona, nada repetido, e atalho antigo cai na tela certa", async () => {
     const menu = () => p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go));
     await ir("mais"); expect(await menu()).toEqual(["inicio", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
-    expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "estoque", "acesso"]);
+    expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "temas", "estoque", "acesso"]);
     for (const [velho, titulo] of [["cadastrar", "Cupons"], ["avaliacoes", "Configurar"], ["automaticas", "Configurar"], ["historico", "Configurar"], ["lucro", "Financeiro"]]) {
       await ir(velho); expect(await p.textContent("#main h1"), velho).toBe(titulo);
       await p.evaluate((h: string) => { location.hash = "inicio"; location.hash = h; }, velho); await p.waitForTimeout(150); expect(await p.textContent("#main h1"), "#" + velho).toBe(titulo);

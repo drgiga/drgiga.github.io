@@ -240,7 +240,7 @@ function toSettings(c: Raw) {
       })),
     },
     // Tema de data (Carnaval...), null = nenhum hoje.
-    theme: temaDeHoje(c.temas, new URLSearchParams(window.location.search).get("tema")),
+    theme: temaDeHoje(c.temas),
     campaignRotationSeconds: c.bannersCampanha?.rotacaoSegundos ?? 5,
     benefits: {
       visible: c.faixaBeneficios?.visivel !== false,

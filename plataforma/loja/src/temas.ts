@@ -10,7 +10,7 @@ const TEMAS = ["carnaval"]; // tema novo: a arte em /temas/<id>.js, o id aqui, e
 const hojeNaLoja = (agora: number) => new Date(agora - 3 * 3600_000).toISOString().slice(0, 10);
 
 /** `ver` = ?tema=carnaval no endereço: mostra o tema só para quem abriu esse link, mesmo desligado (botão "Ver na loja" do painel). */
-export function temaDeHoje(config: { itens?: Item[] } | null | undefined, ver: string | null = null, agora = Date.now()): Tema | null {
+export function temaDeHoje(config: { itens?: Item[] } | null | undefined, ver: string | null = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("tema"), agora = Date.now()): Tema | null {
   const itens = (Array.isArray(config?.itens) ? config.itens : []).filter((x) => TEMAS.includes(String(x?.id)));
   const hoje = hojeNaLoja(agora);
   const x =
