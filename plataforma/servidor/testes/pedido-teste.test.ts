@@ -62,8 +62,13 @@ describe("teste do Asaas pelo painel (sandbox)", () => {
     const wh = (ev: any) => worker.fetch(new Request("https://srv/api/asaas/webhook", { method: "POST", headers: { "Content-Type": "application/json", "asaas-access-token": "senha-wh" }, body: JSON.stringify(ev) }), env);
     expect((await wh({ id: "ev1", event: "CHECKOUT_PAID", checkout: { id: "chk_1" } })).status).toBe(200);
     expect(await env.DB.prepare("SELECT situacao, pagamento_status, teste FROM pedidos WHERE id=?").bind(r.id).first()).toMatchObject({ situacao: "pago", teste: 1 });
-    env.ASAAS_ENV = "producao";
-    await expect(testeAsaas(env, "pix", "dono")).rejects.toThrow(/sandbox/);
+    // com a conta real ligada (25/12), o teste do painel continua na conta de testes (sandbox)
+    env.ASAAS_ENV = "producao"; env.ASAAS_API_KEY_PRODUCAO = "chave-real-falsa";
+    let urlUsada = "", chaveUsada = "";
+    vi.stubGlobal("fetch", async (u: any, init: any) => { urlUsada = String(u); chaveUsada = init.headers.access_token; return new Response(JSON.stringify({ id: "chk_2", link: "https://sandbox.asaas.com/c/chk_2" })); });
+    await testeAsaas(env, "pix", "dono");
+    expect(urlUsada).toContain("api-sandbox.asaas.com"); expect(chaveUsada).toBe("chave-falsa");
+    env.ASAAS_ENV = "sandbox"; delete env.ASAAS_API_KEY_PRODUCAO;
     vi.unstubAllGlobals();
   });
 });

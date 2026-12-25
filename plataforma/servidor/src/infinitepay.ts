@@ -6,7 +6,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, tokenAleatorio } from "./util";
 import { Est } from "./estado-sync";
-import { mudarSituacao } from "./pedidos";
+import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
 
 const API = "https://api.checkout.infinitepay.io";
 
@@ -28,7 +28,7 @@ export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { i
     order_nsu: pedido.id,
     redirect_url: retorno,
     webhook_url: `${origem}/api/infinitepay/aviso/${await segredoAviso(env)}`,
-    options: { single_payment: true, valid_until: new Date(Date.now() + 2 * 3600_000).toISOString(), ...(pct > 0 ? { discounts: { pix: pct } } : {}) },
+    options: { single_payment: true, valid_until: new Date(Date.now() + RESERVA_ONLINE_MIN * 60_000).toISOString(), ...(pct > 0 ? { discounts: { pix: pct } } : {}) },
   };
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
   const r = await fetch(`${API}/links`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
@@ -46,16 +46,23 @@ export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { i
 export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; transaction_nsu?: unknown; slug?: unknown }) {
   const id = String(d.order_nsu ?? ""), tx = String(d.transaction_nsu ?? ""), slug = String(d.slug ?? "");
   if (!/^DG\d+$/.test(id) || !tx || !slug || !infinitePayPronto(env)) return { ok: false };
-  const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, desconto_pix, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!ped) return { ok: false };
   const body: Raw = { order_nsu: id, transaction_nsu: tx, slug };
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
   const r = await fetch(`${API}/payment_check`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
   const out: Raw = await r.json().catch(() => ({}));
-  const pago = !!(r.ok && out.success !== false && out.paid === true && Number(out.paid_amount ?? out.amount ?? 0) >= Number(ped.total) - 2);
+  // folga: a porcentagem do Pix vai com 2 casas, então o valor cobrado pode ficar alguns centavos abaixo do total
+  const folga = 2 + Math.ceil((Number(ped.total) + Number(ped.desconto_pix ?? 0)) * 0.00005);
+  const pago = !!(r.ok && out.success !== false && out.paid === true && Number(out.paid_amount ?? out.amount ?? 0) >= Number(ped.total) - folga);
   if (!pago) return { ok: true, pago: false };
+  // uma transação vale para um pedido só (gravado de uma vez: dois avisos ao mesmo tempo não usam a mesma)
+  const ref = "ip:" + tx;
+  if (ped.asaas_pagamento_id !== ref) {
+    const ok = await env.DB.prepare("UPDATE pedidos SET asaas_pagamento_id=? WHERE id=? AND asaas_pagamento_id IS NULL AND NOT EXISTS (SELECT 1 FROM pedidos WHERE asaas_pagamento_id=?)").bind(ref, id, ref).run();
+    if (!ok.meta.changes) return { ok: true, pago: false };
+  }
   if (ped.situacao === "aguardando_pagamento") {
-    await env.DB.prepare("UPDATE pedidos SET asaas_pagamento_id=COALESCE(asaas_pagamento_id, ?) WHERE id=?").bind("ip:" + tx, id).run();
     await mudarSituacao(env, id, "pago", "infinitepay", { sistema: true, nota: `Pix confirmado na InfinitePay (${tx})` });
   } else if (ped.pagamento_status !== "pago") {
     await env.DB.batch([

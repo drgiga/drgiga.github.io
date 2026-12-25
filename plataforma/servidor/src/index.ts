@@ -11,7 +11,7 @@ import { codigoDoDrive } from "./copia-drive";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
+import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "./util";
 import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
@@ -25,7 +25,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos } from "./pedidos";
+import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -198,13 +198,24 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
     const repetido = await respostaRepetida(env, chave);
     if (repetido) return json(repetido);
+    // Tentou de novo (voltou da página de pagamento sem pagar): encerra antes o pedido aberto DESTE aparelho, que devolve
+    // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
+    const ant = inp.anterior;
+    if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
+      const velho = await env.DB.prepare("SELECT id, acompanhar_token FROM pedidos WHERE id=? AND teste=0 AND situacao='aguardando_pagamento'").bind(ant.id).first<Raw>();
+      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" });
+    }
     await limitarPedidos(env, c.ip, inp.phone);
     const p = await criarPedido(env, inp, chave);
     let checkoutUrl: string | null = null;
     if (p.situacao === "aguardando_pagamento") {
       try {
         const cfg = await configChave(env, "pagamento");
-        checkoutUrl = await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo: p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ") }, cfg?.condicoes?.parcelasSemJurosMaximas ?? 3);
+        const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
+        // Fernando 22/12: Pix pela InfinitePay (sem taxa), cartão até 3x pelo Asaas
+        checkoutUrl = inp.paymentMethod === "pix"
+          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${env.SITE_URL}/?pagamento=ok`)
+          : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, cfg?.condicoes?.parcelasSemJurosMaximas ?? 3);
       } catch (e) {
         await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
         if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
@@ -492,11 +503,26 @@ async function painel(c: Ctx): Promise<Response | null> {
     await auditar(env, por, "ajuste", "reservaWhatsappHoras", "alterar", antes, h);
     return json({ ok: true, horas: h });
   }
+  // Limites do pedido online (25/12): Fernando ajusta no painel
+  if (rota("GET", "/api/admin/ajustes/limites-pedido")(c)) return json({ ...(await limitesPedido(env)), padrao: LIMITE_PEDIDOS, faixa: FAIXA_LIMITES });
+  if (rota("PUT", "/api/admin/ajustes/limites-pedido")(c)) {
+    const b = await lerJson(req), antes = await limitesPedido(env), novo = { ...antes };
+    const nomes = { ipHora: "pedidos por hora da mesma internet", telefoneHora: "pedidos por hora do mesmo WhatsApp", telefoneAbertos: "pedidos em aberto do mesmo WhatsApp" };
+    for (const k of Object.keys(FAIXA_LIMITES) as (keyof typeof FAIXA_LIMITES)[]) {
+      if (b[k] === undefined) continue;
+      const n = Number(b[k]), [a, z] = FAIXA_LIMITES[k];
+      if (!Number.isInteger(n) || n < a || n > z) throw new ErroUsuario(`Use um número inteiro de ${a} a ${z} para ${nomes[k]}.`, 400, k);
+      novo[k] = n;
+    }
+    await env.KV.put("ajuste:limitesPedido", JSON.stringify(novo));
+    await auditar(env, por, "ajuste", "limitesPedido", "alterar", JSON.stringify(antes), JSON.stringify(novo));
+    return json({ ok: true, ...novo });
+  }
   if (rota("GET", "/api/admin/auditoria")(c)) return json({ itens: (await env.DB.prepare("SELECT * FROM auditoria ORDER BY id DESC LIMIT 200").all()).results });
   if (rota("GET", "/api/admin/integracoes")(c)) {
     const est = Object.fromEntries((await env.DB.prepare("SELECT nome, estado, detalhe, ultima_execucao FROM integracoes").all<Raw>()).results.map((r) => [r.nome, r]));
     return json({
-      asaas: { ambiente: env.ASAAS_ENV, chave: !!env.ASAAS_API_KEY, webhook: !!env.ASAAS_WEBHOOK_TOKEN, ligado: pagamentoOnlineAtivo(env) },
+      asaas: { ambiente: env.ASAAS_ENV, chave: !!env.ASAAS_API_KEY, webhook: !!env.ASAAS_WEBHOOK_TOKEN, chaveProducao: !!env.ASAAS_API_KEY_PRODUCAO, webhookProducao: !!env.ASAAS_WEBHOOK_TOKEN_PRODUCAO, ligado: pagamentoOnlineAtivo(env) },
       olist: { app: !!(env.OLIST_CLIENT_ID && env.OLIST_CLIENT_SECRET), conectado: !!(await env.KV.get(chaveTokens(env))), v3: env.OLIST_V3 === "ligado" ? "ligado" : "teste", escrita: env.OLIST_ESCRITA === "ligado", ...(est.olist ?? {}) },
       site: { token: !!env.GITHUB_TOKEN, publicar: env.PUBLICAR_SITE === "ligado", repo: env.GITHUB_REPO, donoEstoque: (await env.KV.get("dono:estoque")) ?? "outro_projeto", atrasadoDesde: await siteAtrasado(env) },
       ...(env.TESTE_URL && (!a.papel || a.papel === "dono") ? { teste: env.TESTE_URL } : {}),
