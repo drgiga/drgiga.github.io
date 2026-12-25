@@ -8,6 +8,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 Pedido do Fernando: Carnaval primeiro (depois Natal e Páscoa), ligado por um menu no painel, sem pesar nem bagunçar. Ele escolheu a primeira versão da prévia, sem frase.
 - São João aprovado por ele em 24/12 (22h31): foguetinho (ideia dele), bandeirinhas, chapéu de palha e faíscas, em `temas/saojoao.js`; datas sugeridas de 10/06 a 29/06.
 - Arte em `temas/carnaval.js`, baixada pela loja só com o tema ligado e depois de aberta. `loja/src/temas.ts` decide se há tema hoje (dia de Pernambuco). Sem `config.temas` ou desligado, nada é baixado e a loja fica igual (`comparar-jornada.cjs`; a única diferença é a posição da faixa de marcas, que anda sozinha e varia também entre duas passagens do mesmo código).
+- Sombrinha e foguetinho passam toda vez que a página abre ou é atualizada (pedido do Fernando, 24/12 23h55; antes era uma vez por visita). Navegar pela loja não repete. Volta: 62b34713.
 - `?tema=carnaval` no endereço mostra o tema mesmo desligado (botão "Ver na loja"). Carrinho, pagamento e página do parceiro não têm enfeite.
 - Tema novo: a arte em `temas/<id>.js`, o id em `loja/src/temas.ts` e `servidor/src/validar.ts`, e nome, efeitos e imagem no painel (`TEMAS`, `S.temas`, `tema-<id>.webp`).
 - Testes: `loja/testes/temas.cjs`, `servidor/testes/temas.test.ts` e a parte 2h de `painel-real.test.ts`. Volta: 159a0f35, sem migração.

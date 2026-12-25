@@ -2,6 +2,7 @@
 // Só enfeite: nada aqui recebe toque nem muda produto, preço, carrinho ou pedido. A loja só baixa este arquivo com o tema ligado
 // (src/temas.ts), depois de já ter aberto. Quem pede menos movimento no aparelho vê só o que é parado (fitas e máscara).
 // ligar({ efeitos }) -> função que tira tudo.
+let voou = false; // vale enquanto a página está aberta: voltar da página do parceiro religa o tema
 export function ligar({ efeitos = {} } = {}) {
   const quer = (k) => efeitos[k] !== false;
   let ligado = true;
@@ -169,10 +170,8 @@ ${pena(-52, CORES[2], 50)}${pena(52, CORES[2], 50)}${pena(-35, CORES[3], 57)}${p
     if (quer("mascara")) logo.insertAdjacentHTML("beforeend", MASCARA);
     if (quer("fitas")) { linha.appendChild(f); medir(); olhaLinha.observe(linha); }
   }
-  // a sombrinha passa uma vez por visita
-  let visto = false;
-  try { visto = sessionStorage.getItem("drgiga-tema-voo") === "carnaval"; sessionStorage.setItem("drgiga-tema-voo", "carnaval"); } catch { /* navegação privada */ }
-  if (!visto) voar();
+  // a sombrinha passa toda vez que a página abre ou é atualizada (Fernando, 24/12); não repete ao navegar pela loja
+  if (!voou) { voou = true; voar(); }
 
   return () => {
     ligado = false;
