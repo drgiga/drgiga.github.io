@@ -56,8 +56,9 @@ export async function webhookAsaas(env: Env, req: Request) {
   const deTeste = !!env.ASAAS_WEBHOOK_TOKEN && iguaisSeguro(recebido, env.ASAAS_WEBHOOK_TOKEN);
   const daReal = !!env.ASAAS_WEBHOOK_TOKEN_PRODUCAO && iguaisSeguro(recebido, env.ASAAS_WEBHOOK_TOKEN_PRODUCAO);
   if (!deTeste && !daReal) return json({ ok: false }, 401);
-  // cada conta só mexe nos seus pedidos: a de testes nos de teste (e nos de clientes só enquanto eles também usam o sandbox)
-  const tipos = [...new Set([...(deTeste ? [1, ...(env.ASAAS_ENV === "producao" ? [] : [0])] : []), ...(daReal && env.ASAAS_ENV === "producao" ? [0] : [])])];
+  // cada conta só mexe nos seus pedidos: a de testes nos de teste (e nos de clientes só enquanto eles também usam o sandbox);
+  // a real sempre nos de clientes, mesmo se o servidor voltar para o sandbox com um link real ainda aberto
+  const tipos = [...new Set([...(deTeste ? [1, ...(env.ASAAS_ENV === "producao" ? [] : [0])] : []), ...(daReal ? [0] : [])])];
   const doTipo = `AND teste IN (${tipos.length ? tipos.join(",") : "-1"})`;
   const ev: Raw = await req.json().catch(() => null);
   if (!ev?.event) return json({ ok: false }, 400);

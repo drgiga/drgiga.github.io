@@ -32,6 +32,8 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
     throw new Error("Sem conexão com o pagamento agora. Tente de novo ou envie o pedido pelo WhatsApp.");
   }
   const j: any = await r.json().catch(() => ({}));
+  // o servidor já encerrou o pedido anterior (devolveu a reserva) antes de recusar o novo: a loja para de somá-la
+  if (anterior && r.status >= 400 && r.status < 500) esquecerPagamento();
   if (!r.ok || !j.checkoutUrl) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
   const c = (() => { try { return new URL(j.acompanharUrl).searchParams.get("c") ?? ""; } catch { return ""; } })();
   // itens: o pedido online reserva o estoque por 60 min; guardados para a loja não mostrar "Acabou" ao próprio cliente

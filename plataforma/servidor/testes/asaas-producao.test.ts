@@ -75,6 +75,13 @@ describe("Asaas conta real", () => {
     const chkT = (await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(ot.id).first()).asaas_checkout_id;
     const w = await req("/api/asaas/webhook", { id: "t3", event: "CHECKOUT_PAID", checkout: { id: chkT } }, { "asaas-access-token": "senha-real" });
     expect((await w.json()).resultado).toBe("ignorado");
+    // emergência: servidor volta para o sandbox com um link real aberto; o aviso da conta real ainda registra o pagamento
+    const r2: any = await (await req("/api/pedido", { name: "C", phone: "81912340012", delivery: "retirada", paymentMethod: "cartao", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
+    const chk2 = (await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(r2.id).first()).asaas_checkout_id;
+    env.ASAAS_ENV = "sandbox";
+    try {
+      expect((await (await req("/api/asaas/webhook", { id: "t4", event: "CHECKOUT_PAID", checkout: { id: chk2 } }, { "asaas-access-token": "senha-real" })).json()).resultado).toBe("pago");
+    } finally { env.ASAAS_ENV = "producao"; }
   });
   it("Pix: uma transação confirma um pedido só; link vale o mesmo tempo da reserva", async () => {
     const um = async (tel: string) => (await (await req("/api/pedido", { name: "C", phone: tel, delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] })).json()) as any;
