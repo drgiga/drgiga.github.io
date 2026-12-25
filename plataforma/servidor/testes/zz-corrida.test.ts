@@ -12,6 +12,11 @@ const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json")
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
 let rota: any, nav: any, ctx: any, versao = "", chegou = false, cair = false, vezes = 0, teste = "", config: any = DADOS.config, p: any, erros: string[] = [], avisos: string[] = [], publicado: any = null, soltar: () => void = () => {};
 const CAMPO = 'textarea[data-lj="cab.letreiro.msgs.0.t"]';
+const abrirLetreiro = (q: any) => q.evaluate(async () => {
+  await new Promise((ok) => setTimeout(ok, 200));
+  if (location.hash !== "#vitrine") { const mudou = new Promise((ok) => addEventListener("hashchange", ok, { once: true })); (window as any).__painel.go("vitrine"); await mudou; }
+  (document.querySelector('[data-ljsel="letreiro"]') as HTMLElement).click();
+});
 const tela = () => p.evaluate(() => ({ n: (window as any).__painel.S.pend.length, faixa: !document.querySelector("#pub")!.classList.contains("hide"), msg: (window as any).__painel.S.lj?.cab.letreiro.msgs[0].t }));
 
 beforeAll(async () => {
@@ -49,7 +54,7 @@ describe("x", () => { it("corrida", async () => {
   const c = await nv.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); await c.route("**/*", rota); const q = await c.newPage();
   await q.addInitScript(() => { (window as any).__l = []; const L = (x: any) => (window as any).__l.push([Math.round(performance.now()), x]); addEventListener("load", () => L("load")); addEventListener("hashchange", () => L("hash")); addEventListener("click", (e: any) => L("click " + e.target.isConnected), true); const t = setInterval(() => { const m = document.querySelector("#main"); if (m) { clearInterval(t); new MutationObserver(() => L("render sel=" + (window as any).__painel?.S.ljSel + " w=" + innerWidth)).observe(m, { childList: true }); } }, 1); });
   await q.goto(BASE + "/painel/"); await q.waitForFunction(() => (window as any).__painel?.S.letreiro?.msgs?.length > 0 && (window as any).__painel.S.temOl !== undefined);
-  await q.evaluate(() => (window as any).__painel.go("vitrine")); await q.locator('[data-ljsel="letreiro"]').first().evaluate((e: any) => { (window as any).__l.push("ligado=" + e.isConnected); e.click(); });
+  await abrirLetreiro(q);
   const ok = await q.locator(".ljver").isVisible();
   const l = await q.evaluate(() => JSON.stringify([(window as any).__l, (window as any).__painel.S.ljSel, innerWidth, document.querySelectorAll(".ljver").length, document.body.className]));
   if (l.includes("ligado=false")) solto++;

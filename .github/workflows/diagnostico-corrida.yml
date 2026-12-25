@@ -19,4 +19,4 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npx vitest run testes/zz-corrida.test.ts; cat /tmp/corrida.txt
       - if: always()
-        run: for i in 1 2 3 4 5 6; do npx vitest run testes/painel-publicar-celular.test.ts 2>&1 | grep -E "Tests |❯ testes/painel-publicar.*:[0-9]" || true; done
+        run: for i in 1 2 3 4 5 6 7 8 9 10 11 12; do npx vitest run testes/painel-publicar-celular.test.ts 2>&1 | grep -E "Tests |❯ testes/painel-publicar.*:[0-9]" || true; done
