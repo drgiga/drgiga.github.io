@@ -1122,8 +1122,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const pag = Object.entries(FORMA_REL).map(([k, [n, d]]) => [n, doPeriodo.filter((p) => p._forma === k).reduce((a, p) => a + p.tot, 0), d]);
     const outras = doPeriodo.filter((p) => !FORMA_REL[p._forma]).reduce((a, p) => a + p.tot, 0); // forma vazia ou "múltiplas" no Olist
     if (outras) pag.push(["Outras / não informada", outras, "forma não informada no Olist"]);
-    const heat = Array.from({ length: 7 }, () => Array(8).fill(0));
-    for (const p of doPeriodo) { const d = new Date(p._em); heat[(d.getDay() + 6) % 7][Math.min(7, Math.max(0, Math.floor((d.getHours() - 8) / 2)))]++; }
+    const heat = Array.from({ length: 7 }, () => Array(12).fill(0));
+    for (const p of doPeriodo) { const d = new Date(p._em); heat[(d.getDay() + 6) % 7][Math.floor(d.getHours() / 2)]++; }
     return { lbl, n: cur.length, cmp, cur, prev, T: tot(cur), TP: tot(prev), real: { top, sab, reg, pag, heat } };
   }
 
