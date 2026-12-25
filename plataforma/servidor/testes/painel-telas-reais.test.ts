@@ -286,5 +286,45 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     expect(await p.evaluate(() => { const l = document.querySelector("#layer [role=dialog]") as HTMLElement; return l.scrollWidth <= l.clientWidth + 1; })).toBe(true);
     await p.evaluate(() => (window as any).__painel.closeSheet()); await p.setViewportSize({ width: 390, height: 844 });
   }, 60_000);
+  it("Whey Protein com tipo e a chave Zero Lactose: cada um muda sozinho e só vai à loja no Publicar (Fernando 24/12)", async () => {
+    for (const s of readFileSync(resolve(__dirname, "../migrations/0043_whey_com_tipos.sql"), "utf8").replace(/^--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean)) await env.DB.prepare(s).run();
+    const noSite = (sku: string) => [site.produtos.find((q: any) => q.sku === sku).c, site.config.subcategoriasExtrasPorSku[sku] ?? []];
+    const abrir = async (sku: string) => { await ir("produtos"); await p.click(`[data-prod="${sku}"] .t > b`); await p.waitForTimeout(100); };
+    const campos = async () => [await p.inputValue("#plCat"), await p.inputValue("#plSub"), (await p.locator("#plTipo").count()) ? await p.inputValue("#plTipo") : null, (await p.locator("[data-plmarca]").count()) ? await p.locator("[data-plmarca]").isChecked() : null];
+    const foto = async (n: string) => { if (process.env.FOTOCAT) { await p.locator("#plCat").evaluate((e: any) => e.closest(".card").scrollIntoView({ block: "center" })); await p.waitForTimeout(400); await p.screenshot({ path: `${process.env.FOTOCAT}-${n}.png` }); } };
+    const iso = "proteinas-isolado-hidrolisado", zero = "proteinas-zero-lactose", salvar = () => p.click("#layer [data-act=pSave]");
+    await recarregar(); await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, true]); expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Emagrecimento"]); await foto("tipo");
+    // tipos e marca não aparecem misturados na lista de subcategorias
+    expect(await p.locator("#plSub option").allInnerTexts()).toEqual(["Whey Protein", "Blends", "Proteína da Carne", "Hipercalórico"]);
+    expect(await p.locator("#plTipo option").allInnerTexts()).toEqual(["Sem tipo definido", "Concentrado", "Isolado/Hidrolisado", "3W", "Salgado"]);
+    // só a marca
+    await p.locator("[data-plmarca]").uncheck({ force: true }); await salvar();
+    await p.click("#pubGo"); expect(await p.innerText("#layer .rl-mud")).toContain("deixa de ser Zero Lactose"); await p.evaluate(() => (window as any).__painel.closeSheet()); // o resumo diz o que muda
+    await p.waitForTimeout(500); await recarregar(); expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBeGreaterThan(0); // recarregar não perde a marca nem o tipo
+    await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, false]); await p.evaluate(() => (window as any).__painel.closeSheet());
+    await publicar(); expect(await p.evaluate(() => JSON.parse(localStorage.getItem("rl-envio-loja")!).config)).toEqual(["subcategoriasExtrasPorSku"]); // "já está no ar" espera esta parte também
+    expect(noSite("BYO20")).toEqual([iso, []]); expect(noSite("BYO10")).toEqual([iso, [zero]]);
+    // só o tipo; sem tipo definido fica em Whey Protein
+    await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, false]); await p.selectOption("#plTipo", "proteinas-3w"); expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Ganho de Massa"]); await salvar(); await publicar(); expect(noSite("BYO20")).toEqual(["proteinas-3w", []]);
+    await abrir("BYO20"); await p.selectOption("#plTipo", "proteinas-whey"); await salvar(); await publicar(); expect(noSite("BYO20")[0]).toBe("proteinas-whey");
+    // os dois juntos, e a loja fica como estava
+    await recarregar(); await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", "proteinas-whey", false]); await p.selectOption("#plTipo", iso); await p.locator("[data-plmarca]").check({ force: true }); await salvar(); await publicar(); expect(noSite("BYO20")).toEqual([iso, [zero]]);
+    // subcategoria sem tipos: o campo some; outra categoria: a chave some
+    await abrir("BYO04"); expect(await campos()).toEqual(["proteinas", "proteinas-carne", null, true]); await p.selectOption("#plCat", "snacks"); expect(await p.locator("#plTipo,[data-plmarca]").count()).toBe(0); await p.evaluate(() => (window as any).__painel.closeSheet());
+    // objetivo fixado (MD005) aparece de verdade
+    await abrir("MD005"); expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Ganho de Massa"]); expect(await p.textContent("#plInfo")).toContain("está fixado"); await p.evaluate(() => (window as any).__painel.closeSheet());
+    // característica que não existe é recusada, e nada muda
+    const byo = site.produtos.find((q: any) => q.sku === "BYO20"), r = await api("POST", "/api/admin/config/publicar", { produtos: [{ id: byo.id, extras: ["nao-existe"] }] });
+    expect(r.st).toBe(400); expect(noSite("BYO20")).toEqual([iso, [zero]]);
+    // site fora do ar: o banco volta como estava
+    githubFora = true; expect((await api("POST", "/api/admin/config/publicar", { produtos: [{ id: byo.id, extras: [], categoria: "proteinas-3w" }] })).st).toBeGreaterThanOrEqual(400); githubFora = false;
+    await recarregar(); await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, true]);
+    await p.setViewportSize({ width: 1366, height: 768 }); await abrir("BYO20"); await foto("tipo-pc"); expect(await p.evaluate(() => { const l = document.querySelector("#layer [role=dialog]") as HTMLElement; return l.scrollWidth <= l.clientWidth + 1; })).toBe(true);
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.setViewportSize({ width: 390, height: 844 });
+    // Compartilhar: Whey Protein filtra todos os tipos juntos
+    await ir("compartilhar"); await p.locator("#main button", { hasText: /^\s*Produtos/ }).first().click(); await p.waitForTimeout(200);
+    await p.click('[data-shcf="proteinas"]'); await p.waitForTimeout(150); const t = await p.textContent("#main"); for (const x of ["Whey Protein: Concentrado", "Zero Lactose", "Proteína da Carne"]) expect(t).toContain(x);
+    await p.evaluate(() => { (window as any).__painel.S.share.cf = ""; });
+  }, 90_000);
   it("sem erro de tela em nada disso", () => { expect(erros).toEqual([]); expect(alertas).toEqual([]); });
 });
