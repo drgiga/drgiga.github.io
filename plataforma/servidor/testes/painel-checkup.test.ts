@@ -112,6 +112,9 @@ describe.skipIf(!pronto)("checkup do painel no iPhone", () => {
       expect({ t, s, avisa: await p.locator("#main [data-cfgdenovo]").count() }).toEqual({ t, s, avisa: 1 });
     }
     await ir("pedidos"); expect(await p.locator("#main [data-cfgdenovo]").count()).toBe(0);
+    await p.evaluate(() => { (window as any).__painel.closeSheet(); document.body.insertAdjacentHTML("beforeend", '<button data-act="novoCupom" id="t-cup">x</button>'); (document.querySelector("#t-cup") as any).click(); });
+    expect(await p.locator("#layer [role=dialog]").count()).toBe(0);
+    expect(await p.evaluate(() => document.body.textContent)).toContain("As configurações da loja não carregaram");
     await p.unroute("**/api/admin/config"); await ir("vendas"); await p.click("#main [data-cfgdenovo]");
     await p.waitForSelector("#rl-faixa"); await ir("vendas"); expect(await p.locator("#main [data-cfgdenovo]").count()).toBe(0);
   }, 30000);
