@@ -101,16 +101,14 @@ describe("conferência do pedido do site", () => {
     expect(await aviso({ ...c, totalCents: c.totalCents - 100, ref: "100008", phone: "81911110008" })).toMatch(/Confira o valor/);
     await importar(env, dados, "teste");
   });
-  it("cupom de primeira compra: avisa quando o telefone já comprou, no site ou no Olist, sem mexer no desconto", async () => {
+  it("cupom de primeira compra: avisa quando o telefone já comprou pelo site, sem mexer no desconto; compra na loja física não conta", async () => {
     const c = await certo({ couponCode: "PRIMEIRA10", paymentMethod: "cartao" }); expect(c.discountCents).toBeGreaterThan(0);
     expect(await aviso({ ...c, ref: "300001", phone: "81944440001" }, "9.1.1.1")).toBeNull();
-    expect(await aviso({ ...c, ref: "300002", phone: "5581944440001" }, "9.1.1.1")).toMatch(/^Confira o cupom: PRIMEIRA10 .* já comprou em \d\d\/\d\d\/\d{4} \(pedido nº \d+\)/);
+    expect(await aviso({ ...c, ref: "300002", phone: "5581944440001" }, "9.1.1.1")).toMatch(/^Confira o cupom: PRIMEIRA10 .* já comprou pelo site em \d\d\/\d\d\/\d{4} \(pedido nº \d+\)/);
     expect((await env.DB.prepare("SELECT desconto FROM pedidos WHERE ref_site='300002'").first()).desconto).toBe(c.discountCents);
     expect(await aviso({ ...(await certo()), ref: "300003", phone: "81944440001" }, "9.1.1.1")).toBeNull(); // sem o cupom não avisa
-    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, lido_em) VALUES (1,'7001','2026-11-05','X',100,'Entregue','(81) 94444-0002','x'),(2,'7002','2026-11-06','Y',100,'Cancelado','81944440003','x')").run().catch((e: any) => { throw e; });
-    await env.DB.prepare("UPDATE olist_pedidos SET cliente_fone='81944440002' WHERE olist_id=1").run();
-    expect(await aviso({ ...c, ref: "300004", phone: "81944440002" }, "9.1.1.1")).toMatch(/já comprou em 05\/11\/2026 \(venda do Olist nº 7001\)/);
-    expect(await aviso({ ...c, ref: "300005", phone: "81944440003" }, "9.1.1.1")).toBeNull(); // a venda foi cancelada
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, lido_em) VALUES (1,'7001','2026-11-05','X',100,'Entregue','81944440002','x')").run();
+    expect(await aviso({ ...c, ref: "300004", phone: "81944440002" }, "9.1.1.1")).toBeNull(); // só comprou no balcão
     await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE ref_site='300001' OR ref_site='300002' OR ref_site='300003'").run();
     expect(await aviso({ ...c, ref: "300006", phone: "81944440001" }, "9.1.1.1")).toBeNull();
   });

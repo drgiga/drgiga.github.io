@@ -122,6 +122,21 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     await p.click("[data-reccfg]"); await p.fill("#recG", "6"); await p.click("[data-reccfgok]"); await gravou();
     expect(((await lerEstado(env)).recompra as any).cfg.creat).toBe(6);
   });
+  it("quem nunca comprou pelo site recebe a apresentação com o cupom; quem já comprou, a mensagem de sempre", async () => {
+    await cliente(130, "Nunca No Site", [[50, "ATL17"]]); await cliente(131, "Ja No Site", [[50, "ATL17"]]);
+    const c = await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES ('81980000131','Ja No Site',?) RETURNING id").bind(iso(200)).first();
+    await env.DB.prepare("INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, subtotal, desconto, desconto_pix, frete, total, ref_site, criado_em, atualizado_em) VALUES ('ped131',99131,?,'entregue','pix',1,'retirada',9000,0,0,0,9000,'r131',?,?)").bind(c.id, iso(200), iso(200)).run();
+    const msg = (n: string) => p.evaluate((n: string) => new URL(([...document.querySelectorAll(".recr")].find((x: any) => x.querySelector("b").textContent === n) as any).querySelector("[data-recok]").href).searchParams.get("text"), n);
+    await abrir();
+    const a = await msg("Nunca No Site"); expect(a).toContain("loja online"); expect(a).toContain("10% de desconto com o cupom *PRIMEIRA10*"); expect(a).toContain("#lista-"); expect(a).not.toMatch(/[{}]/);
+    const b = await msg("Ja No Site"); expect(b).not.toContain("loja online"); expect(b).not.toContain("PRIMEIRA10"); expect(b).toContain("#lista-");
+    // cupom desligado depois: a linha some, o resto vai
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.cupons.forEach((x: any) => (x.on = false)); (window as any).__painel.render?.(); }); await p.click('[data-recaba="cham"]'); await p.click('[data-recaba=""]');
+    const s = await msg("Nunca No Site"); expect(s).toContain("loja online"); expect(s).not.toMatch(/cupom|undefined|[{}]/);
+    await abrir(); await p.click("[data-reccfg]"); await p.selectOption("#recC", ""); await p.click("[data-reccfgok]"); expect(await msg("Nunca No Site")).not.toContain("cupom");
+    await p.click("[data-reccfg]"); await p.click("label.sw:has(#recNv)"); expect(await p.isVisible("#recMN")).toBe(false); await p.click("[data-reccfgok]"); expect(await msg("Nunca No Site")).not.toContain("loja online");
+    await gravou(); expect(((await lerEstado(env)).recompra as any).cfg).toMatchObject({ novo: false, cup: "" });
+  });
   it("porções sem resposta não seguram a lista de clientes", async () => {
     await p.route("**/api/admin/recompra/porcoes", () => {}); // nunca responde
     await abrir(); expect(Object.keys(await lista())).toContain("Duas Linhas");

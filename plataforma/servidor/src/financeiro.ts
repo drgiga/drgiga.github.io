@@ -71,7 +71,7 @@ export async function clientesCompletos(env: Env) {
       return {
         id: c.id, nome: c.nome, telefone: c.telefone, email: c.email, criado_em: c.criado_em, cpf: c.cpf ?? null, cpfOutro: c.cpf_outro ?? null,
         endereco: ultEnd ? JSON.parse(ultEnd) : null,
-        site: todos.some((p) => p.ref_site),
+        site: todos.length > 0, // todo pedido desta tabela nasce na loja; o de pagamento online não tem ref_site
         pedidos: validos.map((p) => ({ id: p.id, em: p.criado_em, total: p.total, itens: (itensDe[p.id] ?? []).map((i) => ({ sku: i.sku, nome: i.nome + (i.variacao ? " · " + i.variacao : ""), q: i.quantidade, v: i.unitario })) })),
       };
     });
