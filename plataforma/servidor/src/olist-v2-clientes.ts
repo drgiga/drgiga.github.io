@@ -174,7 +174,7 @@ export async function clientesDoOlist(env: Env) {
         avulsos.set(k, c); out.set("a" + p.olist_id, c);
       }
     }
-    c.pedidos.push({ id: p.olist_id, numero: p.numero, em: p.data ? p.data + "T12:00:00.000Z" : null, total: p.valor ?? 0, canal: p.canal, mkt: marketplace(p.canal), forma: p.forma, itens: p.itens ? JSON.parse(p.itens) : [] });
+    c.pedidos.push({ id: p.olist_id, numero: p.numero, em: p.data ? p.data + "T12:00:00.000Z" : null, total: p.valor ?? 0, canal: p.canal, mkt: marketplace(p.canal), lendo: !p.itens, forma: p.forma, itens: p.itens ? JSON.parse(p.itens) : [] });
   }
   return [...out.values()];
 }
