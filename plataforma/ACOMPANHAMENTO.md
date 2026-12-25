@@ -7,6 +7,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Aviso de recompra (25/12, pedido do Fernando)
 - Clientes > "Faça agora" e um quadro no Início mostram quem está com o produto acabando. Um toque abre o WhatsApp do cliente com a mensagem e o link `#lista-` (já existia na loja; a loja não mudou). Nada é enviado sozinho.
 - Quando acaba = última compra + duração. Duração: a corrigida no painel > porções da embalagem (`descricoes.json`, lido em `src/recompra.ts`, guardado 1 dia no KV) > estimativa pelo nome. Depois se ajusta pelo ritmo do cliente (3+ compras) ou dos outros clientes (8+ recompras do mesmo tipo).
+- Creatina (Fernando, 25/12): peso da embalagem dividido por 6 g por dia (300 g = 50 dias), sem usar as porções do rótulo nem o ritmo dos outros clientes. As gramas mudam em Ajustar aviso; o ritmo do próprio cliente continua valendo.
 - Trocar de marca conta como recompra em whey, creatina, pré-treino etc. (`REC_TIPOS`); vitaminas diferentes não se misturam. Snacks, acessórios, bebidas, sachês, doses e a categoria "outros" não avisam, a não ser que se ponha a duração à mão.
 - Gravado em `painel_estado` > `recompra`, por item. Substitui a linha "devem comprar de novo nesta semana", que usava 35 dias para todo mundo.
 - Testes: `testes/recompra.test.ts`. Sem migração. Voltar atrás: reverter o commit.

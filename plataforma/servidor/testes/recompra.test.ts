@@ -27,18 +27,18 @@ async function cliente(id: number, nome: string, compras: [number, string, numbe
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", OLIST_TOKEN: "x" }));
   const antes = globalThis.fetch;
-  vi.stubGlobal("fetch", async (u: any, i?: any) => (String(u).endsWith("/descricoes.json") ? new Response(JSON.stringify({ [acha("BYO18").id]: "<p>Rende 30 porções por embalagem.</p>" })) : antes(u, i)));
+  vi.stubGlobal("fetch", async (u: any, i?: any) => (String(u).endsWith("/descricoes.json") ? new Response(JSON.stringify({ [acha("ATL17").id]: "Rende 100 porções por pote", [acha("BYO18").id]: "<p>Rende 30 porções por embalagem.</p>" })) : antes(u, i)));
   for (const s of ["ATL17", "MAX003", "BYO18"]) { acha(s).at = true; acha(s).st = 5; }
   acha("BYO41").at = true; acha("BYO41").st = 0; delete acha("BYO41").v;
   await importar(env, site, "teste");
-  await cliente(101, "Acaba Logo", [[98, "ATL17"]]); // creatina 300 g / 3 g = 100 dias
-  await cliente(102, "Trocou Marca", [[98, "ATL17"], [20, "MAX003"]]); // já comprou outra creatina
+  await cliente(101, "Acaba Logo", [[48, "ATL17"]]); // creatina 300 g / 6 g = 50 dias, mesmo com 100 porções no rótulo
+  await cliente(102, "Trocou Marca", [[48, "ATL17"], [20, "MAX003"]]); // já comprou outra creatina
   await cliente(103, "Ritmo Proprio", [[120, "ATL17"], [80, "ATL17"], [40, "ATL17"]]); // volta a cada 40 dias
   await cliente(104, "Sumiu Faz Tempo", [[300, "ATL17"]]);
-  await cliente(105, "Levou Duas", [[98, "ATL17", 2]]);
+  await cliente(105, "Levou Duas", [[48, "ATL17", 2]]);
   await cliente(106, "Em Falta", [[58, "BYO41"]]); // glutamina 300 g / 5 g = 60 dias, sem estoque
   await cliente(107, "Termogenico", [[31, "BYO18"]]);
-  await cliente(108, "Nao Quer", [[98, "ATL17"]]);
+  await cliente(108, "Nao Quer", [[48, "ATL17"]]);
   await env.DB.prepare("INSERT INTO painel_estado (chave, valor, atualizado_em, por) VALUES ('clExtra', '{\"108\":{\"optout\":true}}', ?, 't')").bind(iso(0)).run();
   const r = await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Dono", email: "dono@exemplo.com", senha: "Senha-forte-123" }) }), env);
   expect(r.status).toBeLessThan(300);
@@ -90,7 +90,7 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     await w.close(); await p.waitForTimeout(400);
     await p.click('[data-recv="103"]'); await p.click("[data-recnao]"); await gravou();
     const g = (await lerEstado(env)).recompra as any;
-    expect(g["c:101:amino-creatina"]).toMatchObject({ a: "env", u: iso(98) }); expect(g["c:103:amino-creatina"].a).toBe("nao");
+    expect(g["c:101:amino-creatina"]).toMatchObject({ a: "env", u: iso(48) }); expect(g["c:103:amino-creatina"].a).toBe("nao");
     await abrir(); expect(Object.keys(await lista()).sort()).toEqual(["Em Falta", "Termogenico"]);
     await p.click('[data-recaba="cham"]'); expect(Object.keys(await lista())).toEqual(["Acaba Logo"]);
   });
@@ -109,11 +109,18 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
   });
   it("mesmo item em duas linhas soma a quantidade no carrinho; melatonina de 120 dura 120 dias", async () => {
     await env.DB.prepare("INSERT INTO olist_contatos (olist_id, codigo, nome, celular, situacao, detalhe_ok, lido_em) VALUES (120,'c120','Duas Linhas','81980000120','A',1,?)").bind(iso(0)).run();
-    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_codigo, itens, itens_ok, lido_em) VALUES (9998,'8',?,'Duas Linhas',9000,'Entregue','c120',?,1,?)").bind(iso(200), JSON.stringify([1, 1].map((q) => ({ sku: "ATL17", nome: "x", q, v: 9000 }))), iso(0)).run();
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_codigo, itens, itens_ok, lido_em) VALUES (9998,'8',?,'Duas Linhas',9000,'Entregue','c120',?,1,?)").bind(iso(100), JSON.stringify([1, 1].map((q) => ({ sku: "ATL17", nome: "x", q, v: 9000 }))), iso(0)).run();
     await abrir();
     const t = new URL(await p.locator('[data-recok="120"]').getAttribute("href")).searchParams.get("text")!;
     expect(Buffer.from(t.match(/#lista-([\w-]+)/)![1], "base64url").toString()).toBe("ATL17*2");
     await p.click("[data-reccfg]"); await p.click("[data-recdur]"); await p.fill("#recQ", "Melatonina 3mg 120tbs"); expect(await p.inputValue('[data-recd="GNC012"]')).toBe("120");
+  });
+  it("creatina: mudar as gramas por dia muda o prazo", async () => {
+    const dias = async () => { await p.click("[data-reccfg]"); await p.click("[data-recdur]"); await p.fill("#recQ", "Creatina 100% 300g / Atlhetica"); const v = await p.inputValue('[data-recd="ATL17"]'); await p.click(".sheet [data-close]"); return v; };
+    await abrir(); expect(await dias()).toBe("50");
+    await p.click("[data-reccfg]"); await p.fill("#recG", "3"); await p.click("[data-reccfgok]"); expect(await dias()).toBe("100");
+    await p.click("[data-reccfg]"); await p.fill("#recG", "6"); await p.click("[data-reccfgok]"); await gravou();
+    expect(((await lerEstado(env)).recompra as any).cfg.creat).toBe(6);
   });
   it("porções sem resposta não seguram a lista de clientes", async () => {
     await p.route("**/api/admin/recompra/porcoes", () => {}); // nunca responde
