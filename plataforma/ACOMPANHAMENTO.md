@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Painel no app do iPhone: barra solta e tela de exemplo (25/12, vídeos do Fernando)
+- Barra de baixo e faixa Publicar subiam com a lista. Os estilos da barra e da rolagem são os mesmos desde 22/12 (comparados versão a versão) e o ícone novo só trocou imagens: tudo indica defeito do iOS em app da Tela de Início depois de abrir e fechar o teclado (WebKit 297779), que só passa fechando o app. Não dá para reproduzir no Chromium.
+- Conserto: no celular quem rola é `#rol`, não a página. Código que lê ou muda a rolagem usa `rolY()` e `rolTo(y)`, nunca `scrollY`/`scrollTo`. Barras e janelas ficam fora de `#rol`. No computador continua a rolagem da página.
+- Voltar pelo gesto: o navegador não guarda a rolagem de `#rol`; `rolPos` guarda por tela. Tela com erro ao desenhar mostra aviso no lugar dela e não prende a abertura.
+- Tela de exemplo ao abrir ou recarregar (desde 64403b01): capa "Abrindo o painel..." até os dados reais chegarem; se falhar, aviso com "Tentar de novo". A capa é posta por `montar-painel.sh` e tirada por `real.js`.
+- Testes: `servidor/testes/painel-app-iphone.test.ts`. Só painel, sem migração. Volta: ccc40757.
+
 ## Temas de datas (24/12)
 Pedido do Fernando: Carnaval primeiro (depois Natal e Páscoa), ligado por um menu no painel, sem pesar nem bagunçar. Ele escolheu a primeira versão da prévia, sem frase.
 - São João aprovado por ele em 24/12 (22h31): foguetinho (ideia dele), bandeirinhas, chapéu de palha e faíscas, em `temas/saojoao.js`; datas sugeridas de 10/06 a 29/06.

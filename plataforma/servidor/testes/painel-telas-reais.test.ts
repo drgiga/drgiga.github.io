@@ -190,7 +190,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     for (const [ver, campo] of [["estoque", "[data-estq]"], ["produtos", "[data-prq]"]]) for (const w of [390, 1366]) {
       await p.setViewportSize({ width: w, height: 800 }); await ir("produtos"); await p.click(`[data-pview=${ver}]`);
       const topo = () => p.evaluate((c: string) => Math.round(document.querySelector(c)!.getBoundingClientRect().top), campo), vis = () => p.evaluate(() => document.querySelectorAll("[data-busca]:not([hidden])").length);
-      await p.evaluate((c: string) => scrollTo(0, scrollY + document.querySelector(c)!.getBoundingClientRect().top - 90), campo); await p.focus(campo);
+      await p.evaluate((c: string) => { const r = document.querySelector("#rol")!, cel = innerWidth <= 860, d = document.querySelector(c)!.getBoundingClientRect().top - 90; if (cel) r.scrollTop += d; else scrollBy(0, d); }, campo); await p.focus(campo);
       const t0 = await topo(), tudo = await vis();
       for (const l of "camisas dr") { await p.keyboard.type(l); expect(await topo(), `${ver} ${w}: ${l}`).toBe(t0); }
       expect(await vis()).toBe(1);
@@ -207,11 +207,11 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     // cada aparelho tem a sua letra: com a Liberation Sans (a do GitHub) o X da busca era mais alto que o campo e a tela andava 1 px
     for (const letra of ["", "Liberation Sans"]) for (const [tela, campo] of [["clientes", "#clQ"], ["receber", "#rcQ"]]) for (const w of [390, 1366]) {
       await p.evaluate((l: string) => { document.getElementById("letra")?.remove(); if (l) { const s = document.createElement("style"); s.id = "letra"; s.textContent = `*{font-family:"${l}"!important}`; document.head.append(s); } }, letra);
-      await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(() => { const S = (window as any).__painel.S; S.clModo = ""; S.clQ = ""; S.fnModo = 0; S.rcQ = ""; S.rcBusca = false; }); await ir(tela); await p.evaluate(() => scrollTo(0, 0));
+      await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(() => { const S = (window as any).__painel.S; S.clModo = ""; S.clQ = ""; S.fnModo = 0; S.rcQ = ""; S.rcBusca = false; }); await ir(tela); await p.evaluate(() => { document.querySelector("#rol")!.scrollTop = 0; scrollTo(0, 0); });
       const topo = () => p.evaluate((c: string) => document.querySelector(c)!.getBoundingClientRect().top, campo), t0 = await topo();
       await p.evaluate((c: string) => (document.querySelector(c) as any).focus({ preventScroll: true }), campo);
       for (const l of "maria") { await p.keyboard.type(l); expect(await topo(), `${tela} ${w} ${letra}: ${l}`).toBe(t0); }
-      expect(await p.evaluate(() => scrollY)).toBe(0); expect(await p.locator("#main .rclist").textContent()).toContain("Maria Souza");
+      expect(await p.evaluate(() => scrollY + document.querySelector("#rol")!.scrollTop)).toBe(0); expect(await p.locator("#main .rclist").textContent()).toContain("Maria Souza");
       for (let i = 0; i < 5; i++) { await p.keyboard.press("Backspace"); expect(await topo()).toBe(t0); }
     }
     await p.evaluate(() => document.getElementById("letra")?.remove());

@@ -12,8 +12,20 @@ h = h.replace("window.__qa={", "window.__painel={S,TEMAS,render,go,IMG,toast,clo
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n</body>')
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
+# Nada de exemplo no painel real (25/12): sem o aviso de prévia, e com uma capa até o real.js trazer os dados da loja (ele tira a capa).
+import re
+h, n = re.subn(r'<div class="demo">.*?</div>\n', "", h, count=1); assert n == 1 and h.count("<body>") == 1
+h = h.replace("<body>", """<body class="rl-abrindo">
+<style>body.rl-abrindo>:not(#rl-abrindo):not(#rl-login){visibility:hidden!important}
+#rl-abrindo{position:fixed;inset:0;z-index:9000;background:#f4f4f2;color:#5f5f66;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font:600 15px/1.4 Inter,system-ui,sans-serif}
+#rl-abrindo i{width:30px;height:30px;box-sizing:border-box;border-radius:50%;border:3px solid #0000001a;border-top-color:#d90429;animation:rlabre .9s linear infinite}
+#rl-abrindo.parou i{display:none}#rl-abrindo button{display:none;border:0;border-radius:10px;background:#111;color:#fff;font:inherit;padding:12px 18px}#rl-abrindo.demora button{display:block}
+@keyframes rlabre{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){#rl-abrindo i{animation-duration:4s}}</style>
+<div id="rl-abrindo" role="status"><i></i><span>Abrindo o painel...</span><button onclick="location.reload()">Tentar de novo</button></div>
+<script>window.__naoAbriu=function(m){var c=document.getElementById("rl-abrindo");if(!c)return;c.classList.add("demora","parou");c.querySelector("span").textContent=m};
+setTimeout(function(){var c=document.getElementById("rl-abrindo");if(!c||c.classList.contains("parou"))return;c.classList.add("demora");c.querySelector("span").textContent="Está demorando mais que o normal. Confira a internet."},15000)</script>""")
 # Jeito de aplicativo (Fernando, 22/12): sem zoom nenhum e, na Tela de Início do iPhone, abre em tela cheia com ícone próprio.
 vp = '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">'
 assert h.count(vp) == 1
