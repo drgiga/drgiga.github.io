@@ -47,11 +47,11 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
   it("mudar o letreiro mostra a faixa na hora, sobrevive ao redesenho da tela e publica", async () => {
     await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__painel?.S.letreiro?.msgs?.length > 0 && (window as any).__painel.S.temOl !== undefined);
     await p.evaluate(() => (window as any).__painel.go("vitrine")); await p.locator('[data-ljsel="letreiro"]').first().evaluate((e: any) => e.click());
-    expect(await tela()).toMatchObject({ n: 0, faixa: true }); // na Loja o Publicar fica sempre à vista; sem mudança, apagado
-    expect([await p.locator("#pubGo").isDisabled(), await p.textContent("#pubTxt")]).toEqual([true, expect.stringContaining("Tudo publicado")]);
+    expect(await tela()).toMatchObject({ n: 0, faixa: false }); // sem mudança, sem faixa (Fernando, 24/12); o "Ver como fica na loja" continua
+    expect(await p.locator(".ljver").isVisible()).toBe(true);
     await p.evaluate(() => { (window as any).__safari = true; });
     await p.locator(CAMPO).click(); await p.locator(CAMPO).fill("LETREIRO NOVO"); await p.keyboard.type(" DE TESTE");
-    expect(await tela()).toEqual({ n: 1, faixa: true, msg: "LETREIRO NOVO DE TESTE" }); // uma mudança, não uma por letra
+    expect(await tela()).toEqual({ n: 1, faixa: true, msg: "LETREIRO NOVO DE TESTE" }); expect([await p.locator("#pubGo").isVisible(), await p.locator("#pubPrev").isVisible(), await p.locator(".ljver").isVisible()]).toEqual([true, true, false]); // uma mudança, não uma por letra
     soltar(); await p.waitForTimeout(600); // o servidor responde e a tela é redesenhada com o campo aberto
     expect(await p.locator(CAMPO).inputValue()).toBe("LETREIRO NOVO DE TESTE");
     expect(await tela()).toMatchObject({ n: 1, faixa: true });
@@ -127,7 +127,9 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     expect(await q.evaluate(() => (window as any).__painel.S.pend.length)).toBe(1); await q.locator("#pubGo").click(); vezes = 0;
     await q.evaluate(() => { const b = document.querySelector("[data-pubok]") as any; b.click(); b.click(); }); await expect.poll(() => q.textContent("#pubTxt")).toContain("Enviando para a loja");
     await entrar(q); await q.evaluate(() => (window as any).__painel.go("vitrine")); expect(await q.textContent("#pubTxt")).toContain("Enviando para a loja");
-    chegou = true; await q.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await expect.poll(() => q.textContent("#pubTxt")).toContain("Já está no ar");
+    chegou = true; await q.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await expect.poll(() => q.textContent("#pubTxt")).toContain("Já está no ar"); expect(await q.locator("#pubGo").isVisible()).toBe(false); // nada para publicar: só o aviso
+    await q.evaluate(() => { const e = JSON.parse(localStorage.getItem("rl-envio-loja")!); e.chegou -= 61_000; localStorage.setItem("rl-envio-loja", JSON.stringify(e)); }); await entrar(q); await q.evaluate(() => (window as any).__painel.go("vitrine"));
+    await expect.poll(() => q.locator("#pub").isVisible()).toBe(false); // um minuto depois, a faixa some
     expect(vezes).toBe(1); // dois toques seguidos publicam uma vez só
     await q.context().close();
   }, 60_000);

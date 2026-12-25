@@ -41,8 +41,8 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
 .rl-ol2-cx .rl-ol2-top button{width:auto;margin:0;border:0;background:none;font-size:20px;padding:4px 8px}
 .rl-ol2-nota{margin-top:14px!important;padding-top:10px;border-top:1px solid #eee;font-size:13px;color:#555!important}
 .rl-ol2-auto{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}
-/* publicar (24/12): faixa sempre à vista na Loja e nos Cupons, resumo antes de publicar e envio até chegar ao ar */
-#pubDis,.ljver{display:none!important}
+/* publicar (24/12): faixa só quando há o que publicar ou algo a caminho da loja, resumo antes de publicar e envio até chegar ao ar */
+#pubDis,body.haspub .ljver{display:none!important}/* com a faixa, o Ver fica nela */
 .pub #pubTxt i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 Inter,sans-serif;background:#22c55e;color:#fff}
 .pub #pubTxt i.pd{background:#f59e0b}.pub #pubTxt i.ev{background:none;border:3px solid #ffffff40;border-top-color:#fff;box-sizing:border-box;animation:rlgira .9s linear infinite}
 @keyframes rlgira{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.pub #pubTxt i.ev{animation-duration:4s}}
@@ -732,7 +732,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let publicando = false;
   // enquanto publica, não deixa mexer (o que mudasse agora seria trocado pelo que acabou de ir para o site)
   document.addEventListener("click", (ev) => { if (publicando && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
-  // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa sempre à vista, rascunho no aparelho, resumo e aviso de "já está no ar" =====
+  // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa com o estado, rascunho no aparelho, resumo e aviso de "já está no ar" =====
   const PN = window.__painel;
   const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
   const hm = (ms) => { const d = new Date(ms), h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + h; };
@@ -889,24 +889,24 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const comecarEnvio = (config, produtos) => { envio = { em: Date.now(), config: Object.keys(config), produtos: produtos.map((x) => x.id) }; guarda(ENVIO, envio); acompanhar(); };
   async function acompanhar() {
     clearTimeout(tEnvio); if (!envio) return;
-    if (envio.chegou ? Date.now() - envio.chegou > 10 * 60_000 : Date.now() - envio.em > 12 * 36e5) { envio = null; guarda(ENVIO); return desenharBarra(); }
+    if (envio.chegou ? Date.now() - envio.chegou > 60_000 : Date.now() - envio.em > 12 * 36e5) { envio = null; guarda(ENVIO); return desenharBarra(); }
     if (!envio.chegou && document.visibilityState === "visible") {
       const este = envio, r = await API(`/api/admin/site/chegou?config=${este.config.join(",")}&produtos=${este.produtos.join(",")}`).catch(() => null);
       if (envio !== este) return; // publicou de novo enquanto conferia
       if (r?.chegou) { envio.chegou = Date.now(); guarda(ENVIO, envio); toast("Já está no ar. Os clientes já veem a mudança."); }
     }
-    desenharBarra(); tEnvio = setTimeout(acompanhar, envio.chegou ? 60_000 : Date.now() - envio.em > LIMITE ? 120_000 : 15_000);
+    desenharBarra(); tEnvio = setTimeout(acompanhar, envio.chegou ? 61_000 : Date.now() - envio.em > LIMITE ? 120_000 : 15_000);
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && envio) acompanhar(); });
 
   // ---------- a faixa ----------
-  const SEMPRE = ["vitrine", "cadastrar", "vendas"], LOJA_TELAS = [...SEMPRE, "produtos", "mais"]; // Loja e Cupons: sempre à vista; no resto, só com algo para dizer
+  const LOJA_TELAS = ["vitrine", "cadastrar", "vendas", "produtos", "mais"]; // onde o envio aparece. Sem nada para publicar nem a caminho, a faixa some (Fernando, 24/12)
   let ondeBarra = [0, 0, ""];
   const desenharBarra = () => window.__pubBarra(S.pend.length, ondeBarra[1], ondeBarra[2]);
   window.__pubBarra = (n, bad, tela) => {
     ondeBarra = [n, bad, tela];
     const el = document.getElementById("pub"), tx = document.getElementById("pubTxt"), go = document.getElementById("pubGo"), ver = document.getElementById("pubPrev"); if (!el || !CFG) return false;
-    const editor = SEMPRE.includes(tela), mostra = n || bad || editor || (envio && LOJA_TELAS.includes(tela));
+    const mostra = publicando || n || bad || (envio && LOJA_TELAS.includes(tela));
     el.classList.toggle("hide", !mostra); document.body.classList.toggle("haspub", !!mostra);
     const diz = (i, t, s) => { const h = `${i}<span>${esc(t)}<small>${esc(s)}</small></span>`; if (tx._h !== h) { tx._h = h; tx.innerHTML = h; } };
     if (publicando) diz('<i class="ev"></i>', "Publicando...", "Não feche o painel");
@@ -914,9 +914,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     else if (n) diz('<i class="pd">!</i>', "Falta publicar", String(S.pend.at(-1) || "").replace(/^Loja: /, "").replace(/^./, (c) => c.toUpperCase()));
     else if (envio?.chegou) diz("<i>✓</i>", "Já está no ar", `Publicado às ${hm(envio.em)}`);
     else if (envio) Date.now() - envio.em > LIMITE ? diz('<i class="pd">!</i>', "Demorando mais que o normal", `Publicado às ${hm(envio.em)}. A loja segue na versão anterior`) : diz('<i class="ev"></i>', "Enviando para a loja", "Leva alguns minutos");
-    else diz("<i>✓</i>", "Tudo publicado", "A loja está igual ao painel");
     ver.textContent = "Ver"; ver.setAttribute("aria-label", "Ver como fica na loja");
-    if (!publicando) { go.disabled = !!bad || !n; go.textContent = "Publicar"; }
+    if (!publicando) { go.disabled = !!bad || !n; go.textContent = "Publicar"; go.style.display = n || bad ? "" : "none"; }
     return true;
   };
 
