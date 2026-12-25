@@ -30,7 +30,7 @@ beforeAll(async () => {
   await p.goto(BASE + "/painel/");
   await p.waitForSelector("#rl-login");
   await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
-  await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(1500);
+  await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(500);
 }, 120000);
 afterAll(async () => { await nav?.close(); await fim?.(); });
 const ir = (t: string, s = "") => p.evaluate(([t, s]: string[]) => { const q = (window as any).__painel; q.closeSheet(); q.go(t, s); }, [t, s]);
@@ -82,4 +82,28 @@ describe.skipIf(!pronto)("checkup do painel no iPhone", () => {
     await p.evaluate(() => { const q = (window as any).__painel; q.S.vmode = "loja"; q.S.vdev = "pc"; q.go("vitrine", ""); });
     expect(await p.locator("[data-ljfoto]").count()).toBe(0);
   });
+
+  it("ao rolar, o topo e a barra de selecionados ficam embaixo da faixa, não atrás dela", async () => {
+    const medir = (sel: string) => p.evaluate((sel: string) => { const e = document.querySelector(sel)!.getBoundingClientRect(), f = document.querySelector("#rl-faixa")!.getBoundingClientRect(); return { topo: e.top - f.bottom, base: e.bottom - f.bottom }; }, sel);
+    const rolar = async () => { await p.evaluate(() => { document.querySelector("#main")!.insertAdjacentHTML("beforeend", '<div style="height:3000px"></div>'); document.querySelector("#rol")!.scrollTop = 500; scrollTo(0, 500); }); await p.waitForTimeout(150); };
+    await ir("clientes"); await rolar();
+    expect((await medir(".top")).base).toBeLessThanOrEqual(0);
+    await p.setViewportSize({ width: 1366, height: 768 }); await p.waitForTimeout(500);
+    await ir("clientes"); await p.evaluate(() => document.querySelector("#main")!.insertAdjacentHTML("afterbegin", '<div class="clselb" id="t-sel">2 selecionados</div>')); await rolar();
+    expect((await medir("#t-sel")).topo).toBeGreaterThan(56);
+    expect(Math.abs((await medir(".top")).topo)).toBeLessThan(1);
+    await p.setViewportSize({ width: 390, height: 844 });
+  });
+
+  it("sem as configurações da loja, a tela avisa em vez de mostrar cupom e texto de exemplo", async () => {
+    await p.route("**/api/admin/config", (rt: any) => rt.fulfill({ status: 500, contentType: "application/json", body: '{"erro":"fora do ar"}' }));
+    await p.goto(BASE + "/painel/?r=1"); await p.waitForSelector("#rl-faixa");
+    for (const [t, s] of [["vitrine", ""], ["vendas", ""], ["mais", "entrega"], ["mais", "pagamento"], ["mais", "loja"]]) {
+      await ir(t, s);
+      expect({ t, s, avisa: await p.locator("#main [data-cfgdenovo]").count() }).toEqual({ t, s, avisa: 1 });
+    }
+    await ir("pedidos"); expect(await p.locator("#main [data-cfgdenovo]").count()).toBe(0);
+    await p.unroute("**/api/admin/config"); await ir("vendas"); await p.click("#main [data-cfgdenovo]");
+    await p.waitForSelector("#rl-faixa"); await ir("vendas"); expect(await p.locator("#main [data-cfgdenovo]").count()).toBe(0);
+  }, 30000);
 });

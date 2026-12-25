@@ -2912,7 +2912,9 @@ function render(){
  menuRota();navs();if(S.real){const n=k=>S.produtos.filter(p=>p.site&&prodNaCat(p,k)).length;CATS.forEach(c=>c[2]=n(c[0]));for(const c of S.catsLoja||[])if(c[2].length)SUBS[c[0]]=[...c[2].flatMap(s=>[[s[0],s[1],n(s[0])],...(s[2]||[]).map(t=>[t[0],s[1]+': '+t[1],n(t[0])])]),...(c[3]||[]).map(m=>[m[0],m[1],n(m[0])])]}
  {const mm=$('#main'),k=tab+'|'+sub;if(mm._k!==k){mm.classList.remove('anim');void mm.offsetWidth;mm.classList.add('anim');mm._k=k;mm.style.minHeight=''}}
  const fo=document.activeElement,fs=buscaSel(fo),fp=fs?[fo.selectionStart,fo.selectionEnd]:0;
- $('#main').innerHTML=ltabs()+(V[tab]||V.inicio)();
+ // configurações da loja não chegaram: estas telas teriam só cupom e texto de exemplo (25/12)
+ const semCfg=S.cfgFalhou&&['vitrine','vendas','temas','entrega','pagamento','pedido','loja'].includes(sub||tab);
+ $('#main').innerHTML=ltabs()+(semCfg?ph('Não carregou')+card('','<div class="cb"><p class="sub" style="margin:0 0 12px">As configurações da loja não chegaram, então esta tela não pode abrir agora. Pedidos, clientes e estoque continuam funcionando.</p><button class="btn p" data-cfgdenovo>Tentar de novo</button></div>'):(V[tab]||V.inicio)());
  if(fs){const e=$(fs);if(e&&document.activeElement!=e){e.focus({preventScroll:true});try{e.setSelectionRange(...fp)}catch(x){}}}
  pubBar();
 }
