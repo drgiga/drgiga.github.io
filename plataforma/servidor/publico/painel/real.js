@@ -17,6 +17,10 @@
   S.real = true; // as telas da prévia usam para não mostrar exemplo nem botão que só existe na prévia
   const css = document.createElement("style");
   css.textContent = `#rl-faixa{position:sticky;top:0;z-index:9999;background:#111;color:#fff;font:12px/1.3 Inter,system-ui,sans-serif;padding:5px 10px;display:flex;gap:8px;align-items:center}
+/* o topo e as barras presas param embaixo da faixa, nunca atrás dela (25/12); --fx = altura da faixa */
+body:has(#rl-faixa) .top{top:var(--fx,39px)}body:has(#rl-faixa) nav.side{top:calc(var(--fx,39px) + 58px);height:calc(100vh - var(--fx,39px) - 58px)}
+@media(min-width:861px){body:has(#rl-faixa) .clselb{top:calc(var(--fx,39px) + 66px)}}body:has(#rl-faixa) .vt-live{top:calc(var(--fx,39px) + 74px)}
+@media(max-width:860px){body:has(#rl-faixa) .top{position:relative;top:0}}
 body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa cobria o título e o X (22/12) */
 #rl-faixa button{font:600 12px Inter,system-ui,sans-serif;border:0;background:#ffffff1a;color:#fff;border-radius:99px;padding:7px 13px;cursor:pointer;white-space:nowrap}#rl-faixa button:active{background:#ffffff33}
 #rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-ol2-sumiu,#rl-site-alerta){flex-wrap:wrap}#rl-faixa:has(#rl-nova,#rl-ol2-alerta,#rl-ol2-sumiu,#rl-site-alerta) .st{display:none!important}
@@ -97,6 +101,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       document.addEventListener("click", (e) => { if (!mn.hidden && !mais.contains(e.target) && !mn.contains(e.target)) abrir(false); }, true);
       mn.addEventListener("click", (e) => { if (e.target.closest("button")) abrir(false); }); }
     document.getElementById("rol").prepend(f);
+    new ResizeObserver(() => document.documentElement.style.setProperty("--fx", f.offsetHeight + "px")).observe(f);
     // A última publicação não chegou à loja (trava ou GitHub): avisa em vermelho até resolver
     { const alerta = (i) => {
         let a = f.querySelector("#rl-site-alerta");
@@ -1123,8 +1128,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const pag = Object.entries(FORMA_REL).map(([k, [n, d]]) => [n, doPeriodo.filter((p) => p._forma === k).reduce((a, p) => a + p.tot, 0), d]);
     const outras = doPeriodo.filter((p) => !FORMA_REL[p._forma]).reduce((a, p) => a + p.tot, 0); // forma vazia ou "múltiplas" no Olist
     if (outras) pag.push(["Outras / não informada", outras, "forma não informada no Olist"]);
-    const heat = Array.from({ length: 7 }, () => Array(8).fill(0));
-    for (const p of doPeriodo) { const d = new Date(p._em); heat[(d.getDay() + 6) % 7][Math.min(7, Math.max(0, Math.floor((d.getHours() - 8) / 2)))]++; }
+    const heat = Array.from({ length: 7 }, () => Array(12).fill(0));
+    for (const p of doPeriodo) { const d = new Date(p._em); heat[(d.getDay() + 6) % 7][Math.floor(d.getHours() / 2)]++; }
     return { lbl, n: cur.length, cmp, cur, prev, T: tot(cur), TP: tot(prev), real: { top, sab, reg, pag, heat } };
   }
 
@@ -1803,6 +1808,10 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     } catch (e) { toast("Não abriu o histórico: " + e.message); }
   }, true);
 
+  document.addEventListener("click", (e) => { if (e.target.closest?.("[data-cfgdenovo]")) location.reload(); });
+  // sem as configurações, cupom e oferta não teriam como ser publicados: avisa no toque, antes de a pessoa preencher (25/12)
+  document.addEventListener("click", (ev) => { if (S.cfgFalhou && ev.target.closest?.('[data-act="novoCupom"],[data-act="novaOferta"]')) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("As configurações da loja não carregaram. Toque em Atualizar e tente de novo."); } }, true);
+
   // Capa de abertura (25/12, vídeo do Fernando): até os dados reais chegarem, a tela de exemplo aparecia como se fosse a loja dele.
   const abriu = () => { document.body.classList.remove("rl-abrindo"); document.getElementById("rl-abrindo")?.remove(); };
   const naoAbriu = (msg) => window.__naoAbriu?.(msg);
@@ -1821,7 +1830,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     S.relReal = relatorioReal; // Início e Relatórios passam a contar os pedidos reais
     try { await carregarPedidos(); } catch (x) { toast("Não consegui carregar os pedidos: " + x.message); }
     try { await carregarManutencao(); } catch {}
-    try { await carregarConfig(); quem = eu.email || ""; await abrirRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
+    try { await carregarConfig().catch((x) => { S.cfgFalhou = true; throw x; }); quem = eu.email || ""; await abrirRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
