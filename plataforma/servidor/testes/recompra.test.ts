@@ -152,6 +152,18 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     await p.click('[data-clmodo=""]'); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]').catch(() => {});
     const t = await p.locator(".sheet").innerText(); expect(t).toContain("marketplace");
   });
+  it("textos com {cupom} fora do lugar, configuração que falhou, celular 11 91xxx e pedido ainda não lido", async () => {
+    await cliente(150, "Sao Paulo", [[50, "ATL17"]]); await env.DB.prepare("UPDATE olist_contatos SET celular='(11) 91234-5670' WHERE olist_id=150").run();
+    await cliente(151, "Ainda Lendo", [[50, "ATL17"]]); await env.DB.prepare("UPDATE olist_pedidos SET itens=NULL, itens_ok=0 WHERE cliente_codigo='c151'").run();
+    await abrir(); const txt = () => p.locator('[data-recok="150"]').getAttribute("href").then((h: string) => { const u = new URL(h); return u.pathname + " " + u.searchParams.get("text"); });
+    expect(await p.evaluate(() => (window as any).__painel.S.cl.find((c: any) => c.id == 151).lendo)).toBe(true);
+    await p.click("[data-reccfg]"); await p.fill("#recM", "Oi {nome} {link} {desconto}"); await p.click("[data-reccfgok]"); expect(await p.locator("#recM").count()).toBe(1); // mesma linha do link
+    await p.fill("#recM", "Oi {nome}\n{link}\n{desconto} com {cupom}"); await p.evaluate(() => { const x = document.querySelector("#recNv") as any; if (x.checked) x.click(); }); await p.click("[data-reccfgok]");
+    let t = await txt(); expect(t).toContain("/5511912345670 "); expect(t).toContain("#lista-"); expect(t).not.toMatch(/undefined|[{}]| com /);
+    await p.click("[data-reccfg]"); await p.click("[data-recpad]"); await p.click("label.sw:has(#recNv)"); await p.selectOption("#recC", "PRIMEIRA10"); await p.click("[data-reccfgok]"); expect(await txt()).toContain("PRIMEIRA10");
+    await p.evaluate(() => { (window as any).__painel.S.cfgFalhou = true; }); await p.click('[data-recaba="cham"]'); await p.click('[data-recaba=""]'); t = await txt(); expect(t).toContain("loja online"); expect(t).not.toContain("PRIMEIRA10");
+    await p.evaluate(() => { (window as any).__painel.S.cfgFalhou = false; });
+  });
   it("porções sem resposta não seguram a lista de clientes", async () => {
     await p.route("**/api/admin/recompra/porcoes", () => {}); // nunca responde
     await abrir(); expect(Object.keys(await lista())).toContain("Duas Linhas");
