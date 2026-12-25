@@ -11,6 +11,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Trocar de marca conta como recompra em whey, creatina, pré-treino etc. (`REC_TIPOS`); vitaminas diferentes não se misturam. Snacks, acessórios, bebidas, sachês, doses e a categoria "outros" não avisam, a não ser que se ponha a duração à mão.
 - Quem nunca fez pedido pelo site recebe outra mensagem, que apresenta a loja online e leva um cupom (Fernando, 25/12). Sem escolha, vai o cupom ativo de primeira compra; cupom desligado, vencido ou apagado: a linha dele não vai. Controle: Ajustar aviso (ligar ou desligar, cupom e texto).
 - O alerta "Confira o cupom" no pedido passa a contar só compras pelo site, não mais as vendas do Olist (Fernando, cartão de 25/12); muda a regra de 24/12.
+- Quem pode receber mensagem (Fernando, 25/12): `podeMsg` no painel, usada no aviso, em Faça agora, Mandar promoção, Chamar de volta, listas e ficha. Fora: quem não quer, quem não tem celular válido (`zapNum`: fixo, incompleto ou de enfeite; celular antigo ganha o 9) e quem só comprou em marketplace (`marketplace()` em `olist-v2-clientes.ts`, pelo canal do pedido no Olist). Nuvemshop, Yampi e loja própria contam como venda direta. Se a última compra do produto foi em marketplace, também não avisa. Ninguém sai do cadastro.
 - Gravado em `painel_estado` > `recompra`, por item. Substitui a linha "devem comprar de novo nesta semana", que usava 35 dias para todo mundo.
 - Testes: `testes/recompra.test.ts`. Sem migração. Voltar atrás: reverter o commit.
 
