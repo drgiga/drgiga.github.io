@@ -1,0 +1,77 @@
+// Pix pela InfinitePay (Fernando, 22/12: Pix pela InfinitePay, que é grátis; cartão até 3x pelo Asaas).
+// Docs: https://www.infinitepay.io/checkout-documentacao. Não tem sandbox: o teste é um Pix real de poucos reais.
+// O link leva o preço CHEIO (sem o desconto do Pix) e o desconto vai em options.discounts.pix (exige a chave),
+// porque a página deles sempre oferece cartão também: quem pagar no cartão por lá paga o preço cheio.
+// O aviso (webhook) não tem assinatura: a URL leva um segredo e o conteúdo só dispara a conferência em /payment_check.
+import type { Env, Raw } from "./tipos";
+import { ErroUsuario, agora, iguaisSeguro, tokenAleatorio } from "./util";
+import { Est } from "./estado-sync";
+import { mudarSituacao } from "./pedidos";
+
+const API = "https://api.checkout.infinitepay.io";
+
+export const infinitePayPronto = (env: Env) => !!env.INFINITEPAY_API_KEY;
+
+async function segredoAviso(env: Env) {
+  let s = await Est.get(env, "infinitepay:aviso");
+  if (!s) { s = tokenAleatorio(24); await Est.put(env, "infinitepay:aviso", s); }
+  return s;
+}
+
+/** Cria o link de pagamento do Pix. `retorno` = página para onde o cliente volta (a InfinitePay acrescenta order_nsu etc.). */
+export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { id: string; total: number; descontoPix: number; resumo: string }, retorno: string) {
+  if (!infinitePayPronto(env)) throw new ErroUsuario("O Pix online ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
+  const cheio = pedido.total + Math.max(0, pedido.descontoPix);
+  const pct = pedido.descontoPix > 0 ? Math.round((pedido.descontoPix / cheio) * 10000) / 100 : 0;
+  const body: Raw = {
+    items: [{ description: `Pedido Dr. Giga ${pedido.id}: ${pedido.resumo}`.slice(0, 120), price: cheio, quantity: 1 }],
+    order_nsu: pedido.id,
+    redirect_url: retorno,
+    webhook_url: `${origem}/api/infinitepay/aviso/${await segredoAviso(env)}`,
+    options: { single_payment: true, valid_until: new Date(Date.now() + 2 * 3600_000).toISOString(), ...(pct > 0 ? { discounts: { pix: pct } } : {}) },
+  };
+  if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
+  const r = await fetch(`${API}/links`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
+  const out: Raw = await r.json().catch(() => ({}));
+  const link = out.url ?? out.link ?? out.checkout_url ?? out.data?.url ?? out.data?.link;
+  if (!r.ok || !link) {
+    console.log("infinitepay erro", r.status, JSON.stringify(out).slice(0, 400));
+    throw new ErroUsuario("O Pix online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.", 502);
+  }
+  await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(pedido.id, null, "aguardando_pagamento", `Link Pix InfinitePay criado (${(cheio / 100).toFixed(2)} cheio, ${pct}% no Pix)`, "infinitepay", agora()).run();
+  return String(link);
+}
+
+/** Confere na InfinitePay se o pedido foi pago e, se foi (no valor certo), marca pago. Seguro chamar mais de uma vez. */
+export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; transaction_nsu?: unknown; slug?: unknown }) {
+  const id = String(d.order_nsu ?? ""), tx = String(d.transaction_nsu ?? ""), slug = String(d.slug ?? "");
+  if (!/^DG\d+$/.test(id) || !tx || !slug || !infinitePayPronto(env)) return { ok: false };
+  const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!ped) return { ok: false };
+  const body: Raw = { order_nsu: id, transaction_nsu: tx, slug };
+  if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
+  const r = await fetch(`${API}/payment_check`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
+  const out: Raw = await r.json().catch(() => ({}));
+  const pago = !!(r.ok && out.success !== false && out.paid === true && Number(out.paid_amount ?? out.amount ?? 0) >= Number(ped.total) - 2);
+  if (!pago) return { ok: true, pago: false };
+  if (ped.situacao === "aguardando_pagamento") {
+    await env.DB.prepare("UPDATE pedidos SET asaas_pagamento_id=COALESCE(asaas_pagamento_id, ?) WHERE id=?").bind("ip:" + tx, id).run();
+    await mudarSituacao(env, id, "pago", "infinitepay", { sistema: true, nota: `Pix confirmado na InfinitePay (${tx})` });
+  } else if (ped.pagamento_status !== "pago") {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), id),
+      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "ATENÇÃO: Pix confirmado na InfinitePay com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "infinitepay", agora()),
+    ]);
+  }
+  return { ok: true, pago: true };
+}
+
+/** Aviso da InfinitePay. Responde rápido; 400 quando não reconhece (eles tentam de novo em erro). */
+export async function avisoInfinitePay(env: Env, segredo: string, req: Request) {
+  const s = await Est.get(env, "infinitepay:aviso");
+  if (!s || !iguaisSeguro(segredo, s)) return { status: 401, corpo: { ok: false } };
+  const b: Raw = await req.json().catch(() => null);
+  if (!b?.order_nsu) return { status: 400, corpo: { ok: false } };
+  const r = await conferirInfinitePay(env, { order_nsu: b.order_nsu, transaction_nsu: b.transaction_nsu, slug: b.invoice_slug ?? b.slug });
+  return { status: 200, corpo: r };
+}

@@ -1,0 +1,4 @@
+88a89,91
+>     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
+>     checkoutEmail: c.checkoutEmail ?? null,
+>     cartReminder: c.carrinhoEspera ?? null,

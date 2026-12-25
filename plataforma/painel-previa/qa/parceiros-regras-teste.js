@@ -1,0 +1,12 @@
+const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const R=[],errs=[];const ok=(c,m)=>R.push((c?'OK ':'FALHA ')+m);
+for(const [nm,vp] of [['cel',{width:390,height:844}],['pc',{width:1366,height:900}]]){const pg=await b.newPage({viewport:vp,deviceScaleFactor:2});pg.on('pageerror',e=>errs.push(e.message));const w=()=>pg.waitForTimeout(250);
+await pg.goto('file:///home/user/vt/index.html');await w();await pg.evaluate(()=>{go('parceiros');pcInit();__qa.S.pc.modo='regras';render()});await w();
+const bt=pg.locator('.card .ch .btn.p[data-pcregra="0"]');ok(await bt.count()==1,nm+' botão Nova regra no topo da seção');
+await bt.scrollIntoViewIfNeeded();await pg.screenshot({path:'/mnt/project-files/painel/parceiros/'+nm+'-regras-botao.png'});
+await bt.click();await w();await pg.screenshot({path:'/mnt/project-files/painel/parceiros/'+nm+'-nova-regra.png'});
+await pg.selectOption('#prE','parceiro');await pg.evaluate(()=>pcAlvoOpts(''));await pg.selectOption('#prA','4');await pg.fill('#prP','11');await pg.fill('#prDe','2026-12-01');await pg.fill('#prAte','2026-12-10');await pg.click('[data-prok]');await w();
+ok((await pg.textContent('#main')).includes('vencida em 10/12/2026'),nm+' regra vencida aparece marcada');
+await pg.selectOption('#pcSP','BYO10');await pg.selectOption('#pcSPar','4');await w();ok(!(await pg.textContent('#pcSimR')).includes('Rafa'),nm+' vencida não vale no simular');
+await pg.evaluate(()=>{const r=__qa.S.pc.regras.at(-1);r.ate='';render();pcSim()});await w();await pg.selectOption('#pcSP','BYO10');await pg.selectOption('#pcSPar','4');await w();ok((await pg.textContent('#pcSimR')).includes('Parceiro: Rafa'),nm+' sem fim passa a valer');
+await pg.evaluate(()=>pcRegraSheet(0));await w();await pg.fill('#prP','5');await pg.fill('#prDe','2026-12-20');await pg.fill('#prAte','2026-12-01');await pg.click('[data-prok]');await w();ok((await pg.textContent('.toast')).includes('depois do começo'),nm+' datas invertidas avisam');
+await pg.close()}console.log(R.join('\n'),'\nERROS',errs);await b.close()})();

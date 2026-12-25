@@ -1,0 +1,68 @@
+# Mede a velocidade de leitura do Olist (23/12). SÓ LÊ o Olist: o servidor faz as leituras dentro da janela marcada em
+# estado_sync "olist3:medir"; aqui só se marca a janela e se imprimem tempos e contagens (nenhum pedido, nome ou valor).
+# 2ª linha opcional = modo da leitura completa a gravar em olist3:leitura: sombra (só compara), ligado (grava o saldo no
+# painel; ligado em 23/12 com o ok da thread do servidor) ou desligado (volta ao rodízio da v2, sem subir versão).
+# Roda quando plataforma/servidor/.medir muda (1ª linha = minutos de medição, no máximo 20).
+name: Servidor (medir Olist)
+on:
+  push:
+    branches: [oficial]
+    paths: ["plataforma/servidor/.medir"]
+permissions:
+  contents: read
+concurrency: servidor-medir
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Medir
+        run: |
+          MIN=$(head -1 .medir | tr -dc '0-9'); [ "${MIN:-0}" -ge 1 ] && [ "$MIN" -le 20 ] || { echo "minutos inválidos"; exit 1; }
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          MODO=$(sed -n 2p .medir | tr -dc 'a-z')
+          if [ "$MODO" = sombra ] || [ "$MODO" = ligado ] || [ "$MODO" = desligado ]; then npx wrangler d1 execute drgiga --remote --command "INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:leitura','$MODO',datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em" > /dev/null; echo "leitura completa: $MODO"; fi
+          if [ -z "$MODO" ]; then ATE=$(date -u -d "+$MIN minutes" +%Y-%m-%dT%H:%M:%SZ)
+          npx wrangler d1 execute drgiga --remote --command "DELETE FROM estado_sync WHERE chave IN ('olist3:medidaUma','olist3:medidas','olist3:medidaErro'); INSERT INTO estado_sync (chave, valor, em) VALUES ('olist3:medir','$ATE',datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em" > /dev/null
+          echo "medindo até $ATE"; fi; sleep $((MIN * 60 + 45))
+          npx wrangler d1 execute drgiga --remote --json --command "SELECT chave, valor FROM estado_sync WHERE chave IN ('olist3:medidaUma','olist3:medidas','olist3:medidaErro','olist2:limite','olist2:espera','olist3:leitura','olist3:volta','olist3:vendasLog','olist3:vendasErro')" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results){let v;try{v=JSON.parse(x.valor)}catch{v=x.valor}console.log("==",x.chave);if(Array.isArray(v))v.forEach(y=>console.log(JSON.stringify(y)));else if(v&&typeof v==="object")for(const[k,y]of Object.entries(v))console.log(k,JSON.stringify(y));else console.log(v)}})'
+          echo "== quando cada parte rodou por último (agora: $(date -u +%H:%M:%S))"
+          Q(){ npx wrangler d1 execute drgiga --remote --json --command "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const x of JSON.parse(s)[0].results)console.log(JSON.stringify(x))})'; }
+          Q "SELECT chave, em, CASE WHEN chave='olist3:varrido' THEN valor END v FROM estado_sync WHERE chave IN ('olist3:varrido','olist3:volta','olist3:vendas','olist3:trava','olist2:lido','olist2:aplicado')"
+          echo "== pedidos segurando estoque agora (só contagem)"
+          Q "SELECT COUNT(*) n FROM pedidos WHERE controla_estoque=1 AND reserva_ativa=1 AND teste=0"
+          echo "== reserva (v2) relidos nos últimos 5 min"
+          Q "SELECT COUNT(*) n FROM olist_itens WHERE saldo_em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes')"
+          echo "== estoque aplicado na loja nos últimos 30 min (só quantidades)"
+          Q "SELECT em, por, COUNT(*) itens, SUM(delta) soma FROM movimentos_estoque WHERE olist_status='do_olist' AND em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 minutes') GROUP BY em, por ORDER BY em"
+          echo "== preços mudados na última hora (tem que ser 0)"
+          Q "SELECT COUNT(*) n FROM auditoria WHERE em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') AND entidade='produto' AND acao LIKE '%pre%'"
+          echo "== pedidos do Olist que a v2 viu novos ou alterados nas últimas 3 h (só contagem e hora)"
+          Q "SELECT lido_em, COUNT(*) n, GROUP_CONCAT(DISTINCT data) datas FROM olist_pedidos WHERE lido_em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours') GROUP BY lido_em ORDER BY lido_em LIMIT 30"
+          echo "== estoque aplicado nas últimas 3 h (só quantidades)"
+          Q "SELECT em, por, COUNT(*) itens, SUM(delta) soma FROM movimentos_estoque WHERE olist_status='do_olist' AND em >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours') GROUP BY em, por ORDER BY em"
+          echo "== vendas de hoje no Olist (só contagens, sem dado de pedido)"
+          D="strftime('%Y-%m-%dT21:00:00Z','now','-3 hours')"
+          IT="FROM json_each(CASE WHEN json_valid(o.itens) THEN o.itens ELSE '[]' END) j JOIN olist_itens i ON i.codigo=json_extract(j.value,'\$.sku') LEFT JOIN olist_itens pai ON pai.olist_id=i.pai_id"
+          PRE="EXISTS (SELECT 1 $IT WHERE COALESCE(i.categoria,pai.categoria,'') LIKE '%treino%' OR i.codigo LIKE 'DOSE%')"
+          DOSE="EXISTS (SELECT 1 $IT WHERE i.codigo LIKE 'DOSE%')"
+          SEM="COALESCE(o.cliente_doc,'')='' AND COALESCE(o.cliente_fone,'')='' AND COALESCE(o.cliente_email,'')=''"
+          Q "SELECT CASE WHEN o.lido_em >= $D THEN 'visto depois de 18h' ELSE 'visto antes' END quando, COUNT(*) vendas, SUM(COALESCE(g.origem,-1)=1) pdv, SUM(g.olist_id IS NULL) sem_origem, SUM(o.itens_ok=1) com_itens, SUM($SEM) sem_cadastro, SUM($PRE) pre_treino, SUM($DOSE) dose, SUM(COALESCE(g.origem,-1)=1 AND $PRE) pdv_pre_treino, SUM(COALESCE(g.origem,-1)=1 AND $PRE AND $SEM) pdv_pre_treino_sem_cadastro, MAX(LENGTH(g.criado)) formato_hora FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data=date('now','-3 hours') GROUP BY 1"
+          echo "== baixas de pré-treino na loja desde 18h (só hora e quantidade)"
+          Q "SELECT m.em, m.por, m.delta FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE p.categoria='energia-pre-treino' AND m.em >= $D ORDER BY m.em"
+          echo "== baixas de pré-treino na loja desde que o painel virou dono do estoque (só total)"
+          Q "SELECT COUNT(*) movimentos, SUM(m.delta) soma, COUNT(DISTINCT m.produto_id||COALESCE(m.rotulo,'')) itens FROM movimentos_estoque m JOIN produtos p ON p.id=m.produto_id WHERE p.categoria='energia-pre-treino' AND m.em >= '2026-12-22T06:00:00Z'"
+          echo "== vendas dos últimos 7 dias por origem (1 = PDV, 0 = pedido de venda, -1 = não encontrada no Olist; só contagens)"
+          Q "SELECT g.origem, COUNT(*) n FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data>=date('now','-3 hours','-7 days') GROUP BY g.origem"
+          Q "SELECT chave, LENGTH(valor) tamanho, em FROM estado_sync WHERE chave='olist3:origemFalta'"

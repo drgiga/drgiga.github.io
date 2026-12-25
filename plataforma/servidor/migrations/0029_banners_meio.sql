@@ -1,0 +1,5 @@
+-- 23/12 (Fernando): banners do meio da página inicial (config.bannersMeio): o Whey 2W de sempre e o ByoBeef Abacaxi com Hortelã
+-- logo abaixo. Igual ao do site (dados.json), sem conflito. Só entra se o banco já tem o catálogo e ainda não tem essa chave.
+INSERT INTO config (chave, valor, atualizado_em, atualizado_por)
+SELECT 'bannersMeio', '[{"id":"meio-whey-2w","visible":true,"title":"Conheça o Whey 2W da Byopure: fórmula clínica com enzima lactase, 12 sabores","destinationType":"produto","destinationValue":"7","arteDesktop":"c/380.webp","arteMobile":"c/380.webp"},{"id":"meio-byobeef-abacaxi","visible":true,"title":"ByoBeef da Byopure sabor Abacaxi com Hortelã: proteína com textura de suco","destinationType":"produto","destinationValue":"2","destinationFlavor":"Abacaxi com Hortela","arteDesktop":"banners/byobeef-abacaxi-hortela.webp","arteMobile":"banners/byobeef-abacaxi-hortela.webp"}]', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'migração 0029'
+WHERE EXISTS (SELECT 1 FROM config WHERE chave='bannersCampanha') AND NOT EXISTS (SELECT 1 FROM config WHERE chave='bannersMeio');

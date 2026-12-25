@@ -1,0 +1,111 @@
+# Sobe o servidor e o painel (Cloudflare Workers + D1 + KV). Versão oficial: branch "oficial" (ROTEIRO.md).
+# Roda quando a "oficial" recebe mudança no servidor, no painel ou no shim da loja. A loja sobe pelo loja-publicar.yml.
+# Segredos do GitHub (Settings > Secrets and variables > Actions), NUNCA no código:
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, SETUP_TOKEN (código de instalação escolhido pelo Fernando)
+# CHAVE_CRIPTO é gerada aqui na primeira vez e guardada só na Cloudflare (ninguém vê).
+# Pagamento online, escrita no Olist e publicação na loja continuam DESLIGADOS (wrangler.toml).
+name: Servidor (teste)
+on:
+  workflow_dispatch:
+  push:
+    branches: [oficial]
+    paths: ["plataforma/servidor/**", "!plataforma/servidor/.conferir", "!plataforma/servidor/.medir", "!plataforma/servidor/.copia-teste", "plataforma/painel-previa/fonte/**", "plataforma/loja/src/shim/**", ".github/workflows/servidor-teste.yml"]
+permissions:
+  contents: read
+concurrency: servidor-teste
+jobs:
+  subir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Conferir segredos
+        env: { SETUP_TOKEN: "${{ secrets.SETUP_TOKEN }}" }
+        run: |
+          falta=""
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || falta="$falta CLOUDFLARE_API_TOKEN"
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || falta="$falta CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$SETUP_TOKEN" ] || falta="$falta SETUP_TOKEN"
+          if [ -n "$falta" ]; then echo "::error::Faltam segredos no GitHub:$falta"; exit 1; fi
+      - run: npm ci --no-audit --no-fund
+      - name: Montar o painel (prévia + camada real)
+        run: ./montar-painel.sh
+      - name: Testes (não sobe se algum falhar)
+        run: npx playwright install --with-deps chromium && npx vitest run --no-file-parallelism
+      - name: Banco D1 e KV (cria se não existir) e preenche os ids
+        run: |
+          set -euo pipefail
+          npx wrangler d1 list --json > /tmp/d1.json
+          ID=$(node -e 'const l=require("/tmp/d1.json");const d=l.find(x=>x.name==="drgiga");console.log(d?d.uuid:"")')
+          if [ -z "$ID" ]; then npx wrangler d1 create drgiga >/dev/null; npx wrangler d1 list --json > /tmp/d1.json; ID=$(node -e 'console.log(require("/tmp/d1.json").find(x=>x.name==="drgiga").uuid)'); fi
+          npx wrangler kv namespace list > /tmp/kv.json
+          KV=$(node -e 'const l=require("/tmp/kv.json");const k=l.find(x=>x.title==="drgiga-kv");console.log(k?k.id:"")')
+          if [ -z "$KV" ]; then npx wrangler kv namespace create drgiga-kv >/dev/null; npx wrangler kv namespace list > /tmp/kv.json; KV=$(node -e 'console.log(require("/tmp/kv.json").find(x=>x.title==="drgiga-kv").id)'); fi
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$KV/" wrangler.toml
+          grep -q PREENCHER_NO_DEPLOY wrangler.toml && { echo "::error::ids não preenchidos"; exit 1; } || true
+      - name: Migrações do banco
+        # Banco grátis no limite diário de leituras (zera 00:00 UTC): sobe o código mesmo assim (ele funciona sem as
+        # migrações novas e pula o que depende delas); a próxima subida aplica. Qualquer outro erro de migração para tudo.
+        run: |
+          set +e
+          npx wrangler d1 migrations apply drgiga --remote 2>&1 | tee /tmp/migr.txt
+          st=${PIPESTATUS[0]}
+          if [ $st -ne 0 ]; then
+            if grep -qi "daily row read limit\|free tier" /tmp/migr.txt; then echo "::warning::Banco no limite diário: migrações ficam para a próxima subida"; exit 0; fi
+            exit $st
+          fi
+      - name: Publicar o servidor
+        run: npx wrangler deploy | tee /tmp/deploy.txt
+      - name: Segredos do servidor
+        env:
+          SETUP_TOKEN: "${{ secrets.SETUP_TOKEN }}"
+          OLIST_CLIENT_ID: "${{ secrets.OLIST_CLIENT_ID }}"
+          OLIST_CLIENT_SECRET: "${{ secrets.OLIST_CLIENT_SECRET }}"
+          OLIST_TOKEN: "${{ secrets.OLIST_TOKEN }}"
+          ASAAS_API_KEY: "${{ secrets.ASAAS_API_KEY }}"
+          ASAAS_WEBHOOK_TOKEN: "${{ secrets.ASAAS_WEBHOOK_TOKEN }}"
+          INFINITEPAY_API_KEY: "${{ secrets.INFINITEPAY_API_KEY }}"
+          INFINITEPAY_HANDLE: "${{ secrets.INFINITEPAY_HANDLE }}"
+          GITHUB_TOKEN_LOJA: "${{ secrets.LOJA_GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          printf '%s' "$SETUP_TOKEN" | npx wrangler secret put SETUP_TOKEN >/dev/null
+          # opcionais: só sobem quando o Fernando cadastrar no GitHub (Olist e chave para o painel atualizar a loja)
+          if [ -n "$OLIST_CLIENT_ID" ]; then printf '%s' "$OLIST_CLIENT_ID" | npx wrangler secret put OLIST_CLIENT_ID >/dev/null; fi
+          if [ -n "$OLIST_CLIENT_SECRET" ]; then printf '%s' "$OLIST_CLIENT_SECRET" | npx wrangler secret put OLIST_CLIENT_SECRET >/dev/null; fi
+          if [ -n "$OLIST_TOKEN" ]; then printf '%s' "$OLIST_TOKEN" | npx wrangler secret put OLIST_TOKEN >/dev/null; fi
+          if [ -n "$ASAAS_API_KEY" ]; then printf '%s' "$ASAAS_API_KEY" | npx wrangler secret put ASAAS_API_KEY >/dev/null; fi
+          if [ -n "$ASAAS_WEBHOOK_TOKEN" ]; then printf '%s' "$ASAAS_WEBHOOK_TOKEN" | npx wrangler secret put ASAAS_WEBHOOK_TOKEN >/dev/null; fi
+          if [ -n "$INFINITEPAY_API_KEY" ]; then printf '%s' "$INFINITEPAY_API_KEY" | npx wrangler secret put INFINITEPAY_API_KEY >/dev/null; fi
+          if [ -n "$INFINITEPAY_HANDLE" ]; then printf '%s' "$INFINITEPAY_HANDLE" | npx wrangler secret put INFINITEPAY_HANDLE >/dev/null; fi
+          if [ -n "$GITHUB_TOKEN_LOJA" ]; then printf '%s' "$GITHUB_TOKEN_LOJA" | npx wrangler secret put GITHUB_TOKEN >/dev/null; fi
+          if ! npx wrangler secret list | grep -q CHAVE_CRIPTO; then openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put CHAVE_CRIPTO >/dev/null; fi
+      - name: Conferir no ar
+        run: |
+          URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.txt | head -1)
+          [ -n "$URL" ] || { echo "::error::endereço workers.dev não encontrado (registrar o subdomínio em Workers e Pages)"; exit 1; }
+          # endereço novo do workers.dev pode levar alguns minutos para responder na primeira vez
+          for i in $(seq 1 20); do
+            CODE=$(curl -sS -o /tmp/saude.txt -w '%{http_code}' "$URL/api/saude" || echo 000)
+            echo "tentativa $i: $CODE $(head -c 200 /tmp/saude.txt)"
+            [ "$CODE" = 200 ] && break; sleep 15
+          done
+          [ "$CODE" = 200 ] || { echo "::error::$URL/api/saude não respondeu 200"; exit 1; }
+          curl -fsS -o /dev/null "$URL/instalar"
+          curl -fsS -o /dev/null "$URL/painel/"
+          echo "- Painel: $URL/painel/" >> $GITHUB_STEP_SUMMARY
+          DONOS=$(npx wrangler d1 execute drgiga --remote --json --command "SELECT COUNT(*) AS n FROM admins WHERE papel='dono'" | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log(JSON.parse(t)[0].results[0].n))')
+          echo "Logins de dono no banco: $DONOS"
+          echo "- Logins de dono no banco: $DONOS" >> $GITHUB_STEP_SUMMARY
+          echo "### Servidor de teste no ar" >> $GITHUB_STEP_SUMMARY
+          echo "- Saúde: $URL/api/saude" >> $GITHUB_STEP_SUMMARY
+          echo "- Criar login do dono: $URL/instalar" >> $GITHUB_STEP_SUMMARY

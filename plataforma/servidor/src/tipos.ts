@@ -1,0 +1,29 @@
+export interface Env {
+  DB: D1Database;
+  KV: KVNamespace;
+  // variáveis (wrangler.toml)
+  SITE_URL: string;
+  TESTE_URL?: string; // loja de teste (plataforma/teste); vazio = o painel não mostra o botão
+  ALLOWED_ORIGINS: string;
+  ASAAS_ENV: string;              // sandbox | producao
+  PAGAMENTO_ONLINE: string;       // desligado | ligado
+  OLIST_V3?: string;              // "ligado" = a conexão do aplicativo (v3) passa a valer; senão fica só em teste (23/12)
+  OLIST_ESCRITA: string;          // desligado | ligado (enviar pedidos/estoque ao Olist)
+  PUBLICAR_SITE: string;          // desligado | ligado (gravar dados.json no GitHub)
+  GITHUB_REPO: string;            // ex.: drgiga/drgiga.github.io
+  GITHUB_BRANCH: string;
+  OLIST_REDIRECT_URI: string;
+  // segredos (wrangler secret put / painel Cloudflare) — NUNCA no código
+  SETUP_TOKEN?: string;
+  CHAVE_CRIPTO?: string;
+  ASAAS_API_KEY?: string;
+  ASAAS_WEBHOOK_TOKEN?: string;
+  INFINITEPAY_API_KEY?: string;   // chave da InfinitePay (inchk_...), segredo
+  INFINITEPAY_HANDLE?: string;    // InfiniteTag da loja, sem o $
+  OLIST_CLIENT_ID?: string;
+  OLIST_CLIENT_SECRET?: string;
+  OLIST_WEBHOOK_SEGREDO?: string;
+  OLIST_TOKEN?: string;            // token da API v2 do Olist (só leitura do estoque no nosso código)
+  GITHUB_TOKEN?: string;
+}
+export type Raw = any;

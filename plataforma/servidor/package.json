@@ -1,0 +1,22 @@
+{
+  "name": "drgiga-plataforma",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy": "wrangler deploy",
+    "migrar:local": "wrangler d1 migrations apply drgiga --local"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4",
+    "playwright": "1.63.0",
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4"
+  },
+  "overrides": {
+    "@types/node": "^22"
+  }
+}
