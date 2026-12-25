@@ -36,7 +36,7 @@ import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { tipoVariacao } from "./tipo-variacao";
 import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
-import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
+import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
 const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
@@ -385,7 +385,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
   if (rota("GET", "/api/admin/config")(c)) {
-    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
   // o que acabou de ser publicado já chegou à loja que o cliente abre? (24/12: o painel acompanha e avisa) null = não deu para conferir
@@ -393,7 +393,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
     // produtos: mostrar/esconder no site, promoção e categoria (preço e estoque não: vêm do Olist)

@@ -201,6 +201,7 @@ import {
   type BottomNavKey, type CatalogNavState, logoDrGiga, type MenuNavRequest, routeHash, routeUrl, type SectionRoute, WhatsAppGlyph,
 } from "./navegacao";
 import { clearBrandFilter } from "./Marcas";
+import { ligarTema } from "./temas";
 import {
   ArrivedSheet, BottomNavBar, CartReminder, CategoryDrawer, MarqueeStrip, readCartReminderConfig, ShippingTopStrip,
 } from "./Topo";
@@ -1092,6 +1093,11 @@ export function App() {
     : [];
   // Enquanto está na página do parceiro (e nos produtos abertos por ela), o topo fica só com logo e carrinho.
   const partnerPage = partnerView ? PARTNER : null;
+  // Tema de data (Carnaval): enfeite do topo e a frase dele, primeira do letreiro. Na página do parceiro não entra.
+  const theme = partnerPage ? null : (settings?.theme ?? null);
+  const themeKey = theme ? JSON.stringify(theme) : ""; // as configurações podem ser relidas: só religa se o tema mudou
+  useEffect(() => (themeKey ? ligarTema(JSON.parse(themeKey)) : undefined), [themeKey]);
+  if (theme?.frase) marqueeMessages.unshift(theme.frase);
   const showMarquee =
     !partnerPage &&
     !!settings?.marquee.visible &&
@@ -1355,7 +1361,7 @@ export function App() {
         )}
         {showMarquee && settings && !(FIXED_HEADER && compactHeader) && (
           <div data-encolhe>
-            <MarqueeStrip messages={marqueeMessages} speed={settings.marquee.speed} />
+            <MarqueeStrip messages={marqueeMessages} speed={settings.marquee.speed} highlight={theme?.frase} />
           </div>
         )}
         <div className={`mx-auto grid max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pb-2 pt-3 ${compactRow ? "hidden" : ""}`}>

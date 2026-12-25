@@ -1,5 +1,6 @@
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
+import { temaDeHoje } from "../temas";
 import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
 // "Servidor" do Muse rodando dentro do próprio site: lê dados.json e
 // descricoes.json (publicados junto do site) e refaz no navegador as
@@ -238,6 +239,8 @@ function toSettings(c: Raw) {
         background: /^#[0-9a-f]{6}$/i.test(m.fundo ?? "") ? String(m.fundo) : "#ffffff",
       })),
     },
+    // Tema de data (Carnaval...), null = nenhum hoje.
+    theme: temaDeHoje(c.temas),
     campaignRotationSeconds: c.bannersCampanha?.rotacaoSegundos ?? 5,
     benefits: {
       visible: c.faixaBeneficios?.visivel !== false,

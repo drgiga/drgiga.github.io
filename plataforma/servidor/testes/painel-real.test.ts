@@ -595,7 +595,26 @@ describe.skipIf(!pronto)("painel real", () => {
       expect(K.itens.length).toBe(10); expect(K.itens[0]).toMatchObject({ marca: "Byopure", visivel: true, fundo: "#123456" }); expect(K.itens[0].logo).toMatch(/^banners\/[0-9a-f]{12}\.png$/);
       expect(K.itens[1]).toEqual({ marca: "Under Labz", visivel: false, logo: "banners/marca-under-labz.webp", fundo: "#111111" });
       expect({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, marcas: 0 } }).toEqual({ ...PUTS[nAntes + 1], config: { ...PUTS[nAntes + 1].config, marcas: 0 } }); // o resto igual
-      PUTS.splice(nAntes, 3);
+      // 2h) temas: abrem desligados mesmo sem a chave no site; por data exige as duas datas; publica só os temas
+      await p.waitForTimeout(500);
+      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.locator('[data-go="mais"][data-sub="temas"]:visible').first().click(); await p.locator('[data-temo="0|datas"]').waitFor();
+      expect(await p.locator('[data-temo="0|desligado"]').getAttribute("aria-pressed")).toBe("true");
+      expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+      await p.locator('[data-temo="0|datas"]').click();
+      await p.locator('[data-tema="0|ate"]').fill("2027-01-10"); await p.locator('[data-tema="0|ate"]').dispatchEvent("change");
+      await expect.poll(() => p.locator(".err").allInnerTexts().then((l) => l.join())).toContain("depois do começo");
+      await p.locator('[data-tema="0|ate"]').fill("2027-02-08"); await p.locator('[data-tema="0|ate"]').dispatchEvent("change");
+      await expect.poll(() => p.locator('[data-tema]').count().then(async (n) => n === 4 && !(await p.locator(".err").count()))).toBe(true);
+      expect(await p.locator('[data-tema="0|frase"]').inputValue()).toBe(""); // sem frase, como o Fernando escolheu
+      await p.locator('[data-tema="0|frase"]').fill("Bom Carnaval"); await p.locator('[data-tema="0|frase"]').dispatchEvent("change");
+      await p.locator('[data-sw="tema_0_confete"]').evaluate((e: any) => e.click());
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/temas.png" });
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 4);
+      expect(alertas.at(-1)).toContain("Tema Carnaval"); expect(alertas.at(-1)).toContain("confete"); // o resumo diz o que muda
+      expect(PUTS[nAntes + 3].config.temas).toEqual({ itens: [{ id: "carnaval", modo: "datas", de: "2027-01-23", ate: "2027-02-08", frase: "Bom Carnaval", efeitos: { sombrinha: true, mascara: true, fitas: true, confete: false } }, { id: "saojoao", modo: "desligado", de: "2027-06-10", ate: "2027-06-29", frase: "", efeitos: { foguete: true, chapeu: true, bandeirinhas: true, faiscas: true } }] });
+      expect({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, temas: 0 } }).toEqual({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, temas: 0 } }); // o resto igual
+      PUTS.splice(nAntes, 4);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);
