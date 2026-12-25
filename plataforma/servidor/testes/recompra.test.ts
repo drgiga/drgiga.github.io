@@ -1,0 +1,111 @@
+// Aviso de recompra (25/12, Fernando): quem entra na lista, o que a mensagem leva e o que fica gravado. Clientes inventados.
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { importar } from "../src/catalogo";
+import { lerEstado } from "../src/financeiro";
+import { porcoesDe } from "../src/recompra";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", site = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
+const pronto = existsSync(resolve(PUB, "painel/index.html"));
+const iso = (d: number) => new Date(Date.now() - d * 86400e3).toISOString().slice(0, 10);
+const acha = (sku: string) => site.produtos.find((q: any) => q.sku === sku);
+let env: any, fim: any, nav: any, p: any, cookie = "", nped = 0;
+const erros: string[] = [];
+
+async function cliente(id: number, nome: string, compras: [number, string, number?][]) {
+  const fone = "819" + String(80000000 + id);
+  await env.DB.prepare("INSERT INTO olist_contatos (olist_id, codigo, nome, celular, situacao, detalhe_ok, lido_em) VALUES (?,?,?,?,'A',1,?)").bind(id, "c" + id, nome, fone, iso(0)).run();
+  for (const [dias, sku, q] of compras) await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_codigo, itens, itens_ok, lido_em) VALUES (?,?,?,?,9000,'Entregue',?,?,1,?)")
+    .bind(++nped + 5000, String(nped), iso(dias), nome, "c" + id, JSON.stringify([{ sku, nome: acha(sku)?.n ?? sku, q: q ?? 1, v: 9000 }]), iso(0)).run();
+}
+
+beforeAll(async () => {
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", OLIST_TOKEN: "x" }));
+  const antes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (u: any, i?: any) => (String(u).endsWith("/descricoes.json") ? new Response(JSON.stringify({ [acha("BYO18").id]: "<p>Rende 30 porções por embalagem.</p>" })) : antes(u, i)));
+  for (const s of ["ATL17", "MAX003", "BYO18"]) { acha(s).at = true; acha(s).st = 5; }
+  acha("BYO41").at = true; acha("BYO41").st = 0; delete acha("BYO41").v;
+  await importar(env, site, "teste");
+  await cliente(101, "Acaba Logo", [[98, "ATL17"]]); // creatina 300 g / 3 g = 100 dias
+  await cliente(102, "Trocou Marca", [[98, "ATL17"], [20, "MAX003"]]); // já comprou outra creatina
+  await cliente(103, "Ritmo Proprio", [[120, "ATL17"], [80, "ATL17"], [40, "ATL17"]]); // volta a cada 40 dias
+  await cliente(104, "Sumiu Faz Tempo", [[300, "ATL17"]]);
+  await cliente(105, "Levou Duas", [[98, "ATL17", 2]]);
+  await cliente(106, "Em Falta", [[58, "BYO41"]]); // glutamina 300 g / 5 g = 60 dias, sem estoque
+  await cliente(107, "Termogenico", [[31, "BYO18"]]);
+  await cliente(108, "Nao Quer", [[98, "ATL17"]]);
+  await env.DB.prepare("INSERT INTO painel_estado (chave, valor, atualizado_em, por) VALUES ('clExtra', '{\"108\":{\"optout\":true}}', ?, 't')").bind(iso(0)).run();
+  const r = await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Dono", email: "dono@exemplo.com", senha: "Senha-forte-123" }) }), env);
+  expect(r.status).toBeLessThan(300);
+  const e = await worker.fetch(new Request(BASE + "/api/admin/entrar", { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ email: "dono@exemplo.com", senha: "Senha-forte-123" }) }), env);
+  cookie = e.headers.get("set-cookie")!.split(";")[0];
+  if (!pronto) return;
+  nav = await chromium.launch();
+  const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } }); p = await ctx.newPage();
+  await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: BASE }]);
+  p.on("pageerror", (x: any) => erros.push(String(x)));
+  await ctx.route("**/*", async (rt: any) => {
+    const q = rt.request(), u = new URL(q.url());
+    if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+    if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" }); }
+    const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
+    await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+  });
+  await abrir();
+}, 90_000);
+afterAll(async () => { await nav?.close(); await fim?.(); vi.unstubAllGlobals(); });
+
+async function abrir() { await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__painel?.S.cl?.length >= 8 && (window as any).__painel.S.produtos.some((x: any) => x.real)); await p.evaluate(() => (window as any).__painel.go("inicio")); await p.click("[data-recgo]"); await p.waitForSelector("[data-recv]"); }
+const lista = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".recr")].map((x: any) => [x.querySelector("b").textContent, x.querySelector(".recp").textContent])));
+const gravou = async () => { await p.waitForTimeout(900); await p.evaluate(() => (window as any).__painelReal.espera()); };
+
+describe("porções lidas da descrição", () => {
+  it.each([
+    ["<p>Porções por embalagem: 60</p>", { por: 60 }], ["Rende 100 porções por pote", { por: 100 }], ["cerca de 30 doses", { por: 30 }],
+    ["O frasco contém 90 porções. Uma cápsula por vez, duas ou três vezes ao dia", { por: 90, dia: 2 }], ["Uma cápsula, uma ou duas vezes ao dia", {}],
+    ["Tomar 4 cápsulas ao dia", { cd: 4 }], ["Consumir em até 90 dias após aberto", {}], ["", {}],
+  ])("%s", (t, r) => expect(porcoesDe(t as string)).toEqual(r));
+});
+
+describe.skipIf(!pronto)("aviso de recompra no painel", () => {
+  it("entra quem está acabando; não entra quem recomprou, sumiu, levou mais ou não quer mensagem", async () => {
+    const L = await lista();
+    expect(Object.keys(L).sort()).toEqual(["Acaba Logo", "Em Falta", "Ritmo Proprio", "Termogenico"]);
+    expect(L["Acaba Logo"]).toBe("acaba em 2 dias"); expect(L["Ritmo Proprio"]).toBe("acaba hoje"); expect(L["Termogenico"]).toBe("acabou ontem"); expect(L["Em Falta"]).toContain("em falta na loja");
+  });
+  it("a mensagem vai para o número do cliente, com o carrinho; produto em falta vai sem link", async () => {
+    const h = (n: string) => p.evaluate((n: string) => ([...document.querySelectorAll(".recr")].find((x: any) => x.querySelector("b").textContent === n) as any).querySelector("[data-recok]").href, n);
+    const a = new URL(await h("Acaba Logo")), t = a.searchParams.get("text")!;
+    expect(a.pathname).toBe("/5581980000101"); expect(t).toContain("Oi, Acaba!"); expect(t).toContain("SAIR"); expect(t).not.toContain("{");
+    expect(Buffer.from(t.match(/#lista-([\w-]+)/)![1], "base64url").toString()).toBe("ATL17*1");
+    const f = new URL(await h("Em Falta")).searchParams.get("text")!; expect(f).toContain("em falta"); expect(f).not.toContain("#lista-");
+  });
+  it("chamado e 'agora não' saem da lista e continuam fora depois de reabrir", async () => {
+    const [w] = await Promise.all([p.context().waitForEvent("page"), p.evaluate(() => ([...document.querySelectorAll(".recr")].find((x: any) => x.querySelector("b").textContent === "Acaba Logo") as any).querySelector("[data-recok]").click())]);
+    await w.close(); await p.waitForTimeout(400);
+    await p.click('[data-recv="103"]'); await p.click("[data-recnao]"); await gravou();
+    const g = (await lerEstado(env)).recompra as any;
+    expect(g["c:101:amino-creatina"]).toMatchObject({ a: "env", u: iso(98) }); expect(g["c:103:amino-creatina"].a).toBe("nao");
+    await abrir(); expect(Object.keys(await lista()).sort()).toEqual(["Em Falta", "Termogenico"]);
+    await p.click('[data-recaba="cham"]'); expect(Object.keys(await lista())).toEqual(["Acaba Logo"]);
+  });
+  it("quem compra depois do aviso aparece como 'voltou'", async () => {
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_codigo, itens, itens_ok, lido_em) VALUES (9999,'9',?,'Acaba Logo',9000,'Entregue','c101',?,1,?)").bind(iso(0), JSON.stringify([{ sku: "MAX003", nome: "x", q: 1, v: 9000 }]), iso(0)).run();
+    await abrir(); await p.click('[data-recaba="cham"]');
+    expect((await lista())["Acaba Logo"]).toMatch(/voltou: R\$\s90,00/);
+    await p.click('[data-recaba=""]');
+  });
+  it("corrigir a duração vale na hora e fica gravado; 0 desliga o aviso; mensagem sem o link é recusada", async () => {
+    await p.click("[data-reccfg]"); await p.fill("#recM", "Oi"); await p.click("[data-reccfgok]"); expect(await p.locator("#recM").count()).toBe(1);
+    await p.click("[data-recpad]"); await p.selectOption("#recA", "0"); await p.click("[data-reccfgok]");
+    await p.click("[data-reccfg]"); await p.click("[data-recdur]"); await p.fill("#recQ", "Lipo Z"); await p.fill('[data-recd="BYO18"]', "0"); await p.press('[data-recd="BYO18"]', "Tab");
+    await p.waitForTimeout(100); expect(Object.keys(await lista())).not.toContain("Termogenico");
+    await gravou(); const g = (await lerEstado(env)).recompra as any; expect(g["d:BYO18"]).toBe(0); expect(g.cfg.antes).toBe(0);
+  });
+  it("sem erro de página", () => expect(erros).toEqual([]));
+});
