@@ -31,6 +31,10 @@ it("chegou ao site: olha só as partes publicadas, sem se prender ao estoque", a
   branch = d("novo", 5, 900); noAr = d("velho", 5, null); status = 200;
   expect([await chegouAoSite(env, ["letreiroTopo"], []), await chegouAoSite(env, [], [1]), await chegouAoSite(env, ["cupons"], [2])]).toEqual([false, false, true]);
   noAr = d("novo", 3, 900); expect(await chegouAoSite(env, ["letreiroTopo"], [1])).toBe(true); // só o estoque ainda está diferente
+  // zero lactose mora na configuração: só o produto igual não basta para dizer "já está no ar"
+  const z = (k: string[]) => JSON.stringify({ config: { subcategoriasExtrasPorSku: { A: k } }, produtos: [{ id: 1, sku: "A", pr: 1 }] }), kx = ["subcategoriasExtrasPorSku"];
+  branch = z(["proteinas-zero-lactose"]); noAr = z([]); expect([await chegouAoSite(env, kx, [1]), await chegouAoSite(env, [], [1])]).toEqual([false, true]);
+  noAr = branch; expect(await chegouAoSite(env, kx, [1])).toBe(true);
   status = 500; expect(await chegouAoSite(env, ["letreiroTopo"], [])).toBe(null); status = 200; [branch, noAr] = antes;
 });
 
