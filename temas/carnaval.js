@@ -99,11 +99,10 @@ ${pena(-52, CORES[2], 50)}${pena(52, CORES[2], 50)}${pena(-35, CORES[3], 57)}${p
   function voar() {
     if (calmo() || !ligado || !quer("sombrinha")) return;
     const W = innerWidth, R = W < 640 ? 44 : 62, lado = R * 3, Q = 24, dpr = Math.min(devicePixelRatio || 1, 2);
-    const caixa = document.createElement("div"), tira = document.createElement("canvas");
+    const caixa = document.createElement("div"), tira = document.createElement("canvas"), tela = document.createElement("canvas");
     caixa.className = "cv-voo"; caixa.setAttribute("aria-hidden", "true");
     caixa.style.cssText = `width:${lado}px;height:${lado}px;overflow:hidden;transform:translateX(-999px)`;
     tira.width = lado * Q * dpr; tira.height = lado * dpr;
-    tira.style.cssText = `display:block;max-width:none;width:${lado * Q}px;height:${lado}px;will-change:transform`;
     const c = tira.getContext("2d");
     let q = 0;
     const quadro = () => {
@@ -112,8 +111,16 @@ ${pena(-52, CORES[2], 50)}${pena(52, CORES[2], 50)}${pena(-35, CORES[3], 57)}${p
       desenhar(c, R, (q / Q) * Math.PI);
       ++q < Q ? requestAnimationFrame(quadro) : partir();
     };
+    // Na tela vai só um quadro pequeno, copiado da tira a cada troca: a tira inteira na tela pesava no celular simples (24/12).
+    tela.width = tela.height = lado * dpr;
+    tela.style.cssText = `display:block;width:${lado}px;height:${lado}px`;
+    const t = tela.getContext("2d");
+    let k = 0;
+    const girar = () => { t.clearRect(0, 0, tela.width, tela.height); t.drawImage(tira, -(k++ % Q) * lado * dpr, 0); };
     const partir = () => {
-      caixa.appendChild(tira); document.body.appendChild(caixa);
+      girar();
+      const giro = setInterval(() => (caixa.isConnected ? girar() : clearInterval(giro)), 880 / Q);
+      caixa.appendChild(tela); document.body.appendChild(caixa);
       const dur = W < 640 ? 4200 : 5600, pos = [], N = 40;
       for (let i = 0; i <= N; i++) {
         const p = i / N, r = p * Math.PI * 5;
@@ -121,7 +128,6 @@ ${pena(-52, CORES[2], 50)}${pena(52, CORES[2], 50)}${pena(-35, CORES[3], 57)}${p
         pos.push({ transform: `translate3d(${x}px,${y}px,0) rotate(${0.12 + Math.sin(r) * 0.24}rad)` });
         if (i % 4 === 2) papel(x + lado / 2, y + lado * 0.6, (Math.random() - 0.7) * 40, 90 + Math.random() * 50, 1300, 0, p * dur);
       }
-      tira.animate([{ transform: "translateX(0)" }, { transform: `translateX(${-lado * Q}px)` }], { duration: 880, iterations: Infinity, easing: `steps(${Q})` });
       caixa.animate(pos, { duration: dur }).onfinish = () => caixa.remove();
     };
     quadro();
