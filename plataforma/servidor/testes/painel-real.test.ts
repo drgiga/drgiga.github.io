@@ -570,15 +570,14 @@ describe.skipIf(!pronto)("painel real", () => {
       const doLogo = () => p.evaluate(async (b: string) => { const u = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0].logo; const i = new Image(); i.src = u; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d")!; g.drawImage(i, 0, 0); return [u.slice(0, 14), i.width, g.getImageData(i.width - 2, i.height - 2, 1, 1).data[3]]; }, bk);
       await expect.poll(doLogo).toEqual(["data:image/png", 40, 0]);
       // logo fora do centro, com sobra em volta: o painel corta a sobra, usa a cor lisa do arquivo como fundo e mostra o logo inteiro na miniatura
-      for (const [cor, fundo] of [["", null], ["#ffffff", "#ffffff"], ["#112233", "#112233"]] as const) {
-        const antes = await p.evaluate((b: string) => b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0].fundo, bk);
+      for (const [cor, fundo] of [["", "#ffffff"], ["#003366", "#003366"], ["#777777", "#777777"], ["", "#ffffff"], ["#003366", "#003366"], ["#777777", "#777777"]] as const) {
         const torto = await p.evaluate((cor: string) => { const c = document.createElement("canvas"); c.width = 400; c.height = 300; const g = c.getContext("2d")!; if (cor) { g.fillStyle = cor; g.fillRect(0, 0, 400, 300); } g.fillStyle = "#d90429"; g.fillRect(20, 200, 120, 60); return c.toDataURL("image/png").split(",")[1]; }, cor);
         await p.setInputFiles(`[data-ljimg="${bk}.itens.0.logo"]`, { name: "torto.png", mimeType: "image/png", buffer: Buffer.from(torto, "base64") });
-        await expect.poll(() => p.evaluate(async (b: string) => { const m = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0], i = new Image(); i.src = m.logo; await i.decode(); return [i.width, i.height, m.fundo]; }, bk)).toEqual([120, 60, fundo ?? antes]);
+        await expect.poll(() => p.evaluate(async (b: string) => { const m = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0], i = new Image(); i.src = m.logo; await i.decode(); return [i.width, i.height, m.fundo]; }, bk)).toEqual([120, 60, fundo]);
         expect(await p.locator(".ljin .ljimg img").first().evaluate((i: any) => getComputedStyle(i).objectFit)).toBe("contain");
         if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + `/marca-torto${cor.slice(1)}.png` });
       }
-      // desistir do logo novo devolve a cor de antes
+      // depois de trocar várias vezes, desistir do logo novo devolve a cor do começo, não a do logo anterior
       await p.locator(`.ljin [data-ljimgx="${bk}.itens.0.logo"]`).click();
       expect(await p.evaluate((b: string) => { const m = b.split(".").reduce((o: any, x) => o[x], (window as any).__painel.S.lj).itens[0]; return [m.logo, m.fundo]; }, bk)).toEqual(["", "#ffffff"]);
       await p.setInputFiles(`[data-ljimg="${bk}.itens.0.logo"]`, { name: "l.webp", mimeType: "image/webp", buffer: Buffer.from(webp, "base64") });
