@@ -11,7 +11,7 @@ import { codigoDoDrive } from "./copia-drive";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, json, cors, lerJson, agora, auditar } from "./util";
+import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "./util";
 import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
@@ -198,6 +198,13 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
     const repetido = await respostaRepetida(env, chave);
     if (repetido) return json(repetido);
+    // Tentou de novo (voltou da página de pagamento sem pagar): encerra antes o pedido aberto DESTE aparelho, que devolve
+    // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
+    const ant = inp.anterior;
+    if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
+      const velho = await env.DB.prepare("SELECT id, acompanhar_token FROM pedidos WHERE id=? AND teste=0 AND situacao='aguardando_pagamento'").bind(ant.id).first<Raw>();
+      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" });
+    }
     await limitarPedidos(env, c.ip, inp.phone);
     const p = await criarPedido(env, inp, chave);
     let checkoutUrl: string | null = null;

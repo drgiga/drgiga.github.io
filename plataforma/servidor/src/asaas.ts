@@ -53,8 +53,12 @@ export async function criarCheckout(env: Env, pedido: { id: string; total: numbe
 export async function webhookAsaas(env: Env, req: Request) {
   // aceita o aviso da conta de testes e o da conta real, cada um com a sua senha
   const recebido = req.headers.get("asaas-access-token") ?? "";
-  const senhas = [env.ASAAS_WEBHOOK_TOKEN, env.ASAAS_WEBHOOK_TOKEN_PRODUCAO].filter((s): s is string => !!s);
-  if (!senhas.some((s) => iguaisSeguro(recebido, s))) return json({ ok: false }, 401);
+  const deTeste = !!env.ASAAS_WEBHOOK_TOKEN && iguaisSeguro(recebido, env.ASAAS_WEBHOOK_TOKEN);
+  const daReal = !!env.ASAAS_WEBHOOK_TOKEN_PRODUCAO && iguaisSeguro(recebido, env.ASAAS_WEBHOOK_TOKEN_PRODUCAO);
+  if (!deTeste && !daReal) return json({ ok: false }, 401);
+  // cada conta só mexe nos seus pedidos: a de testes nos de teste (e nos de clientes só enquanto eles também usam o sandbox)
+  const tipos = [...new Set([...(deTeste ? [1, ...(env.ASAAS_ENV === "producao" ? [] : [0])] : []), ...(daReal && env.ASAAS_ENV === "producao" ? [0] : [])])];
+  const doTipo = `AND teste IN (${tipos.length ? tipos.join(",") : "-1"})`;
   const ev: Raw = await req.json().catch(() => null);
   if (!ev?.event) return json({ ok: false }, 400);
   const evId = String(ev.id ?? `${ev.event}:${ev.checkout?.id ?? ev.payment?.id}`);
@@ -64,8 +68,8 @@ export async function webhookAsaas(env: Env, req: Request) {
   let resultado = "ignorado";
   try {
     const ped = ev.checkout?.id
-      ? await env.DB.prepare("SELECT id, situacao, pagamento_status FROM pedidos WHERE asaas_checkout_id=?").bind(ev.checkout.id).first<Raw>()
-      : ev.payment?.externalReference ? await env.DB.prepare("SELECT id, situacao, pagamento_status FROM pedidos WHERE id=?").bind(ev.payment.externalReference).first<Raw>() : null;
+      ? await env.DB.prepare(`SELECT id, situacao, pagamento_status FROM pedidos WHERE asaas_checkout_id=? ${doTipo}`).bind(ev.checkout.id).first<Raw>()
+      : ev.payment?.externalReference ? await env.DB.prepare(`SELECT id, situacao, pagamento_status FROM pedidos WHERE id=? ${doTipo}`).bind(ev.payment.externalReference).first<Raw>() : null;
     if (ped) {
       if (ev.event === "CHECKOUT_PAID" && ped.situacao === "aguardando_pagamento") { await mudarSituacao(env, ped.id, "pago", "asaas", { sistema: true }); resultado = "pago"; }
       else if (ev.event === "CHECKOUT_PAID" && ped.pagamento_status !== "pago") {

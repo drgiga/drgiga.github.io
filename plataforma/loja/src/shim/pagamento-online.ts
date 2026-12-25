@@ -3,6 +3,7 @@
 // continua exatamente como antes (pedido pelo WhatsApp). <meta name="pagamento-rota"> troca a rota
 // (a página de teste usa /api/pedido/teste: pedido marcado como teste, sem reservar estoque).
 const CHAVE = "drgiga-pagamento";
+const RESERVA_MS = 60 * 60_000; // igual a RESERVA_ONLINE_MIN do servidor
 
 export function servidorPagamento(): string | null {
   try {
@@ -20,9 +21,13 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   const base = servidorPagamento();
   if (!base) throw new Error("Pagamento online indisponível. Envie o pedido pelo WhatsApp.");
   const chave = `dg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  // tentando de novo depois de voltar sem pagar: manda o pedido aberto deste aparelho para o servidor encerrar antes
+  // (devolve a reserva; senão a última unidade fica presa no próprio pedido). Só o pedido real, com reserva.
+  const g0 = pagamentoGuardado();
+  const anterior = rota() === "/api/pedido" && g0?.itens && g0.c && Date.now() - g0.em < RESERVA_MS ? { id: g0.id, c: g0.c } : undefined;
   let r: Response;
   try {
-    r = await fetch(base + rota(), { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": chave }, body: JSON.stringify({ ...corpo, online: true }) });
+    r = await fetch(base + rota(), { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": chave }, body: JSON.stringify({ ...corpo, online: true, ...(anterior ? { anterior } : {}) }) });
   } catch {
     throw new Error("Sem conexão com o pagamento agora. Tente de novo ou envie o pedido pelo WhatsApp.");
   }
@@ -41,8 +46,6 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
 export function pagamentoGuardado(): PagamentoGuardado | null {
   try { const v = JSON.parse(localStorage.getItem(CHAVE) ?? "null"); return v && v.id ? v : null; } catch { return null; }
 }
-const RESERVA_MS = 60 * 60_000; // igual a RESERVA_ONLINE_MIN do servidor
-
 /** Quanto o próprio cliente tem reservado num pagamento aberto, por produto e sabor ("id|sabor"). Vazio depois de 60 min,
  *  depois de pago (o pagamento é esquecido) ou de cancelado/expirado. */
 export function reservaPropria(agora = Date.now()): Map<string, number> {

@@ -25,7 +25,7 @@ export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: bo
 };
 /** Cupom aplicado pelo cliente, guardado à parte: se o "leve mais" vencer, a venda ainda conta para o parceiro. */
 const cupomDigitado = (v: unknown) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 30) || null;
-const RESERVA_ONLINE_MIN = 60;          // checkout do Asaas expira em 60 min
+export const RESERVA_ONLINE_MIN = 60;          // checkout do Asaas expira em 60 min
 export const RESERVA_WHATSAPP_HORAS_PADRAO = 24; // Fernando 20/12: 24 h; ele muda no painel (Configurar > Pedido e checkout)
 /** Horas que o pedido pelo WhatsApp segura o estoque. Fica no KV (ajuste do servidor, não vai para o dados.json da loja). */
 export async function horasReservaWhatsapp(env: Env) {
