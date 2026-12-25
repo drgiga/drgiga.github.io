@@ -97,4 +97,33 @@ describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
       }
     }
   }, 120000);
+
+  // 24/12 (Fernando): ao descer em Ver loja o dedo "travava": a caixa da prévia tinha rolagem própria (4 px de sobra) e segurava o gesto.
+  it("no celular quem rola é a página, não a caixa da prévia", async () => {
+    const { p } = await abrir();
+    await p.waitForSelector("#rl-login");
+    await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa"); await p.waitForTimeout(1500);
+    await p.evaluate(() => { const q = (window as any).__painel; q.S.vmode = "loja"; q.go("vitrine", ""); });
+    for (const d of ["cel", "pc"]) {
+      await p.click(`[data-vdev=${d}]`);
+      const r = await p.evaluate(() => { // nada entre a prévia e a página pode rolar sozinho
+        const out: string[] = [];
+        for (let e: any = document.querySelector("#ljPrev .mk .ez"); e && e !== document.body; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) out.push(e.className || e.id);
+        return out;
+      });
+      expect({ d, r }).toEqual({ d, r: [] });
+      await p.evaluate(() => scrollTo(0, 0)); await p.mouse.move(195, 600); await p.mouse.wheel(0, 300); await p.waitForTimeout(300);
+      expect(await p.evaluate(() => scrollY)).toBeGreaterThan(250);
+    }
+    // no PC a prévia rola dentro da caixa, até o fim, nas duas opções (Computador ficava cortada na metade)
+    await p.setViewportSize({ width: 1440, height: 844 }); await p.evaluate(() => { (window as any).__painel.go("vitrine", ""); scrollTo(0, 0); });
+    for (const d of ["cel", "pc"]) {
+      await p.click(`[data-vdev=${d}]`); await p.waitForTimeout(500); // a troca de tamanho e de opção precisa assentar
+      const c = await p.evaluate(() => { const b = document.querySelector("#ljPrev .mk")!.getBoundingClientRect(); return [b.left + b.width / 2, b.top + 150]; });
+      await p.mouse.move(c[0], c[1]); await p.mouse.wheel(0, 9000); await p.waitForTimeout(400);
+      const f = await p.evaluate(() => { const e = document.querySelector("#ljPrev .mk")!; return { sobra: e.scrollHeight > e.clientHeight + 100, falta: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop) }; });
+      expect({ d, sobra: f.sobra, noFim: f.falta <= 1 }).toEqual({ d, sobra: true, noFim: true });
+    }
+  }, 60000);
 });
