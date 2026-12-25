@@ -67,7 +67,9 @@ const DADOS = JSON.parse(fs.readFileSync(process.env.DADOS_JSON || path.join(RAI
       if (modo === "celular") { // toque de verdade na marca que está no meio da tela
         const alvo = await sec.locator("[role=group] a").evaluateAll((l) => l.map((x) => [x.getAttribute("aria-label").slice(13), x.getBoundingClientRect()]).find(([, r]) => r.left > 20 && r.right < innerWidth - 10)?.map((v) => v.x === undefined ? v : v.x + v.width / 2));
         await p.touchscreen.tap(alvo[1], Y);
-        confere(await chega(p, "/marca/", titulo(p, alvo[0])), `celular: toque rápido abre a marca (${alvo[0]})`); await p.goBack(); await chega(p, "/", () => tiles.first().isVisible());
+        confere(await chega(p, "/marca/", titulo(p, alvo[0])), `celular: toque rápido abre a marca (${alvo[0]})`); await p.goBack();
+        // espera a tela voltar ao lugar antes do próximo toque: senão a posição guardada seria o topo
+        confere(await chega(p, "/", async () => Math.abs((await rola(p)) - antes) < 400), "celular: voltar do toque cai no mesmo lugar do início");
       }
       await tiles.nth(1).evaluate((e) => e.click()); await chega(p, "/marca/", titulo(p, nomes[1]));
       confere(onde(p).startsWith("/marca/") && (await p.locator("main h1").innerText()) === nomes[1], `${modo}: toque abre a página da marca (${onde(p)})`);
