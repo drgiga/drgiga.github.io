@@ -7,7 +7,9 @@
   // O servidor responde quando quer, e redesenhar troca o campo que a pessoa está preenchendo. O Safari não avisa a mudança nesse caso
   // (24/12): sai do campo antes, para o que foi digitado valer. Busca fica de fora: a tela já devolve o cursor para ela.
   const BUSCA = '[id$="Q"],[data-pq],[data-prq],[data-estq],[data-catq],[data-shq]';
-  const render = () => { const a = document.activeElement; if (a?.matches?.("#main input,#main textarea,#main select") && !a.matches(BUSCA)) a.blur(); window.__painel.render(); };
+  const render = () => { const a = document.activeElement; if (a?.matches?.("#main input,#main textarea,#main select") && !a.matches(BUSCA)) a.blur();
+    // uma tela com erro mostra o aviso no lugar dela e não derruba o resto (na abertura, prendia o painel inteiro na capa)
+    try { window.__painel.render(); } catch (x) { console.error(x); document.getElementById("main").innerHTML = '<p class="sub" style="padding:18px 16px">Esta tela não abriu. Escolha outra no menu ou toque em Atualizar.</p>'; } };
   const API = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } })
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

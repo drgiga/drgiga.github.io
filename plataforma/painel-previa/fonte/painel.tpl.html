@@ -1166,7 +1166,7 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 @media(max-width:860px){.estt-h{padding:14px}.estt-g button{padding:10px 8px 11px 10px}.estt-g span{font-size:11.5px;gap:4px}.estt-g i{width:6px;height:6px}.estt-g b{font-size:18px}}
 /* Celular: quem rola é #rol, nunca a página (25/12, vídeos do Fernando). No app da Tela de Início o iPhone às vezes "solta" tudo que é
    position:fixed e as barras de baixo sobem junto com a lista, até fechar o app. Com a página parada, não há rolagem para elas seguirem. */
-@media screen and (max-width:860px){html,body{height:100%;overflow:hidden}#rol{position:fixed;inset:0;overflow-x:hidden;overflow-y:auto}}
+@media screen and (max-width:860px){html,body{height:100%;overflow:hidden}#rol{position:fixed;inset:0;overflow-x:hidden;overflow-y:auto}.frame{overflow-x:clip}/* a entrada da tela desliza 14 px */}
 </style>
 </head>
 <body>
@@ -1427,7 +1427,7 @@ function change(o){S.pend.push(o);render()}
 function toast(t){document.querySelectorAll('.toast').forEach(x=>x.remove());const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2200)}
 function stkNav(el,t,s){S._stk=S._stk||[];if(el.closest('nav.bot,nav.side,.side,.ptiles,.seg,.segm,.back,.ltabs,#side,#bot')){S._stk=[];return}
  const T=SUBTOP.includes(t)?'mais':t=='clientes'?'mais':t,Sx=SUBTOP.includes(t)||t=='clientes'?t:s;if(T==tab&&Sx==sub)return;S._stk.push({t:tab=='mais'&&SUBTOP.includes(sub)?sub:tab,s:tab=='mais'&&SUBTOP.includes(sub)?'':sub,l:curTitle()});if(S._stk.length>8)S._stk.shift()}
-function go(t,s=''){if(t=='clientes'){s='clientes';t='mais'}else if(SUBTOP.includes(t)){s=t;t='mais'}tab=t;sub=s;menuRota();location.hash=sub||tab;render();rolTo(0)}
+function go(t,s=''){if(t=='clientes'){s='clientes';t='mais'}else if(SUBTOP.includes(t)){s=t;t='mais'}tab=t;sub=s;menuRota();const hs='#'+(sub||tab);rolGo=location.hash!=hs;location.hash=hs;render();rolTo(0)}
 // Voltar volta DE ONDE a pessoa veio (Fernando 21/12): atalho/link de
 // outra tela empilha a origem (S._stk); menu e abas limpam a pilha.
 const stkTop=()=>{const k=S._stk||[],t=k[k.length-1];return t&&!(t.t==tab&&t.s==sub)?t:null};
@@ -2910,7 +2910,7 @@ function pubBar(){
 }
 function render(){
  menuRota();navs();if(S.real){const n=k=>S.produtos.filter(p=>p.site&&prodNaCat(p,k)).length;CATS.forEach(c=>c[2]=n(c[0]));for(const c of S.catsLoja||[])if(c[2].length)SUBS[c[0]]=[...c[2].flatMap(s=>[[s[0],s[1],n(s[0])],...(s[2]||[]).map(t=>[t[0],s[1]+': '+t[1],n(t[0])])]),...(c[3]||[]).map(m=>[m[0],m[1],n(m[0])])]}
- {const mm=$('#main'),k=tab+'|'+sub;if(mm._k!==k){mm.classList.remove('anim');void mm.offsetWidth;mm.classList.add('anim');mm._k=k;mm.style.minHeight=''}}
+ {const mm=$('#main'),k=tab+'|'+sub;if(mm._k!==k){if(mm._k)rolPos[mm._k]=rolY();mm.classList.remove('anim');void mm.offsetWidth;mm.classList.add('anim');mm._k=k;mm.style.minHeight=''}}
  const fo=document.activeElement,fs=buscaSel(fo),fp=fs?[fo.selectionStart,fo.selectionEnd]:0;
  $('#main').innerHTML=ltabs()+(V[tab]||V.inicio)();
  if(fs){const e=$(fs);if(e&&document.activeElement!=e){e.focus({preventScroll:true});try{e.setSelectionRange(...fp)}catch(x){}}}
@@ -2918,6 +2918,8 @@ function render(){
 }
 /* Busca parada no lugar (24/12, Fernando: "a tela mexe todinha"): quando a lista encolhia, a página ficava curta e pulava.
    Guarda a altura enquanto há busca e deixa o campo no mesmo ponto da tela. */
+/* voltar (gesto ou botão): o navegador só guarda a rolagem da página; a de #rol é guardada aqui, por tela */
+let rolGo=false;const rolPos={};
 /* rolagem da tela: no celular é a de #rol, no computador a da página */
 const rolProprio=()=>getComputedStyle($('#rol')).overflowY!='visible',rolY=()=>rolProprio()?$('#rol').scrollTop:scrollY,rolTo=y=>{if(rolProprio())$('#rol').scrollTop=y;else scrollTo(0,y)};
 /* o teclado do iPhone empurra a página para cima e às vezes não devolve: ao sair do campo, volta ao lugar */
@@ -3154,7 +3156,7 @@ document.addEventListener('click',e=>{
  if(d.sh){e.preventDefault();shareSheet(d.sh,d.key);return}
  if(d.cplink!==undefined){navigator.clipboard?.writeText(SITE).then(()=>toast('Link copiado'),()=>toast('drgiga.github.io'));return}
  if(d.shcfx){const o=S.share.cfopen=S.share.cfopen||{};o[d.shcfx]=!o[d.shcfx];return shCatSheet()}
- if(d.shcf!==undefined){const L=t.closest('#layer');S.share.cf=(!L&&S.share.cf==d.shcf&&CATS.some(c=>c[0]==d.shcf))?'':d.shcf;if(L)closeSheet();const y=rolY();render();scrollTo(0,L?0:y);shPillScroll();return}
+ if(d.shcf!==undefined){const L=t.closest('#layer');S.share.cf=(!L&&S.share.cf==d.shcf&&CATS.some(c=>c[0]==d.shcf))?'':d.shcf;if(L)closeSheet();const y=rolY();render();rolTo(L?0:y);shPillScroll();return}
  if(d.ssq){const [k,dd]=d.ssq.split('|'),o=S.share.sel[k],p=S.produtos.find(x=>x.sku==k);if(o){o.q=Math.max(1,Math.min(shMax(p,o.sab),o.q+ +dd))}const y=rolY();render();rolTo(y);return shListSheet()}
  if(d.ssrm){const p=S.produtos.find(x=>x.sku==d.ssrm);delete S.share.sel[d.ssrm];const y=rolY();render();rolTo(y);toast('Tirado da lista');return shListSheet()}
  if(d.shpick){const k=d.shpick;if(S.share.sel[k])delete S.share.sel[k];else S.share.sel[k]={q:1,sab:''};const y=rolY();render();rolTo(y);return}
@@ -3968,7 +3970,7 @@ $('#pubGo').onclick=()=>{const lje=typeof ljCheck=='function'&&ljCheck();if(lje)
 $('#lg').src=IMG.logo;
 const all=[...tabsAll.map(x=>x[0]),...subMais.map(x=>x[0]),...SUBTOP,'clientes'];
 const route=()=>{const h=location.hash.slice(1);if(['inicio','pedidos','produtos','relatorios','mais'].includes(h)){tab=h;sub=''}else if(all.includes(h)){tab='mais';sub=h}};
-route();addEventListener('hashchange',()=>{route();render()});
+route();addEventListener('hashchange',()=>{const pelaTela=rolGo;rolGo=false;route();render();if(!pelaTela&&rolProprio())rolTo(rolPos[tab+'|'+sub]||0)});
 addEventListener('resize',()=>{clearTimeout(window.__rt);window.__rt=setTimeout(render,150)});
 render();
 }

@@ -85,6 +85,25 @@ describe.skipIf(!pronto)("painel no app do iPhone", () => {
     }
   }, 40_000);
 
+  it("voltar pelo gesto devolve a lista ao ponto em que estava; ir por um botão abre no topo; nada anda para o lado", async () => {
+    const { p, erros, ctx } = await abrir(() => undefined); await aberto(p);
+    const y = () => p.evaluate(() => Math.round(document.querySelector("#rol")!.scrollTop)), ir = (t: string) => p.evaluate((t: string) => (window as any).__painel.go(t), t);
+    const lado = () => p.evaluate(() => { const r = document.querySelector("#rol")!; return r.scrollWidth - r.clientWidth; });
+    const rola = async (n: number) => { await p.evaluate((n: number) => { document.querySelector("#rol")!.scrollTop = n; }, n); await p.waitForTimeout(80); };
+    await rola(1500); expect(await y()).toBe(1500);
+    await ir("vitrine"); expect(await lado()).toBe(0); await p.waitForTimeout(300); expect(await y()).toBe(0); await rola(250);
+    await p.goBack(); await p.waitForTimeout(300); expect(await p.textContent("#main h1")).toBe("Gerenciar"); expect(await y()).toBe(1500);
+    await p.goForward(); await p.waitForTimeout(300); expect(await y()).toBe(250);
+    await ir("produtos"); await p.waitForTimeout(300); expect(await y()).toBe(0); // botão do menu: sempre no topo
+    expect(erros).toEqual([]); await ctx.close();
+  }, 40_000);
+
+  it("uma tela com erro ao desenhar não prende o painel na capa", async () => {
+    const { p, ctx } = await abrir(async (r) => (r.startsWith("/api/admin/clube") ? { json: {} } : undefined), "clube");
+    await aberto(p); expect(await p.locator("#rl-abrindo").count()).toBe(0); expect(await visto(p)).toContain("Esta tela não abriu");
+    await p.click("nav.bot button:last-child"); await p.waitForTimeout(300); expect(await visto(p)).toContain("Página inicial"); await ctx.close();
+  }, 40_000);
+
   it("enquanto os dados não chegam, mostra só a capa: nenhum produto, aviso ou número de exemplo", async () => {
     let soltar = () => {}; const preso = new Promise<void>((ok) => { soltar = ok; });
     const { p, erros, ctx } = await abrir(async (r) => { if (r === "/api/admin/produtos") await preso; return undefined; });
