@@ -29,6 +29,14 @@ describe("pedido de teste", () => {
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE id=?").bind(r.id).first()).toEqual({ n: 0 });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pedido_itens WHERE pedido_id=?").bind(r.id).first()).toEqual({ n: 0 });
   });
+  it("teste pago de verdade (26/12): só apaga depois de confirmar o estorno", async () => {
+    const r = await criarPedidoTeste(env, "dono");
+    await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(r.id).run();
+    await expect(apagarPedidoTeste(env, r.id, "dono")).rejects.toThrow(/estorno/);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE id=?").bind(r.id).first()).toEqual({ n: 1 });
+    await apagarPedidoTeste(env, r.id, "dono", true);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos WHERE id=?").bind(r.id).first()).toEqual({ n: 0 });
+  });
 });
 
 describe("Olist: categoria fora do Aplicar", () => {

@@ -256,7 +256,14 @@ ${L.length ? `<details open><summary>Pedidos de teste (${L.length})</summary><ul
     d.querySelectorAll("[data-tdel]").forEach((a) => a.onclick = async (e) => {
       e.preventDefault(); const n = +a.dataset.tdel;
       if (!confirm(`Apagar o pedido de teste nº ${n}? Não dá para desfazer.`)) return;
-      try { await API(`/api/admin/pedidos/${pedReal[n]}`, { method: "DELETE" }); await pronto(`Pedido de teste nº ${n} apagado.`); } catch (x) { alert(x.message); }
+      const apagar = (q = "") => API(`/api/admin/pedidos/${pedReal[n]}${q}`, { method: "DELETE" });
+      try { await apagar(); await pronto(`Pedido de teste nº ${n} apagado.`); }
+      catch (x) {
+        // pago de verdade (teste real do Pix ou do cartão): pergunta se o valor já foi devolvido
+        if (x.campo !== "estorno" && !/estorno/.test(x.message || "")) return alert(x.message);
+        if (!confirm(`O pedido nº ${n} foi pago de verdade. Você já fez o estorno no app da empresa de pagamento? Se sim, toque em OK para apagar.`)) return;
+        try { await apagar("?estornado=1"); await pronto(`Pedido de teste nº ${n} apagado.`); } catch (y) { alert(y.message); }
+      }
     });
   }
 

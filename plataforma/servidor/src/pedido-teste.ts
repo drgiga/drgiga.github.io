@@ -26,18 +26,20 @@ export async function marcarTeste(env: Env, id: string, teste: boolean, por: str
   return { ok: true };
 }
 
-export async function apagarPedidoTeste(env: Env, id: string, por: string) {
-  const p = await env.DB.prepare("SELECT teste, reserva_ativa, controla_estoque FROM pedidos WHERE id=?").bind(id).first<Raw>();
+export async function apagarPedidoTeste(env: Env, id: string, por: string, estornoConfirmado = false) {
+  const p = await env.DB.prepare("SELECT teste, reserva_ativa, controla_estoque, pagamento_status FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   if (!p.teste) throw new ErroUsuario("Só pedido de teste pode ser apagado. Marque como teste antes.", 409);
   if (p.reserva_ativa && p.controla_estoque) throw new ErroUsuario("Este pedido ainda segura estoque. Cancele antes de apagar.", 409);
+  // teste com dinheiro de verdade (26/12, Pix real): só sai depois que o dono confirma que já devolveu o valor
+  if (p.pagamento_status === "pago" && !estornoConfirmado) throw new ErroUsuario("Este pedido de teste foi pago de verdade. Devolva o valor (estorno) no app da empresa de pagamento antes de apagar.", 409, "estorno");
   await env.DB.batch([
     env.DB.prepare("DELETE FROM recebimentos WHERE pedido_id=?").bind(id),
     env.DB.prepare("DELETE FROM pedido_eventos WHERE pedido_id=?").bind(id),
     env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(id),
     env.DB.prepare("DELETE FROM pedidos WHERE id=? AND teste=1").bind(id),
   ]);
-  await auditar(env, por, "pedido", id, "apagar pedido de teste", null, null);
+  await auditar(env, por, "pedido", id, p.pagamento_status === "pago" ? "apagar pedido de teste (pago; estorno confirmado pelo dono)" : "apagar pedido de teste", null, null);
   return { ok: true };
 }
 

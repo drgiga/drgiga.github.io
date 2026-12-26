@@ -576,7 +576,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
   const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
-  if (req.method === "DELETE" && mdel) return json(await apagarPedidoTeste(env, mdel[1], por));
+  if (req.method === "DELETE" && mdel) return json(await apagarPedidoTeste(env, mdel[1], por, url.searchParams.get("estornado") === "1"));
   if (rota("GET", "/api/admin/olist2/clientes")(c)) return json(await situacaoClientesOlist(env));
   if (rota("POST", "/api/admin/olist2/clientes/ler")(c)) { const r = await passoClientesOlist(env, 15); return json({ ...r, ...(await situacaoClientesOlist(env)) }); }
   if (rota("GET", "/api/admin/olist2/conferir")(c)) { const { pares: _, ...k } = await conferirOlistV2(env); return json(k); }
