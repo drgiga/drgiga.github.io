@@ -18,7 +18,7 @@ const chamar = async (metodo: string, caminho: string, corpo?: unknown, extra: R
 const asaasChamadas: any[] = [];
 
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", ASAAS_API_KEY: "chave-sandbox-falsa", ASAAS_WEBHOOK_TOKEN: "senha-webhook-teste", PAGAMENTO_ONLINE: "ligado" }));
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", ASAAS_API_KEY: "chave-sandbox-falsa", ASAAS_WEBHOOK_TOKEN: "senha-webhook-teste", PAGAMENTO_ONLINE: "ligado", ASAAS_ENV: "producao", ASAAS_API_KEY_PRODUCAO: "chave-real-falsa", ASAAS_WEBHOOK_TOKEN_PRODUCAO: "senha-webhook-real" })); // pedido de cliente pelo Asaas só na conta real (26/12)
   await importar(env, dados, "teste");
   await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" })); // estes testes são do cartão pelo Asaas
   const real = globalThis.fetch;
@@ -26,8 +26,7 @@ beforeAll(async () => {
     const u = String(url);
     const m = u.match(/\/cep\/(\w+)\.json$/);
     if (m) { const f = resolve(RAIZ, "cep", m[1] + ".json"); return existsSync(f) ? new Response(readFileSync(f)) : new Response("", { status: 404 }); }
-    if (u.startsWith("https://api-sandbox.asaas.com/v3/checkouts")) { asaasChamadas.push(JSON.parse(init.body)); return new Response(JSON.stringify({ id: "chk_" + asaasChamadas.length, link: "https://sandbox.asaas.com/c/teste" + asaasChamadas.length })); }
-    if (u.startsWith("https://api.asaas.com")) throw new Error("PRODUÇÃO DO ASAAS CHAMADA NO TESTE");
+    if (u.startsWith("https://api.asaas.com/v3/checkouts")) { asaasChamadas.push(JSON.parse(init.body)); return new Response(JSON.stringify({ id: "chk_" + asaasChamadas.length, link: "https://sandbox.asaas.com/c/teste" + asaasChamadas.length })); }
     return real(url, init);
   });
 }, 60_000);
@@ -121,8 +120,8 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
     const chk = "chk_" + asaasChamadas.length;
     const ev = { id: "evt_1", event: "CHECKOUT_PAID", checkout: { id: chk } };
     expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "errada" })).status).toBe(401);
-    expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "senha-webhook-teste" })).corpo.resultado).toBe("pago");
-    expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "senha-webhook-teste" })).corpo.repetido).toBe(true);
+    expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "senha-webhook-real" })).corpo.resultado).toBe("pago");
+    expect((await chamar("POST", "/api/asaas/webhook", ev, { "asaas-access-token": "senha-webhook-real" })).corpo.repetido).toBe(true);
     expect((await chamar("GET", `/api/pedido/${r.corpo.id}`)).status).toBe(404); // sem o código do link: não mostra
     expect((await chamar("GET", `/api/pedido/${r.corpo.id}?c=${new URL(r.corpo.acompanharUrl).searchParams.get("c")}`)).corpo.pagamento).toBe("pago");
     // cupom de primeira compra não vale mais para esse telefone
@@ -145,7 +144,11 @@ describe("empresa do pagamento online (26/12)", () => {
     expect(g).toMatchObject({ pix: "infinitepay", cartao: "asaas", opcoes: ["infinitepay", "asaas"], padrao: { pix: "infinitepay", cartao: "infinitepay" } });
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { cartao: "mercadopago" })).status).toBe(400);
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas" });
-    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "infinitepay" })).status).toBe(200);
+    // sem a chave da InfinitePay neste teste: não deixa escolher (todo pedido daria erro)
+    expect(g.prontas).toEqual({ infinitepay: false, asaas: true });
+    const r = await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "infinitepay" });
+    expect(r.status).toBe(400); expect(r.corpo.erro).toMatch(/InfinitePay ainda não está configurad/);
+    await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" }));
     expect((await chamar("GET", "/api/admin/auditoria")).corpo.itens.some((x: any) => x.chave === "empresasPagamento")).toBe(true);
   });
 });
