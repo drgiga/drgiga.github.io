@@ -500,7 +500,7 @@ export function CartSheet({
   );
   // Nº do pedido gerado ao abrir o checkout: vai no cupom do WhatsApp
   // e no registro (o mesmo número nos dois).
-  const [orderNumber] = useState(() => String(Date.now()).slice(-6));
+  const [orderNumber, setOrderNumber] = useState(() => String(Date.now()).slice(-6));
   // Resumo recolhível no topo (celular), como no checkout da Shopify.
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [installments, setInstallments] = useState(1);
@@ -1452,6 +1452,7 @@ export function CartSheet({
     }
     orderRegisteredRef.current = false;
     setCashFailed(true);
+    setOrderNumber(String(Date.now()).slice(-6)); // o que ele mandar agora é outro pedido, que substitui este no painel
     setFormError("Não conseguimos confirmar seu pedido agora. Toque em Enviar pedido pelo WhatsApp que a loja recebe por lá.");
   };
   const cashButton = (extraClass = "", id?: string) => (

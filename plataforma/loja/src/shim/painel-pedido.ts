@@ -36,6 +36,30 @@ function gravar(lista: Pendente[]) {
   }
 }
 
+// Pedidos em dinheiro que a tela não conseguiu confirmar (podem ter chegado ou não). Se o cliente refaz a compra de outro jeito
+// em até 30 minutos, o pedido novo diz ao painel quais ele substitui: o antigo é cancelado, ou nem entra se chegar depois.
+const SEM_RESPOSTA = "drgiga:sem-resposta";
+type SemResposta = { ref: string; phone: string; em: number };
+let semRespostaMemoria: SemResposta[] = [];
+function lerSemResposta(): SemResposta[] {
+  let l = semRespostaMemoria;
+  try { const v: unknown = JSON.parse(localStorage.getItem(SEM_RESPOSTA) ?? "null"); if (Array.isArray(v)) l = v as SemResposta[]; } catch { /* sem armazenamento */ }
+  return l.filter((x) => x?.ref && x.phone && Date.now() - x.em < 30 * 60_000 && x.em <= Date.now() + 60_000).slice(-3);
+}
+function gravarSemResposta(l: SemResposta[]) {
+  semRespostaMemoria = l;
+  try { if (l.length) localStorage.setItem(SEM_RESPOSTA, JSON.stringify(l)); else localStorage.removeItem(SEM_RESPOSTA); } catch { /* sem armazenamento */ }
+}
+const idDe = (ref: unknown, phone: unknown) => `${String(ref)}:${String(phone).replace(/\D/g, "")}`;
+/** Vai junto no pedido novo. */
+export const pedidosASubstituir = () => lerSemResposta().map(({ ref, phone }) => ({ ref, phone }));
+/** O pedido novo está garantido: os antigos saem da fila deste aparelho. */
+export function pedidosSubstituidos(): void {
+  const ids = new Set(lerSemResposta().map((x) => idDe(x.ref, x.phone)));
+  if (ids.size) gravar(ler().filter((x) => !ids.has(x.id)));
+  gravarSemResposta([]);
+}
+
 /** true = o painel confirmou que recebeu. */
 async function mandar(base: string, p: Pendente): Promise<boolean> {
   if (enviando.has(p.id)) return false;
@@ -44,7 +68,10 @@ async function mandar(base: string, p: Pendente): Promise<boolean> {
     // text/plain = pedido "simples" (sem pré-consulta CORS); keepalive = termina mesmo com a página indo para o WhatsApp
     const r = await fetch(base + "/api/pedido/site", { method: "POST", body: JSON.stringify({ ...p.dados, atraso: Math.round((Date.now() - p.em) / 1000) }), keepalive: true, mode: "cors", headers: { "Content-Type": "text/plain" } });
     // 4xx = o painel recusou de vez (repetir não adianta). Fora do ar, lotado ou em manutenção: tenta de novo.
-    if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)) gravar(ler().filter((x) => x.id !== p.id));
+    if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)) {
+      // a tela já tinha desistido de esperar: fica na fila só para o painel saber que o cliente viu um erro
+      gravar(ler().filter((x) => x.id !== p.id || (r.ok && x.dados.unconfirmed === true && p.dados.unconfirmed !== true)));
+    }
     return r.ok;
   } catch {
     return false; // sem internet: fica guardado
@@ -68,8 +95,10 @@ async function enviarPendentes() {
 }
 
 function guardar(dados: Record<string, unknown>): Pendente {
-  const p = { id: `${String(dados.ref)}:${String(dados.phone).replace(/\D/g, "")}`, em: Date.now(), dados };
-  gravar([...ler().filter((x) => x.id !== p.id), p].slice(-MAXIMO));
+  const substitui = pedidosASubstituir();
+  const p = { id: idDe(dados.ref, dados.phone), em: Date.now(), dados: substitui.length ? { ...dados, substitui } : dados };
+  const fora = new Set([p.id, ...substitui.map((x) => idDe(x.ref, x.phone))]); // o novo leva o recado: os antigos não vão mais sozinhos
+  gravar([...ler().filter((x) => !fora.has(x.id)), p].slice(-MAXIMO));
   return p;
 }
 
@@ -78,8 +107,8 @@ export const temPainel = (): boolean => !!servidor() && typeof fetch === "functi
 
 /**
  * Pedido que NÃO passa pelo WhatsApp (dinheiro, 26/12): espera o painel confirmar que recebeu, por até 12 segundos.
- * false = não deu para confirmar. O pedido continua guardado para ir de novo, e a tela oferece o WhatsApp; se os dois
- * chegarem, o painel reconhece o mesmo número e telefone e não cria outro.
+ * false = não deu para confirmar. O pedido continua guardado para ir de novo, e a tela oferece o WhatsApp; o pedido que o
+ * cliente fizer em seguida tem outro número e substitui este (ver pedidosASubstituir).
  */
 export async function registrarPedidoNoPainel(dados: Record<string, unknown>): Promise<boolean> {
   try {
@@ -87,7 +116,9 @@ export async function registrarPedidoNoPainel(dados: Record<string, unknown>): P
     if (!base) return false;
     const p = guardar(dados);
     const ok = await Promise.race([mandar(base, p), new Promise<false>((r) => setTimeout(() => r(false), 12_000))]);
-    if (!ok) {
+    if (ok) pedidosSubstituidos();
+    else {
+      gravarSemResposta([...lerSemResposta(), { ref: String(dados.ref), phone: String(dados.phone), em: Date.now() }]);
       // se ele chegar depois, a loja precisa saber que o cliente viu um erro na tela
       gravar(ler().map((x) => (x.id === p.id ? { ...x, dados: { ...x.dados, unconfirmed: true } } : x)));
       falhas = 0;
@@ -104,6 +135,7 @@ export function enviarPedidoAoPainel(dados: Record<string, unknown>): void {
   try {
     if (!temPainel()) return;
     guardar(dados);
+    gravarSemResposta([]); // o recado foi junto
     falhas = 0;
     void enviarPendentes();
   } catch {

@@ -299,6 +299,43 @@ export async function expirarReservas(env: Env) {
   return vencidos.length;
 }
 
+/**
+ * O cliente finalizou em dinheiro, a tela não confirmou, e ele refez a compra de outro jeito: o pedido novo diz qual substitui.
+ * Só vale para pedido direto (sem WhatsApp), com número e telefone, da última hora. Antes de criar o novo, cancela o antigo (devolve
+ * o crédito do clube). Se a loja já começou a separar, não mexe: o novo leva um aviso.
+ */
+type Trocado = { chave: string; andamento: number | null };
+export async function cancelarTrocados(env: Env, lista: unknown): Promise<Trocado[]> {
+  const out: Trocado[] = [];
+  for (const x of Array.isArray(lista) ? lista.slice(0, 3) : []) {
+    const ref = String(x?.ref ?? "").replace(/\D/g, "").slice(0, 12), tel = soDigitos(x?.phone);
+    if (!ref || tel.length < 10 || tel.length > 13) continue;
+    const p = await env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.pagamento_status FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=? AND p.direto=1 AND p.criado_em>?")
+      .bind(ref, tel, new Date(Date.now() - 3600_000).toISOString()).first<Raw>();
+    let andamento: number | null = null;
+    if (p && p.situacao !== "cancelado") {
+      if (p.situacao === "novo" && p.pagamento_status !== "pago") await mudarSituacao(env, p.id, "cancelado", "cliente", { nota: "A tela do cliente mostrou erro e ele refez a compra de outro jeito" }).catch(() => { andamento = p.numero; });
+      else andamento = p.numero;
+    }
+    out.push({ chave: `site:${ref}:${tel}`, andamento });
+  }
+  return out;
+}
+/** Depois de criar o novo: a chave do antigo passa a apontar para ele, e o antigo que chegar atrasado não entra. */
+export async function marcarTrocados(env: Env, l: Trocado[], novoId: string) {
+  if (!l.length) return;
+  const aviso = l.filter((x) => x.andamento).map((x) => `Confira se é a mesma compra: o pedido nº ${x.andamento}, em dinheiro, já estava em andamento.`).join("\n");
+  await env.DB.batch([...l.map((x) => env.DB.prepare("INSERT OR IGNORE INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(x.chave, novoId, agora())),
+    ...(aviso ? [env.DB.prepare("UPDATE pedidos SET aviso=CASE WHEN COALESCE(aviso,'')='' THEN ?1 ELSE ?1||char(10)||aviso END WHERE id=?2").bind(aviso, novoId)] : [])]);
+  // o antigo entrou no meio do caminho, entre o cancelamento e a chave
+  for (const x of l) {
+    const p = await env.DB.prepare("SELECT p.id FROM pedido_chaves k JOIN pedidos p ON p.id=k.pedido_id WHERE k.chave=? AND p.id<>? AND p.direto=1 AND p.situacao='novo'").bind(x.chave, novoId).first<Raw>();
+    if (p && !x.andamento) await mudarSituacao(env, p.id, "cancelado", "cliente", { nota: "A tela do cliente mostrou erro e ele refez a compra de outro jeito" }).catch((e) => console.log("trocado", String(e)));
+  }
+}
+
+const AVISO_DIRETO = "Chame o cliente: este pedido veio direto do site, sem mensagem no WhatsApp.";
+const AVISO_ERRO = "Confirme com o cliente: a tela dele mostrou um erro ao enviar, e ele pode achar que o pedido não chegou.";
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
 /**
  * Pedido em dinheiro que NÃO passa pelo WhatsApp (Fernando, 26/12): ninguém mandou mensagem, então o painel precisa dizer tudo.
@@ -308,8 +345,7 @@ async function conferirDireto(env: Env, b: Raw, entrega: "entrega" | "retirada",
   await limitarPedidos(env, ip, tel);
   const pag = await env.DB.prepare("SELECT valor FROM config WHERE chave='pagamento'").first<{ valor: string }>();
   if (pag && !dinheiroOnde(JSON.parse(pag.valor), !!contexto(env).pagamentoOnline)[entrega]) throw new ErroUsuario(`A loja não recebe em dinheiro na ${entrega}. Mande o pedido pelo WhatsApp.`, 400, "paymentMethod");
-  return [b.unconfirmed === true ? "Confirme com o cliente: a tela dele mostrou um erro ao enviar, e ele pode achar que o pedido não chegou."
-    : "Chame o cliente: este pedido veio direto do site, sem mensagem no WhatsApp.",
+  return [b.unconfirmed === true ? AVISO_ERRO : AVISO_DIRETO,
     b.freightToConfirm === true ? "Combine o frete: este endereço ficou sem valor de entrega." : ""].filter(Boolean).join("\n");
 }
 
@@ -334,15 +370,21 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const forma = ["pix", "cartao", "dinheiro"].includes(b.paymentMethod) ? b.paymentMethod : "pix";
   const entrega = b.delivery === "entrega" ? "entrega" : "retirada";
   const registrado = async () => {
-    const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>();
+    const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>()
+      ?? await env.DB.prepare("SELECT p.id, p.numero FROM pedido_chaves k JOIN pedidos p ON p.id=k.pedido_id WHERE k.chave=?").bind(`site:${ref}:${tel}`).first<Raw>(); // trocado por outro
     return ja && { ok: true, id: ja.id, numero: ja.numero, repetido: true };
   };
   const repetido = await registrado();
-  if (repetido) return repetido;
+  if (repetido) {
+    // gravou, mas a resposta demorou e a tela do cliente desistiu
+    if (b.direct === true && b.unconfirmed === true) await env.DB.prepare("UPDATE pedidos SET aviso=REPLACE(aviso,?,?) WHERE id=? AND direto=1 AND situacao='novo'").bind(AVISO_DIRETO, AVISO_ERRO, repetido.id).run();
+    return repetido;
+  }
   const direto = b.direct === true && forma === "dinheiro";
   const chamar = direto ? await conferirDireto(env, b, entrega, tel, ip) : "";
   // limite contra abuso: 30 pedidos por hora por IP (a repetição do mesmo pedido não conta)
   if (!direto && (await contarPorRede(env, "site", ip)) > 30) throw new ErroUsuario("Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
+  const trocados = await cancelarTrocados(env, b.substitui);
   // nomes do próprio catálogo quando o produto existe (não confia no texto do navegador para isso)
   const ids = [...new Set(itens.map((i: Raw) => i.produto_id))];
   const cat = ids.length ? (await env.DB.prepare(`SELECT id, nome, sku FROM produtos WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<Raw>()).results : [];
@@ -379,6 +421,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
       ]);
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
+      await marcarTrocados(env, trocados, id);
       return { ok: true, id, numero: num };
     } catch (e: any) {
       // o mesmo pedido chegou duas vezes ao mesmo tempo: só um grava, os outros recebem o que ficou
