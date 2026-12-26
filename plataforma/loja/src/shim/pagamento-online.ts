@@ -56,7 +56,7 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   // que volta sem pagar (25/12). A página de teste não reserva, então não guarda.
   const itens = rota() === "/api/pedido" && Array.isArray(corpo.items) ? (corpo.items as PagamentoGuardado["itens"]) : undefined;
   // mp: guardado para a loja retomar o pagamento (QR do Pix ou campos do cartão) se a página recarregar (26/12)
-  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now(), itens, ...(j.mp ? { mp: j.mp, painel } : {}) };
+  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now(), itens, ...(j.mp ? { mp: semCpf(j.mp), painel: painel && semCpf(painel) } : {}) };
   try { localStorage.setItem(CHAVE, JSON.stringify(g)); } catch { /* sem armazenamento: só não mostra o status depois */ }
   if (j.mp && dentro) { dentro({ id: j.id, c, totalCents: j.totalCents ?? 0, waUrl, mp: j.mp, painel }); return "dentro"; }
   // Mesma aba (regra da loja: nada abre em aba nova).
@@ -64,8 +64,20 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   return "saiu";
 }
 
+/** O CPF nunca fica gravado no aparelho: se a página recarregar, o cliente digita de novo nos campos do Mercado Pago. */
+function semCpf<T extends object>(o: T): T {
+  const { cpf: _fora, ...resto } = o as T & { cpf?: unknown };
+  return resto as T;
+}
+const UM_DIA = 24 * 60 * 60_000;
+/** Tem nome, telefone e endereço: com mais de 1 dia, é apagado (a loja olha isto toda vez que abre). */
 export function pagamentoGuardado(): PagamentoGuardado | null {
-  try { const v = JSON.parse(localStorage.getItem(CHAVE) ?? "null"); return v && v.id ? v : null; } catch { return null; }
+  try {
+    const v = JSON.parse(localStorage.getItem(CHAVE) ?? "null");
+    if (v?.id && Date.now() - v.em < UM_DIA) return v;
+    if (v) esquecerPagamento();
+  } catch { /* sem armazenamento */ }
+  return null;
 }
 /** Pagamento que este aparelho deixou aberto no site: vai junto na próxima compra, por qualquer caminho, para o servidor encerrar. */
 export function pagamentoAberto(): { anterior?: { id: string; c: string } } {
