@@ -15,6 +15,7 @@ let pagoValor = 0;
 beforeAll(async () => {
   ({ env } = await ambiente({ INFINITEPAY_API_KEY: "inchk_teste", INFINITEPAY_HANDLE: "$drgiga", ASAAS_ENV: "sandbox", ASAAS_API_KEY: "chave-falsa", PAGAMENTO_ONLINE: "desligado" }));
   await importar(env, dados, "teste");
+  await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" })); // estes testes são do cartão pelo Asaas
   ({ default: worker } = await import("../src/index"));
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);

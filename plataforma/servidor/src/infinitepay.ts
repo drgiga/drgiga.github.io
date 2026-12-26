@@ -19,16 +19,22 @@ async function segredoAviso(env: Env) {
 }
 
 /** Cria o link de pagamento do Pix. `retorno` = página para onde o cliente volta (a InfinitePay acrescenta order_nsu etc.). */
-export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { id: string; total: number; descontoPix: number; resumo: string }, retorno: string) {
-  if (!infinitePayPronto(env)) throw new ErroUsuario("O Pix online ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
-  const cheio = pedido.total + Math.max(0, pedido.descontoPix);
-  const pct = pedido.descontoPix > 0 ? Math.round((pedido.descontoPix / cheio) * 10000) / 100 : 0;
+// Cartão (26/12): mesmo link, só com cartão (o Pix sai da página), pelo total do cartão, e a loja paga a taxa até
+// `cartao.semJuros` parcelas (assured_installments); acima disso, até 12x, a taxa é do cliente.
+export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { id: string; total: number; descontoPix: number; resumo: string }, retorno: string, cartao?: { semJuros: number }) {
+  if (!infinitePayPronto(env)) throw new ErroUsuario(cartao ? "O cartão online ainda não está configurado. Mande o pedido pelo WhatsApp." : "O Pix online ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
+  const cheio = pedido.total + (cartao ? 0 : Math.max(0, pedido.descontoPix));
+  const pct = !cartao && pedido.descontoPix > 0 ? Math.round((pedido.descontoPix / cheio) * 10000) / 100 : 0;
   const body: Raw = {
     items: [{ description: `Pedido Dr. Giga ${pedido.id}: ${pedido.resumo}`.slice(0, 120), price: cheio, quantity: 1 }],
     order_nsu: pedido.id,
     redirect_url: retorno,
     webhook_url: `${origem}/api/infinitepay/aviso/${await segredoAviso(env)}`,
-    options: { single_payment: true, valid_until: new Date(Date.now() + RESERVA_ONLINE_MIN * 60_000).toISOString(), ...(pct > 0 ? { discounts: { pix: pct } } : {}) },
+    options: {
+      single_payment: true, valid_until: new Date(Date.now() + RESERVA_ONLINE_MIN * 60_000).toISOString(),
+      ...(cartao ? { payment_methods_enabled: ["credit_card"], assured_installments: Math.max(0, Math.min(12, Math.trunc(cartao.semJuros))) } : {}),
+      ...(pct > 0 ? { discounts: { pix: pct } } : {}),
+    },
   };
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
   const r = await fetch(`${API}/links`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
@@ -38,7 +44,7 @@ export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { i
     console.log("infinitepay erro", r.status, JSON.stringify(out).slice(0, 400));
     throw new ErroUsuario("O Pix online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.", 502);
   }
-  await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(pedido.id, null, "aguardando_pagamento", `Link Pix InfinitePay criado (${(cheio / 100).toFixed(2)} cheio, ${pct}% no Pix)`, "infinitepay", agora()).run();
+  await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(pedido.id, null, "aguardando_pagamento", cartao ? `Link de cartão InfinitePay criado (${(cheio / 100).toFixed(2)}, até ${cartao.semJuros}x sem juros)` : `Link Pix InfinitePay criado (${(cheio / 100).toFixed(2)} cheio, ${pct}% no Pix)`, "infinitepay", agora()).run();
   return String(link);
 }
 
@@ -63,11 +69,12 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
     if (!ok.meta.changes) return { ok: true, pago: false };
   }
   if (ped.situacao === "aguardando_pagamento") {
-    await mudarSituacao(env, id, "pago", "infinitepay", { sistema: true, nota: `Pix confirmado na InfinitePay (${tx})` });
+    const como = out.capture_method === "credit_card" ? `Cartão${Number(out.installments) > 1 ? " " + Number(out.installments) + "x" : ""}` : "Pix";
+    await mudarSituacao(env, id, "pago", "infinitepay", { sistema: true, nota: `${como} confirmado na InfinitePay (${tx})` });
   } else if (ped.pagamento_status !== "pago") {
     await env.DB.batch([
       env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), id),
-      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "ATENÇÃO: Pix confirmado na InfinitePay com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "infinitepay", agora()),
+      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado na InfinitePay com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "infinitepay", agora()),
     ]);
   }
   return { ok: true, pago: true };

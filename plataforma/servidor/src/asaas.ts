@@ -13,7 +13,8 @@ export function contaAsaas(env: Env, teste = false): { base: string; chave?: str
   return { base: SANDBOX, chave: env.ASAAS_API_KEY };
 }
 export const asaasBase = (env: Env) => contaAsaas(env).base;
-export const pagamentoOnlineAtivo = (env: Env) => env.PAGAMENTO_ONLINE === "ligado" && !!contaAsaas(env).chave;
+// ligado = a chave PAGAMENTO_ONLINE e alguma empresa (InfinitePay ou Asaas) com chave; a escolhida no painel é conferida no pedido
+export const pagamentoOnlineAtivo = (env: Env) => env.PAGAMENTO_ONLINE === "ligado" && (!!contaAsaas(env).chave || !!env.INFINITEPAY_API_KEY);
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="; // o Asaas exige imagem por item
 
 export async function criarCheckout(env: Env, pedido: { id: string; total: number; parcelas: number; forma: string; nome: string; telefone: string; resumo: string }, maxParcelas: number, testeSandbox = false, retornoBase?: string) {
@@ -21,6 +22,7 @@ export async function criarCheckout(env: Env, pedido: { id: string; total: numbe
   const conta = contaAsaas(env, testeSandbox);
   const testeOk = testeSandbox && !!conta.chave;
   if (!testeOk && !pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
+  if (!conta.chave) throw new ErroUsuario("O pagamento pelo Asaas ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
   const back = (s: string) => `${retornoBase ?? env.SITE_URL + "/"}#pagamento-${s}-${pedido.id}`;
   const cartao = pedido.forma === "cartao";
   const body: Raw = {

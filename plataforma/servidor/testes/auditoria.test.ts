@@ -22,6 +22,7 @@ const chamar = async (metodo: string, caminho: string, corpo?: unknown, extra: R
 
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ ASAAS_API_KEY: "chave-sandbox-falsa", ASAAS_WEBHOOK_TOKEN: "senha-webhook-teste", PAGAMENTO_ONLINE: "ligado" }));
+  await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" })); // estes testes são do cartão pelo Asaas
   await importar(env, dados, "teste");
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
