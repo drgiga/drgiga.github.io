@@ -73,7 +73,7 @@ export async function montarPedidoOlist(env: Env, pedidoId: string, ref: string)
     ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: p.frete / 100,
     ...(forma ? { pagamento: { formaRecebimento: { id: Number(forma) } } } : {}),
     ...(p.entrega === "entrega" ? { enderecoEntrega: { endereco: e.street ?? "", enderecoNro: e.number ?? "", complemento: e.complement ?? "", bairro: e.neighborhood ?? "", municipio: e.city ?? "", uf: e.state ?? "", cep: so(e.cep), nomeDestinatario: p.nome ?? "", fone: p.telefone ?? "" } } : {}),
-    observacoes: [`Pedido do site ${ref}`, p.ref_site ? `WhatsApp nº ${p.ref_site}` : "", p.observacao ?? ""].filter(Boolean).join(" | ").slice(0, 500),
+    observacoes: [`Pedido do site ${ref}`, p.ref_site ? `${p.direto ? "Nº no site" : "WhatsApp nº"} ${p.ref_site}` : "", p.observacao ?? ""].filter(Boolean).join(" | ").slice(0, 500),
   };
 }
 

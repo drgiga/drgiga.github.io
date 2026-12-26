@@ -2,6 +2,7 @@
 // Só liga quando o index.html tem <meta name="pagamento-servidor" content="https://...">. Sem ela a loja
 // continua exatamente como antes (pedido pelo WhatsApp). <meta name="pagamento-rota"> troca a rota
 // (a página de teste usa /api/pedido/teste: pedido marcado como teste, sem reservar estoque).
+import { pedidosASubstituir, pedidosSubstituidos } from "./painel-pedido";
 const CHAVE = "drgiga-pagamento";
 export const RESERVA_MS = 60 * 60_000; // igual a RESERVA_ONLINE_MIN do servidor
 
@@ -32,9 +33,10 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   // (devolve a reserva; senão a última unidade fica presa no próprio pedido). Só o pedido real, com reserva.
   const g0 = pagamentoGuardado();
   const anterior = rota() === "/api/pedido" && g0?.itens && g0.c && Date.now() - g0.em < RESERVA_MS ? { id: g0.id, c: g0.c } : undefined;
+  const substitui = pedidosASubstituir(); // pedido em dinheiro sem resposta, da mesma compra (26/12)
   let r: Response;
   try {
-    r = await fetch(base + rota(), { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": chave }, body: JSON.stringify({ ...corpo, online: true, ...(anterior ? { anterior } : {}) }) });
+    r = await fetch(base + rota(), { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": chave }, body: JSON.stringify({ ...corpo, online: true, ...(anterior ? { anterior } : {}), ...(substitui.length ? { substitui } : {}) }) });
   } catch {
     throw new Error("Sem conexão com o pagamento agora. Tente de novo ou envie o pedido pelo WhatsApp.");
   }
@@ -43,10 +45,13 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   if (anterior && r.status >= 400 && r.status < 500) esquecerPagamento();
   // o pedido anterior deste aparelho já estava pago (26/12): o servidor não cria outro; a loja mostra a confirmação
   if (r.ok && j.jaPago && anterior && dentro) {
+    pedidosSubstituidos();
     dentro({ id: j.id, c: anterior.c, totalCents: j.totalCents ?? g0?.totalCents ?? 0, waUrl, mp: g0?.mp ?? { forma: "pix", qr: "", qrImagem: null, expiraEm: 0 }, jaPago: true });
     return "dentro";
   }
   if (!r.ok || (!j.checkoutUrl && !(j.mp && dentro))) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
+  // cartão do Mercado Pago: o pedido em dinheiro sem resposta só sai quando o cartão for aprovado (o servidor cuida disso)
+  if (j.mp?.forma !== "cartao") pedidosSubstituidos();
   const c = (() => { try { return new URL(j.acompanharUrl).searchParams.get("c") ?? ""; } catch { return ""; } })();
   // itens: o pedido online reserva o estoque por 60 min; guardados para a loja não mostrar "Acabou" ao próprio cliente
   // que volta sem pagar (25/12). A página de teste não reserva, então não guarda.
