@@ -14,9 +14,9 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Aviso de pedido no celular e sino (26/12, pedido do Fernando)
 - Notificação no celular ou computador, mesmo com o painel fechado, quando um pedido é pago pelo site ou chega em dinheiro. No iPhone só funciona com o painel aberto pelo ícone da Tela de Início (iOS 16.4 ou mais novo). A loja não mudou.
 - O sino, o selo do ícone e a lista de notificações não contam mais quem está aguardando pagamento no site. Esse pedido continua em Vendas.
-- `src/avisos.ts` olha a situação dos pedidos dos últimos 3 dias (depois de cada pedido ou confirmação de pagamento, e a cada minuto). Não há gancho no código do pagamento: vale para qualquer empresa, inclusive as que vierem. Um aviso por pedido (`avisos_pedidos`), até 5 tentativas por aparelho.
+- `src/avisos.ts` olha a situação dos pedidos dos últimos 3 dias (depois de cada pedido ou confirmação de pagamento, e a cada minuto). Não há gancho no código do pagamento: vale para qualquer empresa, inclusive as que vierem. Um aviso por pedido (`avisos_pedidos`), até 8 tentativas por aparelho em umas 2 horas.
 - `src/webpush.ts`: envio pelo padrão Web Push, sem serviço de terceiros nem custo. A chave nasce sozinha no primeiro uso, guardada cifrada; não entra na cópia de segurança, nem os aparelhos (depois de restaurar, cada um liga de novo).
-- Sair do painel desliga o aviso naquele aparelho; trocar a senha desliga em todos. O texto leva só o primeiro nome do cliente.
+- Sair do painel desliga o aviso naquele aparelho; trocar a senha desliga em todos. A entrada no painel vence em 7 dias: até entrar de novo, o aviso chega sem nome nem valor (migração 0048). O texto leva só o primeiro nome do cliente.
 - `publico/painel/sw.js` só recebe avisos: não guarda tela nem dados, então não pode segurar versão antiga do painel.
 - Testes: `testes/avisos.test.ts` e `testes/painel-avisos.test.ts`. No ambiente de teste o envio não sai (saídas bloqueadas); falta confirmar no iPhone. Migração 0046 (só tabelas novas). Voltar atrás: reverter o commit.
 

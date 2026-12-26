@@ -11,19 +11,19 @@ const pronto = existsSync(resolve(PUB, "painel/index.html"));
 let nav: any;
 const ped = (numero: number, situacao: string, forma: string, pago = false) => ({ id: "DG" + numero, numero, situacao, pagamento_forma: forma, pagamento_status: pago ? "pago" : "pendente", parcelas: 1, entrega: "retirada", endereco: null, subtotal: 25990, desconto: 0, desconto_pix: 0, frete: 0, total: 25990, nome: "Cliente " + numero, telefone: "81999998888", itens: [], criado_em: new Date().toISOString(), atualizado_em: new Date().toISOString(), teste: 0 });
 
-async function abrir(o: { ua?: string; aparelho?: boolean; caminho?: string } = {}) {
+async function abrir(o: { ua?: string; aparelho?: boolean; caminho?: string; atraso?: number; semSw?: boolean } = {}) {
   const s = { pedidos: [ped(1, "aguardando_pagamento", "pix"), ped(2, "pago", "pix", true), ped(3, "novo", "dinheiro"), ped(4, "novo", "pix")], marca: "1", tipos: { pago: true, dinheiro: true, whatsapp: false } as any, aparelhos: [{ id: 9, fim: "outro", nome: "Android", dono: "Lia", desde: "2026-12-20T12:00:00Z", ultimo: null, erro: null }] as any[], leituras: 0, mandou: [] as any[] };
   const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: FOTO ? 2 : 1, serviceWorkers: "block", ...(o.ua ? { userAgent: o.ua } : {}) }), p = await ctx.newPage(), erros: string[] = [];
   p.on("pageerror", (e: any) => erros.push(String(e)));
-  await p.addInitScript((tem: boolean) => {
+  await p.addInitScript(([tem, semSw]: boolean[]) => {
     const w = window as any, ep = "https://web.push.apple.com/este-aparelho-de-teste-1234567890";
     if (!tem) { delete w.PushManager; return; }
     let sub: any = null; const faz = () => ({ endpoint: ep, options: {}, toJSON: () => ({ endpoint: ep, keys: { p256dh: "x", auth: "y" } }), unsubscribe: async () => { sub = null; return true; } });
     const reg = { pushManager: { getSubscription: async () => sub, subscribe: async () => (sub = faz()) } };
     const ouvintes: any[] = []; w.__sw = (data: any) => ouvintes.forEach((f) => f({ data }));
-    Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => reg, addEventListener: (_: string, f: any) => ouvintes.push(f) } });
+    Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => { if (semSw) throw new Error("não registrou"); return reg; }, addEventListener: (_: string, f: any) => ouvintes.push(f) } });
     w.PushManager = function () {}; w.Notification = { permission: "default", requestPermission: async () => (w.Notification.permission = "granted") };
-  }, o.aparelho !== false);
+  }, [o.aparelho !== false, !!o.semSw]);
   await ctx.route("**/*", async (r: any) => {
     const u = new URL(r.request().url()), m = r.request().method(), j = (x: any, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(x) }).catch(() => {});
     if (u.origin !== BASE) return r.abort();
@@ -40,6 +40,7 @@ async function abrir(o: { ua?: string; aparelho?: boolean; caminho?: string } = 
     if (c === "/api/admin/produtos") return j({ itens: [], categorias: [] });
     if (c === "/api/admin/pedidos") { s.leituras++; return j({ itens: s.pedidos, situacoes: {}, agora: new Date().toISOString() }); }
     if (c.startsWith("/api/")) return j({ itens: [] });
+    if (o.atraso && c.endsWith("/avisos.js")) await new Promise((ok) => setTimeout(ok, o.atraso));
     const f = resolve(PUB, "." + (c.endsWith("/") ? c + "index.html" : c));
     return existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: "" });
   });
@@ -77,6 +78,14 @@ describe.skipIf(!pronto)("sino e aviso no celular", () => {
     await p.waitForTimeout(5000); await p.evaluate(() => (window as any).__sw({ aviso: "novo" })); await expect.poll(() => sino(p)).toBe("3");
     await p.evaluate(() => (window as any).__sw({ aviso: "abrir", pedido: "5" })); await expect.poll(() => p.locator("#layer").innerText()).toMatch(/Cliente 5/);
     expect(erros).toEqual([]); await fim();
+  });
+  it("internet lenta: o arquivo do sino chega depois do painel pronto e começa sozinho", async () => {
+    const { p, erros, fim } = await abrir({ atraso: 3000 }); await expect.poll(() => sino(p), { timeout: 10_000 }).toBe("2");
+    await p.click("#bell"); await p.waitForSelector("[data-avz=eu]:enabled", { state: "attached" }); expect(erros).toEqual([]); await fim();
+  });
+  it("aparelho que não prepara o aviso: diz o motivo em vez de travar a chave calada", async () => {
+    const { p, erros, fim } = await abrir({ semSw: true }); await expect.poll(() => sino(p)).toBe("2"); await p.click("#bell"); await p.waitForSelector("[data-avz=eu]", { state: "attached" });
+    expect(await p.locator("#avz").innerText()).toMatch(/Feche o painel, abra de novo/); expect(await p.locator("[data-avz=eu]").isDisabled()).toBe(true); expect(erros).toEqual([]); await fim();
   });
   it("abrir pelo aviso com o painel fechado vai direto ao pedido", async () => {
     const { p, erros, fim } = await abrir({ caminho: "/painel/?pedido=3" }); await expect.poll(() => p.locator("#layer").innerText()).toMatch(/Cliente 3/);
