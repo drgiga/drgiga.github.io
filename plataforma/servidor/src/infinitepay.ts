@@ -64,7 +64,7 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
   const pago = !!(r.ok && out.success !== false && out.paid === true && Number(out.paid_amount ?? out.amount ?? 0) >= Number(ped.total) - folga);
   // estorno (26/12): a InfinitePay avisa; só vale depois de a própria InfinitePay dizer que não está mais pago, e só para a
   // transação que pagou este pedido
-  if (!pago && ped.pagamento_status === "pago" && ped.asaas_pagamento_id === "ip:" + tx && (estornoAvisado || out.paid === false) && r.ok && out.success !== false) {
+  if (estornoAvisado && ped.pagamento_status === "pago" && ped.asaas_pagamento_id === "ip:" + tx && r.ok && out.success === true && out.paid === false) {
     await env.DB.batch([
       env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado', atualizado_em=? WHERE id=? AND pagamento_status='pago'").bind(agora(), id),
       env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "Pagamento estornado na InfinitePay", "infinitepay", agora()),
@@ -72,8 +72,8 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
     return { ok: true, pago: false, estornado: true };
   }
   if (estornoAvisado && ped.pagamento_status === "pago") {
-    // avisou estorno, mas a conferência ainda diz pago: não muda nada, deixa a nota para a loja olhar
-    await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "A InfinitePay avisou um estorno, mas a conferência ainda mostra pago. Confira no app da InfinitePay.", "infinitepay", agora()).run();
+    // avisou estorno, mas não deu para confirmar (ainda pago, resposta com erro ou outra transação): não muda nada, deixa a nota
+    await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "A InfinitePay avisou um estorno, mas não deu para confirmar. Confira no app da InfinitePay.", "infinitepay", agora()).run();
   }
   if (!pago) return { ok: true, pago: false };
   // uma transação vale para um pedido só (gravado de uma vez: dois avisos ao mesmo tempo não usam a mesma)
