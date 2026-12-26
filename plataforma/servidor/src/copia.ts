@@ -11,9 +11,9 @@ const CHAVE = "copia:chave", ULTIMA = "copia:ultima", LIGADA = "copia:ligadaEm";
 const ATRASO_H = 48;
 
 // Ficam de fora: logins abertos, senhas e segredos (nada disso serve para reconstruir a loja, e vazado abriria o painel).
-const FORA = new Set(["sessoes", "tentativas_login", "parceiro_sessoes"]);
+const FORA = new Set(["sessoes", "tentativas_login", "parceiro_sessoes", "avisos_aparelhos"]);
 // eventos_externos do Olist têm dado de cliente e prazo de guarda de 30 dias (retencao.ts); do Asaas é só o id do pagamento
-const SO: Record<string, string> = { estado_sync: "chave NOT LIKE '%:aviso' AND chave NOT LIKE 'copia:%'", eventos_externos: "origem='asaas'" };
+const SO: Record<string, string> = { estado_sync: "chave NOT LIKE '%:aviso' AND chave NOT LIKE 'copia:%' AND chave <> 'avisos:chave'", eventos_externos: "origem='asaas'" };
 const TROCAR: Record<string, Record<string, string>> = { admins: { senha_hash: "refazer" }, parceiro_acesso: { pin_hash: "refazer" } };
 // Tabelas grandes e sem ligação com outras: lidas em partes. Todo o resto sai numa leitura só (mesmo instante para pedido, itens e cliente).
 const GRANDES = new Set(["olist_contatos", "olist_pedidos", "olist_pedido_origem", "olist_itens", "auditoria", "movimentos_estoque", "eventos_externos"]);

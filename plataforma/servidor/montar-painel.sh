@@ -12,7 +12,8 @@ h = h.replace("window.__qa={", "window.__painel={S,TEMAS,render,go,IMG,toast,clo
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n</body>')
+va = __import__("hashlib").sha256(pathlib.Path("publico/painel/avisos.js").read_bytes()).hexdigest()[:8]
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
 # Nada de exemplo no painel real (25/12): sem o aviso de prévia, e com uma capa até o real.js trazer os dados da loja (ele tira a capa).
 import re

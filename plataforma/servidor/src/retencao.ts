@@ -13,5 +13,7 @@ export async function limparRegistrosAntigos(env: Env, agora = Date.now()) {
       env.DB.prepare("DELETE FROM eventos_externos WHERE origem=? AND recebido_em < ?").bind(origem, new Date(agora - dias * 86400_000).toISOString()),
     ),
   );
+  // só serve para não avisar duas vezes, e o aviso olha só os últimos dias
+  await env.DB.prepare("DELETE FROM avisos_pedidos WHERE em < ?").bind(new Date(agora - 30 * 86400_000).toISOString()).run();
   return Object.fromEntries(Object.keys(RETENCAO_DIAS).map((o, i) => [o, res[i].meta.changes ?? 0]));
 }
