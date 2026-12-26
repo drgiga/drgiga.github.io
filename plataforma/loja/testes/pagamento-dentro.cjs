@@ -101,7 +101,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(await M.getByAltText("QR Code do Pix").isVisible().catch(() => false), "recarregou: o QR do Pix volta na tela");
     s.pagoApos = s.consultas + 2; await p.waitForTimeout(7000);
     ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "recarregou: confirma sozinho depois");
-    ok(await p.evaluate(() => !localStorage.getItem("drgiga-carrinho") && !localStorage.getItem("drgiga-pagamento")), "recarregou: carrinho vazio e pagamento esquecido");
+    ok(await p.evaluate(() => (JSON.parse(localStorage.getItem("drgiga-carrinho") || "[]")).length === 0 && !localStorage.getItem("drgiga-pagamento")), "recarregou: carrinho vazio e pagamento esquecido");
     // recarregar de novo depois de pago: nada reabre
     await p.reload(); await p.waitForTimeout(2000);
     ok(!(await M.count()), "depois de pago: recarregar não reabre o pagamento");
@@ -110,7 +110,11 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     s.pagoApos = 1e9;
     await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
     ok(!(await M.count()), "fechou no X: a tela some");
+    // enquanto isso, pôs outra coisa no carrinho: depois de pago, só sai o que foi no pedido
+    await p.evaluate(() => { const c = JSON.parse(localStorage.getItem("drgiga-carrinho") || "[]"); c.push({ productId: 999999, flavor: "", qty: 2, key: "outro" }); localStorage.setItem("drgiga-carrinho", JSON.stringify(c)); });
     s.pagoApos = s.consultas + 2; await p.waitForTimeout(7000);
+    const resto = await p.evaluate(() => JSON.parse(localStorage.getItem("drgiga-carrinho") || "[]"));
+    ok(resto.length === 1 && resto[0].productId === 999999 && resto[0].qty === 2, "pago: sai do carrinho só o que foi no pedido " + JSON.stringify(resto));
     ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "fechou no X e pagou: a confirmação aparece sozinha");
   });
   await caso("pix", async ({ p, M, s }) => {

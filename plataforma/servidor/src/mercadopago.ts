@@ -167,9 +167,11 @@ async function confirmarPagamento(env: Env, pg: Raw) {
   // um pagamento vale para um pedido só (gravado de uma vez: dois avisos ao mesmo tempo não usam o mesmo)
   if (ped.asaas_pagamento_id !== ref) {
     const ok = await env.DB.prepare("UPDATE pedidos SET asaas_pagamento_id=? WHERE id=? AND asaas_pagamento_id IS NULL AND NOT EXISTS (SELECT 1 FROM pedidos WHERE asaas_pagamento_id=?)").bind(ref, id, ref).run();
-    if (!ok.meta.changes) {
+    const atual = ok.meta.changes ? null : await env.DB.prepare("SELECT situacao, pagamento_status, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
+    // outra conferência deste mesmo pagamento gravou a referência agora há pouco (aviso e tela ao mesmo tempo): é pago
+    if (atual?.asaas_pagamento_id === ref) { ped.situacao = atual.situacao; ped.pagamento_status = atual.pagamento_status; }
+    else if (!ok.meta.changes) {
       // segundo pagamento aprovado para o mesmo pedido (cobrança dupla): avisa uma vez para estornar
-      const atual = await env.DB.prepare("SELECT situacao, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
       if (atual?.asaas_pagamento_id && atual.asaas_pagamento_id !== ref) {
         const nota = `ATENÇÃO: o cliente foi cobrado DUAS VEZES no Mercado Pago (pagamento ${pg.id}, além do ${String(atual.asaas_pagamento_id).replace(/^\w+:/, "")}). Estorne o pagamento ${pg.id} no Mercado Pago.`;
         await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM pedido_eventos WHERE pedido_id=? AND nota=?)").bind(id, atual.situacao, atual.situacao, nota, "mercadopago", agora(), id, nota).run();
@@ -183,7 +185,13 @@ async function confirmarPagamento(env: Env, pg: Raw) {
   const juros = cartao && pagoCliente > valor + 1 ? ` O cliente pagou ${(pagoCliente / 100).toFixed(2)} com juros: confira o parcelamento sem juros na conta do Mercado Pago.` : "";
   if (ped.situacao === "aguardando_pagamento") {
     if (cartao && parc >= 1 && parc <= 12) await env.DB.prepare("UPDATE pedidos SET parcelas=? WHERE id=?").bind(parc, id).run();
-    await mudarSituacao(env, id, "pago", "mercadopago", { sistema: true, nota: `${cartao ? `Cartão${parc > 1 ? " " + parc + "x" : ""}` : "Pix"} confirmado no Mercado Pago (${pg.id}).${juros}` });
+    try {
+      await mudarSituacao(env, id, "pago", "mercadopago", { sistema: true, nota: `${cartao ? `Cartão${parc > 1 ? " " + parc + "x" : ""}` : "Pix"} confirmado no Mercado Pago (${pg.id}).${juros}` });
+    } catch (e) {
+      // a outra conferência (aviso ou tela, ao mesmo tempo) já marcou pago: tudo certo
+      const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(id).first<Raw>();
+      if (agoraPed?.pagamento_status !== "pago") throw e;
+    }
   } else if (ped.pagamento_status !== "pago") {
     await env.DB.batch([
       env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), id),

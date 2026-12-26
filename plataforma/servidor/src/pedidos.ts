@@ -290,7 +290,11 @@ export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise
   const vencidos = (await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE reserva_expira_em IS NOT NULL AND reserva_expira_em < ? AND situacao IN ('aguardando_pagamento','novo')").bind(agora()).all<Raw>()).results;
   for (const v of vencidos) {
     if (v.situacao === "aguardando_pagamento" && pagoLa && (await pagoLa(v.id).catch(() => true))) continue;
-    if (v.situacao === "aguardando_pagamento") { await mudarSituacao(env, v.id, "expirado", "sistema", { sistema: true, nota: "Pagamento não feito no prazo" }); continue; }
+    if (v.situacao === "aguardando_pagamento") {
+      // pago no mesmo instante (aviso chegando): não expira e segue para os outros
+      try { await mudarSituacao(env, v.id, "expirado", "sistema", { sistema: true, nota: "Pagamento não feito no prazo" }); } catch (e) { console.log("expirar", v.id, e); }
+      continue;
+    }
     // Pedido pelo WhatsApp não é cancelado sozinho (regra comercial: decisão do Fernando); só devolve o estoque reservado.
     const horas = await horasReservaWhatsapp(env);
     await env.DB.batch([...liberarReserva(env, v.id, v.situacao, await itensDoPedido(env, v.id)),

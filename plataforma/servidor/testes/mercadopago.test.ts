@@ -256,6 +256,26 @@ describe("Mercado Pago dentro da loja", () => {
     await req("/api/pedido", { name: "Ana Lima", phone: "81955550021", email: "ana@exemplo.com", cpf: "52998224725", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
     expect(criados.at(-1)!.body.payer).toEqual({ email: "ana@exemplo.com", identification: { type: "CPF", number: "52998224725" } });
   });
+  it("aviso chegando no mesmo instante em que o cliente tenta de novo: pago, 'já pago' para o cliente, sem ATENÇÃO falso", async () => {
+    for (let i = 0; i < 7; i++) {
+      const tel = "8195556" + String(100 + i);
+      const velho = await pedido("pix", tel);
+      const pid = [...pagamentos.keys()].at(-1)!;
+      pagamentos.get(pid).status = "approved";
+      const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const [rNovo] = await Promise.all([
+        req("/api/pedido", { name: "Maria Silva", phone: tel, delivery: "retirada", paymentMethod: "pix", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] }),
+        espera(i * 2).then(() => aviso(pid)),
+        espera(i).then(() => req("/api/mercadopago/conferir", { id: velho.id, c: velho.c })),
+      ]);
+      const o: any = await rNovo.json();
+      expect(rNovo.status, JSON.stringify(o)).toBe(200);
+      expect(o).toMatchObject({ id: velho.id, jaPago: true });
+      expect(await situacao(velho.id)).toMatchObject({ situacao: "pago", pagamento_status: "pago" });
+      const falso: any = await env.DB.prepare("SELECT COUNT(*) n FROM pedido_eventos WHERE pedido_id=? AND nota LIKE 'ATENÇÃO%'").bind(velho.id).first();
+      expect(falso.n).toBe(0);
+    }
+  });
   it("assinatura: igual ao validador oficial; recusa outro segredo, outro id e sem v1", async () => {
     const ts = Math.floor(Date.now() / 1000);
     const v1 = createHmac("sha256", "s").update(`id:123;request-id:abc;ts:${ts};`).digest("hex");

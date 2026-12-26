@@ -14,6 +14,21 @@ export function abrirPagamentoDentro(p: PagamentoDentro) {
   window.dispatchEvent(new CustomEvent(EVENTO, { detail: p }));
 }
 
+/** Pago: tira do carrinho só o que foi neste pedido (o cliente pode ter posto outras coisas depois). Sem a lista, esvazia. */
+function tirarDoCarrinho(itens?: { productId: number; flavor: string; qty: number }[]) {
+  try {
+    if (!itens?.length) { localStorage.removeItem("drgiga-carrinho"); return; }
+    const cart: { productId: number; flavor?: string; qty: number }[] = JSON.parse(localStorage.getItem("drgiga-carrinho") ?? "[]");
+    const falta = new Map(itens.map((i) => [`${i.productId}|${i.flavor ?? ""}`, i.qty]));
+    const resto = (Array.isArray(cart) ? cart : []).map((l) => {
+      const k = `${l.productId}|${l.flavor ?? ""}`, f = falta.get(k) ?? 0, tira = Math.min(f, l.qty);
+      if (tira) falta.set(k, f - tira);
+      return { ...l, qty: l.qty - tira };
+    }).filter((l) => l.qty > 0);
+    localStorage.setItem("drgiga-carrinho", JSON.stringify(resto));
+  } catch { /* */ }
+}
+
 let sdk: Promise<void> | null = null;
 function carregarSdk(): Promise<void> {
   if ((window as any).MercadoPago) return Promise.resolve();
@@ -64,8 +79,8 @@ export function PagamentoDentroDaLoja() {
 
   const confirmar = () => {
     setPago(true);
+    tirarDoCarrinho(pagamentoGuardado()?.itens);
     esquecerPagamento();
-    try { localStorage.removeItem("drgiga-carrinho"); } catch { /* */ }
   };
 
   // Pix: relógio e conferência (a cada 3 s na situação do pedido; a cada 15 s pergunta direto ao Mercado Pago)

@@ -210,7 +210,14 @@ async function publicas(c: Ctx): Promise<Response | null> {
         const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNoMercadoPago(env, velho.id) : "nao";
         if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
         if (velho.pagamento_status === "pago" || mpVelho === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
-        if (velho.situacao === "aguardando_pagamento") await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" });
+        if (velho.situacao === "aguardando_pagamento") {
+          try { await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" }); } catch (e) {
+            // o aviso do pagamento chegou no mesmo instante e marcou pago: responde "já pago" em vez de erro
+            const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(velho.id).first<Raw>();
+            if (agoraPed?.pagamento_status === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
+            throw e;
+          }
+        }
       }
     }
     await limitarPedidos(env, c.ip, inp.phone);
