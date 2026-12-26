@@ -26,7 +26,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { cancelarTrocados, marcarTrocados, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
+import { prepararTroca, desfazerTroca, concluirTroca, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -207,9 +207,9 @@ async function publicas(c: Ctx): Promise<Response | null> {
       if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" });
     }
     await limitarPedidos(env, c.ip, inp.phone);
-    const trocados = await cancelarTrocados(env, inp.substitui);
-    const p = await criarPedido(env, inp, chave);
-    await marcarTrocados(env, trocados, p.id);
+    // compra refeita depois de um pedido em dinheiro sem confirmação: o antigo só sai quando este estiver garantido (26/12)
+    const troca = await prepararTroca(env, inp.substitui, Number(inp.clube?.credito) > 0);
+    const p = await criarPedido(env, inp, chave).catch(async (e) => { await desfazerTroca(env, troca, null, AVISO_TENTOU_PAGAR); throw e; });
     let checkoutUrl: string | null = null;
     if (p.situacao === "aguardando_pagamento") {
       try {
@@ -223,10 +223,12 @@ async function publicas(c: Ctx): Promise<Response | null> {
           : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
       } catch (e) {
         await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
+        await desfazerTroca(env, troca, p.id, AVISO_TENTOU_PAGAR);
         if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
         throw e;
       }
     }
+    await concluirTroca(env, troca, p.id).catch((e) => console.log("troca", String(e))); // o pagamento já abriu: nada daqui pode impedir o cliente de pagar
     const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
     const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...p.calc };
     await guardarResposta(env, chave, resposta);

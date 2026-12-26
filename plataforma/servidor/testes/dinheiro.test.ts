@@ -9,6 +9,7 @@ import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { dinheiroOnde } from "../src/preco";
 import { validarPagamento } from "../src/validar";
+import { apurarClube, PADRAO, saldoDe, salvarRegras } from "../src/clube";
 
 let pw: any = null; try { pw = createRequire(import.meta.url)("playwright"); } catch { /* sem navegador nesta máquina */ }
 const SITE = resolve(__dirname, "../../.."), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgiga.github.io", FOTO = process.env.FOTO;
@@ -72,6 +73,64 @@ describe("dinheiro: regra e servidor", () => {
     const g = await mandar({ direct: true, phone: "81955550002" }), refG = String(ref); await mandar({ substitui: [{ ref: refG, phone: tel }] }); expect((await linha(g.j.id)).situacao).toBe("novo");
     // gravou, mas a tela desistiu de esperar: o recado muda
     await mandar({ direct: true, unconfirmed: true, ref: refG, phone: "81955550002" }); expect((await linha(g.j.id)).aviso).toMatch(/^Confirme com o cliente: /);
+  });
+  describe("trocou o dinheiro pelo pagamento no site: o antigo só sai quando o novo está garantido", () => {
+    let abre = true, est: any; const real = globalThis.fetch;
+    beforeAll(async () => {
+      est = (await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(prod.id).first()).estoque; await env.DB.prepare("UPDATE produtos SET estoque=50 WHERE id=?").bind(prod.id).run(); online(true);
+      vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).includes("api.checkout.infinitepay.io/links") ? (abre ? new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/loja/p" })) : new Response("{}", { status: 500 })) : real(u, i)));
+    });
+    afterAll(async () => { vi.unstubAllGlobals(); online(false); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est, prod.id).run(); });
+    const pagar = async (tel: string, refAntigo: string, x: any = {}) => {
+      const r = await worker.fetch(new Request("https://srv/api/pedido", { method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "pg" + ++ref, "Idempotency-Key": "troca-" + ref }, body: JSON.stringify({ online: true, name: "Ana Dinheiro", phone: tel, delivery: "retirada", paymentMethod: "pix",
+        items: [{ productId: prod.id, qty: 1 }], substitui: [{ ref: refAntigo, phone: tel }], ...x }) }), env);
+      return { status: r.status, j: (await r.json()) as any };
+    };
+    const abertos = async (tel: string) => (await env.DB.prepare("SELECT p.id FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND p.situacao NOT IN ('cancelado','expirado') ORDER BY p.numero").bind(tel).all()).results.map((x: any) => x.id);
+
+    it("o dinheiro tinha chegado e o pagamento não abre: continua valendo, com aviso; na segunda tentativa, sai", async () => {
+      const tel = "81944440001", a = await mandar({ direct: true, phone: tel }), refA = String(ref);
+      abre = false; expect((await pagar(tel, refA)).status).toBe(502); expect((await pagar(tel, refA)).status).toBe(502); expect(await abertos(tel)).toEqual([a.j.id]);
+      const l = await linha(a.j.id); expect(l.situacao).toBe("novo"); expect(l.aviso.match(/tentou pagar pelo site e não conseguiu/g)).toHaveLength(1);
+      abre = true; const b = await pagar(tel, refA); expect(b.status).toBe(200); expect(await abertos(tel)).toEqual([b.j.id]);
+    });
+    it("o dinheiro ainda não tinha chegado e o pagamento não abre: quando o aparelho reenvia, ele entra", async () => {
+      const tel = "81944440002"; abre = false; expect((await pagar(tel, "654321")).status).toBe(502); expect(await abertos(tel)).toEqual([]);
+      const a = await mandar({ direct: true, unconfirmed: true, ref: "654321", phone: tel }); expect(a.j.repetido).toBeUndefined(); expect(await abertos(tel)).toEqual([a.j.id]);
+      // já quando o pagamento abre, o atrasado não entra
+      abre = true; const b = await pagar("81944440003", "654322"); expect((await mandar({ direct: true, ref: "654322", phone: "81944440003" })).j).toMatchObject({ id: b.j.id, repetido: true });
+    });
+    it("o servidor recusa o pedido novo: o dinheiro continua valendo", async () => {
+      const tel = "81944440004", a = await mandar({ direct: true, phone: tel }); abre = true;
+      expect((await pagar(tel, String(ref), { name: "" })).status).toBe(400); expect(await abertos(tel)).toEqual([a.j.id]); expect((await linha(a.j.id)).aviso).toMatch(/tentou pagar pelo site/);
+    });
+    it("com crédito do clube: o mesmo crédito vale no pedido novo, volta ao antigo se o pagamento não abre e nunca é gasto nem devolvido duas vezes", async () => {
+      const tel = "81944440005", t = new Date(Date.now() - 1000).toISOString(), token = "t".repeat(43); await salvarRegras(env, { ...PADRAO, modo: "ligado" }, "teste");
+      try {
+        const m = (await env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, estado, aceite_em, criado_em) VALUES ('Ana',?,'52998224725',?,'ABCDEF7','ativo',?,?) RETURNING id").bind(tel, token, t, t).first()).id;
+        await env.DB.prepare("INSERT INTO clube_lancamentos (membro_id, tipo, pontos, ref, em, libera_em, por) VALUES (?,'ajuste',250,'a',?,?,'teste')").bind(m, t, t).run();
+        const clube = { token, credito: PADRAO.valor }, saldo = () => saldoDe(env, m), usou = async (id: string) => (await env.DB.prepare("SELECT usou FROM clube_pedidos WHERE pedido_id=?").bind(id).first()).usou;
+        const itens = { items: [{ productId: prod.id, qty: 1, unitCents: 30_000, name: "x" }], subtotalCents: 30_000, pixDiscountCents: 0, totalCents: 30_000 - PADRAO.valor };
+        const a = await mandar({ direct: true, phone: tel, clube, ...itens }), refA = String(ref); expect(await usou(a.j.id)).toBe(PADRAO.meta); expect(await saldo()).toBe(250 - PADRAO.meta);
+        abre = false; expect((await pagar(tel, refA, { clube })).status).toBe(502); expect(await abertos(tel)).toEqual([a.j.id]); expect(await usou(a.j.id)).toBe(PADRAO.meta); expect(await saldo()).toBe(250 - PADRAO.meta);
+        expect((await pagar(tel, refA, { clube, items: [{ productId: 99999999, qty: 1 }] })).status).toBeGreaterThanOrEqual(400); expect(await saldo()).toBe(250 - PADRAO.meta);
+        await apurarClube(env); expect(await saldo()).toBe(250 - PADRAO.meta);
+        abre = true; const b = await pagar(tel, refA, { clube }); expect(b.status, JSON.stringify(b.j)).toBe(200); expect(b.j.creditoClubeCents).toBe(PADRAO.valor); expect(await abertos(tel)).toEqual([b.j.id]);
+        expect(await saldo()).toBe(250 - PADRAO.meta); await apurarClube(env); await apurarClube(env); expect(await saldo()).toBe(250 - PADRAO.meta);
+        // pelo WhatsApp, a mesma coisa
+        const c = await mandar({ direct: true, phone: tel, ...itens }), refC = String(ref), d = await mandar({ phone: tel, paymentMethod: "pix", ...itens, substitui: [{ ref: refC, phone: tel }] }); expect(await abertos(tel)).toEqual([b.j.id, d.j.id]); expect((await linha(c.j.id)).situacao).toBe("cancelado");
+      } finally { await salvarRegras(env, { ...PADRAO, modo: "desligado" }, "teste"); }
+    });
+    it("WhatsApp com o mesmo crédito: passa para o pedido novo, sem aviso de crédito não confirmado", async () => {
+      const tel = "81944440006", t = new Date(Date.now() - 1000).toISOString(), token = "w".repeat(43); await salvarRegras(env, { ...PADRAO, modo: "ligado" }, "teste");
+      try {
+        const m = (await env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, estado, aceite_em, criado_em) VALUES ('Bia',?,'11144477735',?,'ABCDEF8','ativo',?,?) RETURNING id").bind(tel, token, t, t).first()).id;
+        await env.DB.prepare("INSERT INTO clube_lancamentos (membro_id, tipo, pontos, ref, em, libera_em, por) VALUES (?,'ajuste',?,'a',?,?,'teste')").bind(m, PADRAO.meta, t, t).run();
+        const x = { phone: tel, clube: { token, credito: PADRAO.valor }, items: [{ productId: prod.id, qty: 1, unitCents: 30_000, name: "x" }], subtotalCents: 30_000, pixDiscountCents: 0, totalCents: 30_000 - PADRAO.valor };
+        await mandar({ direct: true, ...x }); const refA = String(ref), b = await mandar({ paymentMethod: "pix", ...x, substitui: [{ ref: refA, phone: tel }] });
+        expect(await env.DB.prepare("SELECT usou, aviso FROM clube_pedidos WHERE pedido_id=?").bind(b.j.id).first()).toEqual({ usou: PADRAO.meta, aviso: null }); await apurarClube(env); expect(await saldoDe(env, m)).toBe(0); expect(await abertos(tel)).toEqual([b.j.id]);
+      } finally { await salvarRegras(env, { ...PADRAO, modo: "desligado" }, "teste"); }
+    });
   });
   it("muitos pedidos diretos do mesmo WhatsApp param no limite do painel", async () => {
     const st: number[] = []; for (let i = 0; i < 8; i++) st.push((await mandar({ direct: true, phone: "81966660000" })).status);
