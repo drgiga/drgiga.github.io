@@ -97,6 +97,19 @@ export async function guardarResposta(env: Env, chave: string | null, resposta: 
 // Limites do pedido com pagamento online. Por IP é folgado porque celulares da mesma operadora dividem o mesmo IP.
 export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 };
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
+// Empresa que recebe cada forma de pagamento online (Fernando 26/12: tudo pela InfinitePay, D+1; Asaas fica como opção no
+// painel; outras, como Mercado Pago, entram nesta lista depois). Fica no KV (ajuste do servidor).
+export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas"] as const;
+export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
+export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
+export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRAO> {
+  let v: Raw = null;
+  try { v = JSON.parse((await env.KV.get("ajuste:empresasPagamento")) ?? "null"); } catch { /* padrão */ }
+  const ok = (x: unknown): x is EmpresaPagamento => (EMPRESAS_PAGAMENTO as readonly string[]).includes(String(x));
+  return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao };
+}
+/** Alguma empresa de pagamento online tem chave (para o pagamento poder ser ligado). */
+export const temEmpresaPagamento = (env: Env) => !!env.INFINITEPAY_API_KEY || !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY);
 export const FAIXA_LIMITES: Record<keyof LimitesPedido, [number, number]> = { ipHora: [5, 500], telefoneHora: [1, 50], telefoneAbertos: [1, 20] };
 /** Limites do pedido online (Fernando ajusta em Configurar > Pedido e checkout). Fica no KV; valor fora da faixa = padrão. */
 export async function limitesPedido(env: Env): Promise<LimitesPedido> {
@@ -144,7 +157,7 @@ export async function criarPedido(env: Env, inp: EntradaPedido, chave: string | 
   await conferirCredito(env, inp.clube, tel, { produtos: calc.subtotalCents - calc.discountCents, comCupom: !!(inp.typedCoupon || inp.couponCode), leveMais: calc.leveMais });
   if (inp.delivery === "entrega" && calc.shippingStatus === "to-confirm" && inp.online) throw new ErroUsuario("O frete pro seu endereço é combinado pelo WhatsApp. Mande o pedido por lá.");
   // Fernando (22/12): com o pagamento online ligado, não há cartão na maquininha (nem na retirada); cartão só pelo site.
-  if (((env.PAGAMENTO_ONLINE === "ligado" && !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY)) || opc.teste) && inp.paymentMethod === "cartao" && !inp.online)
+  if (((env.PAGAMENTO_ONLINE === "ligado" && temEmpresaPagamento(env)) || opc.teste) && inp.paymentMethod === "cartao" && !inp.online)
     throw new ErroUsuario("O cartão é pago pelo site. Escolha Cartão de crédito.", 400, "paymentMethod");
   const online = !!inp.online && inp.paymentMethod !== "dinheiro";
   const t = agora();

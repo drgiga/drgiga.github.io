@@ -25,7 +25,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS } from "./pedidos";
+import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -212,10 +212,12 @@ async function publicas(c: Ctx): Promise<Response | null> {
       try {
         const cfg = await configChave(env, "pagamento");
         const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
-        // Fernando 22/12: Pix pela InfinitePay (sem taxa), cartão até 3x pelo Asaas
-        checkoutUrl = inp.paymentMethod === "pix"
-          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${env.SITE_URL}/?pagamento=ok`)
-          : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, cfg?.condicoes?.parcelasSemJurosMaximas ?? 3);
+        // empresa de cada forma escolhida no painel (padrão: tudo pela InfinitePay, Fernando 26/12)
+        const emp = await empresasPagamento(env), semJuros = cfg?.condicoes?.parcelasSemJurosMaximas ?? 3;
+        const cartao = inp.paymentMethod === "cartao", empresa = cartao ? emp.cartao : emp.pix;
+        checkoutUrl = empresa === "infinitepay"
+          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
+          : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
       } catch (e) {
         await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
         if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
@@ -244,8 +246,10 @@ async function publicas(c: Ctx): Promise<Response | null> {
     let checkoutUrl: string;
     try {
       const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
-      checkoutUrl = inp.paymentMethod === "pix"
-        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`)
+      // cartão: segue a empresa escolhida no painel. InfinitePay = cartão de verdade (não tem sandbox); Asaas = sandbox.
+      const cartaoIp = inp.paymentMethod === "cartao" && (await empresasPagamento(env)).cartao === "infinitepay";
+      checkoutUrl = inp.paymentMethod === "pix" || cartaoIp
+        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
         : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: "cartao", nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, true, base);
     } catch (e) {
       await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Teste: não abriu o pagamento" });
@@ -502,6 +506,19 @@ async function painel(c: Ctx): Promise<Response | null> {
     await env.KV.put("ajuste:reservaWhatsappHoras", String(h));
     await auditar(env, por, "ajuste", "reservaWhatsappHoras", "alterar", antes, h);
     return json({ ok: true, horas: h });
+  }
+  // Empresa que recebe o Pix e o cartão (26/12): Fernando escolhe no painel
+  if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: { infinitepay: !!env.INFINITEPAY_API_KEY, asaas: !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY) } });
+  if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
+    const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
+    for (const k of ["pix", "cartao"] as const) {
+      if (b[k] === undefined) continue;
+      if (!(EMPRESAS_PAGAMENTO as readonly string[]).includes(String(b[k]))) throw new ErroUsuario("Escolha uma das empresas da lista.", 400, k);
+      novo[k] = b[k];
+    }
+    await env.KV.put("ajuste:empresasPagamento", JSON.stringify(novo));
+    await auditar(env, por, "ajuste", "empresasPagamento", "alterar", JSON.stringify(antes), JSON.stringify(novo));
+    return json({ ok: true, ...novo });
   }
   // Limites do pedido online (25/12): Fernando ajusta no painel
   if (rota("GET", "/api/admin/ajustes/limites-pedido")(c)) return json({ ...(await limitesPedido(env)), padrao: LIMITE_PEDIDOS, faixa: FAIXA_LIMITES });

@@ -14,6 +14,7 @@ let pagoValor = 0;
 beforeAll(async () => {
   ({ env } = await ambiente({ ASAAS_ENV: "producao", ASAAS_API_KEY: "chave-sandbox", ASAAS_WEBHOOK_TOKEN: "senha-sandbox", ASAAS_API_KEY_PRODUCAO: "chave-real", ASAAS_WEBHOOK_TOKEN_PRODUCAO: "senha-real", INFINITEPAY_API_KEY: "inchk_x", INFINITEPAY_HANDLE: "drgiga", PAGAMENTO_ONLINE: "ligado" }));
   await importar(env, dados, "teste");
+  await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" })); // estes testes são do cartão pelo Asaas
   ({ default: worker } = await import("../src/index"));
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
@@ -55,7 +56,7 @@ describe("Asaas conta real", () => {
     expect((await aviso("senha-real", "e2")).status).toBe(200);
     expect((await aviso("senha-sandbox", "e3")).status).toBe(200);
   });
-  it("sem a chave real, o pagamento online fica desligado mesmo com a de testes", async () => {
+  it("sem a chave real, o cartão pelo Asaas não abre (nem com a de testes)", async () => {
     const k = env.ASAAS_API_KEY_PRODUCAO; delete env.ASAAS_API_KEY_PRODUCAO;
     const r = await req("/api/pedido", { name: "C", phone: "81912340004", delivery: "retirada", paymentMethod: "cartao", online: true, items: [{ productId: prod().id, qty: 1 }] });
     expect(r.status).toBe(503);
@@ -109,5 +110,19 @@ describe("Asaas conta real", () => {
     const r2 = await req("/api/pedido", corpo({ anterior: { id: r1.id, c } }));
     expect(r2.status, await r2.clone().text()).toBe(200);
     expect((await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(r1.id).first()).situacao).toBe("expirado");
+  });
+  it("cartão pela InfinitePay (padrão de 26/12): só cartão, total do cartão, loja paga a taxa até 3x; painel escolhe a empresa", async () => {
+    const H = { "Content-Type": "application/json" };
+    await env.KV.delete("ajuste:empresasPagamento");
+    const r = await req("/api/pedido", { name: "C", phone: "81912340040", delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }] });
+    const o: any = await r.json();
+    expect(r.status, JSON.stringify(o)).toBe(200);
+    const L = chamadas.at(-1)!;
+    expect(L.url).toBe("https://api.checkout.infinitepay.io/links");
+    expect(L.body.items[0].price).toBe(o.totalCents);
+    expect(L.body.options.payment_methods_enabled).toEqual(["credit_card"]);
+    expect(L.body.options.assured_installments).toBe(3);
+    expect(L.body.options.discounts).toBeUndefined();
+    void H;
   });
 });

@@ -20,6 +20,7 @@ const asaasChamadas: any[] = [];
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", ASAAS_API_KEY: "chave-sandbox-falsa", ASAAS_WEBHOOK_TOKEN: "senha-webhook-teste", PAGAMENTO_ONLINE: "ligado" }));
   await importar(env, dados, "teste");
+  await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" })); // estes testes são do cartão pelo Asaas
   const real = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
@@ -135,6 +136,17 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
     expect(await expirarReservas(env)).toBeGreaterThanOrEqual(1);
     expect((await reservado(comSabor.id, saborOk.l)).reservado).toBe(a.reservado - 2);
     expect((await chamar("GET", `/api/pedido/${r.corpo.id}?c=${new URL(r.corpo.acompanharUrl).searchParams.get("c")}`)).corpo.situacao).toBe("expirado");
+  });
+});
+
+describe("empresa do pagamento online (26/12)", () => {
+  it("o painel lê e muda; empresa fora da lista é barrada; fica no histórico", async () => {
+    const g = (await chamar("GET", "/api/admin/ajustes/empresas-pagamento")).corpo;
+    expect(g).toMatchObject({ pix: "infinitepay", cartao: "asaas", opcoes: ["infinitepay", "asaas"], padrao: { pix: "infinitepay", cartao: "infinitepay" } });
+    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { cartao: "mercadopago" })).status).toBe(400);
+    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas" });
+    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "infinitepay" })).status).toBe(200);
+    expect((await chamar("GET", "/api/admin/auditoria")).corpo.itens.some((x: any) => x.chave === "empresasPagamento")).toBe(true);
   });
 });
 
