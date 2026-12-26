@@ -1,6 +1,7 @@
 import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d1";
 import { porcoesDaLoja } from "./recompra";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
+import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
 import { Est } from "./estado-sync";
@@ -13,7 +14,7 @@ import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "./util";
-import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
+import { soltarCredito, apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, hashSessao, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
@@ -26,7 +27,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { prepararTroca, desfazerTroca, concluirTroca, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
+import { prepararTroca, desfazerTroca, concluirTroca, guardarTroca, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -203,14 +204,33 @@ async function publicas(c: Ctx): Promise<Response | null> {
     // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
     const ant = inp.anterior;
     if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
-      const velho = await env.DB.prepare("SELECT id, acompanhar_token FROM pedidos WHERE id=? AND teste=0 AND situacao='aguardando_pagamento'").bind(ant.id).first<Raw>();
-      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" });
+      const velho = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
+      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) {
+        const jaPago = async () => {
+          // a compra já está paga: o pedido em dinheiro sem confirmação, feito no meio do caminho, é a mesma compra
+          await concluirTroca(env, await prepararTroca(env, inp.substitui, false), velho.id).catch((e) => console.log("troca", String(e)));
+          return { id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` };
+        };
+        // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
+        const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNoMercadoPago(env, velho.id) : "nao";
+        if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
+        if (velho.pagamento_status === "pago" || mpVelho === "pago") return json(await jaPago());
+        if (velho.situacao === "aguardando_pagamento") {
+          try { await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" }); } catch (e) {
+            // o aviso do pagamento chegou no mesmo instante e marcou pago: responde "já pago" em vez de erro
+            const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(velho.id).first<Raw>();
+            if (agoraPed?.pagamento_status === "pago") return json(await jaPago());
+            throw e;
+          }
+          await soltarCredito(env, velho.id); // o crédito do clube volta agora, para valer no pedido novo
+        }
+      }
     }
     await limitarPedidos(env, c.ip, inp.phone);
     // compra refeita depois de um pedido em dinheiro sem confirmação: o antigo só sai quando este estiver garantido (26/12)
     const troca = await prepararTroca(env, inp.substitui, Number(inp.clube?.credito) > 0);
     const p = await criarPedido(env, inp, chave).catch(async (e) => { await desfazerTroca(env, troca, null, AVISO_TENTOU_PAGAR); throw e; });
-    let checkoutUrl: string | null = null;
+    let checkoutUrl: string | null = null, mp: Raw = null; // mp: pagamento dentro da loja (Mercado Pago)
     if (p.situacao === "aguardando_pagamento") {
       try {
         const cfg = await configChave(env, "pagamento");
@@ -218,7 +238,9 @@ async function publicas(c: Ctx): Promise<Response | null> {
         // empresa de cada forma escolhida no painel (padrão: tudo pela InfinitePay, Fernando 26/12)
         const emp = await empresasPagamento(env), semJuros = cfg?.condicoes?.parcelasSemJurosMaximas ?? 3;
         const cartao = inp.paymentMethod === "cartao", empresa = cartao ? emp.cartao : emp.pix;
-        checkoutUrl = empresa === "infinitepay"
+        const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
+        if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
+        else checkoutUrl = empresa === "infinitepay"
           ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
           : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
       } catch (e) {
@@ -228,9 +250,10 @@ async function publicas(c: Ctx): Promise<Response | null> {
         throw e;
       }
     }
-    await concluirTroca(env, troca, p.id).catch((e) => console.log("troca", String(e))); // o pagamento já abriu: nada daqui pode impedir o cliente de pagar
+    // cartão do Mercado Pago: os campos abriram, mas nada foi pago ainda. O antigo só sai quando o cartão for aprovado (mudarSituacao)
+    await (mp?.forma === "cartao" ? guardarTroca(env, troca, p.id) : concluirTroca(env, troca, p.id)).catch((e) => console.log("troca", String(e))); // o pagamento já abriu: nada daqui pode impedir o cliente de pagar
     const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
-    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...p.calc };
+    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...(mp ? { mp } : {}), ...p.calc };
     await guardarResposta(env, chave, resposta);
     return json(resposta);
   }
@@ -248,12 +271,16 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (inp.paymentMethod !== "pix" && inp.paymentMethod !== "cartao") throw new ErroUsuario("No teste, escolha Pix ou cartão.");
     const p = await criarPedido(env, { ...inp, online: true }, chave, { teste: true });
     const base = `${env.SITE_URL}/teste-pagamento/`;
-    let checkoutUrl: string;
+    let checkoutUrl: string | null = null, mp: Raw = null;
     try {
       const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
       // cartão: segue a empresa escolhida no painel. InfinitePay = cartão de verdade (não tem sandbox); Asaas = sandbox.
-      const cartaoIp = inp.paymentMethod === "cartao" && (await empresasPagamento(env)).cartao === "infinitepay";
-      checkoutUrl = inp.paymentMethod === "pix" || cartaoIp
+      // Mercado Pago (26/12): se for a empresa escolhida para a forma, o teste também é por ele, com dinheiro de verdade.
+      const emp = await empresasPagamento(env), empresa = inp.paymentMethod === "cartao" ? emp.cartao : emp.pix;
+      const cartaoIp = inp.paymentMethod === "cartao" && emp.cartao === "infinitepay";
+      const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
+      if (empresa === "mercadopago") mp = inp.paymentMethod === "cartao" ? await dadosCartaoMercadoPago(env, pedMp, 3) : await criarPixMercadoPago(env, url.origin, pedMp);
+      else checkoutUrl = inp.paymentMethod === "pix" || cartaoIp
         ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
         : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: "cartao", nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, true, base);
     } catch (e) {
@@ -262,7 +289,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
       throw e;
     }
     const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`;
-    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, teste: true, ...p.calc };
+    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, teste: true, ...(mp ? { mp } : {}), ...p.calc };
     await guardarResposta(env, chave, resposta);
     return json(resposta);
   }
@@ -270,6 +297,11 @@ async function publicas(c: Ctx): Promise<Response | null> {
   const mip = url.pathname.match(/^\/api\/infinitepay\/aviso\/([\w-]+)$/);
   if (req.method === "POST" && mip) { const r = await avisoInfinitePay(env, mip[1], req); return json(r.corpo, r.status); }
   if (rota("POST", "/api/infinitepay/conferir")(c)) return json(await conferirInfinitePay(env, await lerJson(req)));
+  // Mercado Pago (26/12): cartão pago pela própria loja (token dos campos do Mercado Pago), conferência do Pix pela tela
+  // e aviso assinado. Sempre confirma no próprio Mercado Pago antes de marcar pago.
+  if (rota("POST", "/api/mercadopago/cartao")(c)) return json(await pagarCartaoMercadoPago(env, url.origin, await lerJson(req, 8_000)));
+  if (rota("POST", "/api/mercadopago/conferir")(c)) return json(await conferirPixDoPedido(env, await lerJson(req, 2_000)));
+  if (rota("POST", "/api/mercadopago/aviso")(c)) { const r = await avisoMercadoPago(env, req); return json(r.corpo, r.status); }
   const m = url.pathname.match(/^\/api\/pedido\/(DG\d+)$/);
   if (req.method === "GET" && m) {
     // Exige o código do link "Acompanhar meu pedido" (?c=): o número é sequencial e qualquer um poderia
@@ -415,7 +447,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
     // produtos: mostrar/esconder no site, promoção e categoria (preço e estoque não: vêm do Olist)
@@ -519,7 +551,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     for (const k of ["pix", "cartao"] as const) {
       if (b[k] === undefined) continue;
       if (!(EMPRESAS_PAGAMENTO as readonly string[]).includes(String(b[k]))) throw new ErroUsuario("Escolha uma das empresas da lista.", 400, k);
-      if (b[k] !== antes[k] && !empresasProntas(env)[b[k] as keyof ReturnType<typeof empresasProntas>]) throw new ErroUsuario(`${b[k] === "asaas" ? "O Asaas" : "A InfinitePay"} ainda não está configurado para receber dos clientes. Fale com o suporte do site antes de escolher.`, 400, k);
+      if (b[k] !== antes[k] && !empresasProntas(env)[b[k] as keyof ReturnType<typeof empresasProntas>]) throw new ErroUsuario(`${b[k] === "asaas" ? "O Asaas" : b[k] === "mercadopago" ? "O Mercado Pago" : "A InfinitePay"} ainda não está configurado para receber dos clientes. Fale com o suporte do site antes de escolher.`, 400, k);
       novo[k] = b[k];
     }
     await env.KV.put("ajuste:empresasPagamento", JSON.stringify(novo));
@@ -646,7 +678,7 @@ export default {
     try {
       const pub = await publicas(c);
       // entrou pedido ou aviso de pagamento: avisa o celular da loja depois de responder (a cada minuto confere de novo)
-      if (pub && ctx && req.method === "POST" && /^\/api\/(pedido|infinitepay|asaas)(\/|$)/.test(url.pathname)) ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+      if (pub && ctx && req.method === "POST" && /^\/api\/(pedido|infinitepay|asaas|mercadopago)(\/|$)/.test(url.pathname)) ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
       if (pub) { for (const [k, v] of Object.entries(h)) pub.headers.set(k, v); return pub; }
       if (url.pathname.startsWith("/api/admin/")) {
         c.admin = await adminDaSessao(env, req);
@@ -708,7 +740,7 @@ export default {
       // clube de pontos: pedidos a cada 5 min; balcão, aniversário e validade de hora em hora (não faz nada desligado)
       if (minuto % 5 === 0 && ev.cron === "* * * * *") { try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarClube(env, undefined, minuto === 0); } catch (e) { console.log("clube", e); } }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
-      await expirarReservas(env);
+      await expirarReservas(env, async (id) => (await pagoNoMercadoPago(env, id)) !== "nao");
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       // aplicativo em teste (23/12): só renova o token (o de renovação vence em 1 dia) e refaz a prova de leitura
       if (env.OLIST_V3 !== "ligado" && (await env.KV.get(chaveTokens(env)))) {

@@ -12,6 +12,7 @@ import { startNovidades2 } from "./shim/novidades2";
 import { startClube } from "./shim/clube";
 import { startPedidosPendentes } from "./shim/painel-pedido";
 import { PagamentoRetorno } from "./shim/pagamento-retorno";
+import { PagamentoDentroDaLoja } from "./shim/pagamento-dentro";
 
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
 if (!rootEl) throw new Error("missing root");
@@ -39,6 +40,7 @@ createRoot(rootEl).render(
       <div className="hatch-space-root" data-hatch-space-root>
         <App />
         <PagamentoRetorno />
+        <PagamentoDentroDaLoja />
       </div>
     </QueryClientProvider>
   </StrictMode>,

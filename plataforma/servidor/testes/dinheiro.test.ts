@@ -8,6 +8,7 @@ import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { dinheiroOnde } from "../src/preco";
+import { expirarReservas, mudarSituacao } from "../src/pedidos";
 import { validarPagamento } from "../src/validar";
 import { apurarClube, PADRAO, saldoDe, salvarRegras } from "../src/clube";
 
@@ -131,6 +132,51 @@ describe("dinheiro: regra e servidor", () => {
         expect(await env.DB.prepare("SELECT usou, aviso FROM clube_pedidos WHERE pedido_id=?").bind(b.j.id).first()).toEqual({ usou: PADRAO.meta, aviso: null }); await apurarClube(env); expect(await saldoDe(env, m)).toBe(0); expect(await abertos(tel)).toEqual([b.j.id]);
       } finally { await salvarRegras(env, { ...PADRAO, modo: "desligado" }, "teste"); }
     });
+    describe("Mercado Pago, sem sair da loja", () => {
+      let cartao = "approved", valor = 0; const mpFetch = async (u: any, i: any) => {
+        const t = String(u); if (!t.includes("api.mercadopago.com")) return real(u, i);
+        if (t.includes("/search")) return new Response(JSON.stringify({ results: [] }));
+        const b = JSON.parse(i.body); valor = b.transaction_amount;
+        return new Response(JSON.stringify(b.payment_method_id === "pix" ? { id: ++ref, status: "pending", point_of_interaction: { transaction_data: { qr_code: "00020" } } } : { id: ++ref, status: cartao, status_detail: "cc_rejected_insufficient_amount", external_reference: b.external_reference, transaction_amount: valor, currency_id: "BRL", payment_type_id: "credit_card", installments: 1 }));
+      };
+      beforeAll(async () => { vi.stubGlobal("fetch", mpFetch); env.MERCADOPAGO_ACCESS_TOKEN = "a"; env.MERCADOPAGO_PUBLIC_KEY = "b"; await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "mercadopago", cartao: "mercadopago" })); });
+      afterAll(async () => { delete env.MERCADOPAGO_ACCESS_TOKEN; delete env.MERCADOPAGO_PUBLIC_KEY; await env.KV.delete("ajuste:empresasPagamento"); });
+      const codigo = (j: any) => new URL(j.acompanharUrl).searchParams.get("c")!;
+      const passar = async (j: any) => { const r = await worker.fetch(new Request("https://srv/api/mercadopago/cartao", { method: "POST", headers: { "CF-Connecting-IP": "x" }, body: JSON.stringify({ id: j.id, c: codigo(j), cartao: { token: "tok-12345678", payment_method_id: "visa", installments: 1 } }) }), env); return (await r.json()) as any; };
+
+      it("Pix: com o QR criado, o pedido em dinheiro sai", async () => {
+        const tel = "81943330001"; await mandar({ direct: true, phone: tel }); const b = await pagar(tel, String(ref)); expect(b.j.mp?.forma, JSON.stringify(b.j)).toBe("pix"); expect(await abertos(tel)).toEqual([b.j.id]);
+      });
+      it("cartão: recusado não tira o pedido em dinheiro; aprovado tira", async () => {
+        const tel = "81943330002", a = await mandar({ direct: true, phone: tel }), b = await pagar(tel, String(ref), { paymentMethod: "cartao" }); expect(b.j.mp?.forma, JSON.stringify(b.j)).toBe("cartao"); expect(await abertos(tel)).toEqual([a.j.id, b.j.id]);
+        cartao = "rejected"; expect((await passar(b.j)).status).toBe("recusado"); expect(await abertos(tel)).toEqual([a.j.id, b.j.id]);
+        cartao = "approved"; expect((await passar(b.j)).status).toBe("aprovado"); expect(await abertos(tel)).toEqual([b.j.id]); expect((await linha(b.j.id)).situacao).toBe("pago");
+      });
+      it("cartão: o dinheiro que chega atrasado, com os campos abertos, sai quando o cartão é aprovado; depois disso nem entra", async () => {
+        const tel = "81943330003", b = await pagar(tel, "765432", { paymentMethod: "cartao" }), a = await mandar({ direct: true, unconfirmed: true, ref: "765432", phone: tel }); expect(await abertos(tel)).toEqual([b.j.id, a.j.id]);
+        cartao = "approved"; await passar(b.j); expect(await abertos(tel)).toEqual([b.j.id]);
+        const c = await pagar("81943330004", "765433", { paymentMethod: "cartao" }); await passar(c.j); expect((await mandar({ direct: true, ref: "765433", phone: "81943330004" })).j).toMatchObject({ id: c.j.id, repetido: true });
+      });
+      it("cartão: cliente desiste e o prazo acaba, o pedido em dinheiro continua valendo, com aviso e com o crédito do clube", async () => {
+        const tel = "81943330005", t = new Date(Date.now() - 1000).toISOString(), token = "c".repeat(43); await salvarRegras(env, { ...PADRAO, modo: "ligado" }, "teste");
+        try {
+          const m = (await env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, estado, aceite_em, criado_em) VALUES ('Caio',?,'39053344705',?,'ABCDEF9','ativo',?,?) RETURNING id").bind(tel, token, t, t).first()).id;
+          await env.DB.prepare("INSERT INTO clube_lancamentos (membro_id, tipo, pontos, ref, em, libera_em, por) VALUES (?,'ajuste',?,'a',?,?,'teste')").bind(m, PADRAO.meta, t, t).run();
+          const clube = { token, credito: PADRAO.valor }, usou = async (id: string) => (await env.DB.prepare("SELECT usou FROM clube_pedidos WHERE pedido_id=?").bind(id).first()).usou;
+          const a = await mandar({ direct: true, phone: tel, clube, items: [{ productId: prod.id, qty: 1, unitCents: 30_000, name: "x" }], subtotalCents: 30_000, pixDiscountCents: 0, totalCents: 30_000 - PADRAO.valor }), refA = String(ref);
+          const b = await pagar(tel, refA, { paymentMethod: "cartao", clube }); expect(b.status, JSON.stringify(b.j)).toBe(200); expect(await usou(b.j.id)).toBe(PADRAO.meta);
+          // volta e tenta outra vez, com o mesmo crédito: vale na hora
+          const d = await pagar(tel, refA, { paymentMethod: "cartao", clube, anterior: { id: b.j.id, c: codigo(b.j) } }); expect(d.status, JSON.stringify(d.j)).toBe(200); expect((await linha(b.j.id)).situacao).toBe("expirado"); expect(await usou(d.j.id)).toBe(PADRAO.meta);
+          await env.DB.prepare("UPDATE pedidos SET reserva_expira_em=? WHERE id=?").bind(t, d.j.id).run(); await expirarReservas(env);
+          expect(await abertos(tel)).toEqual([a.j.id]); expect((await linha(a.j.id)).aviso).toMatch(/tentou pagar pelo site e não conseguiu/); expect(await usou(a.j.id)).toBe(PADRAO.meta);
+          await apurarClube(env); expect(await saldoDe(env, m)).toBe(0); await mudarSituacao(env, a.j.id, "cancelado", "loja"); await apurarClube(env); await apurarClube(env); expect(await saldoDe(env, m)).toBe(PADRAO.meta);
+        } finally { await salvarRegras(env, { ...PADRAO, modo: "desligado" }, "teste"); }
+      });
+      it("o pagamento anterior já estava pago: o pedido em dinheiro feito no meio do caminho sai", async () => {
+        const tel = "81943330006", b = await pagar(tel, "", { paymentMethod: "cartao", substitui: undefined }); cartao = "approved"; await passar(b.j);
+        await mandar({ direct: true, phone: tel }); const d = await pagar(tel, String(ref), { anterior: { id: b.j.id, c: codigo(b.j) } }); expect(d.j).toMatchObject({ id: b.j.id, jaPago: true }); expect(await abertos(tel)).toEqual([b.j.id]);
+      });
+    });
   });
   it("muitos pedidos diretos do mesmo WhatsApp param no limite do painel", async () => {
     const st: number[] = []; for (let i = 0; i < 8; i++) st.push((await mandar({ direct: true, phone: "81966660000" })).status);
@@ -197,6 +243,20 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
     await c.D.locator("button:visible", { hasText: /^\s*Voltar/ }).last().click(); await c.p.waitForTimeout(400); await c.receber("Entrega");
     expect(await c.formas()).toEqual(["Pix", "Cartão"]); expect(await finalizar(c.D).count()).toBe(0); expect(await c.D.locator("button:visible", { hasText: /pagar com pix/i }).count()).toBeGreaterThan(0); await c.foto("5-entrega-sem-dinheiro"); expect(c.v.erros).toEqual([]); await c.fim();
   }, 60_000);
+  it("dinheiro falhou e o cliente abre o cartão do Mercado Pago: o pedido em dinheiro segue guardado até o cartão passar", async () => {
+    const est = await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(prod.id).first(); await env.DB.prepare("UPDATE produtos SET estoque=50 WHERE id=?").bind(prod.id).run();
+    env.MERCADOPAGO_ACCESS_TOKEN = "a"; env.MERCADOPAGO_PUBLIC_KEY = "b"; await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "mercadopago", cartao: "mercadopago" }));
+    try {
+      online(true); let painel: any = "fora"; const ultimo = (await env.DB.prepare("SELECT COALESCE(MAX(numero),0) n FROM pedidos").first()).n, novos = async () => (await env.DB.prepare("SELECT situacao, pagamento_forma f FROM pedidos WHERE numero>? ORDER BY numero").bind(ultimo).all()).results;
+      const c = await comprar({ online: true, painel: () => painel }); await c.receber("Retirada"); await c.dinheiro(); await finalizar(c.D).click(); await c.p.waitForSelector("text=Não conseguimos confirmar seu pedido agora");
+      await c.D.locator("fieldset button:visible", { hasText: /^\s*Cartão/ }).first().click(); await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await c.D.locator("button:visible", { hasText: /pagar no cartão/i }).last().click();
+      await c.p.waitForSelector("text=Pague no cartão"); expect(await novos()).toEqual([{ situacao: "aguardando_pagamento", f: "cartao" }]);
+      expect(await c.p.evaluate(() => JSON.parse(localStorage.getItem("drgiga:pedidos-a-enviar") ?? "[]").length)).toBe(1);
+      painel = "ok"; await c.p.goto("about:blank"); await c.p.goto(LOJA + "/"); await expect.poll(novos).toEqual([{ situacao: "aguardando_pagamento", f: "cartao" }, { situacao: "novo", f: "dinheiro" }]);
+      await mudarSituacao(env, (await env.DB.prepare("SELECT id FROM pedidos WHERE numero>? AND pagamento_forma='cartao'").bind(ultimo).first()).id, "pago", "mercadopago", { sistema: true });
+      expect((await novos()).map((x: any) => x.situacao)).toEqual(["pago", "cancelado"]); await c.fim();
+    } finally { online(false); delete env.MERCADOPAGO_ACCESS_TOKEN; delete env.MERCADOPAGO_PUBLIC_KEY; await env.KV.delete("ajuste:empresasPagamento"); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est.estoque, prod.id).run(); }
+  }, 60_000);
   for (const modo of ["fora", "grava-e-cai"] as const) for (const destino of ["site", "WhatsApp"] as const) it(`dinheiro falhou (${modo}) e o cliente troca para Pix pelo ${destino}: fica um pedido só valendo`, async () => {
     const real = globalThis.fetch; vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).includes("api.checkout.infinitepay.io/links") ? new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/loja/p" })) : real(u, i)));
     const est = await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(prod.id).first(); await env.DB.prepare("UPDATE produtos SET estoque=50 WHERE id=?").bind(prod.id).run();
@@ -204,7 +264,7 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
       online(true); let painel: any = modo; const ultimo = (await env.DB.prepare("SELECT COALESCE(MAX(numero),0) n FROM pedidos").first()).n;
       const c = await comprar({ online: true, painel: () => painel }); await c.receber("Retirada"); await c.dinheiro(); await finalizar(c.D).click(); await c.p.waitForSelector("text=Não conseguimos confirmar seu pedido agora");
       await c.D.locator("fieldset button:visible", { hasText: /^\s*Pix/ }).first().click(); await c.p.waitForTimeout(300);
-      if (destino === "site") { await c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click(); await c.p.waitForURL(/checkout\.infinitepay/); }
+      if (destino === "site") { await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click(); await c.p.waitForURL(/checkout\.infinitepay/); }
       else { await c.D.locator("a:visible", { hasText: /enviar pelo WhatsApp e pagar depois/i }).last().click(); await expect.poll(() => c.v.zap.length).toBe(1); }
       painel = "ok"; await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(1500);
       const l = (await env.DB.prepare("SELECT pagamento_forma f, situacao s, direto d FROM pedidos WHERE numero>? ORDER BY numero").bind(ultimo).all()).results;

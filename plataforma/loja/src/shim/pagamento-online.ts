@@ -1,10 +1,10 @@
-// Pagamento online (22/12): Pix pela InfinitePay e cartão até 3x pelo Asaas, criados pelo servidor da plataforma.
+// Pagamento online (22/12): Pix e cartão pela empresa escolhida no painel (InfinitePay, Asaas ou Mercado Pago, este sem sair da loja).
 // Só liga quando o index.html tem <meta name="pagamento-servidor" content="https://...">. Sem ela a loja
 // continua exatamente como antes (pedido pelo WhatsApp). <meta name="pagamento-rota"> troca a rota
 // (a página de teste usa /api/pedido/teste: pedido marcado como teste, sem reservar estoque).
 import { pedidosASubstituir, pedidosSubstituidos } from "./painel-pedido";
 const CHAVE = "drgiga-pagamento";
-const RESERVA_MS = 60 * 60_000; // igual a RESERVA_ONLINE_MIN do servidor
+export const RESERVA_MS = 60 * 60_000; // igual a RESERVA_ONLINE_MIN do servidor
 
 export function servidorPagamento(): string | null {
   try {
@@ -16,9 +16,16 @@ export function servidorPagamento(): string | null {
 }
 const rota = () => document.querySelector('meta[name="pagamento-rota"]')?.getAttribute("content")?.trim() || "/api/pedido";
 
-export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number; itens?: { productId: number; flavor: string; qty: number }[] }
+export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number; itens?: { productId: number; flavor: string; qty: number }[]; mp?: DadosMp }
 
-export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, forma: "pix" | "cartao", waUrl: string): Promise<void> {
+/** Pagamento dentro da loja (Mercado Pago): o que o servidor devolve em `mp`. */
+export type DadosMp =
+  | { forma: "pix"; qr: string; qrImagem: string | null; expiraEm: number }
+  | { forma: "cartao"; chavePublica: string; totalCents: number; parcelasMax: number; email: string | null; cpf?: string | null };
+export interface PagamentoDentro { id: string; c: string; totalCents: number; waUrl: string; mp: DadosMp; jaPago?: boolean }
+
+/** Abre o pagamento: vai para a página da empresa (InfinitePay/Asaas) ou chama `dentro` (Mercado Pago, sem sair da loja). */
+export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, forma: "pix" | "cartao", waUrl: string, dentro?: (p: PagamentoDentro) => void): Promise<"saiu" | "dentro"> {
   const base = servidorPagamento();
   if (!base) throw new Error("Pagamento online indisponível. Envie o pedido pelo WhatsApp.");
   const chave = `dg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -36,16 +43,26 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   const j: any = await r.json().catch(() => ({}));
   // o servidor já encerrou o pedido anterior (devolveu a reserva) antes de recusar o novo: a loja para de somá-la
   if (anterior && r.status >= 400 && r.status < 500) esquecerPagamento();
-  if (!r.ok || !j.checkoutUrl) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
-  pedidosSubstituidos();
+  // o pedido anterior deste aparelho já estava pago (26/12): o servidor não cria outro; a loja mostra a confirmação
+  if (r.ok && j.jaPago && anterior && dentro) {
+    pedidosSubstituidos();
+    dentro({ id: j.id, c: anterior.c, totalCents: j.totalCents ?? g0?.totalCents ?? 0, waUrl, mp: g0?.mp ?? { forma: "pix", qr: "", qrImagem: null, expiraEm: 0 }, jaPago: true });
+    return "dentro";
+  }
+  if (!r.ok || (!j.checkoutUrl && !(j.mp && dentro))) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
+  // cartão do Mercado Pago: o pedido em dinheiro sem resposta só sai quando o cartão for aprovado (o servidor cuida disso)
+  if (j.mp?.forma !== "cartao") pedidosSubstituidos();
   const c = (() => { try { return new URL(j.acompanharUrl).searchParams.get("c") ?? ""; } catch { return ""; } })();
   // itens: o pedido online reserva o estoque por 60 min; guardados para a loja não mostrar "Acabou" ao próprio cliente
   // que volta sem pagar (25/12). A página de teste não reserva, então não guarda.
   const itens = rota() === "/api/pedido" && Array.isArray(corpo.items) ? (corpo.items as PagamentoGuardado["itens"]) : undefined;
-  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now(), itens };
+  // mp: guardado para a loja retomar o pagamento (QR do Pix ou campos do cartão) se a página recarregar (26/12)
+  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now(), itens, ...(j.mp ? { mp: j.mp } : {}) };
   try { localStorage.setItem(CHAVE, JSON.stringify(g)); } catch { /* sem armazenamento: só não mostra o status depois */ }
+  if (j.mp && dentro) { dentro({ id: j.id, c, totalCents: j.totalCents ?? 0, waUrl, mp: j.mp }); return "dentro"; }
   // Mesma aba (regra da loja: nada abre em aba nova).
   location.href = j.checkoutUrl;
+  return "saiu";
 }
 
 export function pagamentoGuardado(): PagamentoGuardado | null {

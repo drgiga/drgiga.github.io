@@ -77,6 +77,9 @@ jobs:
           ASAAS_WEBHOOK_TOKEN_PRODUCAO: "${{ secrets.ASAAS_WEBHOOK_TOKEN_PRODUCAO }}"
           INFINITEPAY_API_KEY: "${{ secrets.INFINITEPAY_API_KEY }}"
           INFINITEPAY_HANDLE: "${{ secrets.INFINITEPAY_HANDLE }}"
+          MERCADOPAGO_ACCESS_TOKEN: "${{ secrets.MERCADOPAGO_ACCESS_TOKEN }}"
+          MERCADOPAGO_PUBLIC_KEY: "${{ secrets.MERCADOPAGO_PUBLIC_KEY }}"
+          MERCADOPAGO_WEBHOOK_SECRET: "${{ secrets.MERCADOPAGO_WEBHOOK_SECRET }}"
           GITHUB_TOKEN_LOJA: "${{ secrets.LOJA_GITHUB_TOKEN }}"
         run: |
           set -euo pipefail
@@ -91,6 +94,9 @@ jobs:
           if [ -n "$ASAAS_WEBHOOK_TOKEN_PRODUCAO" ]; then printf '%s' "$ASAAS_WEBHOOK_TOKEN_PRODUCAO" | npx wrangler secret put ASAAS_WEBHOOK_TOKEN_PRODUCAO >/dev/null; fi
           if [ -n "$INFINITEPAY_API_KEY" ]; then printf '%s' "$INFINITEPAY_API_KEY" | npx wrangler secret put INFINITEPAY_API_KEY >/dev/null; fi
           if [ -n "$INFINITEPAY_HANDLE" ]; then printf '%s' "$INFINITEPAY_HANDLE" | npx wrangler secret put INFINITEPAY_HANDLE >/dev/null; fi
+          for S in MERCADOPAGO_ACCESS_TOKEN MERCADOPAGO_PUBLIC_KEY MERCADOPAGO_WEBHOOK_SECRET; do
+            if [ -n "${!S}" ]; then printf '%s' "${!S}" | npx wrangler secret put "$S" >/dev/null; fi
+          done
           if [ -n "$GITHUB_TOKEN_LOJA" ]; then printf '%s' "$GITHUB_TOKEN_LOJA" | npx wrangler secret put GITHUB_TOKEN >/dev/null; fi
           if ! npx wrangler secret list | grep -q CHAVE_CRIPTO; then openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put CHAVE_CRIPTO >/dev/null; fi
       - name: Conferir no ar

@@ -494,7 +494,7 @@ describe.skipIf(!pronto)("painel real", () => {
     // 2c) e-mail no checkout obrigatório: vira config.checkoutEmail; mensagem final (não vai) avisa
     await publicar("S.ped.emailObr=true;S.ped.cpf=true;S.ped.cpfDica='Frase do CPF';S.ped.item=false;S.ped.estq=false;S.ped.msg='Outra mensagem'");
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(4);
-    expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true });
+    expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true, obrigatorioOnline: true });
     expect(PUTS[2].config.checkoutCpf).toBeUndefined(); // sem mexer, a chave não aparece no site
     expect(PUTS[3].config.checkoutCpf).toEqual({ ativo: true, dica: "Frase do CPF" });
     expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false, conferirEstoque: false }); // desconto do cupom em cada item

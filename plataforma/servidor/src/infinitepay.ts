@@ -59,6 +59,7 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
   const r = await fetch(`${API}/payment_check`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
   const out: Raw = await r.json().catch(() => ({}));
+  if (!r.ok && r.status >= 500) return { ok: false, erro: true }; // InfinitePay fora: o aviso responde 5xx e eles mandam de novo
   // folga: a porcentagem do Pix vai com 2 casas, então o valor cobrado pode ficar alguns centavos abaixo do total
   const folga = 2 + Math.ceil((Number(ped.total) + Number(ped.desconto_pix ?? 0)) * 0.00005);
   const pago = !!(r.ok && out.success !== false && out.paid === true && Number(out.paid_amount ?? out.amount ?? 0) >= Number(ped.total) - folga);
@@ -104,5 +105,5 @@ export async function avisoInfinitePay(env: Env, segredo: string, req: Request) 
   if (!b?.order_nsu) return { status: 400, corpo: { ok: false } };
   const estorno = /refund|estorn|chargeback/i.test(`${b.status ?? ""} ${b.event ?? ""} ${b.type ?? ""}`);
   const r = await conferirInfinitePay(env, { order_nsu: b.order_nsu, transaction_nsu: b.transaction_nsu, slug: b.invoice_slug ?? b.slug, estorno });
-  return { status: 200, corpo: r };
+  return { status: (r as Raw).erro ? 502 : 200, corpo: r };
 }

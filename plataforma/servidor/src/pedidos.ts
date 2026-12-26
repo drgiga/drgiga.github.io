@@ -5,6 +5,7 @@ import { ErroUsuario, agora, soDigitos, auditar } from "./util";
 import { calcularPedido, dinheiroOnde, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
 import { exportar } from "./catalogo";
 import { guardarCpf } from "./cpf";
+import { Est } from "./estado-sync";
 import { clubeNoPedido, conferirCredito, soltarCredito, prenderCredito, type CreditoSolto } from "./clube";
 
 /** Situações e para onde cada uma pode ir. "sistema" = só o servidor muda (pagamento, prazo, rastreio). */
@@ -100,7 +101,7 @@ export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
 // Empresa que recebe cada forma de pagamento online (Fernando 26/12: tudo pela InfinitePay, D+1; Asaas fica como opção no
 // painel; outras, como Mercado Pago, entram nesta lista depois). Fica no KV (ajuste do servidor).
-export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas"] as const;
+export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas", "mercadopago"] as const;
 export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
 export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
 export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRAO> {
@@ -110,9 +111,9 @@ export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRA
   return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao };
 }
 /** Empresas prontas para pedido de cliente: InfinitePay com a chave; Asaas só na conta real (ASAAS_ENV=producao). */
-export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO });
+export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO, mercadopago: !!env.MERCADOPAGO_ACCESS_TOKEN && !!env.MERCADOPAGO_PUBLIC_KEY });
 /** Alguma empresa de pagamento online tem chave (para o pagamento poder ser ligado). */
-export const temEmpresaPagamento = (env: Env) => !!env.INFINITEPAY_API_KEY || !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY);
+export const temEmpresaPagamento = (env: Env) => !!env.INFINITEPAY_API_KEY || (!!env.MERCADOPAGO_ACCESS_TOKEN && !!env.MERCADOPAGO_PUBLIC_KEY) || !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY);
 export const FAIXA_LIMITES: Record<keyof LimitesPedido, [number, number]> = { ipHora: [5, 500], telefoneHora: [1, 50], telefoneAbertos: [1, 20] };
 /** Limites do pedido online (Fernando ajusta em Configurar > Pedido e checkout). Fica no KV; valor fora da faixa = padrão. */
 export async function limitesPedido(env: Env): Promise<LimitesPedido> {
@@ -282,14 +283,21 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const mudou = res[st.length - ((para === "pago" || para === "separando") && p.cupom ? 3 : 2)]?.meta?.changes ?? 0;
   if (!mudou) throw new ErroUsuario("Este pedido acabou de ser alterado por outra pessoa ou pelo sistema. Atualize a tela e confira.", 409);
   if (!sistema) await auditar(env, por, "pedido", id, "situacao", { situacao: de }, { situacao: para });
+  if (de === "aguardando_pagamento") await resolverTroca(env, id, para).catch((e) => console.log("troca", id, String(e))); // nunca atrapalha o pagamento
   return { ok: true, de, para };
 }
 
 /** Cron: pedidos com reserva vencida e sem pagamento viram "expirado" e devolvem o estoque. */
-export async function expirarReservas(env: Env) {
+/** `pagoLa`: antes de expirar um pedido online, confere na empresa de pagamento (true = pago ou sem resposta: não expira agora). */
+export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise<boolean>) {
   const vencidos = (await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE reserva_expira_em IS NOT NULL AND reserva_expira_em < ? AND situacao IN ('aguardando_pagamento','novo')").bind(agora()).all<Raw>()).results;
   for (const v of vencidos) {
-    if (v.situacao === "aguardando_pagamento") { await mudarSituacao(env, v.id, "expirado", "sistema", { sistema: true, nota: "Pagamento não feito no prazo" }); continue; }
+    if (v.situacao === "aguardando_pagamento" && pagoLa && (await pagoLa(v.id).catch(() => true))) continue;
+    if (v.situacao === "aguardando_pagamento") {
+      // pago no mesmo instante (aviso chegando): não expira e segue para os outros
+      try { await mudarSituacao(env, v.id, "expirado", "sistema", { sistema: true, nota: "Pagamento não feito no prazo" }); } catch (e) { console.log("expirar", v.id, e); }
+      continue;
+    }
     // Pedido pelo WhatsApp não é cancelado sozinho (regra comercial: decisão do Fernando); só devolve o estoque reservado.
     const horas = await horasReservaWhatsapp(env);
     await env.DB.batch([...liberarReserva(env, v.id, v.situacao, await itensDoPedido(env, v.id)),
@@ -301,12 +309,12 @@ export async function expirarReservas(env: Env) {
 
 /**
  * O cliente finalizou em dinheiro, a tela não confirmou, e ele refez a compra de outro jeito: o pedido novo diz qual substitui.
- * Só vale para pedido direto (sem WhatsApp), com número e telefone, da última hora. O antigo só sai DEPOIS que o novo está
+ * Só vale para pedido direto (sem WhatsApp), com número e telefone, das últimas 2 horas. O antigo só sai DEPOIS que o novo está
  * garantido (gravado e, se for pago pelo site, com a página de pagamento aberta): se o novo falhar, a loja não perde a venda.
  */
 export type Troca = { antigos: { ref: string; tel: string }[]; creditos: CreditoSolto[] };
 const doSite = (env: Env, x: { ref: string; tel: string }) => env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.pagamento_status FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=? AND p.direto=1 AND p.criado_em>?")
-  .bind(x.ref, x.tel, new Date(Date.now() - 3600_000).toISOString()).first<Raw>();
+  .bind(x.ref, x.tel, new Date(Date.now() - 2 * 3600_000).toISOString()).first<Raw>();
 /** Antes de criar o novo: nada muda no antigo; só solta o crédito do clube, se o novo também usa. */
 export async function prepararTroca(env: Env, lista: unknown, usaCredito: boolean): Promise<Troca> {
   const antigos = (Array.isArray(lista) ? lista.slice(0, 3) : []).map((x) => ({ ref: String(x?.ref ?? "").replace(/\D/g, "").slice(0, 12), tel: soDigitos(x?.phone) }))
@@ -337,6 +345,16 @@ export async function concluirTroca(env: Env, tr: Troca, novoId: string) {
     const saiu = p.situacao === "novo" && p.pagamento_status !== "pago" && await mudarSituacao(env, p.id, "cancelado", "cliente", { nota: "A tela do cliente mostrou erro e ele refez a compra de outro jeito" }).then(() => true, () => false);
     if (!saiu) await env.DB.prepare("UPDATE pedidos SET aviso=CASE WHEN COALESCE(aviso,'')='' THEN ?1 ELSE ?1||char(10)||aviso END WHERE id=?2").bind(`Confira se é a mesma compra: o pedido nº ${p.numero}, em dinheiro, já estava em andamento.`, novoId).run();
   }
+}
+/** Cartão digitado na loja (Mercado Pago): a troca espera a resposta do cartão, até o prazo do pedido. */
+export const guardarTroca = async (env: Env, tr: Troca, novoId: string) => { if (tr.antigos.length) await Est.put(env, `troca:${novoId}`, JSON.stringify(tr)); };
+/** O pedido novo deixou de esperar o pagamento: pago = troca; expirado ou cancelado = o antigo continua valendo. */
+async function resolverTroca(env: Env, novoId: string, para: string) {
+  const v = await Est.get(env, `troca:${novoId}`);
+  if (!v) return;
+  const tr: Troca = JSON.parse(v);
+  if (para === "pago") await concluirTroca(env, tr, novoId); else await desfazerTroca(env, tr, novoId, AVISO_TENTOU_PAGAR);
+  await Est.delete(env, `troca:${novoId}`);
 }
 export const AVISO_TENTOU_PAGAR = "Chame o cliente: depois deste pedido ele tentou pagar pelo site e não conseguiu.";
 
