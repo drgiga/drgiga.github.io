@@ -10,7 +10,7 @@ import { importar } from "../src/catalogo";
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 const chamadas: { url: string; chave: string; body: any }[] = [];
-let pagoValor = 0;
+let pagoValor = 0, resposta = "";
 beforeAll(async () => {
   ({ env } = await ambiente({ ASAAS_ENV: "producao", ASAAS_API_KEY: "chave-sandbox", ASAAS_WEBHOOK_TOKEN: "senha-sandbox", ASAAS_API_KEY_PRODUCAO: "chave-real", ASAAS_WEBHOOK_TOKEN_PRODUCAO: "senha-real", INFINITEPAY_API_KEY: "inchk_x", INFINITEPAY_HANDLE: "drgiga", PAGAMENTO_ONLINE: "ligado" }));
   await importar(env, dados, "teste");
@@ -19,7 +19,9 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
     if (u.endsWith("/checkouts")) { chamadas.push({ url: u, chave: init.headers.access_token, body: JSON.parse(init.body) }); return new Response(JSON.stringify({ id: "chk_p" + chamadas.length, link: u.includes("sandbox") ? "https://sandbox.asaas.com/c/x" : "https://asaas.com/c/x" })); }
-    if (u === "https://api.checkout.infinitepay.io/payment_check") return new Response(JSON.stringify({ success: true, paid: true, amount: pagoValor, paid_amount: pagoValor, capture_method: "pix" }));
+    if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "ilegivel") return new Response("<html>ok</html>");
+    if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "parcial") return new Response(JSON.stringify({ success: true, paid: true, amount: 100, paid_amount: 100, capture_method: "pix" }));
+    if (u === "https://api.checkout.infinitepay.io/payment_check") return new Response(JSON.stringify({ success: true, paid: pagoValor > 0, amount: pagoValor, paid_amount: pagoValor, capture_method: "pix" }));
     if (u === "https://api.checkout.infinitepay.io/links") { chamadas.push({ url: u, chave: init.headers["X-Api-Key"], body: JSON.parse(init.body) }); return new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/drgiga/p" })); }
     throw new Error("rede inesperada: " + u);
   });
@@ -124,5 +126,47 @@ describe("Asaas conta real", () => {
     expect(L.body.options.assured_installments).toBe(3);
     expect(L.body.options.discounts).toBeUndefined();
     void H;
+  });
+});
+
+describe("Asaas e InfinitePay: segurança antes de ligar (26/12)", () => {
+  it("servidor no sandbox: pedido de cliente pelo Asaas não abre (não cai na conta de testes)", async () => {
+    await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" }));
+    env.ASAAS_ENV = "sandbox";
+    try {
+      const r = await req("/api/pedido", { name: "C", phone: "81912340050", delivery: "retirada", paymentMethod: "cartao", online: true, items: [{ productId: prod().id, qty: 1 }] });
+      expect(r.status).toBe(503);
+    } finally { env.ASAAS_ENV = "producao"; }
+  });
+  it("estorno da InfinitePay: só marca estornado quando a própria InfinitePay diz que não está mais pago", async () => {
+    await env.KV.delete("ajuste:empresasPagamento");
+    const o: any = await (await req("/api/pedido", { name: "C", phone: "81912340051", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
+    pagoValor = o.totalCents;
+    expect((await (await req("/api/infinitepay/conferir", { order_nsu: o.id, transaction_nsu: "tx-est", slug: "s" })).json()).pago).toBe(true);
+    const { conferirInfinitePay } = await import("../src/infinitepay");
+    // avisou estorno, mas a InfinitePay ainda diz pago: não muda
+    await conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: "tx-est", slug: "s", estorno: true });
+    expect((await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status).toBe("pago");
+    // outra transação não estorna este pedido
+    pagoValor = 0;
+    await conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: "tx-outra", slug: "s", estorno: true });
+    expect((await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status).toBe("pago");
+    // 1) conferência pública SEM aviso de estorno, com paid:false (ex.: slug errado): não desfaz um pagamento bom
+    expect((await (await req("/api/infinitepay/conferir", { order_nsu: o.id, transaction_nsu: "tx-est", slug: "errado" })).json()).pago).toBe(false);
+    expect((await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status).toBe("pago");
+    // 2) aviso de estorno com resposta 200 ilegível: não muda
+    resposta = "ilegivel";
+    await conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: "tx-est", slug: "s", estorno: true });
+    expect((await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status).toBe("pago");
+    // 3) aviso de estorno com paid:true e valor menor (parcial): não vira estornado
+    resposta = "parcial";
+    await conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: "tx-est", slug: "s", estorno: true });
+    expect((await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status).toBe("pago");
+    resposta = "";
+    const notas = (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(o.id).all()).results.map((x: any) => x.nota);
+    expect(notas.some((n: string) => /não deu para confirmar/.test(n))).toBe(true);
+    const r = await conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: "tx-est", slug: "s", estorno: true });
+    expect(r).toMatchObject({ estornado: true });
+    expect((await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status).toBe("estornado");
   });
 });

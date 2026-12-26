@@ -108,6 +108,8 @@ export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRA
   const ok = (x: unknown): x is EmpresaPagamento => (EMPRESAS_PAGAMENTO as readonly string[]).includes(String(x));
   return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao };
 }
+/** Empresas prontas para pedido de cliente: InfinitePay com a chave; Asaas só na conta real (ASAAS_ENV=producao). */
+export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO });
 /** Alguma empresa de pagamento online tem chave (para o pagamento poder ser ligado). */
 export const temEmpresaPagamento = (env: Env) => !!env.INFINITEPAY_API_KEY || !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY);
 export const FAIXA_LIMITES: Record<keyof LimitesPedido, [number, number]> = { ipHora: [5, 500], telefoneHora: [1, 50], telefoneAbertos: [1, 20] };

@@ -42,17 +42,18 @@ export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { i
   const link = out.url ?? out.link ?? out.checkout_url ?? out.data?.url ?? out.data?.link;
   if (!r.ok || !link) {
     console.log("infinitepay erro", r.status, JSON.stringify(out).slice(0, 400));
-    throw new ErroUsuario("O Pix online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.", 502);
+    throw new ErroUsuario(`O ${cartao ? "cartão" : "Pix"} online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.`, 502);
   }
   await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(pedido.id, null, "aguardando_pagamento", cartao ? `Link de cartão InfinitePay criado (${(cheio / 100).toFixed(2)}, até ${cartao.semJuros}x sem juros)` : `Link Pix InfinitePay criado (${(cheio / 100).toFixed(2)} cheio, ${pct}% no Pix)`, "infinitepay", agora()).run();
   return String(link);
 }
 
 /** Confere na InfinitePay se o pedido foi pago e, se foi (no valor certo), marca pago. Seguro chamar mais de uma vez. */
-export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; transaction_nsu?: unknown; slug?: unknown }) {
+export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; transaction_nsu?: unknown; slug?: unknown; estorno?: boolean }) {
   const id = String(d.order_nsu ?? ""), tx = String(d.transaction_nsu ?? ""), slug = String(d.slug ?? "");
   if (!/^DG\d+$/.test(id) || !tx || !slug || !infinitePayPronto(env)) return { ok: false };
   const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, desconto_pix, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  const estornoAvisado = d.estorno === true;
   if (!ped) return { ok: false };
   const body: Raw = { order_nsu: id, transaction_nsu: tx, slug };
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
@@ -61,6 +62,19 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
   // folga: a porcentagem do Pix vai com 2 casas, então o valor cobrado pode ficar alguns centavos abaixo do total
   const folga = 2 + Math.ceil((Number(ped.total) + Number(ped.desconto_pix ?? 0)) * 0.00005);
   const pago = !!(r.ok && out.success !== false && out.paid === true && Number(out.paid_amount ?? out.amount ?? 0) >= Number(ped.total) - folga);
+  // estorno (26/12): a InfinitePay avisa; só vale depois de a própria InfinitePay dizer que não está mais pago, e só para a
+  // transação que pagou este pedido
+  if (estornoAvisado && ped.pagamento_status === "pago" && ped.asaas_pagamento_id === "ip:" + tx && r.ok && out.success === true && out.paid === false) {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado', atualizado_em=? WHERE id=? AND pagamento_status='pago'").bind(agora(), id),
+      env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "Pagamento estornado na InfinitePay", "infinitepay", agora()),
+    ]);
+    return { ok: true, pago: false, estornado: true };
+  }
+  if (estornoAvisado && ped.pagamento_status === "pago") {
+    // avisou estorno, mas não deu para confirmar (ainda pago, resposta com erro ou outra transação): não muda nada, deixa a nota
+    await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "A InfinitePay avisou um estorno, mas não deu para confirmar. Confira no app da InfinitePay.", "infinitepay", agora()).run();
+  }
   if (!pago) return { ok: true, pago: false };
   // uma transação vale para um pedido só (gravado de uma vez: dois avisos ao mesmo tempo não usam a mesma)
   const ref = "ip:" + tx;
@@ -70,6 +84,8 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
   }
   if (ped.situacao === "aguardando_pagamento") {
     const como = out.capture_method === "credit_card" ? `Cartão${Number(out.installments) > 1 ? " " + Number(out.installments) + "x" : ""}` : "Pix";
+    const parc = Math.trunc(Number(out.installments));
+    if (out.capture_method === "credit_card" && parc >= 1 && parc <= 12) await env.DB.prepare("UPDATE pedidos SET parcelas=? WHERE id=?").bind(parc, id).run(); // parcelas que o cliente escolheu de verdade
     await mudarSituacao(env, id, "pago", "infinitepay", { sistema: true, nota: `${como} confirmado na InfinitePay (${tx})` });
   } else if (ped.pagamento_status !== "pago") {
     await env.DB.batch([
@@ -86,6 +102,7 @@ export async function avisoInfinitePay(env: Env, segredo: string, req: Request) 
   if (!s || !iguaisSeguro(segredo, s)) return { status: 401, corpo: { ok: false } };
   const b: Raw = await req.json().catch(() => null);
   if (!b?.order_nsu) return { status: 400, corpo: { ok: false } };
-  const r = await conferirInfinitePay(env, { order_nsu: b.order_nsu, transaction_nsu: b.transaction_nsu, slug: b.invoice_slug ?? b.slug });
+  const estorno = /refund|estorn|chargeback/i.test(`${b.status ?? ""} ${b.event ?? ""} ${b.type ?? ""}`);
+  const r = await conferirInfinitePay(env, { order_nsu: b.order_nsu, transaction_nsu: b.transaction_nsu, slug: b.invoice_slug ?? b.slug, estorno });
   return { status: 200, corpo: r };
 }

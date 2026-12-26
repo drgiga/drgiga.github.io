@@ -22,7 +22,8 @@ export async function criarCheckout(env: Env, pedido: { id: string; total: numbe
   const conta = contaAsaas(env, testeSandbox);
   const testeOk = testeSandbox && !!conta.chave;
   if (!testeOk && !pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
-  if (!conta.chave) throw new ErroUsuario("O pagamento pelo Asaas ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
+  // pedido de cliente pelo Asaas só na conta real (com o servidor no sandbox, o cliente cairia na conta de testes)
+  if (!conta.chave || (!testeSandbox && env.ASAAS_ENV !== "producao")) throw new ErroUsuario("O pagamento pelo Asaas ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
   const back = (s: string) => `${retornoBase ?? env.SITE_URL + "/"}#pagamento-${s}-${pedido.id}`;
   const cartao = pedido.forma === "cartao";
   const body: Raw = {

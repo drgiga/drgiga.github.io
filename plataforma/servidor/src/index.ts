@@ -25,7 +25,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO } from "./pedidos";
+import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -508,12 +508,13 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ ok: true, horas: h });
   }
   // Empresa que recebe o Pix e o cartão (26/12): Fernando escolhe no painel
-  if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: { infinitepay: !!env.INFINITEPAY_API_KEY, asaas: !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY) } });
+  if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: empresasProntas(env) });
   if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
     const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
     for (const k of ["pix", "cartao"] as const) {
       if (b[k] === undefined) continue;
       if (!(EMPRESAS_PAGAMENTO as readonly string[]).includes(String(b[k]))) throw new ErroUsuario("Escolha uma das empresas da lista.", 400, k);
+      if (b[k] !== antes[k] && !empresasProntas(env)[b[k] as keyof ReturnType<typeof empresasProntas>]) throw new ErroUsuario(`${b[k] === "asaas" ? "O Asaas" : "A InfinitePay"} ainda não está configurado para receber dos clientes. Fale com o suporte do site antes de escolher.`, 400, k);
       novo[k] = b[k];
     }
     await env.KV.put("ajuste:empresasPagamento", JSON.stringify(novo));
@@ -576,7 +577,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
   const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
-  if (req.method === "DELETE" && mdel) return json(await apagarPedidoTeste(env, mdel[1], por));
+  if (req.method === "DELETE" && mdel) return json(await apagarPedidoTeste(env, mdel[1], por, url.searchParams.get("estornado") === "1"));
   if (rota("GET", "/api/admin/olist2/clientes")(c)) return json(await situacaoClientesOlist(env));
   if (rota("POST", "/api/admin/olist2/clientes/ler")(c)) { const r = await passoClientesOlist(env, 15); return json({ ...r, ...(await situacaoClientesOlist(env)) }); }
   if (rota("GET", "/api/admin/olist2/conferir")(c)) { const { pares: _, ...k } = await conferirOlistV2(env); return json(k); }

@@ -21,7 +21,7 @@ const chamar = async (metodo: string, caminho: string, corpo?: unknown, extra: R
 };
 
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ ASAAS_API_KEY: "chave-sandbox-falsa", ASAAS_WEBHOOK_TOKEN: "senha-webhook-teste", PAGAMENTO_ONLINE: "ligado" }));
+  ({ env, fim } = await ambiente({ ASAAS_API_KEY_PRODUCAO: "chave-real-falsa", ASAAS_WEBHOOK_TOKEN_PRODUCAO: "senha-webhook-teste", ASAAS_ENV: "producao", PAGAMENTO_ONLINE: "ligado" }));
   await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" })); // estes testes são do cartão pelo Asaas
   await importar(env, dados, "teste");
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
@@ -32,7 +32,7 @@ beforeAll(async () => {
       const f = resolve(RAIZ, "cep", m[1] + ".json");
       return existsSync(f) ? new Response(readFileSync(f)) : new Response("", { status: 404 });
     }
-    if (u.startsWith("https://api-sandbox.asaas.com/v3/checkouts")) { checkoutN++; return new Response(JSON.stringify({ id: "chk_a" + checkoutN, link: "https://sandbox.asaas.com/c/a" + checkoutN })); }
+    if (u.startsWith("https://api.asaas.com/v3/checkouts")) { checkoutN++; return new Response(JSON.stringify({ id: "chk_a" + checkoutN, link: "https://sandbox.asaas.com/c/a" + checkoutN })); }
     throw new Error("rede externa chamada no teste: " + u); // testes não dependem de internet
   });
 }, 60_000);

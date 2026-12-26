@@ -256,7 +256,14 @@ ${L.length ? `<details open><summary>Pedidos de teste (${L.length})</summary><ul
     d.querySelectorAll("[data-tdel]").forEach((a) => a.onclick = async (e) => {
       e.preventDefault(); const n = +a.dataset.tdel;
       if (!confirm(`Apagar o pedido de teste nº ${n}? Não dá para desfazer.`)) return;
-      try { await API(`/api/admin/pedidos/${pedReal[n]}`, { method: "DELETE" }); await pronto(`Pedido de teste nº ${n} apagado.`); } catch (x) { alert(x.message); }
+      const apagar = (q = "") => API(`/api/admin/pedidos/${pedReal[n]}${q}`, { method: "DELETE" });
+      try { await apagar(); await pronto(`Pedido de teste nº ${n} apagado.`); }
+      catch (x) {
+        // pago de verdade (teste real do Pix ou do cartão): pergunta se o valor já foi devolvido
+        if (x.campo !== "estorno" && !/estorno/.test(x.message || "")) return alert(x.message);
+        if (!confirm(`O pedido nº ${n} foi pago de verdade. Você já fez o estorno no app da empresa de pagamento? Se sim, toque em OK para apagar.`)) return;
+        try { await apagar("?estornado=1"); await pronto(`Pedido de teste nº ${n} apagado.`); } catch (y) { alert(y.message); }
+      }
     });
   }
 
@@ -676,7 +683,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
   // (banners saíram daqui em 24/12: já publicam por montarLoja, e só abrir o editor trocava S.banners e dava aviso falso)
   const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)", msgE: "mensagens de entrega" };
-  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0 } : S[k] ?? null)));
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
   let baseOutros = "", fotoResh = "", fotoLim = "", fotoEmp = "", situInt = {};
   const empTela = () => JSON.stringify({ pix: S.ped.empPix, cartao: S.ped.empCartao });
   const limTela = () => JSON.stringify({ ipHora: +S.ped.limIp, telefoneHora: +S.ped.limTel, telefoneAbertos: +S.ped.limAb });
@@ -686,6 +693,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     podePublicar = r.publicar;
     aplicarConfig(r.config);
     if (res) S.ped.resh = fotoResh = String(res.horas);
+    S.ped.limOk = !!lim; S.ped.empOk = !!emp; S.ped.empProntas = emp?.prontas || {};
     if (lim) { S.ped.limIp = String(lim.ipHora); S.ped.limTel = String(lim.telefoneHora); S.ped.limAb = String(lim.telefoneAbertos); fotoLim = limTela(); }
     if (emp) { S.ped.empPix = emp.pix; S.ped.empCartao = emp.cartao; fotoEmp = empTela(); }
     S.pgOnline = !!int?.asaas?.ligado; situInt = { int, ol2 };
