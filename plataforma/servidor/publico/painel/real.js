@@ -447,7 +447,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const o = {
       n: p.numero, real: true, sitS: p.situacao, id: p.id, cli: p.nome || "Cliente", tel: p.telefone || "—", quando: quando(p.criado_em), tot: p.total,
       // pedido do site: o número que o cliente viu na mensagem do WhatsApp aparece junto (o nº do painel é sequencial)
-      pag: forma + (p.ref_site ? ` · WhatsApp nº ${p.ref_site}` : p.situacao === "novo" ? " (pedido pelo WhatsApp)" : ""), ent, st: SIT_ST[p.situacao] ?? 0,
+      pag: forma + (p.ref_site ? ` · ${p.direto ? "direto do site, nº" : "WhatsApp nº"} ${p.ref_site}` : p.situacao === "novo" ? " (pedido pelo WhatsApp)" : ""), ent, st: SIT_ST[p.situacao] ?? 0,
       pg: p.pagamento_status === "pago" ? "pago" : "aguardando", dias: diasDe(Date.parse(p.criado_em), agoraMs), min, parado,
       itens: p.itens.map((i) => [i.nome + (i.variacao ? " · " + i.variacao : ""), i.quantidade, i.unitario]),
     };
@@ -662,9 +662,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const VEL = { Devagar: 35, Normal: 55, "Rápido": 80 };
   const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
   const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
-  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl], cpf: [!!S.ped?.cpf, S.ped?.cpfDica || ""], item: S.ped?.item, estq: S.ped?.estq, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
+  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl], cpf: [!!S.ped?.cpf, S.ped?.cpfDica || ""], item: S.ped?.item, estq: S.ped?.estq, dinDir: S.ped?.dinDir, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
     letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo }, temas: S.temas });
   const TEMAS_PADRAO = JSON.parse(JSON.stringify(S.temas.itens)); // temas que existem, desligados (sem config.temas no site)
+  /** Onde aceita dinheiro: a mesma regra do servidor (dinheiroOnde em preco.ts). Sem escolha gravada, na entrega só enquanto não há pagamento online. */
+  const dinOnde = (p) => { const m = p.metodosAceitos || {}; return { ent: !!m.dinheiro && (p.dinheiroEntrega ?? (!S.pgOnline || !(m.pix || m.cartao))), ret: !!m.dinheiro && p.dinheiroRetirada !== false }; };
   function aplicarConfig(c) {
     CFG = c;
     // objetivo e "aparece também em" da ficha do produto: a mesma conta da loja (categorias do objetivo + ajuste na mão)
@@ -673,9 +675,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : Array.isArray(x.skus) ? `Só em ${x.skus.length} produto${x.skus.length === 1 ? "" : "s"}` : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, px: x.somaComPix !== false, usos: "—", _cfg: x }));
     if (c.frete?.faixasKm) S.faixas = c.frete.faixasKm.map((f) => ({ km: f.ateKm, tx: (f.taxaCentavos ?? 0) / 100, gr: (f.freteGratisAPartirDeCentavos ?? 0) / 100, reg: f.regiaoTexto || "", _cfg: f }));
     if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
-    if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
+    if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; const din = dinOnde(c.pagamento); S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: din.ret, dinEnt: din.ent }; S.dinAuto = c.pagamento.dinheiroEntrega === undefined; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
     if (c.letreiroTopo) S.letreiro = { on: c.letreiroTopo.visivel !== false, vel: velLabel(c.letreiroTopo.velocidadePxPorSegundo || 55), msgs: [...(c.letreiroTopo.mensagens || [])] };
-    S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
+    S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false, dinDir: c.pagamento?.dinheiroDireto !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     { const de = c.temas?.itens || []; S.temas = { itens: TEMAS_PADRAO.map((p) => { const x = de.find((y) => y.id === p.id); return x ? { ...p, ...x, efeitos: { ...p.efeitos, ...x.efeitos } } : JSON.parse(JSON.stringify(p)); }) }; }
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
@@ -683,8 +685,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
   // (banners saíram daqui em 24/12: já publicam por montarLoja, e só abrir o editor trocava S.banners e dava aviso falso)
-  const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)", msgE: "mensagens de entrega" };
-  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
+  const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque e o dinheiro)", msgE: "mensagens de entrega" };
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, dinDir: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
   let baseOutros = "", fotoResh = "", fotoLim = "", fotoEmp = "", situInt = {};
   const empTela = () => JSON.stringify({ pix: S.ped.empPix, cartao: S.ped.empCartao });
   const limTela = () => JSON.stringify({ ipHora: +S.ped.limIp, telefoneHora: +S.ped.limTel, telefoneAbertos: +S.ped.limAb });
@@ -692,12 +694,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const nada = () => null;
     const [r, res, int, ol2, lim, emp] = await Promise.all([API("/api/admin/config"), API("/api/admin/ajustes/reserva").catch(nada), API("/api/admin/integracoes").catch(nada), API("/api/admin/olist2").catch(nada), API("/api/admin/ajustes/limites-pedido").catch(nada), API("/api/admin/ajustes/empresas-pagamento").catch(nada)]);
     podePublicar = r.publicar;
+    S.pgOnline = !!int?.asaas?.ligado; // antes do aplicarConfig: muda onde o dinheiro vale quando ninguém escolheu
     aplicarConfig(r.config);
     if (res) S.ped.resh = fotoResh = String(res.horas);
     S.ped.limOk = !!lim; S.ped.empOk = !!emp; S.ped.empProntas = emp?.prontas || {};
     if (lim) { S.ped.limIp = String(lim.ipHora); S.ped.limTel = String(lim.telefoneHora); S.ped.limAb = String(lim.telefoneAbertos); fotoLim = limTela(); }
     if (emp) { S.ped.empPix = emp.pix; S.ped.empCartao = emp.cartao; fotoEmp = empTela(); }
-    S.pgOnline = !!int?.asaas?.ligado; situInt = { int, ol2 };
+    situInt = { int, ol2 };
     S.temOl = !!(ol2?.token || int?.olist?.conectado); S.olEsc = !!int?.olist?.escrita;
   }
   // produtos: mostrar/esconder, promoção e categoria vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
@@ -745,7 +748,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         if (S.loja.end !== b.loja.end || S.loja.cep !== b.loja.cep) out.loja.enderecoRetirada = `${S.loja.end}, CEP ${S.loja.cep}`;
       }
     }
-    if (mudou("pag") || mudou("pix") || mudou("parc") || S.ped?.item !== b.item || S.ped?.estq !== b.estq) out.pagamento = { ...c.pagamento, ...(S.ped?.item !== b.item ? { descontoPorItem: !!S.ped.item } : {}), ...(S.ped?.estq !== b.estq ? { conferirEstoque: !!S.ped.estq } : {}), metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
+    if (mudou("pag") || mudou("pix") || mudou("parc") || S.ped?.item !== b.item || S.ped?.estq !== b.estq || S.ped?.dinDir !== b.dinDir) { out.pagamento = { ...c.pagamento, ...(S.ped?.item !== b.item ? { descontoPorItem: !!S.ped.item } : {}), ...(S.ped?.estq !== b.estq ? { conferirEstoque: !!S.ped.estq } : {}), ...(S.ped?.dinDir !== b.dinDir ? { dinheiroDireto: !!S.ped.dinDir } : {}), metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!(S.pag.dinheiro || S.pag.dinEnt) }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
+      // só grava a escolha que muda o que já valeria sozinho (senão "entrega" ficaria ligada para sempre ao mexer no Pix)
+      const g = out.pagamento, vale = dinOnde(g);
+      if (g.metodosAceitos.dinheiro && vale.ret !== !!S.pag.dinheiro) g.dinheiroRetirada = !!S.pag.dinheiro;
+      if (g.metodosAceitos.dinheiro && vale.ent !== !!S.pag.dinEnt) g.dinheiroEntrega = !!S.pag.dinEnt;
+    }
     if (mudou("letreiro")) out.letreiroTopo = { ...c.letreiroTopo, visivel: !!S.letreiro.on, mensagens: S.letreiro.msgs.map((m) => (typeof m === "string" ? m : m.t)), velocidadePxPorSegundo: S.letreiro.vel === b.letreiro.vel ? c.letreiroTopo.velocidadePxPorSegundo : VEL[S.letreiro.vel] };
     if (JSON.stringify([S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl]) !== JSON.stringify(b.email)) out.checkoutEmail = { ...(c.checkoutEmail || {}), ativo: !!S.ped.email, obrigatorio: !!S.ped.email && !!S.ped.emailObr, obrigatorioOnline: S.ped.emailOnl !== false };
     if (mudou("cpf")) out.checkoutCpf = { ativo: !!S.ped.cpf, ...(String(S.ped.cpfDica || "").trim() ? { dica: String(S.ped.cpfDica).trim() } : {}) };
@@ -797,9 +805,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         lista(P, a.faixasKm || [], d.faixasKm, { id: (x) => x.id, nome: (x) => "faixa de frete " + f(x), on: () => true, ver: (y, x) => f(y) !== f(x) && P.de("Faixa", f(y), f(x)) });
       } else if (k === "loja") { campos(P, a, d, [["nome", "Nome"], ["whatsappNumero", "WhatsApp dos pedidos", foneLoja], ["horarioFuncionamento", "Horário"], ["enderecoRetirada", "Endereço"]]); olho(P, a.retiradaAtiva !== false, d.retiradaAtiva, "Retirada na loja"); }
       else if (k === "pagamento") {
-        for (const [m, n] of [["pix", "Pix"], ["cartao", "Cartão"], ["dinheiro", "Dinheiro"]]) olho(P, a.metodosAceitos?.[m], d.metodosAceitos[m], `Pagamento em ${n}`);
+        for (const [m, n] of [["pix", "Pix"], ["cartao", "Cartão"]]) olho(P, a.metodosAceitos?.[m], d.metodosAceitos[m], `Pagamento em ${n}`);
+        { const x = dinOnde(a), y = dinOnde(d); olho(P, x.ret, y.ret, "Dinheiro na retirada"); olho(P, x.ent, y.ent, "Dinheiro na entrega"); }
         campos(P, a.condicoes, d.condicoes, [["descontoPixPercentual", "Desconto no Pix e no dinheiro", (v) => (+v ? v + "%" : "sem desconto")], ["parcelasSemJurosMaximas", "Parcelas sem juros", (v) => v + "x"]]);
-        campos(P, a, d, [["descontoPorItem", "Desconto por item no pedido", (v) => sn(v !== false)], ["conferirEstoque", "Conferir estoque ao enviar", (v) => sn(v !== false)]]);
+        campos(P, a, d, [["descontoPorItem", "Desconto por item no pedido", (v) => sn(v !== false)], ["conferirEstoque", "Conferir estoque ao enviar", (v) => sn(v !== false)], ["dinheiroDireto", "Pedido em dinheiro direto para o painel", (v) => sn(v !== false)]]);
       } else if (k === "aparencia") campos(P, a, d, [["corDestaque", "Cor de destaque"], ["corBotaoComprar", "Cor do botão Comprar"], ["corFundoTopo", "Cor do topo"]]);
       else if (k === "checkoutEmail") { olho(P, a.ativo ?? true, d.ativo, "Campo de e-mail"); campos(P, a, d, [["obrigatorio", "E-mail obrigatório", sn], ["obrigatorioOnline", "E-mail obrigatório no pagamento online", sn]]); }
       else if (k === "checkoutCpf") { olho(P, a.ativo, d.ativo, "Campo de CPF"); campos(P, a, d, [["dica", "Texto de ajuda"]]); }
@@ -856,14 +865,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 
   // ---------- rascunho: a mudança não publicada fica guardada neste aparelho (recarregar ou fechar não perde) ----------
   const RASCUNHO = "rl-rascunho-loja"; let quem = "", tRasc = 0;
-  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja" };
+  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", dinDir: "pedido em dinheiro direto", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja" };
   /** true = tudo que está na tela para publicar ficou guardado. */
   function guardarRascunho() {
     clearTimeout(tRasc);
     if (!CFG || !quem || publicando || !S.pend.length) return false;
     const mp = montarProdutos();
     const r = { v: 1, quem, em: Date.now(), pend: S.pend.slice(-20), baseCfg, agora: fatias(), est: { cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores, temas: S.temas },
-      ped: { email: S.ped.email, emailObr: S.ped.emailObr, emailOnl: S.ped.emailOnl, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq },
+      ped: { email: S.ped.email, emailObr: S.ped.emailObr, emailOnl: S.ped.emailOnl, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq, dinDir: S.ped.dinDir },
       ...(S.lj && baseLj && (MAPA_LJ(S.lj) !== baseLj || RESTO_LJ(S.lj) !== baseLjResto) ? { lj: S.lj, baseLj, baseLjResto } : {}),
       prods: mp.produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) };
     if (guarda(RASCUNHO, r)) return !mp.naoVao.length && outros() === baseOutros;
@@ -894,7 +903,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     for (const k of vai) {
       if (k === "email") Object.assign(S.ped, { email: r.ped.email, emailObr: r.ped.emailObr, emailOnl: r.ped.emailOnl !== false });
       else if (k === "cpf") Object.assign(S.ped, { cpf: r.ped.cpf, cpfDica: r.ped.cpfDica });
-      else if (k === "item" || k === "estq") S.ped[k] = r.ped[k];
+      else if (k === "item" || k === "estq" || k === "dinDir") S.ped[k] = r.ped[k];
       else if (!(S.lj && (k === "letreiro" || k === "cores"))) S[k] = r.est[k];
       voltou++;
     }

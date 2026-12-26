@@ -16,7 +16,16 @@ export interface PedidoEntrada {
   installments?: number;
   phone: string;
 }
+/** Onde a loja aceita dinheiro (Fernando, 26/12; painel: Configurar > Pagamento). Sem a escolha gravada: retirada sempre;
+ *  entrega só enquanto não há pagamento pelo site. A mesma regra está na loja (dinheiroOnde, em shim/local-api.ts). */
+export function dinheiroOnde(pag: Raw, online: boolean): { entrega: boolean; retirada: boolean } {
+  const m = pag?.metodosAceitos ?? {};
+  return { entrega: !!m.dinheiro && (pag.dinheiroEntrega ?? (!online || !(m.pix || m.cartao))), retirada: !!m.dinheiro && pag.dinheiroRetirada !== false };
+}
+
 export interface Contexto {
+  /** O cliente paga pelo site? (muda onde o dinheiro é aceito quando a loja não escolheu) */
+  pagamentoOnline?: boolean;
   /** O telefone já tem pedido pago/confirmado? (cupom de primeira compra) */
   jaComprou: (telefoneDigitos: string) => Promise<boolean>;
   /** Quantas vezes o cupom já foi usado (limite de usos). */
@@ -96,6 +105,7 @@ export async function calcularPedido(dados: Raw, args: PedidoEntrada, ctx: Conte
   if (args.delivery === "retirada" && loja.retiradaAtiva === false) throw new ErroUsuario("A loja está só com entrega no momento. Escolha entrega pra fechar o pedido.");
   const method = args.paymentMethod ?? "pix";
   if (!["pix", "cartao", "dinheiro"].includes(method) || !pag.metodosAceitos?.[method]) throw new ErroUsuario("Essa forma de pagamento não está aceita no momento. Escolha outra pra fechar o pedido.");
+  if (method === "dinheiro" && !dinheiroOnde(pag, !!ctx.pagamentoOnline)[args.delivery]) throw new ErroUsuario(`A loja não recebe em dinheiro na ${args.delivery}. Escolha outra forma de pagamento.`, 400, "paymentMethod");
   if (!Array.isArray(args.items) || args.items.length === 0) throw new ErroUsuario("O carrinho está vazio.");
   if (args.items.length > 60) throw new ErroUsuario("Itens demais no pedido.");
 
