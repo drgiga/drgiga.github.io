@@ -498,7 +498,7 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(PUTS[2].config.checkoutCpf).toBeUndefined(); // sem mexer, a chave não aparece no site
     expect(PUTS[3].config.checkoutCpf).toEqual({ ativo: true, dica: "Frase do CPF" });
     expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false, conferirEstoque: false }); // desconto do cupom em cada item
-    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)");
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque e o dinheiro)");
     // 2d) editor da loja: abre com os banners, benefícios, parcerias e objetivos do site; muda texto e publica só isso
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
     const lj0 = await p.evaluate(() => { const S = (window as any).__painel.S, h = (t: string) => S.lj.home.find((x: any) => x.tipo === t).cfg; return { b: h("banners").itens.map((x: any) => x.t), pag: h("beneficios").pag, parc: h("parcerias").itens.map((x: any) => x.btn), obj: h("objetivos").itens.map((x: any) => x.l), msgs: S.letreiro.msgs.map((m: any) => m.t ?? m) }; });
