@@ -1,7 +1,7 @@
 // Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
 import { conferirValor, conferirCadastro, conferirAtraso, conferirPrimeiraCompra } from "./conferir-pedido";
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, agora, soDigitos, auditar } from "./util";
+import { ErroUsuario, agora, iguaisSeguro, soDigitos, auditar } from "./util";
 import { calcularPedido, dinheiroOnde, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
 import { exportar } from "./catalogo";
 import { guardarCpf } from "./cpf";
@@ -356,6 +356,17 @@ async function resolverTroca(env: Env, novoId: string, para: string) {
   if (para === "pago") await concluirTroca(env, tr, novoId); else await desfazerTroca(env, tr, novoId, AVISO_TENTOU_PAGAR);
   await Est.delete(env, `troca:${novoId}`);
 }
+/** Pedido online que o aparelho deixou aberto (ou já pagou). null = não há, não é dele ou já acabou. */
+async function pedidoOnlineAberto(env: Env, ant: Raw, pagoLa?: (id: string) => Promise<"pago" | "nao" | "erro">) {
+  if (typeof ant?.id !== "string" || typeof ant.c !== "string" || ant.c.length < 16) return null;
+  const p = await env.DB.prepare("SELECT id, numero, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
+  if (!p?.acompanhar_token || !iguaisSeguro(ant.c, p.acompanhar_token)) return null;
+  const x = { id: p.id as string, numero: p.numero as number, total: p.total as number, pago: p.pagamento_status === "pago", duvida: false };
+  if (x.pago) return x;
+  if (p.situacao !== "aguardando_pagamento") return null;
+  const la = pagoLa ? await pagoLa(p.id).catch(() => "erro" as const) : "nao";
+  return { ...x, pago: la === "pago", duvida: la === "erro" };
+}
 export const AVISO_TENTOU_PAGAR = "Chame o cliente: depois deste pedido ele tentou pagar pelo site e não conseguiu.";
 
 const AVISO_DIRETO = "Chame o cliente: este pedido veio direto do site, sem mensagem no WhatsApp.";
@@ -379,7 +390,8 @@ async function conferirDireto(env: Env, b: Raw, entrega: "entrega" | "retirada",
  * Não reserva nem baixa estoque (controla_estoque=0) e não cobra nada: é o registro do que chegou no WhatsApp.
  * Repetição (mesmo número do site + mesmo telefone) devolve o pedido já registrado; quem garante é a chave única no banco.
  */
-export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
+/** `pagoLa`: confere na empresa de pagamento se o pedido online que este substitui já foi pago ("erro" = não deu para saber). */
+export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?: (id: string) => Promise<"pago" | "nao" | "erro">) {
   const nome = String(b.name ?? "").trim().slice(0, 80);
   const tel = soDigitos(b.phone);
   const ref = String(b.ref ?? "").replace(/\D/g, "").slice(0, 12);
@@ -405,6 +417,13 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
     return repetido;
   }
   const direto = b.direct === true && forma === "dinheiro";
+  // O cliente abriu o Pix ou o cartão no site, desistiu e fez a mesma compra em dinheiro ou pelo WhatsApp: encerra o pedido online
+  // DESTE aparelho (número e código que ele guardou), para não segurar o estoque nem ser pago duas vezes.
+  const ant = await pedidoOnlineAberto(env, b.anterior, pagoLa);
+  if (ant?.pago && direto) { // já estava pago: não existe pedido em dinheiro
+    await concluirTroca(env, await prepararTroca(env, b.substitui, false), ant.id).catch((e) => console.log("troca", String(e)));
+    return { ok: true, id: ant.id, numero: ant.numero, jaPago: true, totalCents: ant.total };
+  }
   const chamar = direto ? await conferirDireto(env, b, entrega, tel, ip) : "";
   // limite contra abuso: 30 pedidos por hora por IP (a repetição do mesmo pedido não conta)
   if (!direto && (await contarPorRede(env, "site", ip)) > 30) throw new ErroUsuario("Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
@@ -427,8 +446,12 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const usado = valores.desconto > 0 && cupomDigitado(b.couponCode) === digitado && digitado ? cupomDe(cfgCupons ? JSON.parse(cfgCupons.valor) : [], digitado) : null; // só o cupom que deu desconto
   const troco = forma === "dinheiro" && b.changeForCents != null ? inteiro(b.changeForCents) : null;
   const obs = [troco ? `Troco para ${reais(troco)}.` : troco === 0 ? "Sem troco." : "", String(b.notes ?? "").trim().slice(0, 500)].filter(Boolean).join(" ") || null;
-  const aviso = [chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
+  const avisoAnt = !ant ? "" : ant.pago ? `Este cliente já pagou o pedido nº ${ant.numero} pelo site. Confira se é a mesma compra antes de cobrar.`
+    : ant.duvida ? `Confira se é a mesma compra: o pedido nº ${ant.numero} estava com o pagamento aberto no site, e não deu para saber se foi pago.` : "";
+  const aviso = [avisoAnt, chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
   const troca = await prepararTroca(env, b.substitui, valores.clube > 0);
+  const encerrar = ant && !ant.pago && !ant.duvida ? ant : null;
+  if (encerrar && valores.clube > 0) { const c = await soltarCredito(env, encerrar.id); if (c) troca.creditos.push(c); }
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {
@@ -445,6 +468,10 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
       ]);
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
+      if (encerrar) await mudarSituacao(env, encerrar.id, "expirado", "sistema", { sistema: true, nota: `Cliente refez a compra ${direto ? "em dinheiro" : "pelo WhatsApp"} (pedido nº ${num})` }).catch(async (e) => {
+        console.log("anterior", encerrar.id, String(e)); // foi pago neste instante
+        await env.DB.prepare("UPDATE pedidos SET aviso=?1||CASE WHEN COALESCE(aviso,'')='' THEN '' ELSE char(10)||aviso END WHERE id=?2").bind(`Confira antes de cobrar: o pedido nº ${encerrar.numero}, da mesma compra, pode ter sido pago pelo site agora.`, id).run().catch(() => {});
+      });
       await concluirTroca(env, troca, id).catch((e) => console.log("troca", String(e))); // o pedido já está gravado: o cliente não pode ver erro
       return { ok: true, id, numero: num };
     } catch (e: any) {

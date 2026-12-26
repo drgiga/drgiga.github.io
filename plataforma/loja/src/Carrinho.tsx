@@ -17,7 +17,7 @@ import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
-import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
+import { esquecerPagamento, iniciarPagamentoOnline, pagamentoAberto, pagamentoJaFeito, servidorPagamento } from "./shim/pagamento-online";
 import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
@@ -1402,8 +1402,8 @@ export function CartSheet({
       delivery === "entrega"
         ? { cep: cep.trim(), street: street.trim(), number: addressNumber.trim(), complement: complement.trim(), neighborhood: neighborhood.trim(), city: city.trim(), state: stateUf.trim().toUpperCase(), reference: reference.trim() }
         : null,
-    paymentMethod: payment,
-    installments: payment === "cartao" ? chosenInstallments : 1,
+    paymentMethod: payment === "online" ? "cartao" : payment,
+    installments: payment === "cartao" ? chosenInstallments : payment === "online" ? maxInstallments : 1,
     couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
     // o cupom aplicado mesmo quando o "leve mais" venceu: a venda continua contando para o parceiro (só o painel usa)
     typedCoupon: appliedCoupon ? appliedCoupon.code : "",
@@ -1419,6 +1419,14 @@ export function CartSheet({
     freightToConfirm: delivery === "entrega" && shippingQuote?.status !== "free" && shippingQuote?.status !== "fee",
   });
 
+  // o pedido foi pelo WhatsApp: vai a cópia para o painel, que encerra o Pix ou cartão que tenha ficado aberto no site (26/12)
+  const sendToPanel = () => {
+    if (orderRegisteredRef.current) return;
+    orderRegisteredRef.current = true;
+    enviarPedidoAoPainel({ ...panelOrder(), ...pagamentoAberto() });
+    esquecerPagamento();
+    placeOrder.mutate();
+  };
   const handleOrderLinkClick = (e: ReactMouseEvent<HTMLAnchorElement>) => {
     const error = checkoutError();
     if (error) {
@@ -1428,11 +1436,7 @@ export function CartSheet({
     }
     setFormError("");
     rememberCustomer();
-    if (!orderRegisteredRef.current) {
-      orderRegisteredRef.current = true;
-      enviarPedidoAoPainel(panelOrder());
-      placeOrder.mutate();
-    }
+    sendToPanel();
   };
 
   const cashDirect = payment === "dinheiro" && settings.cashDirect !== false && !cashFailed && temPainel();
@@ -1447,9 +1451,15 @@ export function CartSheet({
     setCashBusy(true);
     rememberCustomer();
     orderRegisteredRef.current = true; // a conferência do estoque para: este pedido já está a caminho
-    const ok = await registrarPedidoNoPainel({ ...panelOrder(), direct: true });
+    const ok = await registrarPedidoNoPainel({ ...panelOrder(), ...pagamentoAberto(), direct: true });
     setCashBusy(false);
+    if (ok?.jaPago) { // o Pix ou cartão que ele tinha aberto já estava pago
+      orderRegisteredRef.current = false;
+      abrirPagamentoDentro(pagamentoJaFeito(ok, orderWhatsappUrl ?? ""));
+      return;
+    }
     if (ok) {
+      esquecerPagamento();
       setSentDirect(true);
       placeOrder.mutate();
       return;
@@ -1538,7 +1548,8 @@ export function CartSheet({
         },
         payment === "online" ? "cartao" : "pix",
         orderWhatsappUrl ?? "",
-        abrirPagamentoDentro,
+        (p) => abrirPagamentoDentro({ ...p, aoWhatsapp: sendToPanel }),
+        panelOrder(),
       );
       setPayBusy(false); // Mercado Pago: o pagamento abriu por cima da loja (nas outras empresas a página já saiu)
     } catch (e: any) {

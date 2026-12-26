@@ -192,7 +192,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
     if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
   }
-  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip)); }
+  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNoMercadoPago(env, id))); }
   if (rota("POST", "/api/pedido")(c)) {
     await recusarSeManutencao(env);
     if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);

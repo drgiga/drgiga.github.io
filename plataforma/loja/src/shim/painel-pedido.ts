@@ -60,9 +60,10 @@ export function pedidosSubstituidos(): void {
   gravarSemResposta([]);
 }
 
-/** true = o painel confirmou que recebeu. */
-async function mandar(base: string, p: Pendente): Promise<boolean> {
-  if (enviando.has(p.id)) return false;
+/** O que o painel respondeu, quando confirmou que recebeu; senão, null. */
+export type RespostaPainel = { id?: string; jaPago?: boolean; totalCents?: number };
+async function mandar(base: string, p: Pendente): Promise<RespostaPainel | null> {
+  if (enviando.has(p.id)) return null;
   enviando.add(p.id);
   try {
     // text/plain = pedido "simples" (sem pré-consulta CORS); keepalive = termina mesmo com a página indo para o WhatsApp
@@ -72,9 +73,9 @@ async function mandar(base: string, p: Pendente): Promise<boolean> {
       // a tela já tinha desistido de esperar: fica na fila só para o painel saber que o cliente viu um erro
       gravar(ler().filter((x) => x.id !== p.id || (r.ok && x.dados.unconfirmed === true && p.dados.unconfirmed !== true)));
     }
-    return r.ok;
+    return r.ok ? ((await r.json().catch(() => null)) ?? {}) : null;
   } catch {
-    return false; // sem internet: fica guardado
+    return null; // sem internet: fica guardado
   } finally {
     enviando.delete(p.id);
   }
@@ -107,15 +108,15 @@ export const temPainel = (): boolean => !!servidor() && typeof fetch === "functi
 
 /**
  * Pedido que NÃO passa pelo WhatsApp (dinheiro, 26/12): espera o painel confirmar que recebeu, por até 12 segundos.
- * false = não deu para confirmar. O pedido continua guardado para ir de novo, e a tela oferece o WhatsApp; o pedido que o
+ * null = não deu para confirmar. O pedido continua guardado para ir de novo, e a tela oferece o WhatsApp; o pedido que o
  * cliente fizer em seguida tem outro número e substitui este (ver pedidosASubstituir).
  */
-export async function registrarPedidoNoPainel(dados: Record<string, unknown>): Promise<boolean> {
+export async function registrarPedidoNoPainel(dados: Record<string, unknown>): Promise<RespostaPainel | null> {
   try {
     const base = servidor();
-    if (!base) return false;
+    if (!base) return null;
     const p = guardar(dados);
-    const ok = await Promise.race([mandar(base, p), new Promise<false>((r) => setTimeout(() => r(false), 12_000))]);
+    const ok = await Promise.race([mandar(base, p), new Promise<null>((r) => setTimeout(() => r(null), 12_000))]);
     if (ok) pedidosSubstituidos();
     else {
       gravarSemResposta([...lerSemResposta(), { ref: String(dados.ref), phone: String(dados.phone), em: Date.now() }]);
@@ -127,7 +128,7 @@ export async function registrarPedidoNoPainel(dados: Record<string, unknown>): P
     }
     return ok;
   } catch {
-    return false;
+    return null;
   }
 }
 

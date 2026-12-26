@@ -172,6 +172,25 @@ describe("dinheiro: regra e servidor", () => {
           await apurarClube(env); expect(await saldoDe(env, m)).toBe(0); await mudarSituacao(env, a.j.id, "cancelado", "loja"); await apurarClube(env); await apurarClube(env); expect(await saldoDe(env, m)).toBe(PADRAO.meta);
         } finally { await salvarRegras(env, { ...PADRAO, modo: "desligado" }, "teste"); }
       });
+      it("abriu o Pix ou o cartão, fechou e fez em dinheiro ou pelo WhatsApp: o pedido online é encerrado e devolve o estoque", async () => {
+        const reservado = async () => (await env.DB.prepare("SELECT reservado FROM produtos WHERE id=?").bind(prod.id).first()).reservado;
+        for (const [i, x] of [{ direct: true }, { paymentMethod: "pix" }].entries()) {
+          const tel = "8194333001" + i, r0 = await reservado(), b = await pagar(tel, "", { paymentMethod: i ? "pix" : "cartao", substitui: undefined }); expect(await reservado()).toBe(r0 + 1);
+          // código errado: não mexe no pedido dos outros
+          await mandar({ ...x, phone: "8194333002" + i, anterior: { id: b.j.id, c: "z".repeat(24) } }); expect((await linha(b.j.id)).situacao).toBe("aguardando_pagamento");
+          const d = await mandar({ ...x, phone: tel, anterior: { id: b.j.id, c: codigo(b.j) } }); expect(await abertos(tel)).toEqual([d.j.id]); expect((await linha(b.j.id)).situacao).toBe("expirado"); expect(await reservado()).toBe(r0);
+        }
+      });
+      it("o Pix ou cartão já estava pago: não cria o pedido em dinheiro; pelo WhatsApp, a loja é avisada", async () => {
+        const tel = "81943330031", b = await pagar(tel, "", { paymentMethod: "cartao", substitui: undefined }), anterior = { id: b.j.id, c: codigo(b.j) }; cartao = "approved"; await passar(b.j); const n = await quantos();
+        expect((await mandar({ direct: true, phone: tel, anterior })).j).toMatchObject({ id: b.j.id, jaPago: true, totalCents: b.j.totalCents }); expect(await quantos()).toBe(n);
+        const w = await mandar({ paymentMethod: "pix", phone: tel, anterior }); expect((await linha(w.j.id)).aviso).toMatch(new RegExp(`já pagou o pedido nº ${b.j.numero} pelo site`)); expect((await linha(b.j.id)).situacao).toBe("pago");
+      });
+      it("não deu para conferir no Mercado Pago: o dinheiro entra, o online fica como está e a loja é avisada", async () => {
+        const tel = "81943330032", b = await pagar(tel, "", { paymentMethod: "cartao", substitui: undefined });
+        vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).includes("/search") ? new Response("{}", { status: 500 }) : mpFetch(u, i)));
+        try { const d = await mandar({ direct: true, phone: tel, anterior: { id: b.j.id, c: codigo(b.j) } }); expect(await abertos(tel)).toEqual([b.j.id, d.j.id]); expect((await linha(d.j.id)).aviso).toMatch(/não deu para saber se foi pago/); } finally { vi.stubGlobal("fetch", mpFetch); }
+      });
       it("o pagamento anterior já estava pago: o pedido em dinheiro feito no meio do caminho sai", async () => {
         const tel = "81943330006", b = await pagar(tel, "", { paymentMethod: "cartao", substitui: undefined }); cartao = "approved"; await passar(b.j);
         await mandar({ direct: true, phone: tel }); const d = await pagar(tel, String(ref), { anterior: { id: b.j.id, c: codigo(b.j) } }); expect(d.j).toMatchObject({ id: b.j.id, jaPago: true }); expect(await abertos(tel)).toEqual([b.j.id]);
@@ -256,6 +275,31 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
       await mudarSituacao(env, (await env.DB.prepare("SELECT id FROM pedidos WHERE numero>? AND pagamento_forma='cartao'").bind(ultimo).first()).id, "pago", "mercadopago", { sistema: true });
       expect((await novos()).map((x: any) => x.situacao)).toEqual(["pago", "cancelado"]); await c.fim();
     } finally { online(false); delete env.MERCADOPAGO_ACCESS_TOKEN; delete env.MERCADOPAGO_PUBLIC_KEY; await env.KV.delete("ajuste:empresasPagamento"); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est.estoque, prod.id).run(); }
+  }, 60_000);
+  for (const caso of ["dinheiro", "WhatsApp", "WhatsApp depois de recarregar", "dinheiro com o Pix já pago"] as const) it(`abriu o Pix na loja, desistiu e foi de ${caso}: um pedido só, e o QR não volta`, async () => {
+    const real = globalThis.fetch; let pago = false, total = 0, ped = "";
+    vi.stubGlobal("fetch", async (u: any, i: any) => {
+      const t = String(u); if (!t.includes("api.mercadopago.com")) return real(u, i); const pg = () => ({ id: 777, status: "approved", external_reference: ped, transaction_amount: total, currency_id: "BRL", payment_type_id: "bank_transfer" });
+      if (t.includes("/search")) return new Response(JSON.stringify({ results: pago ? [pg()] : [] })); if (i.method === "GET") return new Response(JSON.stringify({ id: 777, status: "pending", external_reference: ped }));
+      const b = JSON.parse(i.body); total = b.transaction_amount; ped = b.external_reference; return new Response(JSON.stringify({ id: 777, status: "pending", point_of_interaction: { transaction_data: { qr_code: "00020101" } } }));
+    });
+    const est = await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(prod.id).first(); await env.DB.prepare("UPDATE produtos SET estoque=50 WHERE id=?").bind(prod.id).run();
+    env.MERCADOPAGO_ACCESS_TOKEN = "a"; env.MERCADOPAGO_PUBLIC_KEY = "b"; await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "mercadopago", cartao: "mercadopago" }));
+    try {
+      online(true); const ultimo = (await env.DB.prepare("SELECT COALESCE(MAX(numero),0) n FROM pedidos").first()).n, novos = async () => (await env.DB.prepare("SELECT situacao s, pagamento_forma f FROM pedidos WHERE numero>? ORDER BY numero").bind(ultimo).all()).results;
+      const c = await comprar({ online: true }), M = c.p.locator('[role=dialog][aria-label="Pagamento"]'); await c.receber("Retirada"); await c.D.locator("fieldset button:visible", { hasText: /^\s*Pix/ }).first().click();
+      await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click(); await M.locator("#drgiga-pix-codigo").waitFor();
+      const guardado = () => c.p.evaluate(() => [localStorage.getItem("drgiga-pagamento"), JSON.parse(localStorage.getItem("drgiga-carrinho") ?? "[]").length]);
+      if (caso.startsWith("dinheiro")) {
+        await M.getByRole("button", { name: "Fechar" }).click(); await c.dinheiro(); pago = caso !== "dinheiro"; await finalizar(c.D).click();
+        if (pago) { await c.p.waitForSelector("text=Pagamento confirmado!"); expect(await novos()).toEqual([{ s: "pago", f: "pix" }]); }
+        else { await c.p.waitForSelector("#co-recebido"); expect(await novos()).toEqual([{ s: "expirado", f: "pix" }, { s: "novo", f: "dinheiro" }]); }
+      } else {
+        if (caso !== "WhatsApp") { await c.p.reload(); await M.locator("#drgiga-pix-codigo").waitFor(); }
+        await M.locator("a", { hasText: /pagar depois/i }).click(); await expect.poll(() => c.v.zap.length).toBe(1); await expect.poll(novos).toEqual([{ s: "expirado", f: "pix" }, { s: "novo", f: "pix" }]);
+      }
+      await c.p.goto("about:blank"); await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(2500); expect(await M.count()).toBe(0); expect(await guardado()).toEqual([null, 0]); expect(c.v.erros).toEqual([]); expect(await novos()).toHaveLength(pago ? 1 : 2); await c.fim();
+    } finally { vi.unstubAllGlobals(); online(false); delete env.MERCADOPAGO_ACCESS_TOKEN; delete env.MERCADOPAGO_PUBLIC_KEY; await env.KV.delete("ajuste:empresasPagamento"); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est.estoque, prod.id).run(); }
   }, 60_000);
   for (const modo of ["fora", "grava-e-cai"] as const) for (const destino of ["site", "WhatsApp"] as const) it(`dinheiro falhou (${modo}) e o cliente troca para Pix pelo ${destino}: fica um pedido só valendo`, async () => {
     const real = globalThis.fetch; vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).includes("api.checkout.infinitepay.io/links") ? new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/loja/p" })) : real(u, i)));
