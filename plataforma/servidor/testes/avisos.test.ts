@@ -88,15 +88,15 @@ describe("aviso no celular", () => {
     delete env.INFINITEPAY_API_KEY;
   });
 
-  it("falhou: tenta de novo só para quem faltou, e desiste depois de 5; aparelho que desligou é esquecido", async () => {
+  it("falhou: tenta de novo só para quem faltou, espaçando até umas 2 horas, e desiste; aparelho que desligou é esquecido", async () => {
     const a = await celular("aa"), b = await celular("bb"), z = await celular("zz");
     for (const x of [a, b, z]) await api("POST", "/api/admin/avisos/aparelho", { sub: x.sub });
     responde = (u) => (u === b.endpoint ? new Response("fora", { status: 503 }) : u === z.endpoint ? new Response("", { status: 410 }) : new Response("", { status: 201 }));
     await pedido({ sit: "pago", pago: true }); let t = Date.now(); await avisarPedidos(env, t); expect(saiu).toHaveLength(3);
     const l = (await api("GET", "/api/admin/avisos")).j.aparelhos; expect(l).toHaveLength(2); expect(l[1].erro).toMatch(/503/); expect(JSON.stringify(l)).not.toContain(b.endpoint);
     await avisarPedidos(env, t + 30_000); expect(saiu).toHaveLength(3);
-    for (let i = 0; i < 8; i++) await avisarPedidos(env, (t += 600_000));
-    expect(saiu.slice(3).map((x) => x.url)).toEqual(Array(4).fill(b.endpoint));
+    const quando: number[] = []; for (let min = 1; min <= 300; min++) { const n = saiu.length; await avisarPedidos(env, t + min * 60_000); if (saiu.length > n) quando.push(min); }
+    expect(saiu.slice(3).map((x) => x.url)).toEqual(Array(7).fill(b.endpoint)); expect(quando.at(-1)).toBeGreaterThan(110); expect(quando.at(-1)).toBeLessThan(135); expect(quando[0]).toBeLessThanOrEqual(3);
   });
 
   it("pago fora do prazo avisa com atenção; teste só avisa quando pago; pedido antigo não avisa", async () => {
@@ -104,6 +104,16 @@ describe("aviso no celular", () => {
     await pedido({ teste: true }); await pedido({ criado: "2026-01-01T00:00:00.000Z", pago: true, sit: "pago" }); await avisarPedidos(env); expect(saiu).toHaveLength(0);
     await pedido({ sit: "expirado", pago: true }); await pedido({ sit: "pago", pago: true, teste: true }); await avisarPedidos(env);
     const t = await Promise.all(saiu.map((x) => c.ler(x.corpo))); expect(t[0].titulo).toMatch(/^Atenção: pago fora do prazo/); expect(t[1].titulo).toMatch(/^TESTE: Pedido pago/);
+  });
+
+  it("a entrada no painel venceu: avisa sem nome nem valor; entrar de novo religa; sair apaga o aparelho", async () => {
+    const c = await celular("sessao"), entra = async () => "dg_sessao=" + (await entrar(env, "dono@exemplo.com", "umaSenhaBoa123", "1")), meu = await entra();
+    await api("POST", "/api/admin/avisos/aparelho", { sub: c.sub }, meu); expect((await api("GET", "/api/admin/avisos", undefined, meu)).j.aparelhos[0]).toMatchObject({ fora: false, religar: false });
+    await env.DB.prepare("UPDATE sessoes SET expira_em='2026-01-01T00:00:00.000Z' WHERE token_hash=(SELECT sessao FROM avisos_aparelhos)").run();
+    await pedido({ sit: "pago", pago: true }); await avisarPedidos(env); expect(await c.ler(saiu[0].corpo)).toMatchObject({ titulo: "Pedido novo na loja", texto: "Entre no painel para ver." });
+    const novo = await entra(); expect((await api("GET", "/api/admin/avisos", undefined, novo)).j.aparelhos[0]).toMatchObject({ fora: true, religar: true });
+    await api("POST", "/api/admin/avisos/aparelho", { sub: c.sub, religar: true }, novo); await pedido({ sit: "pago", pago: true }); await avisarPedidos(env); expect((await c.ler(saiu[1].corpo)).titulo).toBe("Pedido pago: R$ 259,90");
+    await api("POST", "/api/admin/sair", {}, novo); expect((await env.DB.prepare("SELECT COUNT(*) n FROM avisos_aparelhos").first()).n).toBe(0);
   });
 
   it("só aceita endereço dos serviços de aviso, e só com login", async () => {

@@ -1869,7 +1869,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
-    window.__avisosPronto?.();
+    window.__avisosPode = true; window.__avisosPronto?.(); // se o avisos.js ainda não chegou, ele começa sozinho quando chegar
     limparAvisos();
   })();
 })();

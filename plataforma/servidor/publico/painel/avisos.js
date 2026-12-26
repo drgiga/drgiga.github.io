@@ -30,6 +30,8 @@
     if (!aceita) return;
     // registrado antes do toque: o iPhone só aceita o pedido de permissão logo depois dele
     try { reg = await navigator.serviceWorker.register("/painel/sw.js", { scope: "/painel/" }); sub = await reg.pushManager.getSubscription(); } catch (e) { console.log("avisos", e); }
+    // entrou de novo no painel: o aviso deste aparelho volta a trazer os dados do pedido
+    if (meu()?.religar) try { sit = await API("/aparelho", "POST", { sub: sub.toJSON(), nome: nomeAparelho(), religar: true }); } catch (e) { console.log("avisos", e.message); }
   }
   async function ligar() {
     if (Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted") throw new Error("O aparelho não deixou mostrar avisos.");
@@ -54,12 +56,13 @@
     if (!sit) { cx.innerHTML = `<p class="tiny" style="margin:18px 0 0">${falhou ? "Os avisos não carregaram: " + esc(falhou) : "Carregando os avisos..."}</p>`; return; }
     const eu = meu(), T = sit.tipos;
     const impede = !aceita ? (iphone && !noIcone ? "No iPhone, o aviso só funciona pelo ícone do painel. No Safari, toque em Compartilhar, depois em Adicionar à Tela de Início, e abra por lá." : iphone ? "Atualize o iPhone para o iOS 16.4 ou mais novo." : "Este navegador não mostra avisos. Use o Chrome, o Edge ou o Safari.")
-      : Notification.permission === "denied" ? (iphone ? "Os avisos estão bloqueados. No iPhone, abra Ajustes, Notificações, Painel e ligue Permitir Notificações." : "Os avisos deste site estão bloqueados no navegador. Libere nas permissões do site e volte aqui.") : "";
+      : Notification.permission === "denied" ? (iphone ? "Os avisos estão bloqueados. No iPhone, abra Ajustes, Notificações, Painel e ligue Permitir Notificações." : "Os avisos deste site estão bloqueados no navegador. Libere nas permissões do site e volte aqui.")
+      : pronto && !reg ? "O aparelho não preparou os avisos. Feche o painel, abra de novo e volte aqui." : "";
     const outros = sit.aparelhos.filter((a) => a !== eu), dia = (i) => new Date(i).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
     cx.innerHTML = `<b class="shlbl" style="margin:20px 0 8px">Aviso no celular</b><div class="card" style="margin:0"><div class="rows">
 ${linha("Avisar neste aparelho", impede ? esc(impede) : eu ? (eu.erro ? "O último aviso não chegou. Desligue e ligue de novo." : "Ligado, mesmo com o painel fechado") : "Mesmo com o painel fechado", chave("eu", !!eu, "Avisar neste aparelho", ocupado || (!!impede && !eu) || (!eu && !reg)))}
 ${eu ? linha("Testar", "Chega em alguns segundos", `<button class="btn s" data-avzt ${ocupado ? "disabled" : ""}>Mandar teste</button>`) : ""}
-${outros.map((a) => linha(`${esc(a.nome)} de ${esc(a.dono)}`, `Recebe avisos desde ${dia(a.desde)}`, `<button class="btn t" data-avzx="${a.id}">Remover</button>`)).join("")}</div></div>
+${outros.map((a) => linha(`${esc(a.nome)} de ${esc(a.dono)}`, a.fora ? "Saiu do painel: recebe o aviso sem nome nem valor" : `Recebe avisos desde ${dia(a.desde)}`, `<button class="btn t" data-avzx="${a.id}">Remover</button>`)).join("")}</div></div>
 <b class="shlbl" style="margin:18px 0 8px">O que avisa, no sino e no celular</b><div class="card" style="margin:0"><div class="rows">
 ${linha("Pedido pago no site", "Pix ou cartão confirmado", chave("pago", T.pago, "Pedido pago no site"))}
 ${linha("Pedido em dinheiro", "Pago na entrega ou na retirada", chave("dinheiro", T.dinheiro, "Pedido em dinheiro"))}
@@ -113,4 +116,5 @@ ${linha("Pedido pelo WhatsApp", "Pix ou cartão combinado na conversa, ainda nã
     if (q) { history.replaceState(null, "", location.pathname + location.hash); abrirPedido(q); }
     await preparar(); pronto = true; window.__sino(); desenhar(); conferir();
   };
+  if (window.__avisosPode) window.__avisosPronto(); // este arquivo chegou depois do painel pronto
 })();

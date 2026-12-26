@@ -14,7 +14,7 @@ import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega,
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "./util";
 import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
-import { criarDono, redefinirSenhaDono, entrar, sair, adminDaSessao, cookieSessao, type Admin } from "./auth";
+import { criarDono, redefinirSenhaDono, entrar, sair, hashSessao, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
@@ -523,10 +523,10 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ ok: true, ...novo });
   }
   // Aviso no celular (26/12): fica na janela do sino
-  if (rota("GET", "/api/admin/avisos")(c)) return json(await situacaoAvisos(env));
+  if (rota("GET", "/api/admin/avisos")(c)) return json(await situacaoAvisos(env, await hashSessao(req)));
   if (rota("GET", "/api/admin/avisos/marca")(c)) return json(await marcaPedidos(env));
   if (rota("PUT", "/api/admin/avisos")(c)) return json({ tipos: await salvarTiposAviso(env, await lerJson(req), por) });
-  if (rota("POST", "/api/admin/avisos/aparelho")(c)) return json(await ligarAparelho(env, await lerJson(req), a));
+  if (rota("POST", "/api/admin/avisos/aparelho")(c)) return json(await ligarAparelho(env, await lerJson(req), a, await hashSessao(req)));
   if (rota("POST", "/api/admin/avisos/remover")(c)) return json(await removerAparelho(env, await lerJson(req), por));
   if (rota("POST", "/api/admin/avisos/teste")(c)) return json(await avisoDeTeste(env, await lerJson(req)));
   // Limites do pedido online (25/12): Fernando ajusta no painel

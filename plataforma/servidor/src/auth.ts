@@ -75,9 +75,14 @@ export async function adminDaSessao(env: Env, req: Request): Promise<Admin | nul
   return await env.DB.prepare("SELECT a.id, a.email, a.nome, a.papel FROM sessoes s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=? AND s.expira_em>? AND a.ativo=1")
     .bind(await sha256Hex(token), agora()).first<Admin>();
 }
-export async function sair(env: Env, req: Request) {
+/** Identifica a entrada no painel sem guardar o código dela. */
+export async function hashSessao(req: Request) {
   const token = /(?:^|;\s*)dg_sessao=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
-  if (token) await env.DB.prepare("DELETE FROM sessoes WHERE token_hash=?").bind(await sha256Hex(token)).run();
+  return token ? await sha256Hex(token) : null;
+}
+export async function sair(env: Env, req: Request) {
+  const h = await hashSessao(req);
+  if (h) await env.DB.batch(["DELETE FROM sessoes WHERE token_hash=?", "DELETE FROM avisos_aparelhos WHERE sessao=?"].map((q) => env.DB.prepare(q).bind(h)));
 }
 
 /**
