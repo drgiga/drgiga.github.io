@@ -204,9 +204,14 @@ async function publicas(c: Ctx): Promise<Response | null> {
     // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
     const ant = inp.anterior;
     if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
-      const velho = await env.DB.prepare("SELECT id, acompanhar_token FROM pedidos WHERE id=? AND teste=0 AND situacao='aguardando_pagamento'").bind(ant.id).first<Raw>();
-      // Mercado Pago: confere antes se o pedido velho não foi pago (aviso atrasado); pago, fica como está
-      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token) && !(await pagoNoMercadoPago(env, velho.id))) await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" });
+      const velho = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
+      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) {
+        // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
+        const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNoMercadoPago(env, velho.id) : "nao";
+        if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
+        if (velho.pagamento_status === "pago" || mpVelho === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
+        if (velho.situacao === "aguardando_pagamento") await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" });
+      }
     }
     await limitarPedidos(env, c.ip, inp.phone);
     const p = await criarPedido(env, inp, chave);
@@ -218,7 +223,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
         // empresa de cada forma escolhida no painel (padrão: tudo pela InfinitePay, Fernando 26/12)
         const emp = await empresasPagamento(env), semJuros = cfg?.condicoes?.parcelasSemJurosMaximas ?? 3;
         const cartao = inp.paymentMethod === "cartao", empresa = cartao ? emp.cartao : emp.pix;
-        const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, resumo };
+        const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
         if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
         else checkoutUrl = empresa === "infinitepay"
           ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
@@ -255,7 +260,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
       // Mercado Pago (26/12): se for a empresa escolhida para a forma, o teste também é por ele, com dinheiro de verdade.
       const emp = await empresasPagamento(env), empresa = inp.paymentMethod === "cartao" ? emp.cartao : emp.pix;
       const cartaoIp = inp.paymentMethod === "cartao" && emp.cartao === "infinitepay";
-      const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, resumo };
+      const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
       if (empresa === "mercadopago") mp = inp.paymentMethod === "cartao" ? await dadosCartaoMercadoPago(env, pedMp, 3) : await criarPixMercadoPago(env, url.origin, pedMp);
       else checkoutUrl = inp.paymentMethod === "pix" || cartaoIp
         ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
@@ -424,7 +429,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
     // produtos: mostrar/esconder no site, promoção e categoria (preço e estoque não: vêm do Olist)
@@ -717,7 +722,7 @@ export default {
       // clube de pontos: pedidos a cada 5 min; balcão, aniversário e validade de hora em hora (não faz nada desligado)
       if (minuto % 5 === 0 && ev.cron === "* * * * *") { try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarClube(env, undefined, minuto === 0); } catch (e) { console.log("clube", e); } }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
-      await expirarReservas(env, (id) => pagoNoMercadoPago(env, id));
+      await expirarReservas(env, async (id) => (await pagoNoMercadoPago(env, id)) !== "nao");
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       // aplicativo em teste (23/12): só renova o token (o de renovação vence em 1 dia) e refaz a prova de leitura
       if (env.OLIST_V3 !== "ligado" && (await env.KV.get(chaveTokens(env)))) {

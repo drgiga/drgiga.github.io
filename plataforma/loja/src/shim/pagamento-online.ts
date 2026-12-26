@@ -20,8 +20,8 @@ export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cart
 /** Pagamento dentro da loja (Mercado Pago): o que o servidor devolve em `mp`. */
 export type DadosMp =
   | { forma: "pix"; qr: string; qrImagem: string | null; expiraEm: number }
-  | { forma: "cartao"; chavePublica: string; totalCents: number; parcelasMax: number; email: string | null };
-export interface PagamentoDentro { id: string; c: string; totalCents: number; waUrl: string; mp: DadosMp }
+  | { forma: "cartao"; chavePublica: string; totalCents: number; parcelasMax: number; email: string | null; cpf?: string | null };
+export interface PagamentoDentro { id: string; c: string; totalCents: number; waUrl: string; mp: DadosMp; jaPago?: boolean }
 
 /** Abre o pagamento: vai para a página da empresa (InfinitePay/Asaas) ou chama `dentro` (Mercado Pago, sem sair da loja). */
 export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, forma: "pix" | "cartao", waUrl: string, dentro?: (p: PagamentoDentro) => void): Promise<"saiu" | "dentro"> {
@@ -41,6 +41,11 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   const j: any = await r.json().catch(() => ({}));
   // o servidor já encerrou o pedido anterior (devolveu a reserva) antes de recusar o novo: a loja para de somá-la
   if (anterior && r.status >= 400 && r.status < 500) esquecerPagamento();
+  // o pedido anterior deste aparelho já estava pago (26/12): o servidor não cria outro; a loja mostra a confirmação
+  if (r.ok && j.jaPago && anterior && dentro) {
+    dentro({ id: j.id, c: anterior.c, totalCents: j.totalCents ?? g0?.totalCents ?? 0, waUrl, mp: g0?.mp ?? { forma: "pix", qr: "", qrImagem: null, expiraEm: 0 }, jaPago: true });
+    return "dentro";
+  }
   if (!r.ok || (!j.checkoutUrl && !(j.mp && dentro))) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
   const c = (() => { try { return new URL(j.acompanharUrl).searchParams.get("c") ?? ""; } catch { return ""; } })();
   // itens: o pedido online reserva o estoque por 60 min; guardados para a loja não mostrar "Acabou" ao próprio cliente

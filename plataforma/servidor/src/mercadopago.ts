@@ -35,7 +35,8 @@ async function mp(env: Env, metodo: "GET" | "POST", caminho: string, corpo?: Raw
 /** Horário no formato que o Mercado Pago aceita (com fuso). */
 const expiraEm = (min: number) => new Date(Date.now() + min * 60_000).toISOString().replace("Z", "+00:00");
 
-export interface PedidoMp { id: string; total: number; nome: string; telefone: string; email?: string; resumo: string }
+export interface PedidoMp { id: string; total: number; nome: string; telefone: string; email?: string; cpf?: unknown; resumo: string }
+const cpfValido = (c: unknown) => { const d = String(c ?? "").replace(/\D/g, ""); return d.length === 11 ? d : null; };
 
 const base = (env: Env, origem: string, p: PedidoMp, email: string) => ({
   transaction_amount: reais(p.total),
@@ -43,7 +44,7 @@ const base = (env: Env, origem: string, p: PedidoMp, email: string) => ({
   external_reference: p.id,
   statement_descriptor: "DRGIGA",
   notification_url: `${origem}/api/mercadopago/aviso`,
-  payer: { email },
+  payer: { email, ...(cpfValido(p.cpf) ? { identification: { type: "CPF", number: cpfValido(p.cpf) } } : {}) },
   additional_info: {
     items: [{ id: p.id, title: p.resumo.slice(0, 250) || `Pedido ${p.id}`, quantity: 1, unit_price: reais(p.total), category_id: "health" }],
     payer: { ...nomes(p.nome), phone: { area_code: p.telefone.slice(-11, -9), number: p.telefone.slice(-9) } },
@@ -75,7 +76,7 @@ export async function dadosCartaoMercadoPago(env: Env, p: PedidoMp, parcelasMax:
   if (!mercadoPagoPronto(env)) throw new ErroUsuario("O cartão online ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
   await Est.put(env, `mp:usou:${p.id}`, "1");
   await Est.put(env, `mp:parc:${p.id}`, String(Math.max(1, Math.min(12, Math.trunc(parcelasMax)))));
-  return { forma: "cartao" as const, chavePublica: env.MERCADOPAGO_PUBLIC_KEY!, totalCents: p.total, parcelasMax: Math.max(1, Math.min(12, Math.trunc(parcelasMax))), email: emailValido(p.email) ? String(p.email).trim().toLowerCase() : null };
+  return { forma: "cartao" as const, chavePublica: env.MERCADOPAGO_PUBLIC_KEY!, totalCents: p.total, parcelasMax: Math.max(1, Math.min(12, Math.trunc(parcelasMax))), email: emailValido(p.email) ? String(p.email).trim().toLowerCase() : null, cpf: cpfValido(p.cpf) }; // já preenchidos no checkout: vão prontos para os campos do Mercado Pago
 }
 
 /** Motivo da recusa em palavras do cliente (status_detail do Mercado Pago). */
@@ -210,14 +211,19 @@ async function procurarAprovadoMp(env: Env, pedidoId: string): Promise<Raw | nul
 }
 
 /** Antes de encerrar um pedido sem pagamento (prazo vencido ou cliente tentando de novo): se ele usou o Mercado Pago,
- *  confere lá. true = estava pago (não encerrar) ou não deu para conferir (tenta de novo depois). */
-export async function pagoNoMercadoPago(env: Env, pedidoId: string): Promise<boolean> {
-  if (!mercadoPagoPronto(env) || !(await Est.get(env, `mp:usou:${pedidoId}`))) return false;
+ *  confere lá. "pago" = estava pago (marcado agora); "erro" = não deu para conferir (tenta de novo depois); "nao" = pode encerrar. */
+export async function pagoNoMercadoPago(env: Env, pedidoId: string): Promise<"pago" | "nao" | "erro"> {
+  if (!mercadoPagoPronto(env) || !(await Est.get(env, `mp:usou:${pedidoId}`))) return "nao";
   const achado = await procurarAprovadoMp(env, pedidoId);
-  if (achado === "erro") return true;
-  if (!achado) return false;
-  await confirmarPagamento(env, achado);
-  return true;
+  if (achado === "erro") return "erro";
+  if (!achado) return "nao";
+  const r = await confirmarPagamento(env, achado);
+  if (r.pago) return "pago";
+  // aprovado, mas não serviu (valor menor, por exemplo): o pedido pode encerrar, e a loja fica sabendo para conferir
+  const ped = await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(pedidoId).first<Raw>();
+  const nota = `ATENÇÃO: há um pagamento aprovado no Mercado Pago (${achado.id}, R$ ${Number(achado.transaction_amount ?? 0).toFixed(2)}) que não fecha com este pedido. Confira e estorne se for o caso.`;
+  if (ped) await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM pedido_eventos WHERE pedido_id=? AND nota=?)").bind(pedidoId, ped.situacao, ped.situacao, nota, "mercadopago", agora(), pedidoId, nota).run();
+  return "nao";
 }
 
 /** A tela do Pix pergunta de tempos em tempos (o aviso pode atrasar): confere o Pix deste pedido no Mercado Pago. */

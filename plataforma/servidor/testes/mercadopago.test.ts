@@ -201,12 +201,12 @@ describe("Mercado Pago dentro da loja", () => {
     pPago.status = "approved";
     const vencer = (id: string) => env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00.000Z' WHERE id=?").bind(id).run();
     await vencer(pago.id); await vencer(nada.id);
-    await expirarReservas(env, (id) => pagoNoMercadoPago(env, id));
+    await expirarReservas(env, async (id) => (await pagoNoMercadoPago(env, id)) !== "nao");
     expect((await situacao(pago.id)).situacao).toBe("pago");
     expect((await situacao(nada.id)).situacao).toBe("expirado");
     await vencer(semResp.id);
     leituraFora = true;
-    await expirarReservas(env, (id) => pagoNoMercadoPago(env, id));
+    await expirarReservas(env, async (id) => (await pagoNoMercadoPago(env, id)) !== "nao");
     leituraFora = false;
     expect((await situacao(semResp.id)).situacao).toBe("aguardando_pagamento");
   });
@@ -216,6 +216,32 @@ describe("Mercado Pago dentro da loja", () => {
     const r = await req("/api/pedido", { name: "Maria Silva", phone: "81955550018", delivery: "retirada", paymentMethod: "pix", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
     expect(r.status).toBe(200);
     expect((await situacao(velho.id)).situacao).toBe("pago");
+    // não cria outro pedido nem outro Pix: responde que o pedido velho já está pago
+    const o: any = await r.json();
+    expect(o).toMatchObject({ id: velho.id, jaPago: true });
+    expect(o.mp).toBeUndefined();
+    const n: any = await env.DB.prepare("SELECT COUNT(*) n FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone LIKE '%955550018'").first();
+    expect(n.n).toBe(1);
+  });
+  it("tentar de novo com o pedido velho já marcado pago (aviso chegou): também não cria outro", async () => {
+    const velho = await pedido("pix", "81955550022");
+    const pid = [...pagamentos.keys()].at(-1)!;
+    pagamentos.get(pid).status = "approved";
+    await aviso(pid);
+    const o: any = await (await req("/api/pedido", { name: "Maria Silva", phone: "81955550022", delivery: "retirada", paymentMethod: "pix", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] })).json();
+    expect(o).toMatchObject({ id: velho.id, jaPago: true });
+  });
+  it("aprovado com valor menor: o pedido pode expirar e fica um ATENÇÃO para conferir", async () => {
+    const { expirarReservas } = await import("../src/pedidos");
+    const { pagoNoMercadoPago } = await import("../src/mercadopago");
+    const o = await pedido("pix", "81955550023");
+    const pg = [...pagamentos.values()].find((x) => x.external_reference === o.id);
+    pg.status = "approved"; pg.transaction_amount = 1;
+    await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00.000Z' WHERE id=?").bind(o.id).run();
+    await expirarReservas(env, async (id) => (await pagoNoMercadoPago(env, id)) !== "nao");
+    expect((await situacao(o.id)).situacao).toBe("expirado");
+    const ev: any = await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=? AND nota LIKE 'ATENÇÃO%não fecha%'").bind(o.id).first();
+    expect(ev?.nota).toContain(String(pg.id));
   });
   it("cartão: parcelas vêm do sem juros do pagamento, mesmo se o pedido chegou com 1x", async () => {
     const r = await req("/api/pedido", { name: "Maria Silva", phone: "81955550019", delivery: "retirada", paymentMethod: "cartao", installments: 1, online: true, items: [{ productId: prod().id, qty: 1 }] });
@@ -223,6 +249,12 @@ describe("Mercado Pago dentro da loja", () => {
     cartaoStatus = "approved";
     await req("/api/mercadopago/cartao", { id: o.id, c, cartao: { token: "tok_parc3aaa", payment_method_id: "visa", installments: 3 } });
     expect(criados.at(-1)!.body.installments).toBe(3);
+  });
+  it("e-mail e CPF do checkout vão prontos: no cartão para os campos do Mercado Pago, no Pix para o pagador", async () => {
+    const r: any = await (await req("/api/pedido", { name: "Ana Lima", phone: "81955550020", email: "Ana@Exemplo.com", cpf: "529.982.247-25", delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
+    expect(r.mp).toMatchObject({ email: "ana@exemplo.com", cpf: "52998224725" });
+    await req("/api/pedido", { name: "Ana Lima", phone: "81955550021", email: "ana@exemplo.com", cpf: "52998224725", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(criados.at(-1)!.body.payer).toEqual({ email: "ana@exemplo.com", identification: { type: "CPF", number: "52998224725" } });
   });
   it("assinatura: igual ao validador oficial; recusa outro segredo, outro id e sem v1", async () => {
     const ts = Math.floor(Date.now() / 1000);

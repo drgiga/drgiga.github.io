@@ -19,7 +19,7 @@ const dados = JSON.parse(fs.readFileSync(path.join(ROOT, "dados.json")));
 const prod = dados.produtos.find((p) => p.sku === "BYO10" || p.sku === "byo10");
 // Card Payment Brick de mentira: mesmos nomes e callbacks do de verdade
 const SDK = `window.MercadoPago = function (chave, o) { window.__mpChave = chave; this.bricks = () => ({ create: async (tipo, id, cfg) => {
-  window.__mpCfg = { tipo, amount: cfg.initialization.amount, max: cfg.customization.paymentMethods.maxInstallments };
+  window.__mpCfg = { tipo, amount: cfg.initialization.amount, max: cfg.customization.paymentMethods.maxInstallments, payer: cfg.initialization.payer };
   const el = document.getElementById(id);
   el.innerHTML = '<div style="border:1px solid #ddd;border-radius:14px;padding:14px;font:15px sans-serif">' + ['Número do cartão','Validade','Código de segurança','Nome do titular','CPF do titular'].map(l => '<label style="display:block;margin:6px 0;font-weight:700;font-size:13px">' + l + '<div style="border:1.5px solid #cfcfcf;border-radius:12px;height:44px;margin-top:4px"></div></label>').join('') + '<label style="display:block;margin:6px 0;font-weight:700;font-size:13px">Parcelas<div style="border:1.5px solid #cfcfcf;border-radius:12px;height:44px;margin-top:4px;padding:12px;font-weight:500">3x de R$ ' + (cfg.initialization.amount/3).toFixed(2).replace('.',',') + ' sem juros</div></label><button id="mp-pagar" style="width:100%;margin-top:10px;background:#00a651;color:#fff;border:0;border-radius:12px;height:48px;font-weight:800">Pagar</button></div>';
   let n = 0;
@@ -30,7 +30,7 @@ const SDK = `window.MercadoPago = function (chave, o) { window.__mpChave = chave
 let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
 (async () => {
   const b = await chromium.launch();
-  const caso = async (forma, fn) => {
+  const caso = async (forma, fn, emailInicio) => {
     const c = await b.newContext({ ...devices["iPhone 13"], ...(FOTO ? { deviceScaleFactor: 2 } : {}) }), erros = [], s = { pedidos: [], cartoes: [], consultas: 0, pagoApos: 3, conferir: 0, qr: process.env.QR_PNG && fs.existsSync(process.env.QR_PNG) ? fs.readFileSync(process.env.QR_PNG, "utf8").trim() : null };
     await c.route((u) => u.hostname !== "localhost", async (r) => {
       const u = r.request().url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
@@ -38,8 +38,9 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
       if (u.startsWith("https://sdk.mercadopago.com/js/v2")) return r.fulfill({ body: SDK, contentType: "text/javascript" });
       if (/srv\.workers\.dev\/api\/pedido$/.test(u)) {
         const corpo = JSON.parse(r.request().postData()); s.pedidos.push(corpo);
+        if (s.jaPagoNaProxima && corpo.anterior) return r.fulfill({ json: { id: corpo.anterior.id, jaPago: true, totalCents: 23740 }, headers: cors });
         const total = 23740;
-        const mp = forma === "pix" ? { forma: "pix", qr: "00020126580014BR.GOV.BCB.PIX0136teste", qrImagem: "data:image/png;base64," + (s.qr ?? QR), expiraEm: Date.now() + 60 * 60_000 } : { forma: "cartao", chavePublica: "APP_USR-publica", totalCents: 24990, parcelasMax: 3, email: null };
+        const mp = forma === "pix" ? { forma: "pix", qr: "00020126580014BR.GOV.BCB.PIX0136teste", qrImagem: "data:image/png;base64," + (s.qr ?? QR), expiraEm: Date.now() + 60 * 60_000 } : { forma: "cartao", chavePublica: "APP_USR-publica", totalCents: 24990, parcelasMax: 3, email: corpo.email || null, cpf: "12345678909" };
         return r.fulfill({ json: { id: "DG2001", numero: 2001, situacao: "aguardando_pagamento", checkoutUrl: null, acompanharUrl: "https://drgiga.github.io/acompanhar/?c=cccccccccccccccccccccccc", mp, totalCents: forma === "pix" ? total : 24990 }, headers: cors });
       }
       if (/\/api\/pedido\/DG2001/.test(u)) { s.consultas++; return r.fulfill({ json: { id: "DG2001", situacao: s.consultas >= s.pagoApos ? "pago" : "aguardando_pagamento", pagamento: s.consultas >= s.pagoApos ? "pago" : "pendente", totalCents: 23740 }, headers: cors }); }
@@ -55,11 +56,27 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     await p.locator("button").filter({ hasText: /^Chocolate$/ }).first().click();
     await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click(); await p.waitForTimeout(1200);
     await cont();
-    await D.locator("input[name=customerName]").fill("Maria Silva"); await D.locator("input[name=customerPhone]").pressSequentially("81999998888"); await cont(); await p.waitForTimeout(700);
+    await D.locator("input[name=customerName]").fill("Maria Silva"); await D.locator("input[name=customerPhone]").pressSequentially("81999998888");
+    if (emailInicio) await D.locator("#co-email").fill(emailInicio);
+    await cont(); await p.waitForTimeout(700);
     await D.locator("label:visible,button:visible", { hasText: /Retirar|Retirada/i }).first().click(); await p.waitForTimeout(300);
     await cont(); await p.waitForTimeout(1000);
     await D.locator("label:visible,button:visible", { hasText: forma === "pix" ? /^\s*Pix/ : /Cartão de crédito/ }).first().click(); await p.waitForTimeout(300);
-    await D.locator("button:visible", { hasText: forma === "pix" ? /Pagar com Pix/i : /Pagar no cartão/i }).last().click(); await p.waitForTimeout(1500);
+    // e-mail obrigatório no pagamento online (Fernando, 26/12): sem e-mail no começo, o campo aparece na etapa Pagamento
+    const campoEmail = D.locator("#co-email-pag");
+    const pagar = () => D.locator("button:visible", { hasText: forma === "pix" ? /Pagar com Pix/i : /Pagar no cartão/i }).last().click();
+    if (emailInicio) {
+      ok(!(await campoEmail.count()), forma + ": e-mail já posto no começo, o pagamento não pede de novo");
+      await pagar(); await p.waitForTimeout(1500);
+      return fn({ p, M: p.locator('[role=dialog][aria-label="Pagamento"]'), s }).then(async () => { ok(s.pedidos[0]?.email === emailInicio, forma + ": vai o e-mail do começo"); ok(!erros.length, forma + ": sem erro de JavaScript " + erros.join("|")); await c.close(); });
+    }
+    ok(await campoEmail.isVisible(), forma + ": sem e-mail, o campo aparece no pagamento");
+    await pagar(); await p.waitForTimeout(500);
+    ok(s.pedidos.length === 0 && /coloque seu e-mail/i.test(await D.innerText()), forma + ": não paga sem e-mail e explica");
+    if (FOTO && forma === "pix") { await campoEmail.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${FOTO}/email-no-pagamento.png` }); }
+    await campoEmail.fill("maria@exemplo.com"); await p.waitForTimeout(200);
+    ok(await campoEmail.isVisible(), forma + ": o campo não some enquanto digita");
+    await pagar(); await p.waitForTimeout(1500);
     const M = p.locator('[role=dialog][aria-label="Pagamento"]');
     await fn({ p, M, s });
     ok(p.url().startsWith("http://localhost:8097"), forma + ": o cliente não saiu da loja");
@@ -67,6 +84,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
   };
   await caso("pix", async ({ p, M, s }) => {
     ok(s.pedidos.length === 1 && s.pedidos[0].paymentMethod === "pix", "pix: pedido criado no servidor");
+    ok(s.pedidos[0]?.email === "maria@exemplo.com", "pix: e-mail vai no pedido");
     ok(await M.getByAltText("QR Code do Pix").isVisible(), "pix: QR Code na própria tela");
     ok((await M.locator("#drgiga-pix-codigo").inputValue()).startsWith("000201"), "pix: copia e cola na tela");
     ok(/Esperando o pagamento · 5\d:\d\d/.test(await M.innerText()), "pix: relógio da reserva");
@@ -95,6 +113,20 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     s.pagoApos = s.consultas + 2; await p.waitForTimeout(7000);
     ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "fechou no X e pagou: a confirmação aparece sozinha");
   });
+  await caso("pix", async ({ p, M, s }) => {
+    // fechou no X sem ver a confirmação, o Pix foi pago e ele toca em pagar de novo: não cria outro, mostra confirmado
+    s.pagoApos = 1e9;
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
+    s.jaPagoNaProxima = true;
+    await p.locator("[role=dialog]").locator("button:visible", { hasText: /Pagar com Pix/i }).last().click(); await p.waitForTimeout(1200);
+    ok(s.pedidos.at(-1)?.anterior?.id === "DG2001", "pagar de novo: manda o pedido anterior");
+    ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "pagar de novo com o anterior já pago: mostra confirmado, sem outro QR");
+    ok(!(await M.getByAltText("QR Code do Pix").count()), "pagar de novo com o anterior já pago: nenhum QR novo");
+  });
+  await caso("cartao", async ({ p }) => {
+    const cfg = await p.evaluate(() => window.__mpCfg);
+    ok(cfg?.payer?.email === "joao@exemplo.com", "e-mail do começo: chega pronto ao cartão do Mercado Pago");
+  }, "joao@exemplo.com");
   await caso("pix", async ({ M }) => {
     const href = await M.locator("a", { hasText: /pagar depois/i }).getAttribute("href");
     ok(/Maria|Pedido|Chocolate/i.test(decodeURIComponent(href ?? "")), "pagar depois: o WhatsApp leva o pedido inteiro");
@@ -103,6 +135,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(s.pedidos[0]?.paymentMethod === "cartao", "cartão: pedido criado no servidor");
     const cfg = await p.evaluate(() => ({ ...window.__mpCfg, chave: window.__mpChave }));
     ok(cfg.tipo === "cardPayment" && cfg.amount === 249.9 && cfg.max === 3 && cfg.chave === "APP_USR-publica", "cartão: campos do Mercado Pago com valor, 3x e chave pública " + JSON.stringify(cfg));
+    ok(cfg.payer?.email === "maria@exemplo.com" && cfg.payer?.identification?.number === "12345678909", "cartão: e-mail e CPF do checkout chegam prontos aos campos do Mercado Pago " + JSON.stringify(cfg.payer));
     if (FOTO) await p.screenshot({ path: `${FOTO}/cartao-campos.png` });
     await M.locator("#mp-pagar").click(); await p.waitForTimeout(600);
     ok(/não tem limite/.test(await M.innerText()), "cartão: recusa explicada na tela");

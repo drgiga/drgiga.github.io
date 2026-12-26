@@ -101,11 +101,14 @@ function writeSavedCustomer(c: SavedCustomer | null) {
 // E-mail no checkout (Fernando, 21/12): config.checkoutEmail
 // {ativo, obrigatorio}. Sem a chave no dados.json: campo aparece e é
 // opcional. Controle no painel (Configurar > Pedido e checkout).
-function checkoutEmailConfig(settings: unknown): { on: boolean; required: boolean } {
-  const c = (settings as { checkoutEmail?: { ativo?: boolean; obrigatorio?: boolean } | null } | undefined)
+// 26/12 (Fernando: "Sim"): no pagamento online (Pix ou cartão pagos no site) o e-mail é obrigatório,
+// mesmo com o campo desligado ou opcional; no pedido pelo WhatsApp/dinheiro segue a regra acima.
+// obrigatorioOnline: false no painel desliga isso.
+function checkoutEmailConfig(settings: unknown): { on: boolean; required: boolean; requiredOnline: boolean } {
+  const c = (settings as { checkoutEmail?: { ativo?: boolean; obrigatorio?: boolean; obrigatorioOnline?: boolean } | null } | undefined)
     ?.checkoutEmail;
   const on = c?.ativo !== false;
-  return { on, required: on && c?.obrigatorio === true };
+  return { on, required: on && c?.obrigatorio === true, requiredOnline: c?.obrigatorioOnline !== false };
 }
 // CPF opcional no checkout (Fernando, 23/12): config.checkoutCpf
 // {ativo, dica}. SEM a chave = desligado (a loja fica como era).
@@ -1425,6 +1428,9 @@ export function CartSheet({
   // a barra fixa de baixo (mesmo botão) some, pra não ficar repetido;
   // volta quando ele sai da tela.
   const [inlineSendVisible, setInlineSendVisible] = useState(false);
+  // campo de e-mail na etapa Pagamento: aparece quando o pagamento online pede e-mail e ele ainda não está certo;
+  // fica à vista até sair da etapa (não some no meio da digitação)
+  const [emailNoPagamento, setEmailNoPagamento] = useState(false);
   useEffect(() => {
     setInlineSendVisible(false);
     if (step !== "pagamento" || !orderWhatsappUrl) return;
@@ -1442,10 +1448,17 @@ export function CartSheet({
   // do PC (varredura de compra, 17/12/2026): o cliente não precisa
   // rolar até o fim do formulário pra achar o ENVIAR.
   const payOnline = PAG_ONLINE && (payment === "pix" || payment === "online");
+  const emailOnlineObr = payOnline && emailCfg.requiredOnline;
   const startOnlinePayment = async () => {
     const error = checkoutError();
     if (error) {
       showFieldError(error);
+      return;
+    }
+    if (emailOnlineObr && !isValidEmail(email)) {
+      setEmailNoPagamento(true);
+      setFormError(email.trim() ? "Esse e-mail parece incompleto. Confere se tem @ e o final (ex.: .com)." : "Para pagar pelo site, coloque seu e-mail: é por ele que chega a confirmação do pagamento.");
+      setTimeout(() => { const el = document.getElementById("co-email-pag"); el?.scrollIntoView({ block: "center", behavior: "smooth" }); (el as HTMLInputElement | null)?.focus(); }, 50);
       return;
     }
     if (payBusy) return;
@@ -1457,7 +1470,7 @@ export function CartSheet({
         {
           name: name.trim(),
           phone: phone.trim(),
-          email: emailCfg.on ? email.trim() : "",
+          email: emailCfg.on || emailOnlineObr ? email.trim() : "",
           ...cpfEnvio,
         ...clubeEnvio,
           delivery,
@@ -3096,6 +3109,27 @@ export function CartSheet({
                   className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
                 />
               </div>
+
+              {emailOnlineObr && (emailNoPagamento || !isValidEmail(email)) && (
+                <div>
+                  <label htmlFor="co-email-pag" className="text-base font-bold">Seu e-mail</label>
+                  <input
+                    id="co-email-pag"
+                    name="email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={email}
+                    onFocus={() => setEmailNoPagamento(true)}
+                    onChange={(e) => { setEmailNoPagamento(true); setEmail(e.target.value.replace(/\s/g, "")); }}
+                    placeholder="Ex.: maria@gmail.com"
+                    className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
+                  />
+                  <p className="mt-1 text-xs text-[var(--dim)]">Para pagar pelo site: é por ele que chega a confirmação do pagamento.</p>
+                </div>
+              )}
 
               {couponField("pagamento")}
 

@@ -40,18 +40,23 @@ export function PagamentoDentroDaLoja() {
   useEffect(() => { if (erro) caixa.current?.scrollTo({ top: 0, behavior: "smooth" }); }, [erro]);
 
   useEffect(() => {
-    const abrir = (e: Event) => { setPago(false); setErro(""); setCopiado(false); setCartaoPronto(false); setP((e as CustomEvent<PagamentoDentro>).detail); setAberto(true); };
+    const abrir = (e: Event) => {
+      const d = (e as CustomEvent<PagamentoDentro>).detail;
+      setPago(false); setErro(""); setCopiado(false); setCartaoPronto(false); setP(d); setAberto(true);
+      if (d.jaPago) confirmar();
+    };
     window.addEventListener(EVENTO, abrir);
     // Página recarregou (o iPhone pode recarregar na volta do app do banco): retoma o pagamento guardado deste aparelho.
     // Pago: mostra "confirmado" e esvazia o carrinho. Aguardando: mostra o QR ou os campos do cartão de novo.
     const g = pagamentoGuardado();
-    if (g?.mp && g.c && Date.now() - g.em < RESERVA_MS && !retornoPagamento()) {
+    // até 1 dia depois: se já foi pago, mostra a confirmação e esvazia o carrinho; o QR só volta dentro do prazo da reserva
+    if (g?.mp && g.c && Date.now() - g.em < 24 * 60 * 60_000 && !retornoPagamento()) {
       void situacaoPedido(g.id, g.c).then((s) => {
         if (!s) return;
         const dentro: PagamentoDentro = { id: g.id, c: g.c, totalCents: g.totalCents, waUrl: g.waUrl, mp: g.mp! };
         if (s.pagamento === "pago" || PAGO.includes(s.situacao)) { setP(dentro); setAberto(true); confirmar(); }
-        else if (s.situacao === "aguardando_pagamento") { setP(dentro); setAberto(true); }
-        else esquecerPagamento();
+        else if (s.situacao === "aguardando_pagamento" && Date.now() - g.em < RESERVA_MS) { setP(dentro); setAberto(true); }
+        else if (s.situacao !== "aguardando_pagamento") esquecerPagamento();
       });
     }
     return () => window.removeEventListener(EVENTO, abrir);
@@ -94,7 +99,8 @@ export function PagamentoDentroDaLoja() {
         const MP = (window as any).MercadoPago;
         const bricks = new MP(mp.chavePublica, { locale: "pt-BR" }).bricks();
         brick.current = await bricks.create("cardPayment", "drgiga-mp-cartao", {
-          initialization: { amount: mp.totalCents / 100, ...(mp.email ? { payer: { email: mp.email } } : {}) },
+          // e-mail e CPF que o cliente já pôs no checkout chegam prontos (Fernando: não digitar de novo)
+          initialization: { amount: mp.totalCents / 100, ...(mp.email || mp.cpf ? { payer: { ...(mp.email ? { email: mp.email } : {}), ...(mp.cpf ? { identification: { type: "CPF", number: mp.cpf } } : {}) } } : {}) },
           customization: {
             paymentMethods: { maxInstallments: mp.parcelasMax, minInstallments: 1, types: { excluded: ["debit_card"] } },
             visual: { hideFormTitle: true, style: { theme: "default", customVariables: { baseColor: "#00a651", borderRadiusLarge: "14px", borderRadiusMedium: "12px", fontWeightSemiBold: "800" } } },
