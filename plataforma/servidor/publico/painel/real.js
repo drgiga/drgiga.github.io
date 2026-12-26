@@ -160,7 +160,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : q.get("olist") === "teste" ? toast("Olist autorizado (em teste, só leitura). A loja continua como está.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
       history.replaceState(null, "", location.pathname);
     }
-    f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); limparRascunho(); try { await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
+    f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); limparRascunho(); try { await window.__avisosSair?.(); await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
     if (vazio) f.querySelector("#rl-imp").onclick = async (e) => {
       const b = e.target; b.disabled = true; b.textContent = "Importando...";
       try { const r = await API("/api/admin/importar", { method: "POST" }); toast(`${r.produtos} produtos importados da loja.`); await carregar(); b.remove(); }
@@ -395,7 +395,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   // avisos da prévia que não valem mais nas partes reais
   function limparAvisos() {
-    const b = document.querySelector("#bellN"); if (b) { b.textContent = ""; b.style.display = "none"; }
+    const b = document.querySelector("#bellN"); if (window.__sino) window.__sino(); else if (b) { b.textContent = ""; b.style.display = "none"; } // número do sino: avisos.js
     for (const el of document.querySelectorAll("#main p.tiny")) if (el.textContent.startsWith("Pedidos de exemplo")) el.remove();
   }
   new MutationObserver(() => limparAvisos()).observe(document.getElementById("main"), { childList: true, subtree: true });
@@ -511,6 +511,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     await carregarRecebimentos(); // o "a receber" de exemplo não vale no modo real
     render();
   }
+  window.__relerPedidos = carregarPedidos; // avisos.js relê quando entra pedido
   // número da prévia -> situação do servidor
   function paraServidor(p, st) {
     const ret = p.ent.startsWith("Retirada");
@@ -1868,6 +1869,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
+    window.__avisosPronto?.();
     limparAvisos();
   })();
 })();

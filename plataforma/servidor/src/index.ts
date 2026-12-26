@@ -2,6 +2,7 @@ import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d
 import { porcoesDaLoja } from "./recompra";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
 import { temEsquema } from "./esquema";
+import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { PAGINA_INSTALAR } from "./instalar";
@@ -300,7 +301,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (url.pathname === "/api/parceiro/sair") { await sairParceiro(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieParceiro("", 0) }); }
   }
   if (rota("POST", "/api/admin/instalar")(c)) { const b = await lerJson(req); await criarDono(env, b.setup, b.email, b.nome, b.senha, c.ip); return json({ ok: true }); }
-  if (rota("POST", "/api/admin/redefinir-senha")(c)) { const b = await lerJson(req); await redefinirSenhaDono(env, b.setup, b.email, b.senha, c.ip); await auditar(env, String(b.email ?? "").trim().toLowerCase(), "admin", "senha", "redefinir", null, { ip: c.ip }); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
+  if (rota("POST", "/api/admin/redefinir-senha")(c)) { const b = await lerJson(req); await redefinirSenhaDono(env, b.setup, b.email, b.senha, c.ip); await esquecerAparelhosDoDono(env, b.email).catch((e) => console.log("avisos", e)); await auditar(env, String(b.email ?? "").trim().toLowerCase(), "admin", "senha", "redefinir", null, { ip: c.ip }); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
   if (rota("POST", "/api/admin/entrar")(c)) { const b = await lerJson(req); const t = await entrar(env, b.email, b.senha, c.ip); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao(t) }); }
   return null;
 }
@@ -521,6 +522,13 @@ async function painel(c: Ctx): Promise<Response | null> {
     await auditar(env, por, "ajuste", "empresasPagamento", "alterar", JSON.stringify(antes), JSON.stringify(novo));
     return json({ ok: true, ...novo });
   }
+  // Aviso no celular (26/12): fica na janela do sino
+  if (rota("GET", "/api/admin/avisos")(c)) return json(await situacaoAvisos(env));
+  if (rota("GET", "/api/admin/avisos/marca")(c)) return json(await marcaPedidos(env));
+  if (rota("PUT", "/api/admin/avisos")(c)) return json({ tipos: await salvarTiposAviso(env, await lerJson(req), por) });
+  if (rota("POST", "/api/admin/avisos/aparelho")(c)) return json(await ligarAparelho(env, await lerJson(req), a));
+  if (rota("POST", "/api/admin/avisos/remover")(c)) return json(await removerAparelho(env, await lerJson(req), por));
+  if (rota("POST", "/api/admin/avisos/teste")(c)) return json(await avisoDeTeste(env, await lerJson(req)));
   // Limites do pedido online (25/12): Fernando ajusta no painel
   if (rota("GET", "/api/admin/ajustes/limites-pedido")(c)) return json({ ...(await limitesPedido(env)), padrao: LIMITE_PEDIDOS, faixa: FAIXA_LIMITES });
   if (rota("PUT", "/api/admin/ajustes/limites-pedido")(c)) {
@@ -633,6 +641,8 @@ export default {
     const c: Ctx = { env, req, url, admin: null, ip: req.headers.get("CF-Connecting-IP") ?? "local" };
     try {
       const pub = await publicas(c);
+      // entrou pedido ou aviso de pagamento: avisa o celular da loja depois de responder (a cada minuto confere de novo)
+      if (pub && ctx && req.method === "POST" && /^\/api\/(pedido|infinitepay|asaas)(\/|$)/.test(url.pathname)) ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
       if (pub) { for (const [k, v] of Object.entries(h)) pub.headers.set(k, v); return pub; }
       if (url.pathname.startsWith("/api/admin/")) {
         c.admin = await adminDaSessao(env, req);
@@ -651,6 +661,7 @@ export default {
     }
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));

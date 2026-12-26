@@ -4,6 +4,15 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Aviso de pedido no celular e sino (26/12, pedido do Fernando)
+- Notificação no celular ou computador, mesmo com o painel fechado, quando um pedido é pago pelo site ou chega em dinheiro. No iPhone só funciona com o painel aberto pelo ícone da Tela de Início (iOS 16.4 ou mais novo). A loja não mudou.
+- O sino, o selo do ícone e a lista de notificações não contam mais quem está aguardando pagamento no site. Esse pedido continua em Vendas.
+- `src/avisos.ts` olha a situação dos pedidos dos últimos 3 dias (depois de cada pedido ou confirmação de pagamento, e a cada minuto). Não há gancho no código do pagamento: vale para qualquer empresa, inclusive as que vierem. Um aviso por pedido (`avisos_pedidos`), até 5 tentativas por aparelho.
+- `src/webpush.ts`: envio pelo padrão Web Push, sem serviço de terceiros nem custo. A chave nasce sozinha no primeiro uso, guardada cifrada; não entra na cópia de segurança, nem os aparelhos (depois de restaurar, cada um liga de novo).
+- Sair do painel desliga o aviso naquele aparelho; trocar a senha desliga em todos. O texto leva só o primeiro nome do cliente.
+- `publico/painel/sw.js` só recebe avisos: não guarda tela nem dados, então não pode segurar versão antiga do painel.
+- Testes: `testes/avisos.test.ts` e `testes/painel-avisos.test.ts`. No ambiente de teste o envio não sai (saídas bloqueadas); falta confirmar no iPhone. Migração 0046 (só tabelas novas). Voltar atrás: reverter o commit.
+
 ## Aviso de recompra (25/12, pedido do Fernando)
 - Clientes > "Faça agora" e um quadro no Início mostram quem está com o produto acabando. Um toque abre o WhatsApp do cliente com a mensagem e o link `#lista-` (já existia na loja; a loja não mudou). Nada é enviado sozinho.
 - Quando acaba = última compra + duração. Duração: a corrigida no painel > porções da embalagem (`descricoes.json`, lido em `src/recompra.ts`, guardado 1 dia no KV) > estimativa pelo nome. Depois se ajusta pelo ritmo do cliente (3+ compras) ou dos outros clientes (8+ recompras do mesmo tipo).
@@ -183,6 +192,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).
 - **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); cada enfeite com seu botão. Carnaval e São João, um ligado por vez; Ver na loja.
 - **Compre por marca** (24/12): Loja > Página inicial > Compre por marca. Título, velocidade (Devagar, Normal, Rápida), ligar ou desligar a faixa e o botão do menu, ordem, logo e cor de fundo de cada marca, incluir e tirar marca, e marcas que não aparecem.
