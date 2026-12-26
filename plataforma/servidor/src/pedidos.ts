@@ -427,7 +427,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
       ]);
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
-      await concluirTroca(env, troca, id);
+      await concluirTroca(env, troca, id).catch((e) => console.log("troca", String(e))); // o pedido já está gravado: o cliente não pode ver erro
       return { ok: true, id, numero: num };
     } catch (e: any) {
       // o mesmo pedido chegou duas vezes ao mesmo tempo: só um grava, os outros recebem o que ficou
