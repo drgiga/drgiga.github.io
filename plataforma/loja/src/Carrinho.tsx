@@ -1,6 +1,6 @@
 // Carrinho e finalização da compra: a janela que abre no "Seu pedido" (itens, dados, entrega, cupom, pagamento, envio pelo WhatsApp).
 // As contas ficam em contas.ts; o fechamento do pedido, em shim/local-api.ts.
-import { enviarPedidoAoPainel } from "./shim/painel-pedido";
+import { enviarPedidoAoPainel, registrarPedidoNoPainel, temPainel } from "./shim/painel-pedido";
 import { estoqueDeAgora } from "./shim/local-api";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -17,7 +17,7 @@ import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
-import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
+import { esquecerPagamento, iniciarPagamentoOnline, pagamentoAberto, pagamentoJaFeito, servidorPagamento } from "./shim/pagamento-online";
 import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
@@ -504,7 +504,7 @@ export function CartSheet({
   );
   // Nº do pedido gerado ao abrir o checkout: vai no cupom do WhatsApp
   // e no registro (o mesmo número nos dois).
-  const [orderNumber] = useState(() => String(Date.now()).slice(-6));
+  const [orderNumber, setOrderNumber] = useState(() => String(Date.now()).slice(-6));
   // Resumo recolhível no topo (celular), como no checkout da Shopify.
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [installments, setInstallments] = useState(1);
@@ -538,11 +538,17 @@ export function CartSheet({
   );
   const [formError, setFormError] = useState("");
   const [payBusy, setPayBusy] = useState(false);
+  // Dinheiro (Fernando, 26/12): "Finalizar pedido" manda direto ao painel. Se o painel não confirmar, volta o botão do WhatsApp.
+  const [cashBusy, setCashBusy] = useState(false);
+  const [cashFailed, setCashFailed] = useState(false);
+  const [sentDirect, setSentDirect] = useState(false);
   // Fernando 22/12: com pagamento online, cartão presencial só na retirada (na entrega o cartão é online).
   // Depois (22/12 04h19): só "Cartão de crédito" (online), sem cartão presencial em nenhuma modalidade.
   useEffect(() => {
     if (PAG_ONLINE && payment === "cartao") setPayment("online");
-  }, [delivery, payment]);
+    // Dinheiro pode valer só na retirada ou só na entrega (Fernando, 26/12): trocou o jeito de receber, volta para a primeira forma aceita.
+    else if (payment === "dinheiro" && !settings.cashOn[delivery]) setPayment(settings.paymentMethods.pix ? "pix" : PAG_ONLINE ? "online" : settings.paymentMethods.cartao ? "cartao" : "dinheiro");
+  }, [delivery, payment, settings]);
   const [copyStatus, setCopyStatus] = useState<"" | "copiado" | "erro">("");
   const orderTextRef = useRef<HTMLTextAreaElement>(null);
   const [result, setResult] = useState<CheckoutResult | null>(null);
@@ -1384,6 +1390,43 @@ export function CartSheet({
     else setStep("dados");
   };
 
+  const panelOrder = () => ({
+    ref: orderNumber,
+    name: name.trim(),
+    phone: phone.trim(),
+    email: emailCfg.on ? email.trim() : "",
+    ...cpfEnvio,
+    ...clubeEnvio,
+    delivery,
+    address:
+      delivery === "entrega"
+        ? { cep: cep.trim(), street: street.trim(), number: addressNumber.trim(), complement: complement.trim(), neighborhood: neighborhood.trim(), city: city.trim(), state: stateUf.trim().toUpperCase(), reference: reference.trim() }
+        : null,
+    paymentMethod: payment === "online" ? "cartao" : payment,
+    installments: payment === "cartao" ? chosenInstallments : payment === "online" ? maxInstallments : 1,
+    couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
+    // o cupom aplicado mesmo quando o "leve mais" venceu: a venda continua contando para o parceiro (só o painel usa)
+    typedCoupon: appliedCoupon ? appliedCoupon.code : "",
+    notes: notes.trim(),
+    items: items.map(({ line, product }) => ({ productId: product.id, flavor: line.flavor, qty: line.qty, unitCents: linePrice(product, line.flavor), name: product.name, sku: product.sku ?? "" })),
+    subtotalCents,
+    discountCents: appliedCoupon && discountCents > 0 ? discountCents : 0,
+    pixDiscountCents: hasCashDiscount(payment) ? pixDiscountCents : 0,
+    shippingFeeCents: delivery === "entrega" ? shippingFeeCents : 0,
+    totalCents: grandTotalCents,
+    // sem a mensagem do WhatsApp a loja só sabe destes dois pelo painel
+    changeForCents: payment === "dinheiro" ? (inputToCents(changeFor) ?? 0) : null,
+    freightToConfirm: delivery === "entrega" && shippingQuote?.status !== "free" && shippingQuote?.status !== "fee",
+  });
+
+  // o pedido foi pelo WhatsApp: vai a cópia para o painel, que encerra o Pix ou cartão que tenha ficado aberto no site (26/12)
+  const sendToPanel = () => {
+    if (orderRegisteredRef.current) return;
+    orderRegisteredRef.current = true;
+    enviarPedidoAoPainel({ ...panelOrder(), ...pagamentoAberto() });
+    esquecerPagamento();
+    placeOrder.mutate();
+  };
   const handleOrderLinkClick = (e: ReactMouseEvent<HTMLAnchorElement>) => {
     const error = checkoutError();
     if (error) {
@@ -1393,36 +1436,51 @@ export function CartSheet({
     }
     setFormError("");
     rememberCustomer();
-    if (!orderRegisteredRef.current) {
-      orderRegisteredRef.current = true;
-      enviarPedidoAoPainel({
-        ref: orderNumber,
-        name: name.trim(),
-        phone: phone.trim(),
-        email: emailCfg.on ? email.trim() : "",
-        ...cpfEnvio,
-        ...clubeEnvio,
-        delivery,
-        address:
-          delivery === "entrega"
-            ? { cep: cep.trim(), street: street.trim(), number: addressNumber.trim(), complement: complement.trim(), neighborhood: neighborhood.trim(), city: city.trim(), state: stateUf.trim().toUpperCase(), reference: reference.trim() }
-            : null,
-        paymentMethod: payment,
-        installments: payment === "cartao" ? chosenInstallments : 1,
-        couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
-        // o cupom aplicado mesmo quando o "leve mais" venceu: a venda continua contando para o parceiro (só o painel usa)
-        typedCoupon: appliedCoupon ? appliedCoupon.code : "",
-        notes: notes.trim(),
-        items: items.map(({ line, product }) => ({ productId: product.id, flavor: line.flavor, qty: line.qty, unitCents: linePrice(product, line.flavor), name: product.name, sku: product.sku ?? "" })),
-        subtotalCents,
-        discountCents: appliedCoupon && discountCents > 0 ? discountCents : 0,
-        pixDiscountCents: hasCashDiscount(payment) ? pixDiscountCents : 0,
-        shippingFeeCents: delivery === "entrega" ? shippingFeeCents : 0,
-        totalCents: grandTotalCents,
-      });
-      placeOrder.mutate();
-    }
+    sendToPanel();
   };
+
+  const cashDirect = payment === "dinheiro" && settings.cashDirect !== false && !cashFailed && temPainel();
+  const finishCashOrder = async () => {
+    if (cashBusy || orderRegisteredRef.current) return;
+    const error = checkoutError();
+    if (error) {
+      showFieldError(error);
+      return;
+    }
+    setFormError("");
+    setCashBusy(true);
+    rememberCustomer();
+    orderRegisteredRef.current = true; // a conferência do estoque para: este pedido já está a caminho
+    const ok = await registrarPedidoNoPainel({ ...panelOrder(), ...pagamentoAberto(), direct: true });
+    setCashBusy(false);
+    if (ok?.jaPago) { // o Pix ou cartão que ele tinha aberto já estava pago
+      orderRegisteredRef.current = false;
+      abrirPagamentoDentro(pagamentoJaFeito(ok, orderWhatsappUrl ?? ""));
+      return;
+    }
+    if (ok) {
+      esquecerPagamento();
+      setSentDirect(true);
+      placeOrder.mutate();
+      return;
+    }
+    orderRegisteredRef.current = false;
+    setCashFailed(true);
+    setOrderNumber(String(Date.now()).slice(-6)); // o que ele mandar agora é outro pedido, que substitui este no painel
+    setFormError("Não conseguimos confirmar seu pedido agora. Toque em Enviar pedido pelo WhatsApp que a loja recebe por lá.");
+  };
+  const cashButton = (extraClass = "", id?: string) => (
+    <button
+      id={id}
+      type="button"
+      onClick={() => void finishCashOrder()}
+      disabled={cashBusy}
+      className={`flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#00a651] font-display text-base font-extrabold uppercase text-white disabled:opacity-70 ${extraClass}`}
+    >
+      <Check size={20} aria-hidden />
+      {cashBusy ? "Enviando pedido…" : "Finalizar pedido"}
+    </button>
+  );
 
   // Fernando (18/12): quando o ENVIAR do fim da página aparece na tela,
   // a barra fixa de baixo (mesmo botão) some, pra não ficar repetido;
@@ -1442,7 +1500,7 @@ export function CartSheet({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [step, !!orderWhatsappUrl]);
+  }, [step, !!orderWhatsappUrl, cashDirect]);
 
   // Botão de enviar reaproveitado na barra fixa do celular e no resumo
   // do PC (varredura de compra, 17/12/2026): o cliente não precisa
@@ -1490,7 +1548,8 @@ export function CartSheet({
         },
         payment === "online" ? "cartao" : "pix",
         orderWhatsappUrl ?? "",
-        abrirPagamentoDentro,
+        (p) => abrirPagamentoDentro({ ...p, aoWhatsapp: sendToPanel }),
+        panelOrder(),
       );
       setPayBusy(false); // Mercado Pago: o pagamento abriu por cima da loja (nas outras empresas a página já saiu)
     } catch (e: any) {
@@ -1517,7 +1576,7 @@ export function CartSheet({
     </div>
   );
   const sendOrderLink = (extraClass = "") =>
-    orderWhatsappUrl && payOnline ? payButton(extraClass) : orderWhatsappUrl ? (
+    orderWhatsappUrl && payOnline ? payButton(extraClass) : cashDirect ? cashButton(extraClass) : orderWhatsappUrl ? (
       <a
         href={orderWhatsappUrl}
         {...whatsappLinkProps()}
@@ -1615,7 +1674,7 @@ export function CartSheet({
   const currentStepIndex = checkoutSteps.findIndex((s) => s.key === step);
   const stepTitle =
     step === "pronto"
-      ? "Pedido pronto"
+      ? sentDirect ? "Pedido recebido" : "Pedido pronto"
       : step === "dados"
         ? "1. Seus dados"
         : step === "entrega"
@@ -1674,7 +1733,9 @@ export function CartSheet({
         ? PAG_ONLINE
         : option.key === "cartao" && PAG_ONLINE
           ? false
-          : settings.paymentMethods[option.key],
+          : option.key === "dinheiro"
+            ? settings.cashOn[delivery]
+            : settings.paymentMethods[option.key],
   );
 
   // Campo de cupom na revisão do pedido e no pagamento (mesmo estado):
@@ -3137,7 +3198,7 @@ export function CartSheet({
 
               {clube && noClube && pontosPedido > 0 && <RendePontos pontos={pontosPedido} carencia={clube.carencia} retirada={delivery === "retirada"} />}
 
-              {orderWhatsappUrl && payOnline ? payButton() : orderWhatsappUrl ? (
+              {orderWhatsappUrl && payOnline ? payButton() : cashDirect ? cashButton("", "co-send-whatsapp") : orderWhatsappUrl ? (
                 // Link de verdade, com a mensagem do pedido já na
                 // URL e atualizada ao digitar: tocar abre o
                 // WhatsApp direto, sem depender de window.open nem
@@ -3165,7 +3226,7 @@ export function CartSheet({
                   {placeOrder.isPending ? "Registrando…" : "Confirmar pedido"}
                 </button>
               )}
-              {orderWhatsappUrl && (
+              {orderWhatsappUrl && !cashDirect && (
                 <details className="rounded-2xl border-2 border-dashed border-[var(--border)] px-4 py-2 text-left">
                   <summary className="flex min-h-11 cursor-pointer items-center font-display text-sm font-extrabold uppercase">
                     Se o WhatsApp não abriu
@@ -3219,7 +3280,59 @@ export function CartSheet({
             </form>
           )}
 
-          {step === "pronto" && result && (
+          {step === "pronto" && result && sentDirect && (
+            // Pedido em dinheiro que já está no painel (26/12): nada mais a fazer; o WhatsApp fica só para quem quiser falar.
+            <div className="py-2 text-center" id="co-recebido">
+              <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#00a651] text-white">
+                <Check size={32} aria-hidden />
+              </span>
+              <p className="mt-3 font-display text-2xl font-black uppercase">Pedido recebido!</p>
+              <p className="mx-auto mt-1.5 max-w-sm text-[15px] text-[#555]">
+                {result.shippingStatus === "to-confirm"
+                  ? "A loja já recebeu seu pedido e vai te chamar no WhatsApp para combinar o frete."
+                  : delivery === "retirada"
+                    ? "A loja já recebeu seu pedido e vai te chamar no WhatsApp quando estiver pronto para retirar."
+                    : "A loja já recebeu seu pedido e vai te chamar no WhatsApp para combinar a entrega."}
+              </p>
+              <dl className="mt-5 flex flex-col gap-2.5 rounded-2xl border-2 border-[var(--border)] p-4 text-left text-[15px]">
+                {(
+                  [
+                    ["Pedido", `#${result.orderId}`],
+                    [delivery === "retirada" ? "Retirada" : "Entrega", delivery === "retirada" ? "Na loja" : [street.trim(), addressNumber.trim()].filter(Boolean).join(", ")],
+                    ["Pagamento", inputToCents(changeFor) ? `Dinheiro, troco para ${brl(inputToCents(changeFor) ?? 0)}` : "Dinheiro, sem troco"],
+                    ...(result.shippingStatus === "to-confirm" ? [["Frete", "A combinar"]] : []),
+                    [result.shippingStatus === "to-confirm" ? "Produtos" : "Total", brl(result.totalCents)],
+                  ] as [string, string][]
+                ).map(([label, value], i, all) => (
+                  <div key={label} className={`flex items-baseline justify-between gap-4 ${i === all.length - 1 ? "border-t border-[var(--border)] pt-2.5" : ""}`}>
+                    <dt className="shrink-0 text-[var(--dim)]">{label}</dt>
+                    <dd className={`text-right font-bold ${i === all.length - 1 ? "font-display text-xl font-black" : ""}`}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <button
+                type="button"
+                onClick={onClose}
+                className="mt-5 min-h-[54px] w-full rounded-full bg-black font-display text-base font-extrabold uppercase text-white"
+              >
+                Continuar comprando
+              </button>
+              {result.url && (
+                <a
+                  href={result.url}
+                  {...whatsappLinkProps()}
+                  className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-[#128c4b] font-display text-sm font-extrabold uppercase text-[#128c4b]"
+                >
+                  <MessageCircle size={18} aria-hidden /> Falar com a loja no WhatsApp
+                </a>
+              )}
+              <div className="mt-4 rounded-xl bg-[#f2faf5] px-3 py-2">
+                <p className="text-[13px] font-bold text-[#128c4b]">Gostou? Mande a lista pra um amigo</p>
+                <ShareListLine items={sentItems} settings={settings} label="Enviar pra um amigo" />
+              </div>
+            </div>
+          )}
+          {step === "pronto" && result && !sentDirect && (
             <div className="py-2 text-center">
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#128c4b] text-white">
                 <Check size={26} aria-hidden />

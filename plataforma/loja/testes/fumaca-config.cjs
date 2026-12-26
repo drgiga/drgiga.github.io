@@ -3,7 +3,7 @@
 const { spawn } = require("node:child_process"), path = require("node:path");
 const M = (o) => ({ pagamento: { metodosAceitos: { pix: false, dinheiro: false, cartao: false, online: false, ...o } } });
 const CASOS = {
-  "Pix desligado": { pagamento: { metodosAceitos: { pix: false } } }, "só cartão": M({ cartao: true }), "só online (nenhuma na loja)": M({ online: true }),
+  "Pix desligado": { pagamento: { metodosAceitos: { pix: false } } }, "só cartão": M({ cartao: true }), "só dinheiro": M({ dinheiro: true }), "só dinheiro, pelo WhatsApp": { pagamento: { ...M({ dinheiro: true }).pagamento, dinheiroDireto: false } }, "só online (nenhuma na loja)": M({ online: true }),
   "retirada desligada": { loja: { retiradaAtiva: false } }, "entrega desligada": { loja: { entregaAtiva: false } },
   "e-mail obrigatório": { checkoutEmail: { ativo: true, obrigatorio: true } }, "e-mail e CPF desligados": { checkoutEmail: { ativo: false }, checkoutCpf: { ativo: false } },
 };

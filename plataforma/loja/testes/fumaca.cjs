@@ -63,7 +63,10 @@ const comSabor = bons.find((p) => (p.v ?? []).length > 1 && p.v.some((v) => v.st
       }
       await p.waitForTimeout(300); await seguir();
       await D.locator("label:visible,button:visible", { hasText: FORMAS[forma] }).first().click(); await p.waitForTimeout(300);
-      await D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click();
+      // dinheiro: a loja manda direto ao painel e o WhatsApp fica opcional (26/12; o painel pode desligar)
+      const direto = D.locator("button:visible", { hasText: /finalizar pedido/i }).last();
+      if (forma === "dinheiro" && (await direto.count())) { await direto.click(); await D.locator("#co-recebido a", { hasText: /WhatsApp/ }).first().click(); }
+      else await D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click();
       for (let i = 0; i < 20 && !wa.length; i++) await p.waitForTimeout(250);
       confere(/TOTAL:? ?R\$/i.test(wa[0] ?? ""), `${modo}: o pedido abre o WhatsApp com o total (${retirada ? "retirada" : "entrega"}, ${forma})`);
       } else console.log(`aviso: ${modo}: sem produto, forma de pagamento ou entrega ligada; pedido não testado`);

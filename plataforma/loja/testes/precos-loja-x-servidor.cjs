@@ -84,7 +84,9 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
         await dlg.locator('input[placeholder="Ex.: PRIMEIRA10"]').fill(cen.cupom);
         await dlg.locator('button[aria-label="Aplicar cupom de desconto"]').click(); await p.waitForTimeout(900);
       }
-      await dlg.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click(); await p.waitForTimeout(1500);
+      const direto = dlg.locator("button:visible", { hasText: /finalizar pedido/i }).last(); // dinheiro vai direto ao painel; a mensagem fica no botão opcional
+      if (await direto.count()) { await direto.click(); await dlg.locator("#co-recebido a", { hasText: /WhatsApp/ }).first().click(); }
+      else await dlg.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click(); await p.waitForTimeout(1500);
       if (!wa.length) throw new Error("WhatsApp não abriu");
       const msg = decodeURIComponent(wa.at(-1).split("text=")[1] || "");
       const linha = (re) => (msg.split("\n").find((l) => re.test(l)) || "");
