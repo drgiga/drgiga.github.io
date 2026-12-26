@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Dinheiro só na retirada e pedido em dinheiro direto (26/12, decidido pelo Fernando; entra no ar junto com o pagamento online)
+- Onde vale o dinheiro: `config.pagamento.dinheiroRetirada` e `dinheiroEntrega`. Sem a chave, retirada sempre e entrega só enquanto não há pagamento pelo site: ligar o pagamento online já tira o dinheiro da entrega, sem outro passo. A regra (`dinheiroOnde`) está igual em `servidor/src/preco.ts`, `loja/src/shim/local-api.ts` e `real.js`; quem mudar uma muda as três.
+- Pedido direto: com Dinheiro, a loja mostra "Finalizar pedido", espera o painel confirmar (até 12 s) e mostra "Pedido recebido!", com o WhatsApp opcional. Se não confirmar, volta o botão do WhatsApp e a cópia fica guardada para ir depois, sem duplicar.
+- No painel, o pedido direto (`pedidos.direto`, migração 0047) chega com troco, "Chame o cliente" e, se for o caso, "Combine o frete". Vale o limite de pedidos por WhatsApp do painel. Não reserva estoque, igual ao pedido pelo WhatsApp.
+- Imagem do final da compra: enviada ao Fernando em 26/12; publicar só com o ok dele.
+- Testes: `servidor/testes/dinheiro.test.ts` (servidor, loja e painel), `fumaca-config.cjs` com os casos só dinheiro. Voltar atrás: reverter o commit.
+
 ## Aviso de pedido no celular e sino (26/12, pedido do Fernando)
 - Notificação no celular ou computador, mesmo com o painel fechado, quando um pedido é pago pelo site ou chega em dinheiro. No iPhone só funciona com o painel aberto pelo ícone da Tela de Início (iOS 16.4 ou mais novo). A loja não mudou.
 - O sino, o selo do ícone e a lista de notificações não contam mais quem está aguardando pagamento no site. Esse pedido continua em Vendas.
@@ -192,6 +199,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Dinheiro** (26/12): Configurar > Pagamento. Dinheiro na retirada, dinheiro na entrega e "Receber direto no painel" (desligado, o pedido em dinheiro volta a ir pelo WhatsApp).
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).
 - **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); cada enfeite com seu botão. Carnaval e São João, um ligado por vez; Ver na loja.

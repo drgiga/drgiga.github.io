@@ -105,7 +105,7 @@ async function categoriasDeProduto(env: Env) {
 async function pedidosCompletos(env: Env) {
   const [ps, its] = await Promise.all([
     env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.direto, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
       FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),

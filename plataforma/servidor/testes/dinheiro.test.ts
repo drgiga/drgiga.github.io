@@ -1,0 +1,168 @@
+// Dinheiro (Fernando, 26/12): só na retirada quando há pagamento pelo site, com escolha no painel, e pedido direto para o painel sem WhatsApp.
+// Servidor de verdade no banco local, loja (app.js da raiz) e painel no navegador. Rode antes: ./montar-painel.sh
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync, statSync } from "node:fs";
+import { resolve, join } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { importar } from "../src/catalogo";
+import { dinheiroOnde } from "../src/preco";
+import { validarPagamento } from "../src/validar";
+
+let pw: any = null; try { pw = createRequire(import.meta.url)("playwright"); } catch { /* sem navegador nesta máquina */ }
+const SITE = resolve(__dirname, "../../.."), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgiga.github.io", FOTO = process.env.FOTO;
+const TIPOS: Record<string, string> = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", webp: "image/webp", png: "image/png", svg: "image/svg+xml", jpg: "image/jpeg" };
+const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), copia = () => JSON.parse(JSON.stringify(DADOS));
+const prod = DADOS.produtos.find((p: any) => p.sku === "BYO025");
+let env: any, fim: any, nav: any, ref = 700000;
+beforeAll(async () => { ({ env, fim } = await ambiente()); await importar(env, DADOS, "teste"); if (pw) nav = await pw.chromium.launch(); }, 60_000);
+afterAll(async () => { await nav?.close(); await fim?.(); });
+
+const online = (on: boolean) => { env.PAGAMENTO_ONLINE = on ? "ligado" : "desligado"; env.INFINITEPAY_API_KEY = on ? "chave-de-teste" : undefined; };
+const escolha = async (x: any) => env.DB.prepare("UPDATE config SET valor=? WHERE chave='pagamento'").bind(JSON.stringify({ ...DADOS.config.pagamento, ...x })).run();
+const mandar = async (x: any = {}) => {
+  const r = await worker.fetch(new Request("https://srv/api/pedido/site", { method: "POST", headers: { "CF-Connecting-IP": "ip" + ref }, body: JSON.stringify({ ref: String(++ref), name: "Ana Dinheiro", phone: "8197" + String(ref).padStart(7, "0"), delivery: "retirada", paymentMethod: "dinheiro",
+    items: [{ productId: prod.id, qty: 1, unitCents: 1000, name: "x" }], subtotalCents: 1000, discountCents: 0, pixDiscountCents: 50, shippingFeeCents: 0, totalCents: 950, ...x }) }), env);
+  return { status: r.status, j: (await r.json()) as any };
+};
+const linha = (id: string) => env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first();
+const quantos = async () => (await env.DB.prepare("SELECT COUNT(*) n FROM pedidos").first()).n;
+
+describe("dinheiro: regra e servidor", () => {
+  it("sem escolha gravada, na entrega só enquanto não há pagamento pelo site; a escolha do painel vale mais", () => {
+    const m = { pix: true, cartao: true, dinheiro: true };
+    expect(dinheiroOnde({ metodosAceitos: m }, false)).toEqual({ entrega: true, retirada: true });
+    expect(dinheiroOnde({ metodosAceitos: m }, true)).toEqual({ entrega: false, retirada: true });
+    expect(dinheiroOnde({ metodosAceitos: m, dinheiroEntrega: true, dinheiroRetirada: false }, true)).toEqual({ entrega: true, retirada: false });
+    expect(dinheiroOnde({ metodosAceitos: { dinheiro: true } }, true)).toEqual({ entrega: true, retirada: true }); // loja que só aceita dinheiro não fica sem entrega
+    expect(dinheiroOnde({ metodosAceitos: { ...m, dinheiro: false }, dinheiroEntrega: true }, false)).toEqual({ entrega: false, retirada: false });
+    const c = DADOS.config.pagamento.condicoes;
+    expect(() => validarPagamento({ metodosAceitos: { dinheiro: true }, condicoes: c, dinheiroEntrega: false })).toThrow(/entrega e na retirada/);
+    expect(() => validarPagamento({ metodosAceitos: m, condicoes: c, dinheiroEntrega: "sim" })).toThrow();
+  });
+  it("pedido direto fica marcado, com troco e aviso para chamar o cliente; repetir não duplica; pelo WhatsApp segue igual", async () => {
+    const a = await mandar({ direct: true, changeForCents: 5000, notes: "Passo às 18h" }); expect(a.status).toBe(200);
+    const p = await linha(a.j.id); expect(p).toMatchObject({ direto: 1, situacao: "novo", observacao: "Troco para R$ 50,00. Passo às 18h" }); expect(p.aviso).toMatch(/^Chame o cliente: /);
+    expect((await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(a.j.id).first()).nota).toMatch(/direto para o painel/);
+    const mesmo = { ref: p.ref_site, phone: "8197" + String(ref).padStart(7, "0") };
+    expect((await mandar(mesmo)).j).toMatchObject({ id: a.j.id, repetido: true });
+    const w = await linha((await mandar({ changeForCents: 0 })).j.id); expect(w).toMatchObject({ direto: 0, observacao: "Sem troco." }); expect(w.aviso ?? "").not.toMatch(/Chame o cliente/);
+    expect((await linha((await mandar({ direct: true, unconfirmed: true, delivery: "entrega", freightToConfirm: true })).j.id)).aviso).toMatch(/^Confirme com o cliente: .*\nCombine o frete: /);
+    expect((await linha((await mandar({ direct: true, paymentMethod: "pix" })).j.id)).direto).toBe(0); // só dinheiro vai direto
+  });
+  it("onde a loja não recebe em dinheiro, o direto é recusado; o que já foi pelo WhatsApp entra com aviso", async () => {
+    try {
+      online(true); expect((await mandar({ direct: true, delivery: "entrega" })).status).toBe(400); expect((await mandar({ direct: true })).status).toBe(200);
+      const z = await mandar({ delivery: "entrega" }); expect(z.status).toBe(200); expect((await linha(z.j.id)).aviso).toMatch(/não recebe em dinheiro na entrega/);
+      await escolha({ dinheiroEntrega: true }); expect((await mandar({ direct: true, delivery: "entrega" })).status).toBe(200);
+      online(false); await escolha({ dinheiroRetirada: false }); expect((await mandar({ direct: true })).status).toBe(400);
+    } finally { online(false); await escolha({}); }
+  });
+  it("muitos pedidos diretos do mesmo WhatsApp param no limite do painel", async () => {
+    const st: number[] = []; for (let i = 0; i < 8; i++) st.push((await mandar({ direct: true, phone: "81966660000" })).status);
+    expect(st).toEqual([200, 200, 200, 200, 200, 200, 429, 429]);
+  });
+});
+
+/** Loja aberta com um produto no carrinho e os dados preenchidos, na etapa da entrega. */
+async function comprar(o: { pagamento?: any; online?: boolean; painel?: () => "ok" | "fora" } = {}) {
+  const dados = copia(); Object.assign(dados.config.pagamento, o.pagamento); dados.produtos.find((p: any) => p.sku === "BYO025").st = null;
+  const ctx = await nav.newContext({ ...pw.devices["iPhone 13"], ...(FOTO ? {} : { deviceScaleFactor: 1 }) }), p = await ctx.newPage(), v = { zap: [] as string[], erros: [] as string[] };
+  p.setDefaultTimeout(10_000); p.on("pageerror", (e: any) => v.erros.push(String(e)));
+  await ctx.route("**/*", async (rt: any) => {
+    const q = rt.request(), u = new URL(q.url());
+    if (u.hostname.endsWith("workers.dev")) {
+      if (o.painel?.() === "fora") return rt.abort();
+      const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { Origin: LOJA, "Content-Type": "text/plain", "CF-Connecting-IP": "loja" + ref++ }, body: q.postData() ?? undefined }), env);
+      return rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
+    }
+    if (/wa\.me|whatsapp/.test(u.hostname)) { v.zap.push(u.searchParams.get("text") ?? ""); return rt.fulfill({ body: "ok" }); }
+    if (u.origin !== LOJA) return rt.abort();
+    if (u.pathname === "/dados.json") return rt.fulfill({ json: dados });
+    let f = join(SITE, decodeURIComponent(u.pathname)); if (existsSync(f) && statSync(f).isDirectory()) f = join(f, "index.html");
+    if (!existsSync(f)) return rt.fulfill({ status: 404, body: "" });
+    let corpo: any = readFileSync(f); if (o.online && f.endsWith(".html")) corpo = String(corpo).replace("<head>", '<head><meta name="pagamento-servidor" content="https://drgiga-plataforma.drgiga.workers.dev">');
+    return rt.fulfill({ body: corpo, contentType: TIPOS[f.split(".").pop()!] ?? "application/octet-stream" });
+  });
+  const D = p.locator("[role=dialog]"), seguir = async () => { await D.locator("button:visible", { hasText: /^\s*(continuar|finalizar compra|ir para)/i }).last().click(); await p.waitForTimeout(500); };
+  await p.goto(LOJA + "/#produto-creatina-100-210g-byopure-byo025"); await p.waitForTimeout(1200);
+  await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click(); await p.waitForTimeout(800);
+  await seguir(); await D.locator("#co-name").fill("Ana Souza"); await D.locator("#co-phone").fill("8195" + String(++ref).padStart(7, "0")); await seguir();
+  const receber = async (como: "Retirada" | "Entrega") => {
+    await D.locator("button:visible", { hasText: new RegExp("^\\s*" + como) }).first().click(); await p.waitForTimeout(300);
+    if (como === "Entrega") for (const [n, x] of [["cep", "54430050"], ["street", "Rua Teste"], ["neighborhood", "Candeias"], ["city", "Jaboatão"], ["state", "PE"], ["addressNumber", "100"]]) { const i = D.locator(`input[name=${n}]:visible`); if ((await i.count()) && !(await i.inputValue())) { await i.fill(x); if (n === "cep") await p.waitForTimeout(1200); } }
+    await seguir();
+  };
+  const formas = () => D.locator("fieldset button:visible strong, fieldset button:visible").allInnerTexts().then((l: string[]) => ["Pix", "Cartão", "Dinheiro"].filter((f) => l.some((t) => t.trim().startsWith(f))));
+  const foto = async (n: string, espera = 500) => { if (FOTO) { await p.waitForTimeout(espera); await p.screenshot({ path: `${FOTO}/${n}.png` }); } };
+  return { p, D, v, receber, formas, foto, dinheiro: () => D.locator("fieldset button:visible", { hasText: /^\s*Dinheiro/ }).first().click(), fim: () => ctx.close() };
+}
+const finalizar = (D: any) => D.locator("button:visible", { hasText: /finalizar pedido/i }).last();
+
+describe.skipIf(!pw)("dinheiro: loja", () => {
+  it("retirada em dinheiro: finaliza sem abrir o WhatsApp, chega ao painel com o troco e o carrinho esvazia", async () => {
+    const n = await quantos(), c = await comprar(); await c.receber("Retirada"); await c.dinheiro();
+    await c.D.locator("input:visible[inputmode]").last().fill("200"); await c.foto("1-pagamento"); await finalizar(c.D).scrollIntoViewIfNeeded(); await c.foto("2-finalizar");
+    await finalizar(c.D).click(); await c.p.waitForSelector("#co-recebido"); await c.foto("3-recebido", 5000);
+    expect(await c.D.locator("#co-recebido").innerText()).toMatch(/troco para R\$\s?200,00/); expect(c.v.zap).toEqual([]); expect(await quantos()).toBe(n + 1);
+    expect(await env.DB.prepare("SELECT direto, observacao FROM pedidos ORDER BY numero DESC LIMIT 1").first()).toEqual({ direto: 1, observacao: "Troco para R$ 200,00." });
+    await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(1000);
+    expect(await c.p.evaluate(() => JSON.parse(localStorage.getItem("drgiga-carrinho") ?? "[]").length)).toBe(0); expect(await quantos()).toBe(n + 1); expect(c.v.erros).toEqual([]); await c.fim();
+  }, 60_000);
+  it("painel fora do ar: avisa, oferece o WhatsApp e o pedido entra uma vez só, com o recado certo", async () => {
+    let painel: "ok" | "fora" = "fora"; const n = await quantos(), c = await comprar({ painel: () => painel }); await c.receber("Retirada"); await c.dinheiro(); await finalizar(c.D).click();
+    await c.p.waitForSelector("text=Não conseguimos confirmar seu pedido agora"); await c.foto("4-sem-conexao"); expect(await finalizar(c.D).count()).toBe(0); expect(await quantos()).toBe(n);
+    const guardado = await c.p.evaluate(() => JSON.parse(localStorage.getItem("drgiga:pedidos-a-enviar") ?? "[]")); expect(guardado).toHaveLength(1); expect(guardado[0].dados.unconfirmed).toBe(true);
+    painel = "ok"; await c.D.locator("a:visible", { hasText: /enviar pedido/i }).last().click(); await expect.poll(() => c.v.zap.length).toBe(1); await expect.poll(quantos).toBe(n + 1);
+    await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(1200); expect(await quantos()).toBe(n + 1); await c.fim();
+  }, 60_000);
+  it("com pagamento pelo site: dinheiro some da entrega e fica na retirada; trocar para entrega desmarca o dinheiro", async () => {
+    const c = await comprar({ online: true }); await c.receber("Retirada"); expect(await c.formas()).toEqual(["Pix", "Cartão", "Dinheiro"]); await c.dinheiro(); expect(await finalizar(c.D).count()).toBe(1);
+    await c.D.locator("button:visible", { hasText: /^\s*Voltar/ }).last().click(); await c.p.waitForTimeout(400); await c.receber("Entrega");
+    expect(await c.formas()).toEqual(["Pix", "Cartão"]); expect(await finalizar(c.D).count()).toBe(0); expect(await c.D.locator("button:visible", { hasText: /pagar com pix/i }).count()).toBeGreaterThan(0); await c.foto("5-entrega-sem-dinheiro"); expect(c.v.erros).toEqual([]); await c.fim();
+  }, 60_000);
+  it("as escolhas do painel mandam: entrega ligada, retirada desligada, e sem o direto volta o WhatsApp", async () => {
+    const a = await comprar({ online: true, pagamento: { dinheiroEntrega: true, dinheiroRetirada: false } }); await a.receber("Retirada"); expect(await a.formas()).toEqual(["Pix", "Cartão"]);
+    await a.D.locator("button:visible", { hasText: /^\s*Voltar/ }).last().click(); await a.p.waitForTimeout(400); await a.receber("Entrega"); expect(await a.formas()).toEqual(["Pix", "Cartão", "Dinheiro"]); await a.fim();
+    const b = await comprar({ pagamento: { dinheiroDireto: false } }); await b.receber("Retirada"); await b.dinheiro(); expect(await finalizar(b.D).count()).toBe(0);
+    await b.D.locator("a:visible", { hasText: /enviar pedido/i }).last().click(); await expect.poll(() => b.v.zap.length).toBe(1); await b.fim();
+  }, 90_000);
+});
+
+describe.skipIf(!pw || !existsSync(resolve(PUB, "painel/index.html")))("dinheiro: painel", () => {
+  async function abrir(ligado: boolean, pagamento: any = {}) {
+    const BASE = "https://drgiga-plataforma.teste", config = copia().config; Object.assign(config.pagamento, pagamento); let publicado: any = null;
+    const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: FOTO ? 2 : 1 }), p = await ctx.newPage(); p.setDefaultTimeout(10_000);
+    await ctx.route("**/*", (r: any) => {
+      const u = new URL(r.request().url()), j = (x: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(x) }), c = u.pathname;
+      if (u.origin !== BASE) return r.abort();
+      if (c === "/api/admin/config/publicar") { publicado = r.request().postDataJSON(); return j({ publicado: true, muda: true }); }
+      if (c === "/api/admin/eu") return j({ nome: "Fernando", email: "dono@exemplo.com", papel: "dono" });
+      if (c === "/api/admin/config") return j({ config, publicar: true });
+      if (c === "/api/admin/integracoes") return j({ asaas: { ligado } });
+      if (c === "/api/admin/produtos") return j({ itens: [], categorias: [] });
+      if (c === "/api/admin/pedidos") return j({ itens: [], situacoes: {}, agora: new Date().toISOString() });
+      if (c.startsWith("/api/")) return j({ itens: [] });
+      const f = resolve(PUB, "." + (c.endsWith("/") ? c + "index.html" : c)); return existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: "" });
+    });
+    await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.waitForFunction(() => (window as any).__painel?.S.temOl !== undefined);
+    await p.evaluate(() => (window as any).__painel.go("pagamento")); await p.waitForSelector("[data-sw=pgdinEnt]", { state: "attached" });
+    const chave = (k: string) => p.locator(`[data-sw=${k}]`), pag = () => p.evaluate(() => { const { S } = (window as any).__painel; return { ...S.pag, dir: S.ped.dinDir }; });
+    return { p, chave, pag, publicado: () => publicado, fim: () => ctx.close() };
+  }
+  it("mostra o que vale hoje e o que muda sozinho com o pagamento online; publica só a escolha feita", async () => {
+    const a = await abrir(false); expect(await a.pag()).toEqual({ pix: true, cartao: true, dinheiro: true, dinEnt: true, dir: true });
+    expect(await a.p.locator("#main").innerText()).toMatch(/Desliga sozinho quando o pagamento online for ligado/); if (FOTO) await a.p.waitForTimeout(900).then(() => a.p.screenshot({ path: FOTO + "/painel-pagamento.png" })); await a.fim();
+    const b = await abrir(true); expect(await b.pag()).toMatchObject({ dinheiro: true, dinEnt: false });
+    await b.chave("pgdinEnt").check({ force: true }); await b.chave("ck_dinDir").uncheck({ force: true });
+    await b.p.locator("#pub button", { hasText: /Publicar/ }).last().click(); await b.p.waitForTimeout(500);
+    const ok = b.p.locator("#layer button:visible", { hasText: /Publicar/ }).last(); if (await ok.count()) { if (FOTO) await b.p.screenshot({ path: FOTO + "/painel-publicar.png" }); await ok.click(); }
+    await expect.poll(b.publicado).not.toBeNull(); const g = b.publicado().config.pagamento;
+    expect(g).toMatchObject({ dinheiroEntrega: true, dinheiroDireto: false, metodosAceitos: { dinheiro: true } }); expect("dinheiroRetirada" in g).toBe(false); await b.fim();
+  }, 60_000);
+  it("não deixa a entrega nem a retirada sem forma de pagamento", async () => {
+    const a = await abrir(true); await a.chave("pgpix").uncheck({ force: true }); await a.chave("pgcartao").click({ force: true }); await a.p.waitForTimeout(200);
+    expect(await a.pag()).toMatchObject({ pix: false, cartao: true }); await a.fim();
+  }, 60_000);
+});

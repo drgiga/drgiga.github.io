@@ -36,24 +36,28 @@ function gravar(lista: Pendente[]) {
   }
 }
 
-async function mandar(base: string, p: Pendente) {
-  if (enviando.has(p.id)) return;
+/** true = o painel confirmou que recebeu. */
+async function mandar(base: string, p: Pendente): Promise<boolean> {
+  if (enviando.has(p.id)) return false;
   enviando.add(p.id);
   try {
     // text/plain = pedido "simples" (sem pré-consulta CORS); keepalive = termina mesmo com a página indo para o WhatsApp
     const r = await fetch(base + "/api/pedido/site", { method: "POST", body: JSON.stringify({ ...p.dados, atraso: Math.round((Date.now() - p.em) / 1000) }), keepalive: true, mode: "cors", headers: { "Content-Type": "text/plain" } });
     // 4xx = o painel recusou de vez (repetir não adianta). Fora do ar, lotado ou em manutenção: tenta de novo.
     if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)) gravar(ler().filter((x) => x.id !== p.id));
+    return r.ok;
   } catch {
-    /* sem internet: fica guardado */
+    return false; // sem internet: fica guardado
   } finally {
     enviando.delete(p.id);
   }
 }
 
+const servidor = () => document.querySelector('meta[name="painel-servidor"]')?.getAttribute("content")?.trim().replace(/\/+$/, "") || null;
+
 async function enviarPendentes() {
   clearTimeout(relogio);
-  const base = document.querySelector('meta[name="painel-servidor"]')?.getAttribute("content")?.trim().replace(/\/+$/, "");
+  const base = servidor();
   if (!base || typeof fetch !== "function") return;
   const lista = ler();
   gravar(lista); // tira o que venceu
@@ -63,11 +67,43 @@ async function enviarPendentes() {
   else falhas = 0;
 }
 
+function guardar(dados: Record<string, unknown>): Pendente {
+  const p = { id: `${String(dados.ref)}:${String(dados.phone).replace(/\D/g, "")}`, em: Date.now(), dados };
+  gravar([...ler().filter((x) => x.id !== p.id), p].slice(-MAXIMO));
+  return p;
+}
+
+/** A loja está ligada a um painel (sem ele, o pedido só existe pelo WhatsApp). */
+export const temPainel = (): boolean => !!servidor() && typeof fetch === "function";
+
+/**
+ * Pedido que NÃO passa pelo WhatsApp (dinheiro, 26/12): espera o painel confirmar que recebeu, por até 12 segundos.
+ * false = não deu para confirmar. O pedido continua guardado para ir de novo, e a tela oferece o WhatsApp; se os dois
+ * chegarem, o painel reconhece o mesmo número e telefone e não cria outro.
+ */
+export async function registrarPedidoNoPainel(dados: Record<string, unknown>): Promise<boolean> {
+  try {
+    const base = servidor();
+    if (!base) return false;
+    const p = guardar(dados);
+    const ok = await Promise.race([mandar(base, p), new Promise<false>((r) => setTimeout(() => r(false), 12_000))]);
+    if (!ok) {
+      // se ele chegar depois, a loja precisa saber que o cliente viu um erro na tela
+      gravar(ler().map((x) => (x.id === p.id ? { ...x, dados: { ...x.dados, unconfirmed: true } } : x)));
+      falhas = 0;
+      clearTimeout(relogio);
+      relogio = setTimeout(() => void enviarPendentes(), ESPERAS[0]);
+    }
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function enviarPedidoAoPainel(dados: Record<string, unknown>): void {
   try {
-    if (!document.querySelector('meta[name="painel-servidor"]')?.getAttribute("content")?.trim()) return;
-    const id = `${String(dados.ref)}:${String(dados.phone).replace(/\D/g, "")}`;
-    gravar([...ler().filter((p) => p.id !== id), { id, em: Date.now(), dados }].slice(-MAXIMO));
+    if (!temPainel()) return;
+    guardar(dados);
     falhas = 0;
     void enviarPendentes();
   } catch {

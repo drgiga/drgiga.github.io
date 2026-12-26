@@ -2,7 +2,7 @@
 import { conferirValor, conferirCadastro, conferirAtraso, conferirPrimeiraCompra } from "./conferir-pedido";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, auditar } from "./util";
-import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
+import { calcularPedido, dinheiroOnde, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
 import { exportar } from "./catalogo";
 import { guardarCpf } from "./cpf";
 import { clubeNoPedido, conferirCredito } from "./clube";
@@ -38,6 +38,7 @@ export const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Am
 export function contexto(env: Env): Contexto {
   return {
     hoje: hojeRecife(),
+    pagamentoOnline: env.PAGAMENTO_ONLINE === "ligado" && temEmpresaPagamento(env),
     jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
     usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
     coordsCep: async (cep) => {
@@ -298,6 +299,20 @@ export async function expirarReservas(env: Env) {
   return vencidos.length;
 }
 
+const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
+/**
+ * Pedido em dinheiro que NÃO passa pelo WhatsApp (Fernando, 26/12): ninguém mandou mensagem, então o painel precisa dizer tudo.
+ * Se a loja não recebe em dinheiro ali, recusa: a tela do cliente oferece o WhatsApp.
+ */
+async function conferirDireto(env: Env, b: Raw, entrega: "entrega" | "retirada", tel: string, ip: string): Promise<string> {
+  await limitarPedidos(env, ip, tel);
+  const pag = await env.DB.prepare("SELECT valor FROM config WHERE chave='pagamento'").first<{ valor: string }>();
+  if (pag && !dinheiroOnde(JSON.parse(pag.valor), !!contexto(env).pagamentoOnline)[entrega]) throw new ErroUsuario(`A loja não recebe em dinheiro na ${entrega}. Mande o pedido pelo WhatsApp.`, 400, "paymentMethod");
+  return [b.unconfirmed === true ? "Confirme com o cliente: a tela dele mostrou um erro ao enviar, e ele pode achar que o pedido não chegou."
+    : "Chame o cliente: este pedido veio direto do site, sem mensagem no WhatsApp.",
+    b.freightToConfirm === true ? "Combine o frete: este endereço ficou sem valor de entrega." : ""].filter(Boolean).join("\n");
+}
+
 /**
  * Pedido feito no site e mandado pelo WhatsApp: o site manda uma cópia para o painel (22/12).
  * Os valores gravados são os que o cliente viu na mensagem; o servidor refaz a conta e deixa um aviso se não bater (conferir-pedido.ts).
@@ -324,8 +339,10 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   };
   const repetido = await registrado();
   if (repetido) return repetido;
+  const direto = b.direct === true && forma === "dinheiro";
+  const chamar = direto ? await conferirDireto(env, b, entrega, tel, ip) : "";
   // limite contra abuso: 30 pedidos por hora por IP (a repetição do mesmo pedido não conta)
-  if ((await contarPorRede(env, "site", ip)) > 30) throw new ErroUsuario("Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
+  if (!direto && (await contarPorRede(env, "site", ip)) > 30) throw new ErroUsuario("Muitos pedidos seguidos. Tente de novo mais tarde.", 429);
   // nomes do próprio catálogo quando o produto existe (não confia no texto do navegador para isso)
   const ids = [...new Set(itens.map((i: Raw) => i.produto_id))];
   const cat = ids.length ? (await env.DB.prepare(`SELECT id, nome, sku FROM produtos WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<Raw>()).results : [];
@@ -343,19 +360,21 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   if (b.cpf) await guardarCpf(env, cli!.id, b.cpf);
   const end = entrega === "entrega" && b.address && typeof b.address === "object" ? JSON.stringify(b.address).slice(0, 2000) : null;
   const usado = valores.desconto > 0 && cupomDigitado(b.couponCode) === digitado && digitado ? cupomDe(cfgCupons ? JSON.parse(cfgCupons.valor) : [], digitado) : null; // só o cupom que deu desconto
-  const aviso = [await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
+  const troco = forma === "dinheiro" && b.changeForCents != null ? inteiro(b.changeForCents) : null;
+  const obs = [troco ? `Troco para ${reais(troco)}.` : troco === 0 ? "Sem troco." : "", String(b.notes ?? "").trim().slice(0, 500)].filter(Boolean).join(" ") || null;
+  const aviso = [chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {
       await env.DB.batch([
         env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, base_cupom, desconto_pix, frete, total, observacao,
-          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, aviso, nome_pedido, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?,?,?)`)
+          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, aviso, nome_pedido, direto, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?,?,?,?)`)
           .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, digitado, baseCupom,
-            valores.pix, valores.frete, valores.total, String(b.notes ?? "").slice(0, 500) || null, ref, aviso, nome, t, t),
+            valores.pix, valores.frete, valores.total, obs, ref, aviso, nome, direto ? 1 : 0, t, t),
         env.DB.prepare("INSERT INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(`site:${ref}:${tel}`, id, t),
         ...itens.map((i: Raw, k: number) => env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)")
           .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),
-        env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, "novo", "Pedido do site pelo WhatsApp (nº " + ref + ")", "cliente", t),
+        env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, "novo", `Pedido do site ${direto ? "em dinheiro, direto para o painel" : "pelo WhatsApp"} (nº ${ref})`, "cliente", t),
         ...(valores.clube > 0 ? [env.DB.prepare("UPDATE pedidos SET credito_clube=? WHERE id=?").bind(valores.clube, id)] : []),
       ]);
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
