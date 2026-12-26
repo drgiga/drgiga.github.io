@@ -60,6 +60,7 @@ jobs:
           [ $ruim = 0 ] || { echo "::error::teste de compra ou de preço falhou: a loja NÃO foi publicada"; exit 1; }
           ROOT=$PWD/amostra node $T/estoque-no-envio.cjs || { echo "::error::a conferência do estoque antes do envio falhou: a loja NÃO foi publicada"; exit 1; }
           ROOT=$PWD/amostra node $T/reserva-propria.cjs || { echo "::error::quem volta do pagamento online viu Acabou pelo próprio pedido: a loja NÃO foi publicada"; exit 1; }
+          ROOT=$PWD/amostra node $T/pagamento-dentro.cjs || { echo "::error::o pagamento sem sair da loja (Mercado Pago) falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/carrinho-apos-envio.cjs amostra || { echo "::error::pedido enviado voltou no carrinho em aparelho lento: a loja NÃO foi publicada"; exit 1; }
           node $T/avisos-de-valor.cjs amostra || { echo "::error::a tela mostra um valor diferente do pedido: a loja NÃO foi publicada"; exit 1; }
           node $T/endereco-categoria.cjs amostra || { echo "::error::endereço da categoria falhou: a loja NÃO foi publicada"; exit 1; }

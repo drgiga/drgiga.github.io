@@ -99,7 +99,7 @@ export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
 // Empresa que recebe cada forma de pagamento online (Fernando 26/12: tudo pela InfinitePay, D+1; Asaas fica como opção no
 // painel; outras, como Mercado Pago, entram nesta lista depois). Fica no KV (ajuste do servidor).
-export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas"] as const;
+export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas", "mercadopago"] as const;
 export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
 export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
 export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRAO> {
@@ -109,9 +109,9 @@ export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRA
   return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao };
 }
 /** Empresas prontas para pedido de cliente: InfinitePay com a chave; Asaas só na conta real (ASAAS_ENV=producao). */
-export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO });
+export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO, mercadopago: !!env.MERCADOPAGO_ACCESS_TOKEN && !!env.MERCADOPAGO_PUBLIC_KEY });
 /** Alguma empresa de pagamento online tem chave (para o pagamento poder ser ligado). */
-export const temEmpresaPagamento = (env: Env) => !!env.INFINITEPAY_API_KEY || !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY);
+export const temEmpresaPagamento = (env: Env) => !!env.INFINITEPAY_API_KEY || (!!env.MERCADOPAGO_ACCESS_TOKEN && !!env.MERCADOPAGO_PUBLIC_KEY) || !!(env.ASAAS_ENV === "producao" ? env.ASAAS_API_KEY_PRODUCAO : env.ASAAS_API_KEY);
 export const FAIXA_LIMITES: Record<keyof LimitesPedido, [number, number]> = { ipHora: [5, 500], telefoneHora: [1, 50], telefoneAbertos: [1, 20] };
 /** Limites do pedido online (Fernando ajusta em Configurar > Pedido e checkout). Fica no KV; valor fora da faixa = padrão. */
 export async function limitesPedido(env: Env): Promise<LimitesPedido> {
@@ -285,9 +285,11 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
 }
 
 /** Cron: pedidos com reserva vencida e sem pagamento viram "expirado" e devolvem o estoque. */
-export async function expirarReservas(env: Env) {
+/** `pagoLa`: antes de expirar um pedido online, confere na empresa de pagamento (true = pago ou sem resposta: não expira agora). */
+export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise<boolean>) {
   const vencidos = (await env.DB.prepare("SELECT id, situacao FROM pedidos WHERE reserva_expira_em IS NOT NULL AND reserva_expira_em < ? AND situacao IN ('aguardando_pagamento','novo')").bind(agora()).all<Raw>()).results;
   for (const v of vencidos) {
+    if (v.situacao === "aguardando_pagamento" && pagoLa && (await pagoLa(v.id).catch(() => true))) continue;
     if (v.situacao === "aguardando_pagamento") { await mudarSituacao(env, v.id, "expirado", "sistema", { sistema: true, nota: "Pagamento não feito no prazo" }); continue; }
     // Pedido pelo WhatsApp não é cancelado sozinho (regra comercial: decisão do Fernando); só devolve o estoque reservado.
     const horas = await horasReservaWhatsapp(env);

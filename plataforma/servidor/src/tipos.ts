@@ -21,6 +21,9 @@ export interface Env {
   ASAAS_API_KEY_PRODUCAO?: string;       // chave NOVA da conta REAL do Asaas (a do Vendizap não é tocada), usada com ASAAS_ENV=producao
   ASAAS_WEBHOOK_TOKEN_PRODUCAO?: string; // senha do aviso de pagamento da conta REAL
   INFINITEPAY_API_KEY?: string;   // chave da InfinitePay (inchk_...), segredo
+  MERCADOPAGO_ACCESS_TOKEN?: string;    // Mercado Pago: Access Token de produção (segredo)
+  MERCADOPAGO_PUBLIC_KEY?: string;      // Mercado Pago: Public Key (vai para a loja mostrar os campos do cartão)
+  MERCADOPAGO_WEBHOOK_SECRET?: string;  // Mercado Pago: assinatura secreta dos avisos (Webhooks)
   INFINITEPAY_HANDLE?: string;    // InfiniteTag da loja, sem o $
   OLIST_CLIENT_ID?: string;
   OLIST_CLIENT_SECRET?: string;

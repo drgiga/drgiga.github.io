@@ -141,11 +141,11 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
 describe("empresa do pagamento online (26/12)", () => {
   it("o painel lê e muda; empresa fora da lista é barrada; fica no histórico", async () => {
     const g = (await chamar("GET", "/api/admin/ajustes/empresas-pagamento")).corpo;
-    expect(g).toMatchObject({ pix: "infinitepay", cartao: "asaas", opcoes: ["infinitepay", "asaas"], padrao: { pix: "infinitepay", cartao: "infinitepay" } });
+    expect(g).toMatchObject({ pix: "infinitepay", cartao: "asaas", opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "infinitepay" } });
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { cartao: "mercadopago" })).status).toBe(400);
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas" });
     // sem a chave da InfinitePay neste teste: não deixa escolher (todo pedido daria erro)
-    expect(g.prontas).toEqual({ infinitepay: false, asaas: true });
+    expect(g.prontas).toEqual({ infinitepay: false, asaas: true, mercadopago: false });
     const r = await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "infinitepay" });
     expect(r.status).toBe(400); expect(r.corpo.erro).toMatch(/InfinitePay ainda não está configurad/);
     await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" }));

@@ -1,0 +1,116 @@
+// Pagamento sem sair da loja (Mercado Pago, 26/12): Pix com QR Code na tela que confirma sozinho, e cartão com os campos
+// do Mercado Pago (aqui um falso, o de verdade vem de sdk.mercadopago.com), recusa explicada e nova tentativa.
+// Uso: ROOT=<cópia do site com o app.js novo> [FOTO=<pasta>] node pagamento-dentro.cjs. O servidor real nunca é chamado.
+const { chromium, devices } = require("playwright");
+const http = require("http"), fs = require("fs"), path = require("path");
+const ROOT = process.env.ROOT || path.resolve(__dirname, "../../.."), FOTO = process.env.FOTO;
+const QR = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+const T = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webp": "image/webp", ".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg" };
+const srv = http.createServer((q, r) => {
+  let f = path.join(ROOT, decodeURIComponent(q.url.split("?")[0]));
+  if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");
+  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+  let b = fs.readFileSync(f);
+  // liga o pagamento online só nesta cópia, em todas as páginas (a loja no ar continua sem a meta)
+  if (f.endsWith(".html")) b = String(b).replace("<head>", '<head><meta name="pagamento-servidor" content="https://srv.workers.dev">');
+  r.writeHead(200, { "content-type": T[path.extname(f)] || "application/octet-stream" }); r.end(b);
+}).listen(8097);
+const dados = JSON.parse(fs.readFileSync(path.join(ROOT, "dados.json")));
+const prod = dados.produtos.find((p) => p.sku === "BYO10" || p.sku === "byo10");
+// Card Payment Brick de mentira: mesmos nomes e callbacks do de verdade
+const SDK = `window.MercadoPago = function (chave, o) { window.__mpChave = chave; this.bricks = () => ({ create: async (tipo, id, cfg) => {
+  window.__mpCfg = { tipo, amount: cfg.initialization.amount, max: cfg.customization.paymentMethods.maxInstallments };
+  const el = document.getElementById(id);
+  el.innerHTML = '<div style="border:1px solid #ddd;border-radius:14px;padding:14px;font:15px sans-serif">' + ['Número do cartão','Validade','Código de segurança','Nome do titular','CPF do titular'].map(l => '<label style="display:block;margin:6px 0;font-weight:700;font-size:13px">' + l + '<div style="border:1.5px solid #cfcfcf;border-radius:12px;height:44px;margin-top:4px"></div></label>').join('') + '<label style="display:block;margin:6px 0;font-weight:700;font-size:13px">Parcelas<div style="border:1.5px solid #cfcfcf;border-radius:12px;height:44px;margin-top:4px;padding:12px;font-weight:500">3x de R$ ' + (cfg.initialization.amount/3).toFixed(2).replace('.',',') + ' sem juros</div></label><button id="mp-pagar" style="width:100%;margin-top:10px;background:#00a651;color:#fff;border:0;border-radius:12px;height:48px;font-weight:800">Pagar</button></div>';
+  let n = 0;
+  el.querySelector('#mp-pagar').onclick = () => cfg.callbacks.onSubmit({ token: 'tok_' + (++n) + 'aaaaaaaa', payment_method_id: 'master', issuer_id: '24', installments: 3, payer: { email: 'maria@exemplo.com', identification: { type: 'CPF', number: '12345678909' } } });
+  setTimeout(() => cfg.callbacks.onReady(), 50);
+  return { unmount() { el.innerHTML = ''; } };
+} }); };`;
+let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
+(async () => {
+  const b = await chromium.launch();
+  const caso = async (forma, fn) => {
+    const c = await b.newContext({ ...devices["iPhone 13"], ...(FOTO ? { deviceScaleFactor: 2 } : {}) }), erros = [], s = { pedidos: [], cartoes: [], consultas: 0, pagoApos: 3, conferir: 0, qr: process.env.QR_PNG && fs.existsSync(process.env.QR_PNG) ? fs.readFileSync(process.env.QR_PNG, "utf8").trim() : null };
+    await c.route((u) => u.hostname !== "localhost", async (r) => {
+      const u = r.request().url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
+      if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+      if (u.startsWith("https://sdk.mercadopago.com/js/v2")) return r.fulfill({ body: SDK, contentType: "text/javascript" });
+      if (/srv\.workers\.dev\/api\/pedido$/.test(u)) {
+        const corpo = JSON.parse(r.request().postData()); s.pedidos.push(corpo);
+        const total = 23740;
+        const mp = forma === "pix" ? { forma: "pix", qr: "00020126580014BR.GOV.BCB.PIX0136teste", qrImagem: "data:image/png;base64," + (s.qr ?? QR), expiraEm: Date.now() + 60 * 60_000 } : { forma: "cartao", chavePublica: "APP_USR-publica", totalCents: 24990, parcelasMax: 3, email: null };
+        return r.fulfill({ json: { id: "DG2001", numero: 2001, situacao: "aguardando_pagamento", checkoutUrl: null, acompanharUrl: "https://drgiga.github.io/acompanhar/?c=cccccccccccccccccccccccc", mp, totalCents: forma === "pix" ? total : 24990 }, headers: cors });
+      }
+      if (/\/api\/pedido\/DG2001/.test(u)) { s.consultas++; return r.fulfill({ json: { id: "DG2001", situacao: s.consultas >= s.pagoApos ? "pago" : "aguardando_pagamento", pagamento: s.consultas >= s.pagoApos ? "pago" : "pendente", totalCents: 23740 }, headers: cors }); }
+      if (/\/api\/mercadopago\/conferir/.test(u)) { s.conferir++; return r.fulfill({ json: { ok: true, pago: false }, headers: cors }); }
+      if (/\/api\/mercadopago\/cartao/.test(u)) { const corpo = JSON.parse(r.request().postData()); s.cartoes.push(corpo); return r.fulfill({ json: s.cartoes.length === 1 ? { status: "recusado", motivo: "O cartão não tem limite para esse valor. Tente outro cartão ou pague no Pix." } : { status: "aprovado" }, headers: cors }); }
+      if (/workers\.dev/.test(u)) return r.fulfill({ json: { ativo: false }, headers: cors });
+      return r.abort();
+    });
+    const p = await c.newPage(); p.on("pageerror", (e) => erros.push(e.message)); p.setDefaultTimeout(10000);
+    const D = p.locator("[role=dialog]");
+    const cont = () => D.locator("button:visible", { hasText: /^\s*(continuar|finalizar compra|ir para)/i }).last().click();
+    await p.goto("http://localhost:8097/#produto-whey-2w-concentrado-e-isolado-907g-zero-lactose-byopure-byo10"); await p.waitForTimeout(1800);
+    await p.locator("button").filter({ hasText: /^Chocolate$/ }).first().click();
+    await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click(); await p.waitForTimeout(1200);
+    await cont();
+    await D.locator("input[name=customerName]").fill("Maria Silva"); await D.locator("input[name=customerPhone]").pressSequentially("81999998888"); await cont(); await p.waitForTimeout(700);
+    await D.locator("label:visible,button:visible", { hasText: /Retirar|Retirada/i }).first().click(); await p.waitForTimeout(300);
+    await cont(); await p.waitForTimeout(1000);
+    await D.locator("label:visible,button:visible", { hasText: forma === "pix" ? /^\s*Pix/ : /Cartão de crédito/ }).first().click(); await p.waitForTimeout(300);
+    await D.locator("button:visible", { hasText: forma === "pix" ? /Pagar com Pix/i : /Pagar no cartão/i }).last().click(); await p.waitForTimeout(1500);
+    const M = p.locator('[role=dialog][aria-label="Pagamento"]');
+    await fn({ p, M, s });
+    ok(p.url().startsWith("http://localhost:8097"), forma + ": o cliente não saiu da loja");
+    ok(!erros.length, forma + ": sem erro de JavaScript " + erros.join("|")); await c.close();
+  };
+  await caso("pix", async ({ p, M, s }) => {
+    ok(s.pedidos.length === 1 && s.pedidos[0].paymentMethod === "pix", "pix: pedido criado no servidor");
+    ok(await M.getByAltText("QR Code do Pix").isVisible(), "pix: QR Code na própria tela");
+    ok((await M.locator("#drgiga-pix-codigo").inputValue()).startsWith("000201"), "pix: copia e cola na tela");
+    ok(/Esperando o pagamento · 5\d:\d\d/.test(await M.innerText()), "pix: relógio da reserva");
+    if (FOTO) await p.screenshot({ path: `${FOTO}/pix-esperando.png` });
+    await p.waitForTimeout(10500);
+    ok(/Pagamento confirmado!/i.test(await M.innerText()), "pix: muda sozinho para confirmado");
+    ok(await p.evaluate(() => !localStorage.getItem("drgiga-pagamento")), "pix: esquece o pagamento guardado depois de pago");
+    if (FOTO) await p.screenshot({ path: `${FOTO}/pix-confirmado.png` });
+  });
+  await caso("pix", async ({ p, M, s }) => {
+    // a página recarrega com o Pix aberto (o iPhone pode fazer isso na volta do app do banco)
+    s.pagoApos = 1e9;
+    await p.reload(); await p.waitForTimeout(2500);
+    ok(await M.getByAltText("QR Code do Pix").isVisible().catch(() => false), "recarregou: o QR do Pix volta na tela");
+    s.pagoApos = s.consultas + 2; await p.waitForTimeout(7000);
+    ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "recarregou: confirma sozinho depois");
+    ok(await p.evaluate(() => !localStorage.getItem("drgiga-carrinho") && !localStorage.getItem("drgiga-pagamento")), "recarregou: carrinho vazio e pagamento esquecido");
+    // recarregar de novo depois de pago: nada reabre
+    await p.reload(); await p.waitForTimeout(2000);
+    ok(!(await M.count()), "depois de pago: recarregar não reabre o pagamento");
+  });
+  await caso("pix", async ({ p, M, s }) => {
+    s.pagoApos = 1e9;
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
+    ok(!(await M.count()), "fechou no X: a tela some");
+    s.pagoApos = s.consultas + 2; await p.waitForTimeout(7000);
+    ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "fechou no X e pagou: a confirmação aparece sozinha");
+  });
+  await caso("pix", async ({ M }) => {
+    const href = await M.locator("a", { hasText: /pagar depois/i }).getAttribute("href");
+    ok(/Maria|Pedido|Chocolate/i.test(decodeURIComponent(href ?? "")), "pagar depois: o WhatsApp leva o pedido inteiro");
+  });
+  await caso("cartao", async ({ p, M, s }) => {
+    ok(s.pedidos[0]?.paymentMethod === "cartao", "cartão: pedido criado no servidor");
+    const cfg = await p.evaluate(() => ({ ...window.__mpCfg, chave: window.__mpChave }));
+    ok(cfg.tipo === "cardPayment" && cfg.amount === 249.9 && cfg.max === 3 && cfg.chave === "APP_USR-publica", "cartão: campos do Mercado Pago com valor, 3x e chave pública " + JSON.stringify(cfg));
+    if (FOTO) await p.screenshot({ path: `${FOTO}/cartao-campos.png` });
+    await M.locator("#mp-pagar").click(); await p.waitForTimeout(600);
+    ok(/não tem limite/.test(await M.innerText()), "cartão: recusa explicada na tela");
+    ok(s.cartoes[0]?.id === "DG2001" && s.cartoes[0]?.c === "cccccccccccccccccccccccc" && s.cartoes[0]?.cartao.token, "cartão: manda só o token, o pedido e o código do aparelho");
+    if (FOTO) await p.screenshot({ path: `${FOTO}/cartao-recusado.png` });
+    await M.locator("#mp-pagar").click(); await p.waitForTimeout(600);
+    ok(/Pagamento confirmado!/i.test(await M.innerText()), "cartão: outro cartão aprovado, confirmado na tela");
+    ok(!JSON.stringify(s.cartoes).match(/\b\d{16}\b/), "cartão: nenhum número de cartão passa pela loja");
+  });
+  await b.close(); srv.close(); process.exit(falhou ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

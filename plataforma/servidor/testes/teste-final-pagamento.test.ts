@@ -11,7 +11,7 @@ import { Est } from "../src/estado-sync";
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 const links: any[] = [], checks: any[] = [], asaas: any[] = [];
-let pagoValor = 0;
+let pagoValor = 0, ipFora = false;
 beforeAll(async () => {
   ({ env } = await ambiente({ INFINITEPAY_API_KEY: "inchk_teste", INFINITEPAY_HANDLE: "$drgiga", ASAAS_ENV: "sandbox", ASAAS_API_KEY: "chave-falsa", PAGAMENTO_ONLINE: "desligado" }));
   await importar(env, dados, "teste");
@@ -20,6 +20,7 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
     if (u === "https://api.checkout.infinitepay.io/links") { expect(init.headers["X-Api-Key"]).toBe("inchk_teste"); links.push(JSON.parse(init.body)); return new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/drgiga/abc" })); }
+    if (u === "https://api.checkout.infinitepay.io/payment_check" && ipFora) return new Response("erro", { status: 503 });
     if (u === "https://api.checkout.infinitepay.io/payment_check") { const b = JSON.parse(init.body); checks.push(b); return new Response(JSON.stringify({ success: true, paid: pagoValor > 0, amount: pagoValor, paid_amount: pagoValor, capture_method: "pix" })); }
     if (u === "https://api-sandbox.asaas.com/v3/checkouts") { asaas.push(JSON.parse(init.body)); return new Response(JSON.stringify({ id: "chk_t1", link: "https://sandbox.asaas.com/c/t1" })); }
     throw new Error("rede inesperada: " + u);
@@ -54,6 +55,10 @@ describe("teste final de pagamento", () => {
     pagoValor = o.totalCents - 100;
     await aviso(seg!, { order_nsu: o.id, transaction_nsu: "tx1", invoice_slug: "abc", paid_amount: 999999 }); // o corpo do aviso não vale
     expect((await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(o.id).first()).situacao).toBe("aguardando_pagamento");
+    // pagou certo, mas a InfinitePay está fora na hora: responde 5xx para eles mandarem o aviso de novo (26/12)
+    pagoValor = o.totalCents; ipFora = true;
+    expect((await aviso(seg!, { order_nsu: o.id, transaction_nsu: "tx1", invoice_slug: "abc" })).status).toBe(502);
+    ipFora = false;
     // pagou certo: confere e marca pago
     pagoValor = o.totalCents;
     const ok = await aviso(seg!, { order_nsu: o.id, transaction_nsu: "tx1", invoice_slug: "abc" });

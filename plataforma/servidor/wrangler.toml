@@ -40,6 +40,7 @@ crons = ["17 */3 * * *", "* * * * *"]
 #   ASAAS_API_KEY          chave NOVA do Asaas (não a do Vendizap)
 #   ASAAS_WEBHOOK_TOKEN    senha que o Asaas manda no aviso de pagamento
 #   ASAAS_API_KEY_PRODUCAO / ASAAS_WEBHOOK_TOKEN_PRODUCAO  o mesmo, da conta REAL (vale com ASAAS_ENV="producao")
+#   MERCADOPAGO_ACCESS_TOKEN / MERCADOPAGO_PUBLIC_KEY / MERCADOPAGO_WEBHOOK_SECRET  Mercado Pago (produção) dentro da loja
 #   OLIST_CLIENT_ID / OLIST_CLIENT_SECRET   do aplicativo criado no Olist
 #   OLIST_WEBHOOK_SEGREDO  parte secreta da URL de webhook do Olist
 #   GITHUB_TOKEN           token fine-grained só com Contents no repo da loja

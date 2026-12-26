@@ -18,6 +18,7 @@ import {
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
 import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
+import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
 import {
@@ -1476,7 +1477,9 @@ export function CartSheet({
         },
         payment === "online" ? "cartao" : "pix",
         orderWhatsappUrl ?? "",
+        abrirPagamentoDentro,
       );
+      setPayBusy(false); // Mercado Pago: o pagamento abriu por cima da loja (nas outras empresas a página já saiu)
     } catch (e: any) {
       setPayBusy(false);
       setFormError(String(e?.message ?? "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp."));
