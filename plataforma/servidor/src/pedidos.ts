@@ -305,7 +305,7 @@ export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise
   return vencidos.length;
 }
 
-/** O aparelho que comprou guarda este código para mostrar o convite de avaliação (27/12). Sem ele o pedido vale igual. */
+/** O aparelho que comprou guarda este código para mostrar o convite de avaliação (27/12). Vai só na criação do pedido, nunca na repetição; sem ele o pedido vale igual. */
 const linkDoAparelho = (env: Env, id: string) => tokenAcompanhar(env, id).catch(() => undefined);
 
 /**
@@ -330,7 +330,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const entrega = b.delivery === "entrega" ? "entrega" : "retirada";
   const registrado = async () => {
     const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>();
-    return ja && { ok: true, id: ja.id, numero: ja.numero, repetido: true, c: await linkDoAparelho(env, ja.id) };
+    return ja && { ok: true, id: ja.id, numero: ja.numero, repetido: true };
   };
   const repetido = await registrado();
   if (repetido) return repetido;
