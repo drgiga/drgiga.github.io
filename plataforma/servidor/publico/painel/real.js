@@ -679,7 +679,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     { const de = c.temas?.itens || []; S.temas = { itens: TEMAS_PADRAO.map((p) => { const x = de.find((y) => y.id === p.id); return x ? { ...p, ...x, efeitos: { ...p.efeitos, ...x.efeitos } } : JSON.parse(JSON.stringify(p)); }) }; }
-    { const j = c.compreJunto || {}; S.junto = { ativo: j.ativo !== false, vendas: j.vendas !== false, titulos: { treino: "", definicao: "", saude: "", ...j.titulos }, kits: (j.kits || []).map((k) => ({ skus: [...k.skus], ativo: k.ativo !== false })) }; } // sem a chave = ligado, sem kit
+    { const j = c.compreJunto || {}; S.junto = { ativo: j.ativo !== false, vendas: j.vendas === true, titulos: { treino: "", definicao: "", saude: "", ...j.titulos }, kits: (j.kits || []).map((k) => ({ skus: [...k.skus], ativo: k.ativo !== false })) }; } // sem a chave = ligado, sem kit
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
@@ -827,7 +827,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         }
       } else if (k === "compreJunto") {
         olho(P, a.ativo !== false, d.ativo, "Compre junto na página do produto");
-        if ((a.vendas !== false) !== d.vendas) P.txt(`Sugerir pelo que os clientes compram juntos: ${sn(d.vendas)}`);
+        if ((a.vendas === true) !== d.vendas) P.txt(`Sugerir pelo que os clientes compram juntos: ${sn(d.vendas)}`);
         campos(P, a.titulos || {}, d.titulos, [["treino", "Título de treino", (v) => v || "padrão"], ["definicao", "Título de definição", (v) => v || "padrão"], ["saude", "Título de saúde", (v) => v || "padrão"]]);
         const nomeKit = (x) => "kit " + x.skus.map((s) => S.produtos.find((p) => p.sku === s)?.n || s).join(" + ");
         lista(P, a.kits || [], d.kits, { id: (x) => x.skus.join("|"), nome: nomeKit, on: (x) => x.ativo !== false, ver: () => {} });

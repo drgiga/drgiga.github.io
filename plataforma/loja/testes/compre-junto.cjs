@@ -113,17 +113,28 @@ const preco = (p) => p.pp ?? p.pr;
   });
   // o que os clientes mais compram juntos: depois do kit do painel e antes da regra por categoria
   const PADRAO = NS.slice(1), porNome = (n) => DADOS.produtos.find((p) => p.n === n), grupo = (p) => String(p.c).split("-")[0];
-  const outroTipo = DADOS.produtos.filter((p) => vende(p) && p.id !== whey.id && !NS.includes(p.n) && !/sach|dose|salgad/i.test(p.n) && !(p.v ?? []).length && !["proteinas", grupo(porNome(PADRAO[0]))].includes(grupo(p)));
+  const outroTipo = DADOS.produtos.filter((p) => vende(p) && p.id !== whey.id && !NS.includes(p.n) && !/sach|dose|salgad/i.test(p.n) && !(p.v ?? []).length && !["proteinas", "hormonal", "outros", "acessorios", grupo(porNome(PADRAO[0]))].includes(grupo(p)));
   const [V1, V2] = [outroTipo[0], outroTipo.find((p) => p.c !== outroTipo[0].c)], mesmoTipo = DADOS.produtos.find((p) => vende(p) && p.id !== whey.id && p.c === whey.c), sache = DADOS.produtos.find((p) => vende(p) && /sach/i.test(p.n) && p.c !== whey.c && p.id !== whey.id);
   const vendas = (...l) => ({ [whey.id]: l.filter(Boolean).map((p) => p.id) });
+  const liga = (mexe = () => {}) => (d) => { d.config.compreJunto = { vendas: true }; mexe(d); };
   const lista = (nome, o, espera) => abre(nome, o, async ({ K }) => { const ns = await nomes(K); confere(JSON.stringify(ns.slice(1)) === JSON.stringify(espera), `${nome}: ${ns.slice(1).join(" + ")}`); });
-  lista("vendas", { juntos: vendas(V1, V2) }, [V1.n, V2.n]);
-  lista("vendas sem outro do mesmo tipo nem sachê", { juntos: vendas(mesmoTipo, sache, V1, V2) }, [V1.n, V2.n]);
-  lista("vendas com um só par: a categoria completa", { juntos: vendas(V1) }, [V1.n, PADRAO[0]]);
-  lista("vendas com item esgotado: pula", { juntos: vendas(V1, V2), mexe: (d) => { d.produtos.find((p) => p.id === V1.id).st = 0; } }, [V2.n, PADRAO[0]]);
+  lista("vendas", { juntos: vendas(V1, V2), mexe: liga() }, [V1.n, V2.n]);
+  lista("vendas sem outro do mesmo tipo nem sachê", { juntos: vendas(mesmoTipo, sache, V1, V2), mexe: liga() }, [V1.n, V2.n]);
+  lista("vendas com um só par: a categoria completa", { juntos: vendas(V1), mexe: liga() }, [V1.n, PADRAO[0]]);
+  lista("vendas com item esgotado: pula", { juntos: vendas(V1, V2), mexe: liga((d) => { d.produtos.find((p) => p.id === V1.id).st = 0; }) }, [V2.n, PADRAO[0]]);
   lista("vendas desligadas no painel: categoria", { juntos: vendas(V1, V2), mexe: (d) => { d.config.compreJunto = { vendas: false }; } }, PADRAO);
-  lista("sem par para este produto: categoria", { juntos: { 999999: [V1.id] } }, PADRAO);
-  lista("kit do painel na frente das vendas", { juntos: vendas(V1, V2), mexe: (d) => { d.config.compreJunto = { kits: [{ skus: [whey.sku, V2.sku], ativo: true }] }; } }, [V2.n]);
+  lista("vendas sem a chave no painel: categoria", { juntos: vendas(V1, V2) }, PADRAO);
+  // toda proteína é o mesmo tipo (whey, isolada, blend, da carne), e o que a loja não sugere sozinha não entra pelas vendas
+  const outraProteina = DADOS.produtos.filter((p) => vende(p) && p.id !== whey.id && !/sach|dose|salgad/i.test(p.n) && /^proteinas-/.test(p.c) && p.c !== whey.c).slice(0, 3);
+  const naoSugere = ["hormonal-", "outros", "acessorios"].map((c) => DADOS.produtos.find((p) => vende(p) && p.c.startsWith(c) && !/sach|dose/i.test(p.n))).filter(Boolean);
+  confere(outraProteina.length > 0 && naoSugere.length > 0, `a amostra tem outra proteína (${outraProteina.length}) e item que a loja não sugere (${naoSugere.length})`);
+  lista("vendas sem outra proteína", { juntos: vendas(...outraProteina, V1, V2), mexe: liga() }, [V1.n, V2.n]);
+  lista("vendas sem pré-hormonal, outros e acessório", { juntos: vendas(...naoSugere, V1, V2), mexe: liga() }, [V1.n, V2.n]);
+  { const c = porNome(PADRAO.find((n) => /^amino-creatina/.test(porNome(n).c)) ?? PADRAO[0]), pr = [whey, ...outraProteina].slice(0, 2);
+    const soProteina = { [c.id]: [...pr.map((p) => p.id), V1.id] };
+    abre("duas proteínas na creatina", { sku: c.sku, juntos: soProteina, mexe: liga() }, async ({ K }) => { const n = (await nomes(K)).slice(1).filter((x) => /^proteinas-/.test(porNome(x)?.c)); confere(n.length === 1, `na página da creatina entra uma proteína só: ${n.join(" + ")}`); }); }
+  lista("sem par para este produto: categoria", { juntos: { 999999: [V1.id] }, mexe: liga() }, PADRAO);
+  lista("kit do painel na frente das vendas", { juntos: vendas(V1, V2), mexe: (d) => { d.config.compreJunto = { vendas: true, kits: [{ skus: [whey.sku, V2.sku], ativo: true }] }; } }, [V2.n]);
   // escolhas do painel
   abre("desligado", { mexe: (d) => { d.config.compreJunto = { ativo: false }; } }, async ({ K }) => confere(!(await K.count()), "desligado no painel: a lista some"));
   const outros = DADOS.produtos.filter((p) => vende(p) && p.sku && p.id !== whey.id && !(p.v ?? []).length && !p.sku.includes("/")).slice(0, 4);
