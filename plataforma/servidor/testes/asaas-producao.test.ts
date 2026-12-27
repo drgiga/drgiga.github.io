@@ -10,7 +10,9 @@ import { importar } from "../src/catalogo";
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 const chamadas: { url: string; chave: string; body: any }[] = [];
-let pagoValor = 0, resposta = "";
+let pagoValor = 0, resposta = "", asaasFora: false | number = false;
+const asaasPagos = new Map<string, string>(); // página de cobrança (checkout) -> status do pagamento no Asaas
+const cancelados: string[] = [];
 beforeAll(async () => {
   ({ env } = await ambiente({ ASAAS_ENV: "producao", ASAAS_API_KEY: "chave-sandbox", ASAAS_WEBHOOK_TOKEN: "senha-sandbox", ASAAS_API_KEY_PRODUCAO: "chave-real", ASAAS_WEBHOOK_TOKEN_PRODUCAO: "senha-real", INFINITEPAY_API_KEY: "inchk_x", INFINITEPAY_HANDLE: "drgiga", PAGAMENTO_ONLINE: "ligado" }));
   await importar(env, dados, "teste");
@@ -18,6 +20,11 @@ beforeAll(async () => {
   ({ default: worker } = await import("../src/index"));
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
+    // sem externalReference de propósito: a busca é pela página de cobrança (checkoutSession)
+    const mpg = u.match(/\/v3\/payments\?checkoutSession=(chk_\w+)/);
+    if (mpg) return asaasFora ? new Response("{}", { status: asaasFora }) : new Response(JSON.stringify({ data: asaasPagos.has(mpg[1]) ? [{ id: "pay_" + mpg[1], status: asaasPagos.get(mpg[1]) }] : [] }));
+    const canc = u.match(/\/v3\/checkouts\/(chk_\w+)\/cancel$/);
+    if (canc) { cancelados.push(canc[1]); return new Response("{}"); }
     if (u.endsWith("/checkouts")) { chamadas.push({ url: u, chave: init.headers.access_token, body: JSON.parse(init.body) }); return new Response(JSON.stringify({ id: "chk_p" + chamadas.length, link: u.includes("sandbox") ? "https://sandbox.asaas.com/c/x" : "https://asaas.com/c/x" })); }
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "ilegivel") return new Response("<html>ok</html>");
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "parcial") return new Response(JSON.stringify({ success: true, paid: true, amount: 100, paid_amount: 100, capture_method: "pix" }));
@@ -47,10 +54,17 @@ describe("Asaas conta real", () => {
     expect(L.body.order_nsu).toBe(o.id);
     expect(L.body.items[0].price).toBe(o.totalCents + o.pixDiscountCents);
   });
-  it("página de teste: cartão continua no sandbox, com a chave de testes", async () => {
+  it("página de teste com ASAAS_ENV=producao: conta REAL (compra pequena e estorno), volta para a página de teste; no sandbox, sandbox", async () => {
     const r = await req("/api/pedido/teste", { name: "Teste", phone: "81912340003", delivery: "retirada", paymentMethod: "cartao", items: [{ productId: prod().id, qty: 1 }] });
     expect(r.status, await r.clone().text()).toBe(200);
-    expect(chamadas.at(-1)).toMatchObject({ url: "https://api-sandbox.asaas.com/v3/checkouts", chave: "chave-sandbox" });
+    expect(chamadas.at(-1)).toMatchObject({ url: "https://api.asaas.com/v3/checkouts", chave: "chave-real" });
+    expect(chamadas.at(-1)!.body.callback.successUrl).toMatch(/^https:\/\/drgiga\.github\.io\/teste-pagamento\/#pagamento-ok-DG/);
+    env.ASAAS_ENV = "sandbox";
+    try {
+      const r2 = await req("/api/pedido/teste", { name: "Teste", phone: "81912340003", delivery: "retirada", paymentMethod: "cartao", items: [{ productId: prod().id, qty: 1 }] });
+      expect(r2.status).toBe(200);
+      expect(chamadas.at(-1)).toMatchObject({ url: "https://api-sandbox.asaas.com/v3/checkouts", chave: "chave-sandbox" });
+    } finally { env.ASAAS_ENV = "producao"; }
   });
   it("aviso de pagamento: aceita a senha de cada conta e recusa as outras", async () => {
     const aviso = (senha: string, id: string) => req("/api/asaas/webhook", { id, event: "CHECKOUT_PAID", checkout: { id: "nao-existe" } }, { "asaas-access-token": senha });
@@ -72,12 +86,12 @@ describe("Asaas conta real", () => {
     expect((await (await aviso("senha-sandbox", "t1")).json()).resultado).toBe("ignorado");
     expect((await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(o.id).first()).situacao).toBe("aguardando_pagamento");
     expect((await (await aviso("senha-real", "t2")).json()).resultado).toBe("pago");
-    // e a senha real não mexe em pedido de teste
+    // a senha real também confirma o pedido da página de teste (27/12: ele usa a conta real)
     const t = await req("/api/pedido/teste", { name: "T", phone: "81912340011", delivery: "retirada", paymentMethod: "cartao", items: [{ productId: prod().id, qty: 1 }] });
     const ot: any = await t.json();
     const chkT = (await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(ot.id).first()).asaas_checkout_id;
     const w = await req("/api/asaas/webhook", { id: "t3", event: "CHECKOUT_PAID", checkout: { id: chkT } }, { "asaas-access-token": "senha-real" });
-    expect((await w.json()).resultado).toBe("ignorado");
+    expect((await w.json()).resultado).toBe("pago");
     // emergência: servidor volta para o sandbox com um link real aberto; o aviso da conta real ainda registra o pagamento
     const r2: any = await (await req("/api/pedido", { name: "C", phone: "81912340012", delivery: "retirada", paymentMethod: "cartao", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
     const chk2 = (await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(r2.id).first()).asaas_checkout_id;
@@ -113,9 +127,16 @@ describe("Asaas conta real", () => {
     expect(r2.status, await r2.clone().text()).toBe(200);
     expect((await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(r1.id).first()).situacao).toBe("expirado");
   });
-  it("cartão pela InfinitePay (padrão de 26/12): só cartão, total do cartão, loja paga a taxa até 3x; painel escolhe a empresa", async () => {
-    const H = { "Content-Type": "application/json" };
+  it("padrão de 27/12: cartão pelo Asaas (conta real), Pix pela InfinitePay", async () => {
     await env.KV.delete("ajuste:empresasPagamento");
+    await req("/api/pedido", { name: "C", phone: "81912340041", delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)).toMatchObject({ url: "https://api.asaas.com/v3/checkouts", chave: "chave-real" });
+    await req("/api/pedido", { name: "C", phone: "81912340042", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)!.url).toBe("https://api.checkout.infinitepay.io/links");
+  });
+  it("cartão pela InfinitePay (escolhida no painel): só cartão, total do cartão, loja paga a taxa até 3x", async () => {
+    const H = { "Content-Type": "application/json" };
+    await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "infinitepay" }));
     const r = await req("/api/pedido", { name: "C", phone: "81912340040", delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }] });
     const o: any = await r.json();
     expect(r.status, JSON.stringify(o)).toBe(200);
@@ -126,6 +147,104 @@ describe("Asaas conta real", () => {
     expect(L.body.options.assured_installments).toBe(3);
     expect(L.body.options.discounts).toBeUndefined();
     void H;
+  });
+});
+
+describe("Asaas: confere se o pedido aberto foi pago antes de encerrar (27/12)", () => {
+  const novo = async (tel: string, extra: any = {}) => {
+    await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "asaas", cartao: "asaas" }));
+    const r = await req("/api/pedido", { name: "C", phone: tel, delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }], ...extra });
+    const o: any = await r.json();
+    expect(r.status, JSON.stringify(o)).toBe(200);
+    return { ...o, c: new URL(o.acompanharUrl).searchParams.get("c")! };
+  };
+  const chkDe = async (id: string) => String((await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(id).first()).asaas_checkout_id);
+  const pagar = async (id: string, st: string) => asaasPagos.set(await chkDe(id), st);
+  const sit = async (id: string) => (await env.DB.prepare("SELECT situacao, pagamento_status FROM pedidos WHERE id=?").bind(id).first()) as any;
+  it("Pix pelo Asaas: abre na conta real com o valor do Pix", async () => {
+    await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "asaas", cartao: "asaas" }));
+    const o: any = await (await req("/api/pedido", { name: "C", phone: "81912340060", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
+    expect(chamadas.at(-1)).toMatchObject({ url: "https://api.asaas.com/v3/checkouts", chave: "chave-real" });
+    expect(chamadas.at(-1)!.body.billingTypes).toEqual(["PIX"]);
+    expect(chamadas.at(-1)!.body.items[0].value).toBe(o.totalCents / 100);
+  });
+  it("tentar de novo com o anterior pago no Asaas (aviso atrasado): marca pago e não cria outro", async () => {
+    const velho = await novo("81912340061");
+    await pagar(velho.id, "CONFIRMED");
+    const r: any = await (await req("/api/pedido", { name: "C", phone: "81912340061", delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] })).json();
+    expect(r).toMatchObject({ id: velho.id, jaPago: true });
+    expect(await sit(velho.id)).toMatchObject({ situacao: "pago", pagamento_status: "pago" });
+  });
+  it("Asaas fora do ar: não encerra o anterior nem cria outro (pede para tentar de novo)", async () => {
+    const velho = await novo("81912340062");
+    asaasFora = 500;
+    const r = await req("/api/pedido", { name: "C", phone: "81912340062", delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    asaasFora = false;
+    expect(r.status).toBe(503);
+    expect((await sit(velho.id)).situacao).toBe("aguardando_pagamento");
+  });
+  it("anterior sem pagamento: encerra e fecha a página de cobrança antiga", async () => {
+    const velho = await novo("81912340065");
+    const r = await req("/api/pedido", { name: "C", phone: "81912340065", delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    expect(r.status).toBe(200);
+    expect((await sit(velho.id)).situacao).toBe("expirado");
+    expect(cancelados).toContain(await chkDe(velho.id));
+  });
+  it("pagamento em análise de risco: não encerra, não abre outro; a reserva não vence", async () => {
+    const { expirarReservas } = await import("../src/pedidos");
+    const { pagoNoAsaas } = await import("../src/asaas");
+    const velho = await novo("81912340066");
+    await pagar(velho.id, "AWAITING_RISK_ANALYSIS");
+    const antes = chamadas.length;
+    const r = await req("/api/pedido", { name: "C", phone: "81912340066", delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    expect(r.status).toBe(409);
+    expect(await r.text()).toMatch(/análise/);
+    expect(chamadas.length).toBe(antes);
+    expect((await sit(velho.id)).situacao).toBe("aguardando_pagamento");
+    await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00.000Z' WHERE id=?").bind(velho.id).run();
+    await expirarReservas(env, async (id) => (await pagoNoAsaas(env, id)) !== "nao");
+    expect((await sit(velho.id)).situacao).toBe("aguardando_pagamento");
+  });
+  it("chave recusada pelo Asaas (401): não encerra e deixa uma nota só no pedido", async () => {
+    const { pagoNoAsaas } = await import("../src/asaas");
+    const velho = await novo("81912340067");
+    asaasFora = 401;
+    try {
+      expect(await pagoNoAsaas(env, velho.id)).toBe("erro");
+      expect(await pagoNoAsaas(env, velho.id)).toBe("erro");
+    } finally { asaasFora = false; }
+    const n: any = await env.DB.prepare("SELECT COUNT(*) n FROM pedido_eventos WHERE pedido_id=? AND nota LIKE '%recusou a consulta%'").bind(velho.id).first();
+    expect(n.n).toBe(1);
+  });
+  it("prazo vencido: pago no Asaas não expira; sem pagamento expira", async () => {
+    const { expirarReservas } = await import("../src/pedidos");
+    const { pagoNoAsaas } = await import("../src/asaas");
+    const pago = await novo("81912340063"), nada = await novo("81912340064");
+    await pagar(pago.id, "RECEIVED");
+    for (const id of [pago.id, nada.id]) await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00.000Z' WHERE id=?").bind(id).run();
+    await expirarReservas(env, async (id) => (await pagoNoAsaas(env, id)) !== "nao");
+    expect((await sit(pago.id)).situacao).toBe("pago");
+    expect((await sit(nada.id)).situacao).toBe("expirado");
+  });
+  it("aviso do Asaas no mesmo instante em que o cliente tenta de novo: pago, 'já pago', sem ATENÇÃO", async () => {
+    for (let i = 0; i < 6; i++) {
+      const tel = "8191235" + String(100 + i);
+      const velho = await novo(tel);
+      const chk = (await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(velho.id).first()).asaas_checkout_id;
+      await pagar(velho.id, "CONFIRMED");
+      const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const [rNovo, rAviso] = await Promise.all([
+        req("/api/pedido", { name: "C", phone: tel, delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] }),
+        espera(i * 2).then(() => req("/api/asaas/webhook", { id: "corrida" + i, event: "CHECKOUT_PAID", checkout: { id: chk } }, { "asaas-access-token": "senha-real" })),
+      ]);
+      const o: any = await rNovo.json();
+      expect(rNovo.status, JSON.stringify(o)).toBe(200);
+      expect(o).toMatchObject({ id: velho.id, jaPago: true });
+      expect(rAviso.status).toBe(200);
+      expect(await sit(velho.id)).toMatchObject({ situacao: "pago", pagamento_status: "pago" });
+      const at: any = await env.DB.prepare("SELECT COUNT(*) n FROM pedido_eventos WHERE pedido_id=? AND nota LIKE 'ATENÇÃO%'").bind(velho.id).first();
+      expect(at.n).toBe(0);
+    }
   });
 });
 
