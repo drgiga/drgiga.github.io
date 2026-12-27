@@ -47,6 +47,7 @@ const preco = (p) => p.pp ?? p.pr;
   for (const [modo, opt] of [["celular", devices["iPhone 13"]], ["pc", PC]]) abre(modo, { opt }, async ({ p, K }) => {
     const ns = await nomes(K);
     confere(ns.length === 3 && ns[0] === whey.n, `${modo}: o produto da página e mais 2 (${ns.join(" + ")})`);
+    confere(/^leve junto$/i.test(await K.locator("h2").innerText()), `${modo}: título padrão "Leve junto"`);
     confere((await total(K)) === noPix(soma(ns)), `${modo}: o total é a soma dos preços da loja, ${brl(noPix(soma(ns)))} no Pix`);
     await K.scrollIntoViewIfNeeded(); await K.getByRole("button", { name: /Levar os 3/ }).click();
     confere(await K.getByRole("alert").isVisible() && !(await p.locator("[role=dialog]").count()), `${modo}: sem sabor escolhido, pede o sabor e não põe nada no carrinho`);

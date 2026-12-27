@@ -66,10 +66,11 @@ main { transition: opacity .12s ease-out; }
 html.drgiga-salto main { transition: none; }
 
 /* Compre junto (27/12/2026): foto que entra e sai do kit, e a caixa de marcar com um pulinho. */
-.cj-topo { background: radial-gradient(120% 130% at 50% 115%, #a3001f 0%, #3a0710 42%, #0d0d0d 78%); }
-.cj-foto { opacity: .38; filter: grayscale(1); transform: scale(.94); transition: opacity .2s, filter .2s, transform .28s cubic-bezier(.3,1.5,.5,1); }
-.cj-foto[data-on] { opacity: 1; filter: none; transform: none; box-shadow: 0 8px 22px rgba(0,0,0,.45); }
-.cj-ok { position: absolute; right: -6px; top: -6px; width: 24px; height: 24px; border-radius: 50%; background: var(--button); color: #fff; border: 2px solid #111; display: flex; align-items: center; justify-content: center; transform: scale(0); transition: transform .28s cubic-bezier(.3,1.6,.5,1); }
+.cj-topo { background: #f4f1ec; }
+.cj-topo h2::after { content: ""; display: block; width: 44px; height: 4px; margin: 8px auto 0; border-radius: 4px; background: var(--accent); }
+.cj-foto { border: 1px solid #e2dcd2; opacity: .38; filter: grayscale(1); transform: scale(.94); transition: opacity .2s, filter .2s, transform .28s cubic-bezier(.3,1.5,.5,1); }
+.cj-foto[data-on] { opacity: 1; filter: none; transform: none; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+.cj-ok { position: absolute; right: -6px; top: -6px; width: 24px; height: 24px; border-radius: 50%; background: var(--button); color: #fff; border: 2px solid #fff; display: flex; align-items: center; justify-content: center; transform: scale(0); transition: transform .28s cubic-bezier(.3,1.6,.5,1); }
 .cj-foto[data-on] .cj-ok { transform: none; }
 .cj-caixa[data-on] { animation: cj-pop .28s cubic-bezier(.3,1.5,.5,1); }
 @keyframes cj-pop { from { transform: scale(.7); } to { transform: none; } }
