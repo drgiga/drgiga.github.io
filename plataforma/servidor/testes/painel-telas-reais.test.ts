@@ -228,15 +228,15 @@ describe.skipIf(!pronto)("telas do painel real", () => {
   }, 30_000);
   it("menus enxutos (Fernando 24/12): só o que funciona, nada repetido, e atalho antigo cai na tela certa", async () => {
     const menu = () => p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go));
-    await ir("mais"); expect(await menu()).toEqual(["inicio", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
+    await ir("mais"); expect(await menu()).toEqual(["inicio", "pedidos", "receber", "clientes", "parceiros", "clube", "avaliacoes", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
     expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "temas", "junto", "estoque", "acesso"]);
-    for (const [velho, titulo] of [["cadastrar", "Cupons"], ["avaliacoes", "Configurar"], ["automaticas", "Configurar"], ["historico", "Configurar"], ["lucro", "Financeiro"]]) {
+    for (const [velho, titulo] of [["cadastrar", "Cupons"], ["avaliacoes", "Avaliações"], ["automaticas", "Configurar"], ["historico", "Configurar"], ["lucro", "Financeiro"]]) {
       await ir(velho); expect(await p.textContent("#main h1"), velho).toBe(titulo);
       await p.evaluate((h: string) => { location.hash = "inicio"; location.hash = h; }, velho); await p.waitForTimeout(150); expect(await p.textContent("#main h1"), "#" + velho).toBe(titulo);
     }
     await ir("vendas"); expect(await p.locator('#main [data-act="novoCupom"]').count()).toBe(1); expect(await p.locator('#main [data-num="pix"]').count()).toBe(0); expect(await p.locator("#side .on").getAttribute("data-go")).toBe("vendas");
     await ir("pagamento"); expect(await p.locator('#main [data-num="pix"]').count()).toBe(1);
-    await ir("produtos"); expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-pview]")].map((b: any) => b.dataset.pview))).toEqual(["produtos", "estoque"]);
+    await ir("produtos"); expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-pview]")].map((b: any) => b.dataset.pview))).toEqual(["produtos", "estoque", "interessados"]);
     await p.click("[data-pview=produtos]"); expect(await p.locator('#main .tabs [data-fil="zerado"]').count()).toBe(0);
   });
   it("atalhos do Início abrem a lista certa, mesmo com outra aba e busca de antes", async () => {

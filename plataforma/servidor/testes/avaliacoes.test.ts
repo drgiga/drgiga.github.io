@@ -1,0 +1,101 @@
+// Avaliações de clientes (27/12): só quem comprou e recebeu avalia; nada aparece sem aprovação.
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { ambiente } from "./ambiente";
+import worker from "../src/index";
+import { importar } from "../src/catalogo";
+import { mudarSituacao } from "../src/pedidos";
+import { avaliacoesDaLoja, avaliacoesDoProduto, convidar, decidirAvaliacao, fotoAvaliacao, nomeNaLoja, painelAvaliacoes, paraAvaliar, salvarRegrasAvaliacao, PADRAO_AVALIACAO, MAX_FOTO } from "../src/avaliacoes";
+
+const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
+const [A, B] = dados.produtos.filter((p: any) => p.at !== false && p.st > 5);
+const JPG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+let env: any, fim: any, ref = 5000;
+beforeAll(async () => { ({ env, fim } = await ambiente()); await importar(env, dados, "teste"); }, 60_000);
+afterAll(async () => fim?.());
+const http = async (m: string, path: string, body?: unknown) => { const r = await worker.fetch(new Request("https://srv" + path, { method: m, headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io", "CF-Connecting-IP": "9.9.9." + (ref % 250) }, body: body === undefined ? undefined : JSON.stringify(body) }), env, { waitUntil() {} } as any); return { st: r.status, j: await r.json() as any }; };
+const pedir = async (nome = "MARIANA da costa", itens = [{ productId: A.id, flavor: "Chocolate" }, { productId: A.id, flavor: "Baunilha" }, { productId: B.id }]) => {
+  const corpo = { ref: String(++ref), name: nome, phone: "81988887777", delivery: "retirada", paymentMethod: "pix", items: itens.map((i) => ({ qty: 1, unitCents: 1000, name: "x", ...i })), subtotalCents: 1000 * itens.length, discountCents: 0, pixDiscountCents: 0, shippingFeeCents: 0, totalCents: 1000 * itens.length };
+  const r = await http("POST", "/api/pedido/site", corpo); expect(r.st, JSON.stringify(r.j)).toBe(200);
+  return { id: r.j.id as string, c: r.j.c as string, corpo };
+};
+const entregar = async (id: string) => { for (const s of ["separando", "pronto_retirada", "retirado"]) await mudarSituacao(env, id, s, "loja"); };
+const voltarDias = (id: string, d: number) => env.DB.prepare("UPDATE pedido_eventos SET em=? WHERE pedido_id=? AND para='retirado'").bind(new Date(Date.now() - d * 864e5).toISOString(), id).run();
+
+describe("avaliações", () => {
+  it("nome na loja nunca é o inteiro", () => {
+    expect(nomeNaLoja("MARIANA da costa")).toBe("Mariana C."); expect(nomeNaLoja("josé")).toBe("José"); expect(nomeNaLoja("<b>x</b> 819")).toBe("B B."); expect(nomeNaLoja("")).toBe("Cliente");
+  });
+  it("o aparelho que comprou recebe o código, inclusive na repetição", async () => {
+    const p = await pedir(); expect(p.c).toMatch(/^[\w-]{20,40}$/);
+    expect((await http("POST", "/api/pedido/site", p.corpo)).j).toMatchObject({ repetido: true, c: p.c });
+  });
+  it("antes de chegar não avalia; depois avalia uma vez por produto, e só do próprio pedido", async () => {
+    const p = await pedir(), u = "/api/avaliar/" + p.c;
+    expect((await http("GET", u)).j).toMatchObject({ chegou: false, nome: "Mariana", assina: "Mariana C." });
+    expect((await http("POST", u, { produtoId: A.id, nota: 5 })).st).toBe(409);
+    await entregar(p.id);
+    const v = (await http("GET", u)).j;
+    expect(v.itens).toEqual([{ produtoId: A.id, nome: A.n, sabor: "Chocolate, Baunilha", feita: false }, { produtoId: B.id, nome: B.n, sabor: "", feita: false }]);
+    expect(JSON.stringify(v)).not.toMatch(/98888|costa/i);
+    for (const ruim of [{ nota: 0 }, { nota: 6 }, { nota: 4.5 }, { nota: 5, produtoId: 999999 }, { nota: 5, comentario: "x".repeat(1001) }, { nota: 5, fotos: [JPG, JPG, JPG, JPG] }, { nota: 5, fotos: ["data:image/svg+xml;base64,PHN2Zz4="] }, { nota: 5, fotos: ["data:image/jpeg;base64,PHN2Zz48L3N2Zz4="] }])
+      expect((await http("POST", u, { produtoId: A.id, ...ruim })).st, JSON.stringify(ruim).slice(0, 80)).toBe(400);
+    expect((await http("POST", u, { produtoId: A.id, nota: 5, fotos: ["data:image/jpeg;base64,/9j/" + "A".repeat(MAX_FOTO)] })).st).toBe(413);
+    expect((await painelAvaliacoes(env)).itens).toHaveLength(0);
+    expect((await http("POST", u, { produtoId: A.id, nota: 5, comentario: " Muito <b>bom</b> ", fotos: [JPG] })).j).toEqual({ ok: true, cupom: "" });
+    expect((await http("POST", u, { produtoId: A.id, nota: 1 })).st).toBe(409);
+    expect((await http("GET", u)).j.itens.map((i: any) => i.feita)).toEqual([true, false]);
+    expect((await http("GET", "/api/avaliar/" + "x".repeat(24))).st).toBe(404);
+  });
+  it("só aparece depois de aprovada, com foto e resposta; recusar tira na hora", async () => {
+    const [a] = (await painelAvaliacoes(env)).itens;
+    expect(a).toMatchObject({ situacao: "pendente", cliente: "MARIANA da costa", nome: "Mariana C.", produto: A.n, texto: "Muito <b>bom</b>" });
+    const foto = a.fotos[0];
+    expect((await avaliacoesDaLoja(env)).notas).toEqual({}); expect((await avaliacoesDoProduto(env, A.id)).itens).toEqual([]);
+    await expect(fotoAvaliacao(env, foto)).rejects.toThrow(/não encontrada/); expect((await fotoAvaliacao(env, foto, true)).status).toBe(200);
+    await decidirAvaliacao(env, a.id, { acao: "aprovar", resposta: "Obrigado!" }, "dono");
+    const loja = (await http("GET", "/api/avaliacoes")).j;
+    expect(loja.notas).toEqual({ [A.id]: [1, 5] }); expect(loja.destaques).toHaveLength(1);
+    const p = (await http("GET", "/api/avaliacoes/" + A.id)).j;
+    expect(p.notas).toEqual([0, 0, 0, 0, 1]); expect(p.itens[0]).toMatchObject({ nome: "Mariana C.", resposta: "Obrigado!", fotos: [foto] });
+    expect(JSON.stringify([loja, p])).not.toMatch(/costa|98888|DG\d/i);
+    const f = await fotoAvaliacao(env, foto); expect(f.headers.get("Content-Type")).toBe("image/jpeg"); expect(new Uint8Array(await f.arrayBuffer())[0]).toBe(0xff);
+    await decidirAvaliacao(env, a.id, { acao: "recusar" }, "dono");
+    expect((await avaliacoesDaLoja(env)).notas).toEqual({}); await expect(fotoAvaliacao(env, foto)).rejects.toThrow();
+  });
+  it("nota baixa aprovada conta na média e aparece no produto, só não vai à página inicial", async () => {
+    const p = await pedir("Diego Almeida"); await entregar(p.id);
+    await http("POST", "/api/avaliar/" + p.c, { produtoId: B.id, nota: 2, comentario: "Demorou" });
+    const a = (await painelAvaliacoes(env)).itens.find((x) => x.nota === 2)!; await decidirAvaliacao(env, a.id, { acao: "aprovar" }, "dono");
+    const l = await avaliacoesDaLoja(env); expect(l.notas[B.id]).toEqual([1, 2]); expect(l.destaques).toEqual([]);
+    expect((await avaliacoesDoProduto(env, B.id)).itens).toHaveLength(1);
+  });
+  it("convite: espera os dias, some depois de mandado ou de avaliado, e nunca antes da entrega", async () => {
+    const p = await pedir("Bruno Lima"); await expect(convidar(env, p.id, true, "dono")).rejects.toThrow(/entregue ou retirado/);
+    await entregar(p.id); const tem = async () => (await painelAvaliacoes(env)).pedir.some((x) => x.id === p.id);
+    expect(await tem()).toBe(false); await voltarDias(p.id, 8); expect(await tem()).toBe(true);
+    const c = await convidar(env, p.id, false, "dono"); expect(await tem()).toBe(true);
+    expect(c.link).toBe("https://drgiga.github.io/avaliar/?c=" + p.c); expect(c.mensagem).toContain("Oi, Bruno!"); expect(c.mensagem).toContain(c.link); expect(c.mensagem).not.toMatch(/\{\w+\}/);
+    expect(c.whatsapp).toBe("5581988887777");
+    await convidar(env, p.id, true, "dono"); expect(await tem()).toBe(false);
+  });
+  it("ajustes: valida, desliga foto e tira da loja o que for desligado", async () => {
+    await expect(salvarRegrasAvaliacao(env, { ...PADRAO_AVALIACAO, mensagem: "Oi" }, "dono")).rejects.toThrow(/\{link\}/);
+    await expect(salvarRegrasAvaliacao(env, { ...PADRAO_AVALIACAO, dias: 1.5 }, "dono")).rejects.toThrow(/Dias/);
+    await expect(salvarRegrasAvaliacao(env, { ...PADRAO_AVALIACAO, cupom: "NAOEXISTE" }, "dono")).rejects.toThrow(/cupom/);
+    await salvarRegrasAvaliacao(env, { ...PADRAO_AVALIACAO, foto: false, inicio: false }, "dono");
+    const p = await pedir("Ana Paz"); await entregar(p.id);
+    expect((await paraAvaliar(env, p.c)).foto).toBe(false);
+    await http("POST", "/api/avaliar/" + p.c, { produtoId: A.id, nota: 5, comentario: "ok", fotos: [JPG] });
+    expect((await painelAvaliacoes(env)).itens.find((x) => x.nome === "Ana P.")!.fotos).toEqual([]);
+    expect(await avaliacoesDaLoja(env)).toMatchObject({ inicio: false, destaques: [] });
+  });
+  it("painel só com login; sem a migração a loja segue sem avaliação", async () => {
+    expect((await http("GET", "/api/admin/avaliacoes")).st).toBe(401);
+    expect((await http("POST", "/api/admin/avaliacoes/1", { acao: "aprovar" })).st).toBe(401);
+    await env.DB.batch(["avaliacao_fotos", "avaliacao_regras", "avaliacao_pedidos", "avaliacoes"].map((t) => env.DB.prepare(`DROP TABLE ${t}`)));
+    const antigo = Date.now; Date.now = () => antigo() + 60_000;
+    try { expect((await http("GET", "/api/avaliacoes")).j).toMatchObject({ produto: false, notas: {} }); } finally { Date.now = antigo; }
+  });
+});

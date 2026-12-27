@@ -3,7 +3,9 @@ import { porcoesDaLoja } from "./recompra";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
 import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
+import { avaliacoesDaLoja, avaliacoesDoProduto, avaliar, convidar, decidirAvaliacao, fotoAvaliacao, painelAvaliacoes, paraAvaliar, salvarRegrasAvaliacao, MAX_FOTO, MAX_FOTOS } from "./avaliacoes";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
+import { avisePublico, cancelarAviso, limparAvise, marcarAvisado, paginaSair, painelAvise, pedirAviso, rodarAvise, salvarAjusteAvise } from "./aviseme";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { PAGINA_INSTALAR } from "./instalar";
@@ -164,7 +166,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
-    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env) }, 200, { "Cache-Control": "public, max-age=60" });
+    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env), avise: await avisePublico(env) }, 200, { "Cache-Control": "public, max-age=60" });
     if (cacheEstoque && Date.now() - cacheEstoque.t < 15_000) return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
     const [ps, vs] = await Promise.all([
       env.DB.prepare("SELECT id, estoque, reservado FROM produtos").all<Raw>(),
@@ -174,7 +176,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const p: Record<number, Raw> = {};
     for (const x of ps.results) p[x.id] = { st: livre(x.estoque, x.reservado) };
     for (const v of vs.results) ((p[v.produto_id] ??= {}).v ??= {})[v.rotulo] = livre(v.estoque, v.reservado);
-    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env) } }; // clube: uma consulta só para a loja saber das duas coisas
+    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env), avise: await avisePublico(env) } }; // clube: uma consulta só para a loja saber das duas coisas
     return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
   }
   // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
@@ -182,6 +184,11 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
+  // Avise-me quando chegar (27/12)
+  if (rota("POST", "/api/avise")(c)) return json(await pedirAviso(env, await lerJson(req, 2_000), c.ip));
+  if (rota("POST", "/api/avise/cancelar")(c)) return json(await cancelarAviso(env, (await lerJson(req, 1_000)).token));
+  if (rota("GET", "/api/avise/sair")(c)) return paginaSair(url.searchParams.get("t") ?? "");
+  if (rota("POST", "/api/avise/sair")(c)) { await cancelarAviso(env, url.searchParams.get("t"), true); return paginaSair("", true); }
   // Clube de pontos (23/12): quem tem o link pessoal vê a própria conta (as regras vão junto do estoque ao vivo)
   if (url.pathname.startsWith("/api/clube/")) {
     const b = req.method === "POST" ? await lerJson(req, 2_000) : {};
@@ -304,6 +311,13 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (ma[2]) return (await fotoAcompanhar(env, ma[1])) ?? json({ erro: "Sem foto." }, 404);
     return json(await acompanhar(env, ma[1]), 200, { "Cache-Control": "no-store" });
   }
+  // Avaliações (27/12): a loja lê as aprovadas; o cliente avalia pelo link do pedido entregue
+  if (rota("GET", "/api/avaliacoes")(c)) return json(await avaliacoesDaLoja(env), 200, { "Cache-Control": "public, max-age=30" });
+  const mav = url.pathname.match(/^\/api\/avaliacoes\/(foto\/)?(\d{1,9})$/);
+  if (mav && req.method === "GET") return mav[1] ? await fotoAvaliacao(env, Number(mav[2])) : json(await avaliacoesDoProduto(env, Number(mav[2])), 200, { "Cache-Control": "public, max-age=30" });
+  const mal = url.pathname.match(/^\/api\/avaliar\/([\w-]+)$/);
+  if (mal && req.method === "GET") return json(await paraAvaliar(env, mal[1]));
+  if (mal && req.method === "POST") return json(await avaliar(env, mal[1], await lerJson(req, MAX_FOTOS * (MAX_FOTO + 50) + 8_000)));
   const men = url.pathname.match(/^\/api\/entregador\/([\w-]+)$/);
   if (men && req.method === "GET") return json(await verEntrega(env, men[1]), 200, { "Cache-Control": "no-store" });
   if (men && req.method === "POST") return json(await marcarEntrega(env, men[1], await lerJson(req, 2_200_000)));
@@ -346,6 +360,9 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ produtos: r.produtos });
   }
   if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
+  if (rota("GET", "/api/admin/avise")(c)) return json(await painelAvise(env));
+  if (rota("PUT", "/api/admin/avise")(c)) { const ajuste = await salvarAjusteAvise(env, await lerJson(req), por); cacheEstoque = null; return json({ ajuste }); }
+  if (rota("POST", "/api/admin/avise/avisado")(c)) return json(await marcarAvisado(env, await lerJson(req), por));
   if (rota("GET", "/api/admin/clube")(c)) return json(await painelClube(env));
   if (rota("PUT", "/api/admin/clube/regras")(c)) {
     if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono muda as regras do clube.", 403);
@@ -358,6 +375,12 @@ async function painel(c: Ctx): Promise<Response | null> {
   const mcl = url.pathname.match(/^\/api\/admin\/clube\/membros\/(\d+)$/);
   if (mcl && req.method === "GET") return json(await extratoClube(env, Number(mcl[1])));
   if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
+  if (rota("GET", "/api/admin/avaliacoes")(c)) return json(await painelAvaliacoes(env));
+  if (rota("PUT", "/api/admin/avaliacoes/regras")(c)) return json({ regras: await salvarRegrasAvaliacao(env, await lerJson(req), por) });
+  const maa = url.pathname.match(/^\/api\/admin\/avaliacoes\/(foto\/|convite\/)?(DG\d+|\d+)$/);
+  if (maa?.[1] === "foto/" && req.method === "GET") return fotoAvaliacao(env, Number(maa[2]), true);
+  if (maa?.[1] === "convite/" && req.method === "POST") return json(await convidar(env, maa[2], (await lerJson(req)).marcar === true, por));
+  if (maa && !maa[1] && req.method === "POST") return json(await decidirAvaliacao(env, Number(maa[2]), await lerJson(req), por));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
   if (rota("GET", "/api/admin/recompra/porcoes")(c)) return json(await porcoesDaLoja(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
@@ -687,6 +710,7 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+    if (ev.cron === "* * * * *") ctx.waitUntil(rodarAvise(env, new URL(env.OLIST_REDIRECT_URI).origin).then(() => {}, (e) => console.log("avise-me", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
@@ -730,6 +754,7 @@ export default {
       if (minuto % 5 === 0 && ev.cron === "* * * * *") { try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarClube(env, undefined, minuto === 0); } catch (e) { console.log("clube", e); } }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
       await expirarReservas(env, async (id) => (await pagoNoMercadoPago(env, id)) !== "nao");
+      try { await limparAvise(env); } catch (e) { console.log("limpar avise-me", e); }
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       // aplicativo em teste (23/12): só renova o token (o de renovação vence em 1 dia) e refaz a prova de leitura
       if (env.OLIST_V3 !== "ligado" && (await env.KV.get(chaveTokens(env)))) {

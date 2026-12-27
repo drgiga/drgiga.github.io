@@ -6,6 +6,7 @@ import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto
 import { exportar } from "./catalogo";
 import { guardarCpf } from "./cpf";
 import { clubeNoPedido, conferirCredito } from "./clube";
+import { tokenAcompanhar } from "./entrega";
 
 /** Situações e para onde cada uma pode ir. "sistema" = só o servidor muda (pagamento, prazo, rastreio). */
 export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: boolean }> = {
@@ -304,6 +305,9 @@ export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise
   return vencidos.length;
 }
 
+/** O aparelho que comprou guarda este código para mostrar o convite de avaliação (27/12). Sem ele o pedido vale igual. */
+const linkDoAparelho = (env: Env, id: string) => tokenAcompanhar(env, id).catch(() => undefined);
+
 /**
  * Pedido feito no site e mandado pelo WhatsApp: o site manda uma cópia para o painel (22/12).
  * Os valores gravados são os que o cliente viu na mensagem; o servidor refaz a conta e deixa um aviso se não bater (conferir-pedido.ts).
@@ -326,7 +330,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const entrega = b.delivery === "entrega" ? "entrega" : "retirada";
   const registrado = async () => {
     const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>();
-    return ja && { ok: true, id: ja.id, numero: ja.numero, repetido: true };
+    return ja && { ok: true, id: ja.id, numero: ja.numero, repetido: true, c: await linkDoAparelho(env, ja.id) };
   };
   const repetido = await registrado();
   if (repetido) return repetido;
@@ -366,7 +370,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
       ]);
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
-      return { ok: true, id, numero: num };
+      return { ok: true, id, numero: num, c: await linkDoAparelho(env, id) };
     } catch (e: any) {
       // o mesmo pedido chegou duas vezes ao mesmo tempo: só um grava, os outros recebem o que ficou
       if (/UNIQUE constraint failed: pedido_chaves/.test(String(e?.message))) { const r = await registrado(); if (r) return r; }

@@ -365,7 +365,7 @@ function parseCategoryHash(): {
 }
 
 function parseSectionHash(): SectionRoute | null {
-  const match = /^#(mais-vendidos|ofertas|favoritos|marcas|marca-[a-z0-9-]+)$/.exec(routeHash());
+  const match = /^#(mais-vendidos|ofertas|favoritos|marcas|avaliar|marca-[a-z0-9-]+)$/.exec(routeHash());
   return match?.[1] ? (match[1] as SectionRoute) : null;
 }
 
@@ -1859,6 +1859,8 @@ export function App() {
         // Na página do produto já tem "Falar com a loja" junto do
         // COMPRAR; o flutuante cobria sabores e campos (varredura).
         !productPageProduct &&
+        // Na página de avaliar ele ficava em cima do campo de texto.
+        sectionRoute !== "avaliar" &&
         (() => {
           const href = whatsappUrl(
             settings.whatsappNumber,

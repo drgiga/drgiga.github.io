@@ -5,6 +5,8 @@
 // Se o envio falhar (24/12), a cópia fica guardada neste aparelho e vai de novo sozinha: em alguns segundos, quando a
 // internet volta ou quando a loja é reaberta. Tem dado pessoal, então sai do aparelho assim que o painel confirma ou
 // depois de 24 horas. O servidor reconhece a repetição (mesmo número e telefone) e não cria outro pedido.
+import { guardarLinkAvaliar } from "./avaliacoes";
+
 const CHAVE = "drgiga:pedidos-a-enviar";
 const PRAZO = 24 * 3600_000;
 const MAXIMO = 5;
@@ -43,6 +45,7 @@ async function mandar(base: string, p: Pendente) {
     // text/plain = pedido "simples" (sem pré-consulta CORS); keepalive = termina mesmo com a página indo para o WhatsApp
     const r = await fetch(base + "/api/pedido/site", { method: "POST", body: JSON.stringify({ ...p.dados, atraso: Math.round((Date.now() - p.em) / 1000) }), keepalive: true, mode: "cors", headers: { "Content-Type": "text/plain" } });
     // 4xx = o painel recusou de vez (repetir não adianta). Fora do ar, lotado ou em manutenção: tenta de novo.
+    if (r.ok) r.clone().json().then((j) => guardarLinkAvaliar(j?.c), () => {}); // para convidar a avaliar quando o pedido chegar
     if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)) gravar(ler().filter((x) => x.id !== p.id));
   } catch {
     /* sem internet: fica guardado */

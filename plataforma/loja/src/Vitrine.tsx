@@ -14,6 +14,7 @@ import {
   type MainCategoryKey, mainCategoryOf, type Product, productImage, readDeviceOrders, type Settings, sheetHistory, subcategoryOf, TAXONOMY, whatsappLinkProps,
 } from "./comum";
 import { PATH_ROUTES, ProductCard, productSlug } from "./cartao";
+import { AvaliacoesInicio, Avaliar } from "./Avaliacoes";
 import { ProductPage } from "./Produto";
 import { type PedidoAtual } from "./CompreJunto";
 import {
@@ -915,6 +916,7 @@ export function CatalogView({
       />
     );
   }
+  if (sectionPage === "avaliar") return <Avaliar products={products} onBack={onBackFromSection} />;
   if (sectionPage === "marcas") return <AllBrandsPage brands={brands} onOpen={onOpenSection} onBack={onBackFromSection} />;
   if (sectionPage?.startsWith("marca-")) {
     return (
@@ -1471,6 +1473,8 @@ export function CatalogView({
           onSeeAll={() => onOpenSection("mais-vendidos")}
         />
       )}
+
+      {isHome && <AvaliacoesInicio products={active} onOpenProduct={onOpenProduct} />}
 
       {isHome && <BannerClube />}
 

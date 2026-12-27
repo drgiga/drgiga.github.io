@@ -4,6 +4,24 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Avaliações de clientes (27/12, pedido e desenho aprovados pelo Fernando; em teste, fora da loja até o ok dele)
+- Só quem comprou avalia, pelo link do próprio pedido (`/avaliar/?c=...`), depois de entregue ou retirado. Uma avaliação por produto do pedido, com nota, texto e até 3 fotos. Nada aparece na loja antes de aprovar no painel. O formulário aberto que mandava avaliação pelo WhatsApp saiu.
+- Na loja: página do produto (média, contagem por nota, lista, resposta da loja), estrelas nos cartões, "Quem comprou, aprovou" depois dos mais vendidos (só notas 4 e 5 com texto) e o convite "Como foi seu pedido?" no aparelho que comprou. Nota baixa aprovada conta na média e aparece no produto. O nome sai abreviado.
+- As avaliações não passam pelo Publicar: vêm de `/api/avaliacoes` e mudam em até 1 minuto. Sem servidor, sem a migração ou desligadas, a loja abre igual, sem avaliação.
+- As fotos são reduzidas no celular do cliente (até uns 290 KB, sem a localização) e ficam no banco, não no repositório.
+- Arquivos: `servidor/src/avaliacoes.ts`, migração 0049 (só tabelas novas), `publico/painel/avaliacoes.js`, `loja/src/Avaliacoes.tsx`, `loja/src/shim/avaliacoes.ts`. Testes: `testes/avaliacoes.test.ts`, `testes/painel-avaliacoes.test.ts`, `loja/testes/avaliacoes.cjs`.
+- Ordem no ar: servidor e painel podem entrar junto com a loja. Voltar atrás: reverter o commit; as tabelas podem ficar.
+- Falta: vídeo (custo de guardar os arquivos a conferir), e-mail automático (depende do domínio) e WhatsApp automático (depende do WhatsApp oficial). O painel mostra os dois últimos como "Ainda não".
+## Avise-me quando chegar (27/12, pedido do Fernando)
+- O mesmo botão de antes agora abre uma janela na loja: o cliente deixa e-mail ou WhatsApp. O pedido vai para `avise_pedidos` (migração 0050, só tabela nova). Sem resposta do painel, vale o de antes (fica só no aparelho).
+- A cada minuto `src/aviseme.ts` olha o estoque livre (menos o reservado). Voltou e ficou 5 minutos: e-mail sozinho, um por pessoa, até 6 tentativas. Só WhatsApp, e-mail recusado ou e-mail desligado: vai para "Chegou, falta avisar". Acabou de novo antes de avisar: volta a esperar. Não mexe em estoque, preço nem pedido.
+- Nome, foto, link e preço do e-mail vêm do `dados.json` publicado, com o desconto do Pix da loja.
+- `src/email.ts` é a peça única de e-mail (`mandarEmail`, `moldura`), para as avaliações e avisos de pedido também. Desligada até a loja ter domínio (como ligar: comentário no `wrangler.toml`); enquanto isso a loja pede só o WhatsApp, sozinha.
+- O contato é apagado 90 dias depois do aviso, um ano sem o produto voltar, ou na hora em que o cliente cancela (na loja ou no link do e-mail).
+- **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, e-mail sozinho, aviso no celular do dono, texto do aviso. WhatsApp sozinho depende do WhatsApp oficial.
+- Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
+- Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: d3e595e0 (a tabela pode ficar).
+
 ## Aviso de pedido no celular e sino (26/12, pedido do Fernando)
 - Notificação no celular ou computador, mesmo com o painel fechado, quando um pedido é pago pelo site ou chega em dinheiro. No iPhone só funciona com o painel aberto pelo ícone da Tela de Início (iOS 16.4 ou mais novo). A loja não mudou.
 - O sino, o selo do ícone e a lista de notificações não contam mais quem está aguardando pagamento no site. Esse pedido continua em Vendas.
@@ -192,6 +210,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Avaliações** (27/12): Clientes > Avaliações > botão de ajuste. Dias de espera, aceitar foto, cupom de agradecimento (vale para qualquer nota), mensagem do convite, onde aparece (produto, cartões, página inicial) e título da página inicial.
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).
 - **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); cada enfeite com seu botão. Carnaval e São João, um ligado por vez; Ver na loja.

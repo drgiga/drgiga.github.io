@@ -1,5 +1,7 @@
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
+import { resumoAvaliacoes } from "./avaliacoes";
 import { definirRegrasClube } from "./clube";
+import { definirAvise } from "./aviseme";
 import { temaDeHoje } from "../temas";
 import { reservaPropria } from "./pagamento-online";
 import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
@@ -82,9 +84,11 @@ function loadData(): Promise<Raw> {
         return r.json();
       }),
       estoqueAoVivo(),
+      resumoAvaliacoes(), // mesmo prazo do estoque: não demora mais a abrir
     ])
       .then(([d, vivo]) => {
         definirRegrasClube(vivo?.clube);
+        definirAvise(vivo?.avise);
         return aplicarEstoqueAoVivo(d, vivo);
       })
       .then(async (d) => {
@@ -532,7 +536,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
   },
   async listCatalog() {
     const d = await loadData();
-    const reviews: Raw[] = Array.isArray(d.avaliacoes) ? d.avaliacoes : [];
+    const av = await resumoAvaliacoes();
     // Produto que cabe em mais de um tipo (ex.: proteína da carne
     // que também é zero lactose): tipos extras por SKU no dados.json,
     // config.subcategoriasExtrasPorSku = { "SKU": ["chave-do-tipo"] }.
@@ -546,11 +550,8 @@ const actions: Record<string, (args: any) => Promise<any>> = {
       const extras = extrasPorSku[String(p.sku ?? "")];
       out.extraCategories = Array.isArray(extras) ? extras.map((k) => String(k)) : [];
       if (seloSkus.includes(String(p.sku ?? ""))) (out as Raw).cleanFormula = seloTexto;
-      const mine = reviews.filter((r) => r.produtoId === p.id && r.aprovada !== false);
-      if (mine.length) {
-        out.reviewCount = mine.length;
-        out.reviewAverage = Math.round((mine.reduce((s, r) => s + Number(r.nota || 0), 0) / mine.length) * 10) / 10;
-      }
+      const nota = av.cartoes ? av.notas[p.id] : undefined;
+      if (nota?.[0]) [out.reviewCount, out.reviewAverage] = nota;
       return out;
     });
     return { products, settings: toSettings(d.config) };
@@ -561,37 +562,6 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     if (!p) throw new Error("Produto não encontrado.");
     const desc = await loadDescriptions();
     return { id, description: desc[String(id)] ?? "", galleryUrls: p.g ?? [], imageUrls: [] };
-  },
-  async listProductReviews({ productId }) {
-    const d = await loadData();
-    const rows = (Array.isArray(d.avaliacoes) ? d.avaliacoes : []).filter(
-      (r: Raw) => r.produtoId === productId && r.aprovada !== false,
-    );
-    const average = rows.length ? Math.round((rows.reduce((s: number, r: Raw) => s + Number(r.nota || 0), 0) / rows.length) * 10) / 10 : null;
-    return {
-      reviews: rows.map((r: Raw, i: number) => ({
-        id: i + 1, customerName: r.nome ?? "", rating: Number(r.nota || 0), comment: r.comentario ?? "", createdAt: r.data ?? new Date().toISOString(),
-      })),
-      count: rows.length,
-      average,
-    };
-  },
-  // Sem servidor pra guardar a avaliação: ela vai pro WhatsApp da
-  // loja, que confere e manda publicar (aparece depois de aprovada,
-  // como no Muse).
-  async submitReview({ productId, customerName, rating, comment }) {
-    const d = await loadData();
-    const p = d.produtos.find((x: Raw) => x.id === productId);
-    if (!p || p.at === false) throw new Error("Esse produto não está mais na vitrine.");
-    const number = String(d.config.loja.whatsappNumero ?? "").replace(/\D/g, "");
-    const text = [
-      `Avaliação de produto — Dr. Giga Suplementos`,
-      `Produto: ${p.n}`,
-      `Nota: ${"★".repeat(rating)}${"☆".repeat(5 - rating)} (${rating}/5)`,
-      `Nome: ${customerName}`,
-      ...(comment ? [`Comentário: ${comment}`] : []),
-    ].join("\n");
-    return { ok: true, status: "pending", url: number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : null };
   },
   async validateCoupon({ code, items }) {
     const produtos = (await loadData()).produtos;

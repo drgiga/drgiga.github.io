@@ -16,8 +16,8 @@ const FORA = new Set(["sessoes", "tentativas_login", "parceiro_sessoes", "avisos
 const SO: Record<string, string> = { estado_sync: "chave NOT LIKE '%:aviso' AND chave NOT LIKE 'copia:%' AND chave <> 'avisos:chave'", eventos_externos: "origem='asaas'" };
 const TROCAR: Record<string, Record<string, string>> = { admins: { senha_hash: "refazer" }, parceiro_acesso: { pin_hash: "refazer" } };
 // Tabelas grandes e sem ligação com outras: lidas em partes. Todo o resto sai numa leitura só (mesmo instante para pedido, itens e cliente).
-const GRANDES = new Set(["olist_contatos", "olist_pedidos", "olist_pedido_origem", "olist_itens", "auditoria", "movimentos_estoque", "eventos_externos"]);
-const PARTE = 1000;
+const GRANDES = new Set(["olist_contatos", "olist_pedidos", "olist_pedido_origem", "olist_itens", "auditoria", "movimentos_estoque", "eventos_externos", "avaliacao_fotos"]);
+const PARTE = 1000, PARTES: Record<string, number> = { avaliacao_fotos: 10 }; // foto pesa: poucas por vez
 // Ajustes que moram no KV (a chave do Olist, que também mora lá, NÃO entra)
 const KV_PREFIXOS = ["ajuste:", "dono:", "olist:auto"];
 
@@ -43,9 +43,9 @@ export async function* linhasDaCopia(env: Env): AsyncGenerator<Raw> {
   for (const t of tabelas.filter((x) => GRANDES.has(x))) {
     conta[t] = 0;
     for (let de = -1; ;) {
-      const p = (await env.DB.prepare(`${consulta(t)} AND rowid > ? ORDER BY rowid LIMIT ${PARTE}`).bind(de).all<Raw>()).results;
+      const p = (await env.DB.prepare(`${consulta(t)} AND rowid > ? ORDER BY rowid LIMIT ${PARTES[t] ?? PARTE}`).bind(de).all<Raw>()).results;
       for (const r of p) yield linha(t, r);
-      if (p.length < PARTE) break;
+      if (p.length < (PARTES[t] ?? PARTE)) break;
       de = p[p.length - 1]._linha;
     }
   }
