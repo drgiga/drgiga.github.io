@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, Bell, CreditCard, MessageCircle, Package, Plus, QrCode, Share2, ShoppingCart, Star, TicketPercent } from "lucide-react";
 import { api } from "./api";
-import { CompreJunto, montarKit } from "./CompreJunto";
+import { CompreJunto, montarKit, type PedidoAtual } from "./CompreJunto";
 import { effectivePrice, installmentFor, lessPercent, pixDiscountFor, qtyPercentFor, qtyTiersFor, qtyUnitPrice, variantOf } from "./contas";
 import { isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
 import {
@@ -302,6 +302,7 @@ export function ProductPage({
   onOpenCart,
   products = [],
   onAddProduct,
+  pedido,
 }: {
   product: Product;
   settings: Settings;
@@ -310,6 +311,7 @@ export function ProductPage({
   onOpenCart: () => void;
   products?: Product[];
   onAddProduct?: (product: Product, flavor: string, qty: number) => void;
+  pedido: PedidoAtual;
 }) {
   const options = flavorOptions(product);
   const [arrivedFlavor] = useState(() => takePreselect(product.id));
@@ -1047,6 +1049,7 @@ export function ProductPage({
         <CompreJunto
           kit={kit}
           settings={settings}
+          pedido={pedido}
           flavor={selectedFlavor}
           onFlavor={pickFlavorFromKit}
           onAddProduct={onAddProduct!}

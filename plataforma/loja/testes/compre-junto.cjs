@@ -16,10 +16,11 @@ const preco = (p) => p.pp ?? p.pr;
   const b = await chromium.launch(process.env.CANAL ? { channel: process.env.CANAL } : {}); let falhas = 0;
   const confere = (ok, n) => { if (!ok) falhas++; console.log(`${ok ? "ok   " : "FALHA"} ${n}`); };
   const casos = []; const abre = (...a) => casos.push(a); // guarda aqui e roda 4 de cada vez no fim
-  const roda = async (nome, { opt = devices["iPhone 13"], mexe = () => {}, cep, sku = whey.sku }, faz) => {
+  const roda = async (nome, { opt = devices["iPhone 13"], mexe = () => {}, cep, guarda = {}, sku = whey.sku }, faz) => {
     const { defaultBrowserType, ...o } = opt, ctx = await b.newContext({ deviceScaleFactor: 1, ...o, ...(process.env.FOTOS ? { deviceScaleFactor: 2 } : { deviceScaleFactor: 1 }) }), erros = [];
     const dados = JSON.parse(JSON.stringify(DADOS)); mexe(dados);
     if (cep) await ctx.addInitScript((c) => localStorage.setItem("drgiga-cep", JSON.stringify(c)), cep);
+    await ctx.addInitScript((g) => { for (const [k, v] of Object.entries(g)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, guarda);
     await ctx.route("**/*", (r) => {
       const u = new URL(r.request().url());
       if (u.origin !== BASE) return r.abort();
@@ -40,6 +41,7 @@ const preco = (p) => p.pp ?? p.pr;
   const pct = DADOS.config.pagamento.metodosAceitos.pix ? DADOS.config.pagamento.condicoes.descontoPixPercentual : 0;
   const noPix = (c) => c - Math.round((c * pct) / 100);
   const soma = (ns) => ns.reduce((s, n) => s + preco(DADOS.produtos.find((p) => p.n === n)), 0);
+  const carrinho = (p) => p.evaluate(() => { const l = JSON.parse(localStorage.getItem("drgiga-carrinho") ?? "[]"); return Array.isArray(l) ? l : []; });
   const PC = { viewport: { width: 1366, height: 900 } };
 
   for (const [modo, opt] of [["celular", devices["iPhone 13"]], ["pc", PC]]) abre(modo, { opt }, async ({ p, K }) => {
@@ -80,6 +82,33 @@ const preco = (p) => p.pp ?? p.pr;
   abre("frete longe", { mexe: frete, cep: CEP(25) }, async ({ K }) => confere(/^Faltam R\$/.test(await fr(K)), `frete com CEP a 25 km: ${await fr(K)}`));
   abre("fora das faixas", { mexe: frete, cep: CEP(80) }, async ({ K }) => confere((await K.count()) === 1 && !(await K.locator("[data-frete-kit]").count()), "fora das faixas: não promete frete"));
   abre("só retirada", { mexe: (d) => { d.config.loja.entregaAtiva = false; } }, async ({ K }) => confere((await K.count()) === 1 && !(await K.locator("[data-frete-kit]").count()), "loja só com retirada: não fala em frete"));
+  // o frete da lista segue a conta do carrinho: depois do cupom e com o que já está no pedido
+  const piso = (g) => (d) => { frete(d); d.config.frete.faixasKm.forEach((f) => (f.freteGratisAPartirDeCentavos = g)); };
+  let NS = [];
+  await roda("itens da lista", {}, async ({ K }) => { NS = await nomes(K); });
+  const T = soma(NS);
+  const cupom = { code: "TESTE10", discountType: "percent", discountValue: 10, minSubtotalCents: null };
+  const comCupom = T - Math.round(T / 10), meio = Math.round((T + comCupom) / 2 / 100) * 100;
+  abre("frete com cupom", { mexe: piso(meio), cep: CEP(3), guarda: { "drgiga-cupom-info": JSON.stringify(cupom) } }, async ({ K }) => {
+    const t = await fr(K); confere(t.startsWith("Faltam " + brl(meio - comCupom).replace(/,00$/, "")), `cupom de 10% guardado, piso entre o valor com e sem ele: não promete grátis (${t})`);
+  });
+  abre("frete sem cupom", { mexe: piso(meio), cep: CEP(3) }, async ({ K }) => confere(/seu frete sai grátis/.test(await fr(K)), "mesmo piso sem cupom: grátis"));
+  const avulso = DADOS.produtos.find((p) => vende(p) && !(p.v ?? []).length && !NS.includes(p.n) && preco(p) >= 3000);
+  const naSacola = (...l) => ({ "drgiga-carrinho": JSON.stringify(l.map(([p, flavor, qty]) => ({ key: `${p.id}|${flavor}`, productId: p.id, flavor, qty }))), "drgiga-carrinho-ts": String(Date.now()) });
+  abre("frete com carrinho", { mexe: piso(T + 2000), cep: CEP(3), guarda: naSacola([avulso, "", 1]) }, async ({ K }) => confere(/seu frete sai grátis/.test(await fr(K)), `o que já está no carrinho conta para o frete: ${await fr(K)}`));
+  abre("frete alto", { mexe: piso(T + 10000000), cep: CEP(3) }, async ({ K }) => confere((await fr(K)).startsWith("Faltam R$ 100.000 "), `valor grande sai com ponto: ${await fr(K)}`));
+  // vários sabores e só um com estoque: não há o que escolher
+  const unico = whey.v.filter((v) => v.at !== false).at(-1).l;
+  const soUm = (d) => { const w = d.produtos.find((p) => p.id === whey.id); w.v.forEach((v) => (v.st = v.l === unico ? 1 : 0)); w.st = 1; };
+  abre("um sabor com estoque", { mexe: soUm }, async ({ p, K }) => {
+    confere(!(await K.locator("li").first().locator("select").count()) && limpo(await K.locator("li").first().innerText()).includes("Sabor " + unico), "só um sabor com estoque: já vem com ele");
+    await K.getByRole("button", { name: /Levar os 3/ }).click(); await p.locator("[role=dialog]").first().waitFor();
+    const l = await carrinho(p); confere(l.length === 3 && l[0].flavor === unico && l[0].qty === 1, "só um sabor com estoque: compra direto pela lista");
+  });
+  abre("estoque já no carrinho", { mexe: soUm, guarda: naSacola([whey, unico, 1]) }, async ({ p, K }) => {
+    await K.getByRole("button", { name: /Levar os 3/ }).click(); await p.locator("[role=dialog]").first().waitFor();
+    const l = await carrinho(p); confere(l.length === 3 && l.find((x) => x.productId === whey.id).qty === 1, "a última unidade já está no carrinho: não põe a segunda");
+  });
   // escolhas do painel
   abre("desligado", { mexe: (d) => { d.config.compreJunto = { ativo: false }; } }, async ({ K }) => confere(!(await K.count()), "desligado no painel: a lista some"));
   const outros = DADOS.produtos.filter((p) => vende(p) && p.sku && p.id !== whey.id && !(p.v ?? []).length && !p.sku.includes("/")).slice(0, 4);

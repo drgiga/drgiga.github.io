@@ -3,10 +3,10 @@
 // cada item entra no carrinho como produto normal. Quem ajusta é o painel (Configurar > Compre junto), em config.compreJunto.
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Truck } from "lucide-react";
-import { formatKm, effectivePrice, installmentFor, pixDiscountFor, visibleShippingBands } from "./contas";
+import { formatKm, effectivePrice, installmentFor, pixDiscountFor, stripBaseCents, visibleShippingBands } from "./contas";
 import {
-  brl, flavorImage, flavorOptions, flavorStock, groupCategoryOf, inStorefront, inSubcategory, isOutOfStock, type Product, productImage, savedCepShipping,
-  type Settings, shortBrl, useSavedCep, visitPrice,
+  brl, flavorImage, flavorOptions, flavorStock, groupCategoryOf, inStorefront, inSubcategory, isOutOfStock, type Product, productImage, type SavedCouponInfo, savedCepShipping,
+  type Settings, useSavedCep, visitPrice,
 } from "./comum";
 import { countTo } from "./shim/delight";
 
@@ -113,20 +113,24 @@ function marcarRecusa(id: number, recusou: boolean) {
   try { window.sessionStorage.setItem(RECUSADOS, JSON.stringify([...s])); } catch { /* sem armazenamento: só não lembra */ }
 }
 
-/** Frete grátis só quando é verdade: pela faixa do CEP do cliente ou, sem CEP, até onde este valor já libera. */
-function FreteDoKit({ settings, totalCents, n }: { settings: Settings; totalCents: number; n: number }) {
+/** O que já está no carrinho e o cupom que vale nele: o frete e o estoque da lista seguem a mesma conta do pedido. */
+export type PedidoAtual = { items: { product: Product; flavor: string; qty: number }[]; cupom: SavedCouponInfo | null };
+
+/** Frete grátis só quando é verdade: pela faixa do CEP do cliente ou, sem CEP, até onde este valor já libera.
+ *  baseCents = como o carrinho vai contar depois do toque: o que já está nele mais a lista, com o cupom. */
+function FreteDoKit({ settings, baseCents, n }: { settings: Settings; baseCents: number; n: number }) {
   const cep = useSavedCep();
-  if (!settings.deliveryEnabled || totalCents <= 0) return null;
+  if (!settings.deliveryEnabled || n === 0) return null;
   const levando = n > 1 ? `Levando os ${n}` : "Levando este";
   let texto = "", ok = true;
   if (cep) {
-    const livre = savedCepShipping(settings, cep, totalCents)?.band?.freeAboveCents ?? null;
+    const livre = savedCepShipping(settings, cep, baseCents)?.band?.freeAboveCents ?? null;
     if (livre === null) return null;
-    ok = totalCents >= livre;
-    texto = ok ? `${levando}, seu frete sai grátis` : `Faltam ${shortBrl(livre - totalCents)} para o frete grátis no seu CEP`;
+    ok = baseCents >= livre;
+    texto = ok ? `${levando}, seu frete sai grátis` : `Faltam ${brl(livre - baseCents).replace(/,00$/, "")} para o frete grátis no seu CEP`;
   } else {
     let km = 0; // as faixas liberadas em sequência, da mais perto para a mais longe
-    for (const b of visibleShippingBands(settings)) { if (b.freeAboveCents === null || totalCents < b.freeAboveCents) break; km = b.maxKm; }
+    for (const b of visibleShippingBands(settings)) { if (b.freeAboveCents === null || baseCents < b.freeAboveCents) break; km = b.maxKm; }
     if (!km) return null;
     texto = `${levando}, frete grátis até ${formatKm(km)} da loja`;
   }
@@ -137,9 +141,10 @@ function FreteDoKit({ settings, totalCents, n }: { settings: Settings; totalCent
   );
 }
 
-export function CompreJunto({ kit, settings, flavor, onFlavor, onAddProduct, onOpenCart, onVisible }: {
+export function CompreJunto({ kit, settings, pedido, flavor, onFlavor, onAddProduct, onOpenCart, onVisible }: {
   kit: Kit;
   settings: Settings;
+  pedido: PedidoAtual;
   flavor: string; // sabor escolhido na página: vale para o primeiro item
   onFlavor: (flavor: string) => void;
   onAddProduct: (product: Product, flavor: string, qty: number) => void;
@@ -154,10 +159,19 @@ export function CompreJunto({ kit, settings, flavor, onFlavor, onAddProduct, onO
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
-  const linhas = kit.items.map((x, i) => ({ ...x, main: i === 0, flavor: i === 0 ? flavor : (sabores[x.product.id] ?? x.flavor), on: !fora[x.product.id] }));
+  // Só um sabor com estoque: não há o que escolher, o item da página já vem com ele.
+  const doPrincipal = saboresComEstoque(kit.items[0]!.product);
+  const principal = doPrincipal.includes(flavor) ? flavor : doPrincipal.length === 1 ? doPrincipal[0]! : "";
+  const linhas = kit.items.map((x, i) => ({ ...x, main: i === 0, flavor: i === 0 ? principal : (sabores[x.product.id] ?? x.flavor), on: !fora[x.product.id] }));
   const levar = linhas.filter((l) => l.on);
   const n = levar.length;
   const total = levar.reduce((s, l) => s + visitPrice(l.product, l.flavor), 0);
+  // Quem já tem no carrinho todo o estoque do item não ganha mais um dele.
+  const entram = levar.filter((l) => {
+    const st = flavorStock(l.product, l.flavor);
+    return st === null || (pedido.items.find((c) => c.product.id === l.product.id && c.flavor === l.flavor)?.qty ?? 0) < st;
+  });
+  const base = stripBaseCents([...pedido.items, ...entram.map((l) => ({ product: l.product, flavor: l.flavor, qty: 1 }))], pedido.cupom);
   const pix = pixDiscountFor(total, settings);
   const parcela = installmentFor(total, settings);
 
@@ -190,7 +204,7 @@ export function CompreJunto({ kit, settings, flavor, onFlavor, onAddProduct, onO
       caixa.current?.querySelector("[data-sabor-principal]")?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    for (const l of levar) onAddProduct(l.product, l.flavor, 1);
+    for (const l of entram) onAddProduct(l.product, l.flavor, 1);
     setFeito(true);
     timers.current.push(window.setTimeout(onOpenCart, 650), window.setTimeout(() => setFeito(false), 2600));
   };
@@ -227,7 +241,7 @@ export function CompreJunto({ kit, settings, flavor, onFlavor, onAddProduct, onO
       </div>
       <ul>
         {linhas.map((l) => {
-          const opcoes = l.main ? flavorOptions(l.product).filter((f) => saboresComEstoque(l.product).includes(f)) : saboresComEstoque(l.product);
+          const opcoes = saboresComEstoque(l.product);
           const preco = visitPrice(l.product, l.flavor);
           const semSabor = l.main && opcoes.length > 0 && !l.flavor;
           return (
@@ -277,7 +291,7 @@ export function CompreJunto({ kit, settings, flavor, onFlavor, onAddProduct, onO
         })}
       </ul>
       <div className="px-3.5 pb-3.5 pt-3">
-        <FreteDoKit settings={settings} totalCents={total} n={n} />
+        <FreteDoKit settings={settings} baseCents={base} n={n} />
         <div className="flex items-end justify-between gap-3">
           <span className="text-[14px] font-extrabold">{n > 1 ? `Os ${n} juntos` : n === 1 ? "1 item" : "Nada marcado"}</span>
           <span className="whitespace-nowrap text-[#128c4b]" data-total-kit={alvo}>
