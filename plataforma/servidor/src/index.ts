@@ -39,7 +39,7 @@ import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { tipoVariacao } from "./tipo-variacao";
-import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos } from "./variacoes";
+import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos, fotosVistas } from "./variacoes";
 import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
@@ -472,7 +472,10 @@ async function painel(c: Ctx): Promise<Response | null> {
         if (x.extras.length) extras[a.sku] = [...new Set(x.extras.map(String))]; else delete extras[a.sku];
       }
       a.mudaFotos = "fotos" in x;
-      a.sabores = "ordem" in x || "ocultos" in x || a.mudaFotos ? (await env.DB.prepare("SELECT rotulo, ordem, ativo, extra, foto FROM variacoes WHERE produto_id=?").bind(a.id).all<Raw>()).results : [];
+      a.sabores = "ordem" in x || "ocultos" in x || a.mudaFotos ? (await env.DB.prepare("SELECT rotulo, ordem, ativo, extra, foto FROM variacoes WHERE produto_id=? ORDER BY ordem").bind(a.id).all<Raw>()).results : [];
+      // painel aberto em dois aparelhos: não apaga a troca de fotos que o outro publicou nesse meio tempo
+      if (a.mudaFotos && typeof x.fotos?.vistas === "string" && x.fotos.vistas !== fotosVistas(JSON.parse(a.extra), a.sabores.map((v: Raw) => ({ rotulo: v.rotulo, extra: JSON.parse(v.extra) }))))
+        throw new ErroUsuario(`${a.nome}: outra tela do painel mudou as fotos deste produto há pouco. Toque em Atualizar para ver como ficou e tente de novo.`, 409);
       antesProd.push(a);
     }
     if (extras) novos.push(["subcategoriasExtrasPorSku", extras]);

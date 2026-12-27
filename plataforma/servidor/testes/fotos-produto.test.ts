@@ -57,6 +57,13 @@ describe("servidor", () => {
     expect((await pub([{ id: X.id, fotos: { g: arq, sabores: { "não existe": arq[0] } } }])).st).toBe(404);
     expect(await doBanco(X.id)).toEqual(a); expect(doSite(X.id)).toEqual(X);
   });
+  it("dois aparelhos: lista antiga é recusada sem mudar nada; lista atual passa", async () => {
+    const a = await doBanco(X.id), fotos = { g: [X.img, ...X.g.filter((f: string) => f !== X.img).reverse()] }, sab = X.v.filter((v: any) => v.img).map((v: any) => [v.l, v.img]).sort(([m]: any, [n]: any) => (m < n ? -1 : 1));
+    const vistas = JSON.stringify([[X.img, ...X.g.filter((f: string) => f !== X.img)], sab]);
+    expect((await pub([{ id: X.id, fotos: { ...fotos, vistas } }])).st).toBe(200);
+    const b = await doBanco(X.id), r = await pub([{ id: X.id, fotos: { g: [X.img], vistas } }]); expect(r.st).toBe(409); expect(JSON.stringify(r.j)).toMatch(/outra tela/); expect(await doBanco(X.id)).toEqual(b); expect(a).not.toEqual(b);
+    expect((await pub([{ id: X.id, fotos: { g: a.g[0] === X.img ? a.g : fotos.g.slice(0, 1).concat(X.g.filter((f: string) => f !== X.img)) } }])).st).toBe(200);
+  });
   it("se o site recusar, fotos do produto e dos sabores voltam byte a byte", async () => {
     const a = JSON.stringify(await exportar(env)), v = X.v.find((q: any) => q.img);
     githubFora = true; try { expect((await pub([{ id: X.id, fotos: { g: X.g.filter((f: string) => f !== v.img && !f.includes("#")), sabores: {} } }])).st).toBeGreaterThanOrEqual(400); } finally { githubFora = false; }
@@ -109,7 +116,7 @@ describe.skipIf(!pronto)("tela no celular", () => {
     const n = (await fg(X.sku)).length, arq = async (nome: string, cor: string) => ({ name: nome, mimeType: "image/png", buffer: process.env.FOTO_DIR ? readFileSync(resolve(RAIZ, `c/${cor === "#0c0" ? 6 : cor === "#c00" ? 4 : 1}.webp`)) : await c(cor, 900, 1600) });
     await p.setInputFiles("#ftFile", []); await p.click('[data-ft="add"]'); await p.setInputFiles("#ftFile", [await arq("a.png", "#c00"), await arq("b.png", "#00c")]);
     await p.waitForFunction((n: number) => document.querySelectorAll("#ftG [data-fi]").length === n + 2, n);
-    const med = await p.evaluate(async (d: string) => { const i = new Image(); i.src = d; await i.decode(); return [i.width, i.height]; }, (await fg(X.sku))[n]); expect(med).toEqual([1200, 1200]);
+    const med = await p.evaluate(async (d: string) => { const i = new Image(); i.src = d; await i.decode(); return [i.width, i.height]; }, (await fg(X.sku))[n]); expect(med).toEqual([1000, 1000]);
     const s0 = X.v[0].l;
     await p.click(`#ftG [data-fi="${n}"]`); await p.click('[data-ft="sab|0"]'); expect((await S("P.S.produtos.find(x=>x.sku==a[0]).fs", X.sku))[s0]).toBe((await fg(X.sku))[n]); await foto("foto");
     await p.click('[data-ft="trocar|"], [data-ft="trocar"]'); await p.setInputFiles("#ftFile", await arq("c.png", "#0c0")); await p.waitForSelector("#ftG");

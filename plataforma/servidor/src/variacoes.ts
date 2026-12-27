@@ -58,6 +58,12 @@ export async function fotoVariacao(env: Env, id: number, rotulo: string, dataUrl
   return { img: caminho };
 }
 
+/** As fotos como o painel as mostra (capa primeiro, depois a galeria e as dos sabores), para saber se outra tela mudou alguma. */
+export function fotosVistas(extra: Raw, sabores: { rotulo: string; extra: Raw }[]) {
+  const s = sabores.filter((v) => v.extra.img);
+  return JSON.stringify([[...new Set([extra.img, ...(Array.isArray(extra.g) ? extra.g : []), ...s.map((v) => v.extra.img)].filter(Boolean))], s.map((v) => [v.rotulo, v.extra.img]).sort(([a], [b]) => (a < b ? -1 : 1))]);
+}
+
 const MAX_FOTOS = 10;
 /** Fotos do produto (27/12): g = lista na ordem da página, a primeira é a capa (img); sabores = {rótulo: foto da lista, ou null para tirar}.
  *  Só aceita foto que o produto já tinha ou enviada por guardarFoto. Foto tirada sai da lista; o arquivo continua no site. */

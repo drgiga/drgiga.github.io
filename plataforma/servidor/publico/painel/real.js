@@ -724,7 +724,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (p.sub && p.sub !== b.sub) x.categoria = p.sub;
       if (JSON.stringify([...p.ex].sort()) !== JSON.stringify([...b.ex].sort())) x.extras = p.ex; // zero lactose e parecidos
       if ((p.f?.desc || "").trim() && p.f.desc !== b.fdesc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
-      if (FOTOS_DE(p) !== b.fotos) x.fotos = { g: [...p.fg], sabores: Object.fromEntries((p.v || []).map((v) => [v[0], p.fs[v[0]] || null])) };
+      if (FOTOS_DE(p) !== b.fotos) x.fotos = { vistas: b.fotos, g: [...p.fg], sabores: Object.fromEntries((p.v || []).map((v) => [v[0], p.fs[v[0]] || null])) };
       if (Object.keys(x).length > 1) out.push(x);
     }
     return { produtos: out, naoVao: [...naoVao] };
@@ -1067,7 +1067,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         const { foto } = await API(`/api/admin/produtos/${x.id}/foto`, { method: "POST", body: JSON.stringify({ foto: d }) });
         artesEnviadas[foto] = d; troca[f] = foto;
       }
-      x.fotos = { g: [...new Set(g.map((f) => troca[f] || f))], sabores: Object.fromEntries(Object.entries(sabores).map(([s, f]) => [s, troca[f] || f])) };
+      x.fotos = { ...x.fotos, g: [...new Set(g.map((f) => troca[f] || f))], sabores: Object.fromEntries(Object.entries(sabores).map(([s, f]) => [s, troca[f] || f])) };
     }
   }
   const lerBanner = (b) => ({ id: b.id, t: b.title || "", sub: b.subtitle || "", btn: b.buttonText || "", txt: !!b.showText, dt: b.destinationType || "ofertas",
