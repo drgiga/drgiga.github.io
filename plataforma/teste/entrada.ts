@@ -9,6 +9,7 @@ import { json } from "../servidor/src/util";
 import type { Raw } from "../servidor/src/tipos";
 import { rodarAvise } from "../servidor/src/aviseme";
 import { paginaEmails, paginaTeste, paginaZap } from "./paginas";
+import { contarJuntos } from "../servidor/src/junto";
 
 const pacote = async (env: EnvTeste, f: string): Promise<Raw> => (await doPacote(env, `_teste/${f}`)).json();
 
@@ -56,6 +57,15 @@ function emailDeTeste(env: EnvTeste) {
   } };
 }
 
+/** Leve junto pelas vendas: aqui não há vendas de verdade para contar, então os pares saem destas vendas inventadas. */
+async function vendasDeExemplo(env: EnvTeste) {
+  if (await env.DB.prepare("SELECT 1 FROM estado_sync WHERE chave='junto:vendas'").first()) return;
+  const compras: [number, string[]][] = [[5, ["BYO10", "UND412"]], [4, ["BYO10", "BYO023"]], [4, ["VDX14", "BYO19"]], [3, ["VDX14", "BYO10"]]];
+  const ids = Object.fromEntries((await env.DB.prepare("SELECT id, sku FROM produtos WHERE sku IN ('BYO10','UND412','BYO023','VDX14','BYO19')").all<Raw>()).results.map((x) => [x.sku, x.id]));
+  const vendas = compras.flatMap(([n, skus], i) => Array.from({ length: n }, (_, j) => ({ quem: `exemplo ${i}-${j}`, ids: skus.map((s) => ids[s]).filter(Boolean) })));
+  await env.DB.prepare("INSERT OR IGNORE INTO estado_sync (chave, valor, em) VALUES ('junto:vendas',?,?)").bind(JSON.stringify({ em: new Date().toISOString(), ...contarJuntos(vendas) }), new Date().toISOString()).run();
+}
+
 const html = (corpo: string, status = 200) => new Response(corpo, { status, headers: {
   "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; img-src 'self' https:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -84,6 +94,7 @@ export default {
       return json(await recomecar(env, ctx));
     }
     if (p === "/dados.json") return new Response(await dadosDaLoja(env), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache" } });
+    if (p === "/api/estoque" || p === "/api/admin/juntos") await vendasDeExemplo(env);
     if (p.startsWith("/api/") || p === "/instalar") {
       const r = await servidor.fetch(req, env, ctx);
       // aqui não há tarefa de cada minuto: mudou o estoque no painel de teste, quem pediu aviso é avisado na hora

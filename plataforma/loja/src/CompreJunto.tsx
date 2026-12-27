@@ -59,12 +59,15 @@ const MOTIVO: [RegExp, string][] = [
 ];
 const motivoDe = (p: Product) => MOTIVO.find(([re]) => re.test(String(p.category)))?.[1] ?? "";
 
+// Item que veio das vendas: o mesmo motivo que os pares já dão a essa categoria (ômega 3, magnésio, termogênico...).
+const motivoDoPar = (p: Product) => LEVE_JUNTO_PAIRS.flatMap((r) => r.pairs).find((x) => x.cats.some((key) => inSubcategory(p, key)))?.why ?? "";
+
 export type TituloKit = "treino" | "definicao" | "saude";
 // Título e fundo claro escolhidos pelo Fernando (27/12). O painel pode trocar o título de cada grupo.
 const TITULO = "Leve junto", FRASE = "Combina com este produto.";
 const grupoDe = (p: Product): TituloKit => (/^peso-/.test(String(p.category)) ? "definicao" : /^saude-/.test(String(p.category)) ? "saude" : "treino");
 
-type ConfigKit = { ativo?: boolean; titulos?: Partial<Record<TituloKit, string>>; kits?: { skus?: string[]; ativo?: boolean }[] } | null;
+type ConfigKit = { ativo?: boolean; vendas?: boolean; juntos?: Record<string, number[]>; titulos?: Partial<Record<TituloKit, string>>; kits?: { skus?: string[]; ativo?: boolean }[] } | null;
 type Item = { product: Product; flavor: string; why: string };
 export type Kit = { titulo: string; items: Item[] };
 
@@ -72,7 +75,8 @@ const saboresComEstoque = (p: Product) => flavorOptions(p).filter((f) => { const
 const temPraVender = (p: Product, settings: Settings) =>
   inStorefront(p, settings) && !isOutOfStock(p) && (flavorOptions(p).length === 0 || saboresComEstoque(p).length > 0);
 
-/** O produto da página em primeiro, mais o kit montado no painel ou, sem ele, 2 itens pela regra da categoria. null = nada a oferecer. */
+/** O produto da página em primeiro, mais o kit montado no painel ou, sem ele, 2 itens: primeiro os que os clientes
+ *  mais compram junto (as vendas dos últimos 90 dias, contadas no servidor) e depois a regra da categoria. null = nada a oferecer. */
 export function montarKit(products: Product[], product: Product, settings: Settings): Kit | null {
   const cfg = ((settings as { buyTogether?: ConfigKit }).buyTogether ?? {}) as NonNullable<ConfigKit>;
   if (cfg.ativo === false) return null;
@@ -83,13 +87,20 @@ export function montarKit(products: Product[], product: Product, settings: Setti
     if (p && p.id !== product.id && temPraVender(p, settings)) extras.push({ product: p, flavor: saboresComEstoque(p)[0] ?? "", why: motivoDe(p) });
   }
   if (extras.length === 0) {
+    const serve = (p: Product) => p.id !== product.id && !extras.some((x) => x.product.id === p.id) && !/sach|dose|salgad/i.test(p.name) && temPraVender(p, settings);
+    for (const id of cfg.vendas === false ? [] : (cfg.juntos?.[product.id] ?? [])) {
+      if (extras.length >= 2) break;
+      const p = products.find((x) => x.id === id);
+      // outro do mesmo tipo (dois wheys, duas creatinas) é troca, não complemento
+      if (p && serve(p) && ![product, ...extras.map((x) => x.product)].some((x) => x.category === p.category)) extras.push({ product: p, flavor: saboresComEstoque(p)[0] ?? "", why: motivoDe(p) || motivoDoPar(p) || "Costuma sair junto" });
+    }
+    const dasVendas = extras.map((x) => x.product.category);
     const pairs = LEVE_JUNTO_PAIRS.find((r) => r.from.test(String(product.category)))?.pairs ?? [];
     for (const pair of pairs) {
       if (extras.length >= 2) break;
       const lugar = (p: Product) => pair.cats.findIndex((key) => inSubcategory(p, key));
       const pick = products
-        .filter((p) => p.id !== product.id && !extras.some((x) => x.product.id === p.id) && groupCategoryOf(p.category) !== groupCategoryOf(product.category) &&
-          lugar(p) !== -1 && !/sach|dose|salgad/i.test(p.name) && temPraVender(p, settings))
+        .filter((p) => serve(p) && lugar(p) !== -1 && groupCategoryOf(p.category) !== groupCategoryOf(product.category) && !dasVendas.includes(p.category))
         .map((p) => ({ p, flavor: saboresComEstoque(p)[0] ?? "" }))
         .sort((a, b) => lugar(a.p) - lugar(b.p) || Number(b.p.bestSeller) - Number(a.p.bestSeller) || effectivePrice(a.p, a.flavor) - effectivePrice(b.p, b.flavor))[0];
       if (pick) extras.push({ product: pick.p, flavor: pick.flavor, why: pair.why });

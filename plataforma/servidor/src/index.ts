@@ -1,5 +1,6 @@
 import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d1";
 import { porcoesDaLoja } from "./recompra";
+import { apurarJuntos, juntosDaLoja, juntosDoPainel } from "./junto";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
 import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
@@ -173,7 +174,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
-    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env), avise: await avisePublico(env) }, 200, { "Cache-Control": "public, max-age=60" });
+    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env), avise: await avisePublico(env), juntos: await juntosDaLoja(env) }, 200, { "Cache-Control": "public, max-age=60" });
     if (cacheEstoque && Date.now() - cacheEstoque.t < 15_000) return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
     const [ps, vs] = await Promise.all([
       env.DB.prepare("SELECT id, estoque, reservado FROM produtos").all<Raw>(),
@@ -183,7 +184,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const p: Record<number, Raw> = {};
     for (const x of ps.results) p[x.id] = { st: livre(x.estoque, x.reservado) };
     for (const v of vs.results) ((p[v.produto_id] ??= {}).v ??= {})[v.rotulo] = livre(v.estoque, v.reservado);
-    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env), avise: await avisePublico(env) } }; // clube: uma consulta só para a loja saber das duas coisas
+    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env), avise: await avisePublico(env), juntos: await juntosDaLoja(env) } }; // clube: uma consulta só para a loja saber das duas coisas
     return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
   }
   // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
@@ -397,6 +398,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (maa && !maa[1] && req.method === "POST") return json(await decidirAvaliacao(env, Number(maa[2]), await lerJson(req), por));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
   if (rota("GET", "/api/admin/recompra/porcoes")(c)) return json(await porcoesDaLoja(env));
+  if (rota("GET", "/api/admin/juntos")(c)) return json(await juntosDoPainel(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
   if (rota("POST", "/api/admin/recebimentos")(c)) return json(await registrarRecebimento(env, await lerJson(req), por));
   const mrd = url.pathname.match(/^\/api\/admin\/recebimentos\/(\d+)\/desfazer$/);
@@ -769,6 +771,8 @@ export default {
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
       await expirarReservas(env, async (id) => (await pagoNaEmpresa(env, id)) !== "nao");
       try { await limparAvise(env); } catch (e) { console.log("limpar avise-me", e); }
+      // Leve junto: refaz os pares das vendas de 3 em 3 horas, se o banco tem folga
+      try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarJuntos(env); } catch (e) { console.log("compram junto", e); }
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       // aplicativo em teste (23/12): só renova o token (o de renovação vence em 1 dia) e refaz a prova de leitura
       if (env.OLIST_V3 !== "ligado" && (await env.KV.get(chaveTokens(env)))) {

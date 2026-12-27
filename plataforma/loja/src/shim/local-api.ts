@@ -89,6 +89,8 @@ function loadData(): Promise<Raw> {
       .then(([d, vivo]) => {
         definirRegrasClube(vivo?.clube);
         definirAvise(vivo?.avise);
+        // o que os clientes mais compram juntos (27/12), junto do estoque; sem resposta, vale a regra por categoria
+        if (d?.config && vivo?.juntos) d.config.juntosDasVendas = vivo.juntos;
         return aplicarEstoqueAoVivo(d, vivo);
       })
       .then(async (d) => {
@@ -179,7 +181,7 @@ function toSettings(c: Raw) {
     // Desconto progressivo por quantidade (prévia 18/12/2026).
     qtyDiscount: c.descontoQuantidade ?? null,
     // Compre junto na página do produto (27/12/2026): sem a chave = ligado, com os textos padrão e a regra por categoria.
-    buyTogether: c.compreJunto ?? null,
+    buyTogether: { ...c.compreJunto, juntos: c.juntosDasVendas },
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
     // CPF opcional (23/12/2026): sem a chave = desligado.
