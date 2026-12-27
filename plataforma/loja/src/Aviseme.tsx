@@ -1,9 +1,10 @@
 // Janela do "Avise-me quando chegar" (imagem aprovada por Fernando em 27/12): deixa e-mail ou WhatsApp sem sair da loja.
-import { useCallback, useState, type FormEvent } from "react";
-import { Check } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { Bell, Check } from "lucide-react";
 import { formatPhoneBR, flavorImage, type Product, productImage, SheetShell, useBackLayer, useSheetDismiss } from "./comum";
-import { cancelarAviso, configAvise, contatoSalvo, pedirAviso } from "./shim/aviseme";
-import { getWatches } from "./shim/novidades";
+import { avisoLigado, cancelarAviso, conferirAvisos, configAvise, contatoSalvo, pedirAviso } from "./shim/aviseme";
+import { getWatches, onWatchesChange } from "./shim/novidades";
 
 // O app.css publicado não é gerado de novo a cada versão, por isso o estilo vai junto daqui.
 const CSS = `
@@ -19,6 +20,25 @@ const CSS = `
 @keyframes avm-pop{from{transform:scale(0)}}@media(prefers-reduced-motion:reduce){.avm-ok{animation:none}}
 `;
 
+/** Na lista de produtos (Fernando, 27/12), no lugar do botão "Esgotado". Um sabor só ou nenhum: abre a janela ali mesmo; vários: abre o produto para escolher o sabor. */
+export function AvisemeNoCartao({ product, sabores, onOpen }: { product: Product; sabores: number; onOpen: () => void }) {
+  const [aberto, setAberto] = useState(false), [, muda] = useState(0);
+  useEffect(() => onWatchesChange(() => muda((n) => n + 1)), []);
+  useEffect(() => { void conferirAvisos(product.id, [""]); }, [product]);
+  const ligado = avisoLigado(product.id, "");
+  return (
+    <>
+      <p className="mt-1 text-[12px] font-bold text-[var(--dim)]">Esgotado</p>
+      <button type="button" className="mt-2.5 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl font-display text-[15px] font-extrabold uppercase tracking-wide active:brightness-90"
+        style={ligado ? { background: "#fff", border: "2px solid #00a651", color: "#0b7a3e", fontSize: 13 } : { background: "#fff", border: "2px solid #d90429", color: "#d90429" }}
+        aria-label={`${ligado ? "Aviso ligado" : "Avise-me quando chegar"}: ${product.name}`} onClick={() => (sabores > 1 && !ligado ? onOpen() : setAberto(true))}>
+        {ligado ? <Check size={18} strokeWidth={2.8} aria-hidden /> : <Bell size={17} strokeWidth={2.6} aria-hidden />}{ligado ? "Aviso ligado" : "Avise-me"}
+      </button>
+      {aberto && createPortal(<AvisemeSheet product={product} flavor="" onClose={() => setAberto(false)} />, document.body)}
+    </>
+  );
+}
+
 export function AvisemeSheet({ product, flavor, onClose }: { product: Product; flavor: string; onClose: () => void }) {
   const fechar = useCallback(onClose, []);
   const { dragHandlers, sheetStyle } = useSheetDismiss(fechar);
@@ -28,6 +48,8 @@ export function AvisemeSheet({ product, flavor, onClose }: { product: Product; f
   const [feito, setFeito] = useState(!!watch), [para, setPara] = useState(watch?.para ?? "");
   const [email, setEmail] = useState(() => contatoSalvo().email), [fone, setFone] = useState(() => formatPhoneBR(contatoSalvo().telefone));
   const [erro, setErro] = useState<{ t: string; campo?: string } | null>(null), [indo, setIndo] = useState(false);
+  // o "Aviso ligado" guardado no aparelho ainda vale no painel? Se já foi avisado, mostra o formulário de novo
+  useEffect(() => { if (watch) void conferirAvisos(product.id, [flavor]).then(() => { if (!avisoLigado(product.id, flavor)) setFeito(false); }); }, []);
   const nome = product.name.split(" / ")[0], foto = (flavor && flavorImage(product, flavor)) || productImage(product);
 
   const enviar = async (e: FormEvent) => {

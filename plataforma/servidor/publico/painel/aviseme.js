@@ -44,6 +44,7 @@
     const a = D.ajuste;
     P.sheet("Ajustar o Avise-me", `<div class="sbody"><div class="card" style="margin:0 0 16px"><div class="rows">
 ${linha("Avise-me na loja", "Botão no sabor e no produto esgotado", chave("ativo", a.ativo, "Avise-me na loja"))}
+${linha("Avise-me na lista de produtos", "No lugar do botão Esgotado", chave("lista", a.lista, "Avise-me na lista de produtos"))}
 ${linha("Avisar por e-mail sozinho", D.emailLigado ? "Sai quando o estoque volta" : "Falta ligar o domínio da loja. Até lá, a loja pede só o WhatsApp", chave("email", D.emailLigado && a.email, "Avisar por e-mail sozinho", !D.emailLigado))}
 ${linha("Avisar por WhatsApp sozinho", "Depende do WhatsApp oficial", chave("zap", false, "Avisar por WhatsApp sozinho", true))}
 ${linha("Me avisar no celular", "Quando chegar produto com gente esperando", chave("celular", a.celular, "Me avisar no celular"))}</div></div>

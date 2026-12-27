@@ -5,8 +5,8 @@ import { Check, ChevronLeft, Bell, CreditCard, MessageCircle, Package, Plus, QrC
 import { api } from "./api";
 import { CompreJunto, montarKit, type PedidoAtual } from "./CompreJunto";
 import { effectivePrice, installmentFor, lessPercent, pixDiscountFor, qtyPercentFor, qtyTiersFor, qtyUnitPrice, variantOf } from "./contas";
-import { isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
-import { configAvise } from "./shim/aviseme";
+import { toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
+import { avisoLigado, conferirAvisos, configAvise } from "./shim/aviseme";
 import { AvisemeSheet } from "./Aviseme";
 import {
   brl, flavorImage, flavorOptions, flavorStock, groupCategoryOf, helpUrl, inStorefront, inSubcategory, isOutOfStock, mainCategoryOf, PARTNER, partnerPctFor, type Product,
@@ -131,6 +131,10 @@ export function ProductPage({
   // Avise-me (27/12): com o painel respondendo, abre a janela que pede e-mail ou WhatsApp; desligado lá, o botão some.
   const [avisar, setAvisar] = useState<string | null>(null);
   const avise = configAvise(), semAvise = avise?.ativo === false;
+  useEffect(() => {
+    // só o que está esgotado agora: o que voltou continua guardado para o "Chegou!"
+    void conferirAvisos(product.id, [...(isOutOfStock(product) ? [""] : []), ...product.variants.filter((v) => v.stock !== null && v.stock <= 0).map((v) => v.label)]);
+  }, [product, !!avise]);
   const [qty, setQty] = useState(1);
   const [showPayInfo, setShowPayInfo] = useState(false);
   const [hint, setHint] = useState("");
@@ -654,7 +658,7 @@ export function ProductPage({
                 Produto esgotado!
               </p>
               {!semAvise && (() => {
-                const on = isWatching(product.id, "");
+                const on = avisoLigado(product.id, "");
                 return (
                   <>
                     <button
@@ -706,7 +710,7 @@ export function ProductPage({
                   const isSelected = selectedFlavor === flavor;
                   const stock = flavorStock(product, flavor);
                   const flavorOut = stock !== null && stock <= 0;
-                  const watching = isWatching(product.id, flavor);
+                  const watching = avisoLigado(product.id, flavor);
                   const arrived = !flavorOut && (watching || arrivedFlavor === flavor);
                   const low = !flavorOut && stock !== null && stock > 0 && stock <= 3;
                   return (

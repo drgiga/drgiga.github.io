@@ -87,7 +87,7 @@ export default {
     if (p.startsWith("/api/") || p === "/instalar") {
       const r = await servidor.fetch(req, env, ctx);
       // aqui não há tarefa de cada minuto: mudou o estoque no painel de teste, quem pediu aviso é avisado na hora
-      if (r.ok && req.method === "POST" && p === "/api/admin/estoque") ctx.waitUntil(rodarAvise(env, url.origin).then(() => {}, (e) => console.log("avise-me", e)));
+      if (r.ok && req.method === "POST" && p === "/api/admin/estoque") ctx.waitUntil(rodarAvise(env).then(() => {}, (e) => console.log("avise-me", e)));
       return r;
     }
     const foto = /^\/(v|banners|parceiros)\/[^/]+$/.test(p) ? await fotoPublicada(env, p.slice(1)) : null;
