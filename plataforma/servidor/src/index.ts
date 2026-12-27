@@ -39,7 +39,7 @@ import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { tipoVariacao } from "./tipo-variacao";
-import { salvarVariacoes, fotoVariacao, guardarFoto } from "./variacoes";
+import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos, fotosVistas } from "./variacoes";
 import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
@@ -83,7 +83,7 @@ async function produtosCompletos(env: Env) {
   const [cod, ps, vs, cs, gs, fora, extras] = await Promise.all([
     codigosDoPainel(env),
     env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
-    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean, json_extract(extra,'$.img') AS img FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
     env.DB.prepare("SELECT chave, nome, pai, json_extract(extra,'$.grupo') AS grupo, json_extract(extra,'$.marca') AS marca, json_extract(extra,'$.textoTipos') AS textoTipos FROM categorias ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT p.id, MAX(o.grade_tipo) AS g FROM produtos p JOIN olist_itens o ON o.codigo=p.sku WHERE o.grade_tipo IS NOT NULL GROUP BY p.id").all<Raw>(),
     Est.get(env, "olist2:fora"),
@@ -93,12 +93,12 @@ async function produtosCompletos(env: Env) {
   const pai: Record<string, string> = {};
   for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
   const porProduto: Record<number, Raw[]> = {};
-  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean) });
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean), ...(v.img ? { img: v.img } : {}) });
   const itens = ps.results.map((p) => {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
     return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, extras: Array.isArray(extras?.[p.sku]) ? extras[p.sku] : [], cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
-      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, destaque: !!x.mv, semCat: !!x.pc, descricao: !!x.d, variacoes: porProduto[p.id] ?? [],
+      estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, fotos: Array.isArray(x.g) ? x.g : [], destaque: !!x.mv, semCat: !!x.pc, descricao: !!x.d, variacoes: porProduto[p.id] ?? [],
       tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null };
   });
   return { itens, categorias: cs.results, estoqueFora: JSON.parse(fora ?? "[]") };
@@ -413,6 +413,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mvs && req.method === "PATCH") return json(await salvarVariacoes(env, Number(mvs[1]), await lerJson(req), por));
   const mvf = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes\/foto$/);
   if (mvf && req.method === "PUT") { const b = await lerJson(req, 2_200_000); return json(await fotoVariacao(env, Number(mvf[1]), String(b.rotulo ?? ""), b.foto ?? null, por)); }
+  const mft = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/foto$/);
+  if (mft && req.method === "POST") return json({ foto: await guardarFoto(env, (await lerJson(req, 2_200_000)).foto, `v/${Number(mft[1])}-`, 1_500_000) });
   const mpd = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/promo-desfazer-so-site$/);
   if (mpd && req.method === "POST") return json(await desfazerPromoSoSite(env, Number(mpd[1]), por));
   // parceiros: vendas pelo cupom e crédito na loja (22/12)
@@ -453,7 +455,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
-    // produtos: mostrar/esconder no site, promoção e categoria (preço e estoque não: vêm do Olist)
+    // produtos: mostrar/esconder no site, promoção, categoria e fotos (preço e estoque não: vêm do Olist)
     const prods: Raw[] = Array.isArray(b.produtos) ? b.produtos.slice(0, 400) : [];
     const antesProd: Raw[] = [];
     let extras: Raw | null = null;
@@ -469,7 +471,11 @@ async function painel(c: Ctx): Promise<Response | null> {
         extras ??= { ...((await configChave(env, "subcategoriasExtrasPorSku")) ?? {}) } as Raw;
         if (x.extras.length) extras[a.sku] = [...new Set(x.extras.map(String))]; else delete extras[a.sku];
       }
-      a.sabores = "ordem" in x || "ocultos" in x ? (await env.DB.prepare("SELECT rotulo, ordem, ativo FROM variacoes WHERE produto_id=?").bind(a.id).all<Raw>()).results : [];
+      a.mudaFotos = "fotos" in x;
+      a.sabores = "ordem" in x || "ocultos" in x || a.mudaFotos ? (await env.DB.prepare("SELECT rotulo, ordem, ativo, extra, foto FROM variacoes WHERE produto_id=? ORDER BY ordem").bind(a.id).all<Raw>()).results : [];
+      // painel aberto em dois aparelhos: não apaga a troca de fotos que o outro publicou nesse meio tempo
+      if (a.mudaFotos && typeof x.fotos?.vistas === "string" && x.fotos.vistas !== fotosVistas(JSON.parse(a.extra), a.sabores.map((v: Raw) => ({ rotulo: v.rotulo, extra: JSON.parse(v.extra) }))))
+        throw new ErroUsuario(`${a.nome}: outra tela do painel mudou as fotos deste produto há pouco. Toque em Atualizar para ver como ficou e tente de novo.`, 409);
       antesProd.push(a);
     }
     if (extras) novos.push(["subcategoriasExtrasPorSku", extras]);
@@ -494,6 +500,7 @@ async function painel(c: Ctx): Promise<Response | null> {
         }
         if ("preco_promo" in x) await mudarPromocao(env, Number(x.id), x.preco_promo ?? null, false, por);
         if ("ordem" in x || "ocultos" in x) await salvarVariacoes(env, Number(x.id), { ordem: x.ordem, ocultos: x.ocultos }, por);
+        if ("fotos" in x) await salvarFotos(env, Number(x.id), x.fotos ?? {}, por);
       }
       const r = await publicar(env, "aplicar", por);
       recusarConflito(r);
@@ -504,6 +511,8 @@ async function painel(c: Ctx): Promise<Response | null> {
       for (const a of antesProd) await env.DB.prepare("UPDATE produtos SET ativo=?, preco_promo=? WHERE id=?").bind(a.ativo, a.preco_promo, a.id).run();
       for (const a of antesProd) if (a.mudaCat) await env.DB.prepare("UPDATE produtos SET categoria=?, extra=? WHERE id=?").bind(a.categoria, a.extra, a.id).run();
       for (const a of antesProd) for (const v of a.sabores) await env.DB.prepare("UPDATE variacoes SET ordem=?, ativo=? WHERE produto_id=? AND rotulo=?").bind(v.ordem, v.ativo, a.id, v.rotulo).run();
+      for (const a of antesProd) if (a.mudaFotos) await env.DB.batch([env.DB.prepare("UPDATE produtos SET extra=? WHERE id=?").bind(a.extra, a.id),
+        ...a.sabores.map((v: Raw) => env.DB.prepare("UPDATE variacoes SET extra=?, foto=? WHERE produto_id=? AND rotulo=?").bind(v.extra, v.foto, a.id, v.rotulo))]);
       throw e;
     }
   }

@@ -384,11 +384,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
-    if (p.img && IMG) IMG[k] = LOJA + p.img;
+    if (p.img && IMG) IMG[k] = arteDe(p.img);
     real[p.sku] = { id: p.id, rotulos: p.variacoes.map((v) => v.rotulo) };
     const base = { k, id: p.id, sku: p.sku, cat: p.cat, sub: p.semCat ? "" : p.sub, ex: p.extras || [], marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.vh = p.variacoes.filter((v) => !v.ativo).map((v) => v.rotulo); base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
     else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
+    // fotos: a primeira é a capa (nos 7 produtos em que a página abria em outra foto, a capa vem para a frente na tela)
+    base.fg = [...new Set([p.img, ...(p.fotos || []), ...p.variacoes.map((v) => v.img)].filter(Boolean))];
+    base.fs = Object.fromEntries(p.variacoes.filter((v) => v.img).map((v) => [v.rotulo, v.img]));
     const ex = prodExtra[p.sku]; if (ex) { if (ex.f) base.f = ex.f; if (ex.chs) base.chs = ex.chs; if (ex.vt) base.vtM = ex.vt; } // ficha do produto (peso, medidas, vídeo...) gravada no painel
     if (base.v) { base.vtAuto = p.tipo || "Sabor"; base.vt = base.vtM || base.vtAuto; }
     return base;
@@ -406,7 +409,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.produtos = r.itens.map(converter);
     { const cs = r.categorias || []; S.catsLoja = cs.filter((c) => !c.pai).map((c) => { const f = cs.filter((s) => s.pai === c.chave && s.chave !== c.chave), nu = (l) => l.map((s) => [s.chave, s.nome]); return [c.chave, c.nome, f.filter((s) => !s.grupo && !s.marca).map((s) => [s.chave, s.nome, nu(f.filter((t) => t.grupo === s.chave)), s.textoTipos || ""]), nu(f.filter((s) => s.marca))]; }); S.estFora = r.estoqueFora || []; }
     fotoEst = mapaEstoque(); fotoCod = mapaCodigos(); fotoProdEx = JSON.stringify(mapaProdEx());
-    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, fotos: FOTOS_DE(p), ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
       S.rec = { ...(est.recompra || {}) }; // aviso de recompra: quem já foi chamado, duração corrigida à mão e a mensagem
@@ -702,6 +705,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.temOl = !!(ol2?.token || int?.olist?.conectado); S.olEsc = !!int?.olist?.escrita;
   }
   // produtos: mostrar/esconder, promoção e categoria vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
+  const FOTOS_DE = (p) => JSON.stringify([p.fg || [], Object.entries(p.fs || {}).sort(([a], [b]) => (a < b ? -1 : 1))]);
   function montarProdutos() {
     const out = [], naoVao = new Set();
     for (const p of S.produtos || []) {
@@ -720,6 +724,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (p.sub && p.sub !== b.sub) x.categoria = p.sub;
       if (JSON.stringify([...p.ex].sort()) !== JSON.stringify([...b.ex].sort())) x.extras = p.ex; // zero lactose e parecidos
       if ((p.f?.desc || "").trim() && p.f.desc !== b.fdesc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
+      if (FOTOS_DE(p) !== b.fotos) x.fotos = { vistas: b.fotos, g: [...p.fg], sabores: Object.fromEntries((p.v || []).map((v) => [v[0], p.fs[v[0]] || null])) };
       if (Object.keys(x).length > 1) out.push(x);
     }
     return { produtos: out, naoVao: [...naoVao] };
@@ -842,6 +847,17 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         if ("preco_promo" in x) P.de(`Promoção · ${n}`, b.pp > 0 && b.pp < b.pr ? reais(b.pp) : "sem promoção", x.preco_promo ? reais(x.preco_promo) : "sem promoção");
         if ("categoria" in x) P.txt(`${n}: mudou de categoria`);
         if ("extras" in x) for (const [k, l] of (S.catsLoja || []).flatMap((c) => c[3] || [])) if (x.extras.includes(k) !== b.ex.includes(k)) P.txt(x.extras.includes(k) ? `${n}: marcado como ${l}` : `${n}: deixa de ser ${l}`);
+        if ("fotos" in x) {
+          const [ag, as] = JSON.parse(b.fotos), g = x.fotos.g, A = Object.fromEntries(as), nov = g.filter((f) => !ag.includes(f)).length, tir = ag.filter((f) => !g.includes(f)).length, fts = (q, a, d) => `${q} ${q > 1 ? a : d}`;
+          const L = nov ? [fts(nov, "fotos novas", "foto nova")] : [];
+          if (tir) some.push(`${fts(tir, "fotos", "foto")} de ${n}`);
+          if (!ag.length) L.push(`ganha a primeira foto${x.ativo ?? b.site ? " e pode passar a aparecer na loja" : ""}`);
+          else if (ag[0] !== g[0]) L.push("capa nova");
+          if (ag.length && ag.filter((f) => g.includes(f)).join("|") !== g.filter((f) => ag.includes(f)).join("|")) L.push("ordem das fotos");
+          const sb = Object.keys(x.fotos.sabores).filter((s) => (A[s] || null) !== x.fotos.sabores[s]);
+          if (sb.length) L.push(`foto de ${sb.join(", ")}`);
+          if (L.length) P.txt(`${n}: ${L.join("; ")}`);
+        }
         if ("ordem" in x) P.txt(`${n}: ordem dos sabores`);
         for (const s of (x.ocultos || []).filter((s) => !b.vh.includes(s))) some.push(`${n}, sabor ${s}`);
         for (const s of x.ocultos ? b.vh.filter((s) => !x.ocultos.includes(s)) : []) P.txt(`${n}: sabor ${s} volta a aparecer`);
@@ -907,17 +923,21 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     }
     for (const x of r.prods || []) {
       const p = S.produtos.find((y) => y.sku === x.sku), b = baseProd[x.sku];
-      if (!p || !b || !igual(b, x.base)) { fora.push(p?.n || x.sku); continue; }
+      if (!p || !b || !igual(x.base.fotos === undefined ? { ...b, fotos: undefined } : b, x.base)) { fora.push(p?.n || x.sku); continue; }
+      if (x.fotos?.g.includes("") && Object.keys(x).every((k) => ["id", "sku", "base", "fotos"].includes(k))) continue; // só as fotos, e elas não couberam: nada voltou
       if ("ativo" in x) p.site = x.ativo;
       if ("preco_promo" in x) p.pp = x.preco_promo ?? 0;
       if ("categoria" in x) p.sub = x.categoria;
       if ("extras" in x) p.ex = x.extras;
       if ("ocultos" in x) p.vh = x.ocultos;
+      if ("fotos" in x) { // rascunho que não coube no aparelho volta sem as imagens: aí as fotos ficam como estão na loja
+        if (!x.fotos.g.includes("")) { p.fg = x.fotos.g; p.fs = Object.fromEntries(Object.entries(x.fotos.sabores).filter(([, f]) => f)); if (IMG) IMG[p.k] = S.fotoUrl(p.fg[0]) || IMG[p.k]; }
+      }
       if ("ordem" in x) { const de = x.ordem.map((n) => p.v.findIndex((v) => v[0] === n)); for (const k of ["v", "ean", "vsku"]) if (Array.isArray(p[k])) p[k] = de.map((i) => p[k][i]); }
       voltou++;
     }
     if (voltou) { S.pend = r.pend; toast(`Suas mudanças de ${hm(r.em)} voltaram. Falta publicar.`); } else limparRascunho();
-    if (voltou && r.semImagem) alert("A imagem nova era grande demais para ficar guardada neste aparelho. As outras mudanças voltaram; escolha a imagem de novo antes de publicar.");
+    if (r.semImagem) alert(`As imagens novas eram grandes demais para ficar guardadas neste aparelho. ${voltou ? "As outras mudanças voltaram; escolha" : "Escolha"} as imagens de novo antes de publicar.`);
     if (fora.length) alert(`Mudou na loja depois do seu rascunho de ${hm(r.em)}, então vale o que está na loja: ${[...new Set(fora)].join(", ")}. ${voltou ? "O resto do rascunho voltou." : ""}`);
   }
 
@@ -990,7 +1010,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
     PN.closeSheet(); publicando = true; const bt = document.getElementById("pubGo"); bt.disabled = true; bt.textContent = "Publicando..."; desenharBarra();
     try {
-      await enviarArtes(config);
+      await enviarArtes(config); await enviarFotos(produtos);
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
       S.pend = []; limparRascunho(); // já foi: se a releitura abaixo falhar, não volta como pendente
       if (r.publicado) comecarEnvio(config, produtos);
@@ -1023,6 +1043,31 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     for (const m of config.marcas?.itens ?? []) if (String(m.logo).startsWith("data:")) {
       const d = m.logo, { foto } = await API("/api/admin/banners/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
       artesEnviadas[foto] = d; m.logo = foto;
+    }
+  }
+  // ===== Fotos dos produtos (27/12): a tela fica em painel.tpl.html (fotosSheet). Foto nova é data: até publicar =====
+  // Foto antiga pode estar num pacote (g/N.json#i): o endereço não abre sozinho, precisa baixar o pacote.
+  const pacotes = {};
+  S.fotoUrl = (f) => (!f ? "" : f.startsWith("data:") ? f : f.includes("#") ? "" : arteDe(f));
+  S.fotoPacote = async (f) => {
+    const [arq, i] = f.split("#");
+    const l = await (pacotes[arq] ??= fetch(LOJA + arq).then((r) => { if (!r.ok) throw new Error(); return r.json(); }).catch((e) => { delete pacotes[arq]; throw e; }));
+    if (!l[i]) throw new Error();
+    return "data:image/webp;base64," + l[i];
+  };
+  async function enviarFotos(produtos) {
+    const L = produtos.filter((x) => x.fotos), conta = L.reduce((n, x) => n + x.fotos.g.filter((f) => f.startsWith("data:")).length, 0), bt = document.getElementById("pubGo"); let feitas = 0;
+    for (const x of L) {
+      const { g, sabores } = x.fotos, troca = {};
+      for (const [i, f] of g.entries()) {
+        const nova = f.startsWith("data:");
+        if (!nova && !(f.includes("#") && (!i || Object.values(sabores).includes(f)))) continue; // capa e foto de sabor precisam ser um arquivo
+        if (nova && bt) bt.textContent = `Foto ${++feitas} de ${conta}`;
+        const d = nova ? f : await S.fotoPacote(f).catch(() => { throw Object.assign(new Error("não consegui abrir uma das fotos. Confira a internet e tente de novo."), { status: 1 }); });
+        const { foto } = await API(`/api/admin/produtos/${x.id}/foto`, { method: "POST", body: JSON.stringify({ foto: d }) });
+        artesEnviadas[foto] = d; troca[f] = foto;
+      }
+      x.fotos = { ...x.fotos, g: [...new Set(g.map((f) => troca[f] || f))], sabores: Object.fromEntries(Object.entries(sabores).map(([s, f]) => [s, troca[f] || f])) };
     }
   }
   const lerBanner = (b) => ({ id: b.id, t: b.title || "", sub: b.subtitle || "", btn: b.buttonText || "", txt: !!b.showText, dt: b.destinationType || "ofertas",
