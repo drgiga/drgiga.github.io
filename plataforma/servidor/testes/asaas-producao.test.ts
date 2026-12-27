@@ -10,8 +10,9 @@ import { importar } from "../src/catalogo";
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 const chamadas: { url: string; chave: string; body: any }[] = [];
-let pagoValor = 0, resposta = "", asaasFora = false;
-const asaasPagos = new Map<string, string>(); // pedido -> status do pagamento no Asaas (consulta antes de encerrar)
+let pagoValor = 0, resposta = "", asaasFora: false | number = false;
+const asaasPagos = new Map<string, string>(); // página de cobrança (checkout) -> status do pagamento no Asaas
+const cancelados: string[] = [];
 beforeAll(async () => {
   ({ env } = await ambiente({ ASAAS_ENV: "producao", ASAAS_API_KEY: "chave-sandbox", ASAAS_WEBHOOK_TOKEN: "senha-sandbox", ASAAS_API_KEY_PRODUCAO: "chave-real", ASAAS_WEBHOOK_TOKEN_PRODUCAO: "senha-real", INFINITEPAY_API_KEY: "inchk_x", INFINITEPAY_HANDLE: "drgiga", PAGAMENTO_ONLINE: "ligado" }));
   await importar(env, dados, "teste");
@@ -19,8 +20,11 @@ beforeAll(async () => {
   ({ default: worker } = await import("../src/index"));
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
-    const mpg = u.match(/\/v3\/payments\?externalReference=(DG\d+)/);
-    if (mpg) return asaasFora ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ data: asaasPagos.has(mpg[1]) ? [{ id: "pay_" + mpg[1], externalReference: mpg[1], status: asaasPagos.get(mpg[1]) }] : [] }));
+    // sem externalReference de propósito: a busca é pela página de cobrança (checkoutSession)
+    const mpg = u.match(/\/v3\/payments\?checkoutSession=(chk_\w+)/);
+    if (mpg) return asaasFora ? new Response("{}", { status: asaasFora }) : new Response(JSON.stringify({ data: asaasPagos.has(mpg[1]) ? [{ id: "pay_" + mpg[1], status: asaasPagos.get(mpg[1]) }] : [] }));
+    const canc = u.match(/\/v3\/checkouts\/(chk_\w+)\/cancel$/);
+    if (canc) { cancelados.push(canc[1]); return new Response("{}"); }
     if (u.endsWith("/checkouts")) { chamadas.push({ url: u, chave: init.headers.access_token, body: JSON.parse(init.body) }); return new Response(JSON.stringify({ id: "chk_p" + chamadas.length, link: u.includes("sandbox") ? "https://sandbox.asaas.com/c/x" : "https://asaas.com/c/x" })); }
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "ilegivel") return new Response("<html>ok</html>");
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "parcial") return new Response(JSON.stringify({ success: true, paid: true, amount: 100, paid_amount: 100, capture_method: "pix" }));
@@ -154,6 +158,8 @@ describe("Asaas: confere se o pedido aberto foi pago antes de encerrar (27/12)",
     expect(r.status, JSON.stringify(o)).toBe(200);
     return { ...o, c: new URL(o.acompanharUrl).searchParams.get("c")! };
   };
+  const chkDe = async (id: string) => String((await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(id).first()).asaas_checkout_id);
+  const pagar = async (id: string, st: string) => asaasPagos.set(await chkDe(id), st);
   const sit = async (id: string) => (await env.DB.prepare("SELECT situacao, pagamento_status FROM pedidos WHERE id=?").bind(id).first()) as any;
   it("Pix pelo Asaas: abre na conta real com o valor do Pix", async () => {
     await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "asaas", cartao: "asaas" }));
@@ -164,24 +170,57 @@ describe("Asaas: confere se o pedido aberto foi pago antes de encerrar (27/12)",
   });
   it("tentar de novo com o anterior pago no Asaas (aviso atrasado): marca pago e não cria outro", async () => {
     const velho = await novo("81912340061");
-    asaasPagos.set(velho.id, "CONFIRMED");
+    await pagar(velho.id, "CONFIRMED");
     const r: any = await (await req("/api/pedido", { name: "C", phone: "81912340061", delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] })).json();
     expect(r).toMatchObject({ id: velho.id, jaPago: true });
     expect(await sit(velho.id)).toMatchObject({ situacao: "pago", pagamento_status: "pago" });
   });
   it("Asaas fora do ar: não encerra o anterior nem cria outro (pede para tentar de novo)", async () => {
     const velho = await novo("81912340062");
-    asaasFora = true;
+    asaasFora = 500;
     const r = await req("/api/pedido", { name: "C", phone: "81912340062", delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
     asaasFora = false;
     expect(r.status).toBe(503);
     expect((await sit(velho.id)).situacao).toBe("aguardando_pagamento");
   });
+  it("anterior sem pagamento: encerra e fecha a página de cobrança antiga", async () => {
+    const velho = await novo("81912340065");
+    const r = await req("/api/pedido", { name: "C", phone: "81912340065", delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    expect(r.status).toBe(200);
+    expect((await sit(velho.id)).situacao).toBe("expirado");
+    expect(cancelados).toContain(await chkDe(velho.id));
+  });
+  it("pagamento em análise de risco: não encerra, não abre outro; a reserva não vence", async () => {
+    const { expirarReservas } = await import("../src/pedidos");
+    const { pagoNoAsaas } = await import("../src/asaas");
+    const velho = await novo("81912340066");
+    await pagar(velho.id, "AWAITING_RISK_ANALYSIS");
+    const antes = chamadas.length;
+    const r = await req("/api/pedido", { name: "C", phone: "81912340066", delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    expect(r.status).toBe(409);
+    expect(await r.text()).toMatch(/análise/);
+    expect(chamadas.length).toBe(antes);
+    expect((await sit(velho.id)).situacao).toBe("aguardando_pagamento");
+    await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00.000Z' WHERE id=?").bind(velho.id).run();
+    await expirarReservas(env, async (id) => (await pagoNoAsaas(env, id)) !== "nao");
+    expect((await sit(velho.id)).situacao).toBe("aguardando_pagamento");
+  });
+  it("chave recusada pelo Asaas (401): não encerra e deixa uma nota só no pedido", async () => {
+    const { pagoNoAsaas } = await import("../src/asaas");
+    const velho = await novo("81912340067");
+    asaasFora = 401;
+    try {
+      expect(await pagoNoAsaas(env, velho.id)).toBe("erro");
+      expect(await pagoNoAsaas(env, velho.id)).toBe("erro");
+    } finally { asaasFora = false; }
+    const n: any = await env.DB.prepare("SELECT COUNT(*) n FROM pedido_eventos WHERE pedido_id=? AND nota LIKE '%recusou a consulta%'").bind(velho.id).first();
+    expect(n.n).toBe(1);
+  });
   it("prazo vencido: pago no Asaas não expira; sem pagamento expira", async () => {
     const { expirarReservas } = await import("../src/pedidos");
     const { pagoNoAsaas } = await import("../src/asaas");
     const pago = await novo("81912340063"), nada = await novo("81912340064");
-    asaasPagos.set(pago.id, "RECEIVED");
+    await pagar(pago.id, "RECEIVED");
     for (const id of [pago.id, nada.id]) await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00.000Z' WHERE id=?").bind(id).run();
     await expirarReservas(env, async (id) => (await pagoNoAsaas(env, id)) !== "nao");
     expect((await sit(pago.id)).situacao).toBe("pago");
@@ -192,7 +231,7 @@ describe("Asaas: confere se o pedido aberto foi pago antes de encerrar (27/12)",
       const tel = "8191235" + String(100 + i);
       const velho = await novo(tel);
       const chk = (await env.DB.prepare("SELECT asaas_checkout_id FROM pedidos WHERE id=?").bind(velho.id).first()).asaas_checkout_id;
-      asaasPagos.set(velho.id, "CONFIRMED");
+      await pagar(velho.id, "CONFIRMED");
       const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
       const [rNovo, rAviso] = await Promise.all([
         req("/api/pedido", { name: "C", phone: tel, delivery: "retirada", paymentMethod: "cartao", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] }),
