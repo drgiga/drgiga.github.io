@@ -121,20 +121,33 @@ export async function webhookAsaas(env: Env, req: Request) {
 
 /** Antes de encerrar um pedido sem pagamento (prazo vencido ou cliente tentando de novo): se ele foi pelo Asaas,
  *  confere lá (27/12). "pago" = estava pago (marcado agora); "erro" = não deu para conferir; "nao" = pode encerrar. */
-export async function pagoNoAsaas(env: Env, pedidoId: string): Promise<"pago" | "nao" | "erro"> {
+function contaDoPedido(env: Env, ped: Raw) {
+  return ped.teste === 1 && env.ASAAS_ENV !== "producao" ? contaAsaas(env, true) : contaAsaas(env);
+}
+/** Deixa uma nota no pedido (uma vez só) quando a consulta ao Asaas é recusada (ex.: chave trocada ou apagada). */
+async function notaConsultaRecusada(env: Env, pedidoId: string, situacao: string, status: number) {
+  const nota = `ATENÇÃO: o Asaas recusou a consulta do pagamento (HTTP ${status}). Confira a chave da conta no GitHub; enquanto isso o pedido não vence sozinho.`;
+  console.error("asaas consulta recusada", pedidoId, status);
+  await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM pedido_eventos WHERE pedido_id=? AND nota=?)").bind(pedidoId, situacao, situacao, nota, "asaas", agora(), pedidoId, nota).run().catch(() => {});
+}
+/** Confere no Asaas se o pedido foi pago (pagamentos da página de cobrança do pedido: filtro checkoutSession).
+ *  "analise" = pagamento em análise de risco: não encerrar nem abrir outro. */
+export async function pagoNoAsaas(env: Env, pedidoId: string): Promise<"pago" | "nao" | "erro" | "analise"> {
   const ped = await env.DB.prepare("SELECT situacao, pagamento_status, asaas_checkout_id, teste FROM pedidos WHERE id=?").bind(pedidoId).first<Raw>();
   if (!ped?.asaas_checkout_id) return "nao";
   if (ped.pagamento_status === "pago") return "pago";
-  const conta = ped.teste === 1 && env.ASAAS_ENV !== "producao" ? contaAsaas(env, true) : contaAsaas(env);
+  const conta = contaDoPedido(env, ped);
   if (!conta.chave) return "nao";
   let out: Raw;
   try {
-    const r = await fetch(`${conta.base}/payments?externalReference=${encodeURIComponent(pedidoId)}&limit=20`, { headers: { access_token: conta.chave, "User-Agent": "drgiga-plataforma" } });
+    const r = await fetch(`${conta.base}/payments?checkoutSession=${encodeURIComponent(String(ped.asaas_checkout_id))}&limit=20`, { headers: { access_token: conta.chave, "User-Agent": "drgiga-plataforma" } });
+    if (r.status === 401 || r.status === 403) await notaConsultaRecusada(env, pedidoId, String(ped.situacao), r.status);
     if (!r.ok) return "erro";
     out = await r.json();
   } catch { return "erro"; }
-  const pago = (Array.isArray(out?.data) ? out.data : []).find((x: Raw) => String(x?.externalReference) === pedidoId && ["RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH"].includes(String(x?.status)));
-  if (!pago) return "nao";
+  const lista: Raw[] = Array.isArray(out?.data) ? out.data : [];
+  const pago = lista.find((x) => ["RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH"].includes(String(x?.status)));
+  if (!pago) return lista.some((x) => String(x?.status) === "AWAITING_RISK_ANALYSIS") ? "analise" : "nao";
   if (ped.situacao === "aguardando_pagamento") {
     try { await mudarSituacao(env, pedidoId, "pago", "asaas", { sistema: true, nota: `Pagamento confirmado no Asaas (${pago.id})` }); } catch {
       const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(pedidoId).first<Raw>();
@@ -142,4 +155,16 @@ export async function pagoNoAsaas(env: Env, pedidoId: string): Promise<"pago" | 
     }
   }
   return "pago";
+}
+
+/** Fecha a página de cobrança antiga (cliente abriu outra): ela não aceita mais pagamento. Melhor esforço. */
+export async function cancelarCheckoutAsaas(env: Env, pedidoId: string) {
+  const ped = await env.DB.prepare("SELECT asaas_checkout_id, teste FROM pedidos WHERE id=?").bind(pedidoId).first<Raw>();
+  if (!ped?.asaas_checkout_id) return;
+  const conta = contaDoPedido(env, ped);
+  if (!conta.chave) return;
+  try {
+    const r = await fetch(`${conta.base}/checkouts/${encodeURIComponent(String(ped.asaas_checkout_id))}/cancel`, { method: "POST", headers: { access_token: conta.chave, "User-Agent": "drgiga-plataforma" } });
+    if (!r.ok) console.error("asaas cancelar checkout", pedidoId, r.status);
+  } catch (e) { console.error("asaas cancelar checkout", pedidoId, e); }
 }

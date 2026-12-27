@@ -28,7 +28,7 @@ import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } fro
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
 import { prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
-import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas } from "./asaas";
+import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
@@ -46,7 +46,7 @@ const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.p
 
 /** Pedido online aberto: confere na empresa (Mercado Pago ou Asaas) se já foi pago antes de encerrar (27/12).
  *  InfinitePay não entra: o link dela só tem número de transação depois de pago (o aviso traz). */
-async function pagoNaEmpresa(env: Env, id: string): Promise<"pago" | "nao" | "erro"> {
+async function pagoNaEmpresa(env: Env, id: string): Promise<"pago" | "nao" | "erro" | "analise"> {
   const mp = await pagoNoMercadoPago(env, id);
   if (mp !== "nao") return mp;
   return pagoNoAsaas(env, id);
@@ -199,7 +199,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
     if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
   }
-  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id))); }
+  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id), (id) => cancelarCheckoutAsaas(env, id))); }
   if (rota("POST", "/api/pedido")(c)) {
     await recusarSeManutencao(env);
     if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
@@ -221,6 +221,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
         };
         // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
         const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNaEmpresa(env, velho.id) : "nao";
+        if (mpVelho === "analise") throw new ErroUsuario("O seu pagamento anterior está em análise no Asaas. Espere alguns minutos: se for aprovado, o pedido é confirmado sozinho.", 409);
         if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
         if (velho.pagamento_status === "pago" || mpVelho === "pago") return json(await jaPago());
         refeito = velho.id;
@@ -232,6 +233,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
             throw e;
           }
           await soltarCredito(env, velho.id); // o crédito do clube volta agora, para valer no pedido novo
+          await cancelarCheckoutAsaas(env, velho.id); // a página antiga não aceita mais pagamento
         }
       }
     }
@@ -268,7 +270,8 @@ async function publicas(c: Ctx): Promise<Response | null> {
     return json(resposta);
   }
   // Teste final de pagamento (22/12): página escondida drgiga.github.io/teste-pagamento/, igual à loja. Pedido marcado
-  // como teste (fora de vendas/relatórios, sem reservar estoque), cartão SEMPRE no sandbox do Asaas, Pix pela InfinitePay
+  // como teste (fora de vendas/relatórios, sem reservar estoque), cartão no sandbox do Asaas, ou na CONTA REAL com ASAAS_ENV="producao"
+  // (27/12: compra pequena com estorno), Pix pela InfinitePay
   // (não tem sandbox: Pix real de poucos reais). Funciona com PAGAMENTO_ONLINE desligado. Limite: 10 por hora por IP.
   if (rota("POST", "/api/pedido/teste")(c)) {
     const inp = await lerJson(req);

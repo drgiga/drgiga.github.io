@@ -166,6 +166,37 @@ describe("dinheiro: regra e servidor", () => {
         const x = await mandar({ direct: true, phone: tel, anterior: { id: a.j.id, c: "z".repeat(24) } }); expect((await linha(x.j.id)).substitui).toBe(null);
       });
     });
+    describe("cartão pelo Asaas aberto e a compra refeita em dinheiro ou pelo WhatsApp", () => {
+      let antes: any, st = "", cancelados: string[] = [];
+      beforeAll(async () => {
+        antes = globalThis.fetch; env.ASAAS_ENV = "producao"; env.ASAAS_API_KEY_PRODUCAO = "chave-real"; await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" }));
+        vi.stubGlobal("fetch", async (u: any, i: any) => {
+          const t = String(u); if (!t.includes("asaas.com")) return antes(u, i);
+          const c = t.match(/checkouts\/(\w+)\/cancel$/); if (c) { cancelados.push(c[1]); return new Response("{}"); }
+          if (t.includes("/payments?")) return new Response(JSON.stringify({ data: st ? [{ id: "pay_1", status: st }] : [] }));
+          return new Response(JSON.stringify({ id: "chk" + ++ref, link: "https://asaas.com/c/x" }));
+        });
+      });
+      afterAll(async () => { vi.stubGlobal("fetch", antes); delete env.ASAAS_ENV; delete env.ASAAS_API_KEY_PRODUCAO; await env.KV.delete("ajuste:empresasPagamento"); });
+      const abrir = async (tel: string) => { const b = await pagar(tel, "", { paymentMethod: "cartao", substitui: undefined }); expect(b.j.checkoutUrl, JSON.stringify(b.j)).toMatch(/asaas/); return { b, ant: { id: b.j.id, c: new URL(b.j.acompanharUrl).searchParams.get("c")! }, chk: (await linha(b.j.id)).asaas_checkout_id }; };
+
+      it("sem pagamento: encerra o antigo e fecha a página do cartão", async () => {
+        for (const [i, x] of [{ direct: true }, { paymentMethod: "pix" }].entries()) {
+          const tel = "8194666000" + i, { b, ant, chk } = await abrir(tel); st = ""; const d = await mandar({ ...x, phone: tel, anterior: ant });
+          expect((await linha(b.j.id)).situacao).toBe("expirado"); expect(cancelados).toContain(chk); expect(await abertos(tel)).toEqual([d.j.id]);
+        }
+      });
+      it("em análise: não encerra nem fecha a página, avisa no pedido novo; aprovado depois, avisa nos dois", async () => {
+        for (const [i, x] of [{ direct: true }, { paymentMethod: "pix" }].entries()) {
+          const tel = "8194666001" + i, { b, ant, chk } = await abrir(tel); st = "AWAITING_RISK_ANALYSIS"; const d = await mandar({ ...x, phone: tel, anterior: ant });
+          expect((await linha(b.j.id)).situacao).toBe("aguardando_pagamento"); expect(cancelados).not.toContain(chk); expect((await linha(d.j.id)).aviso).toMatch(new RegExp(`Confira antes de cobrar: o pedido nº ${b.j.numero}, .*em análise`));
+          await mudarSituacao(env, b.j.id, "pago", "asaas", { sistema: true }); expect((await linha(d.j.id)).aviso).toMatch(/^NÃO COBRE sem conferir/); expect((await linha(b.j.id)).aviso).toMatch(/refez esta compra/);
+        }
+      });
+      it("já estava pago no Asaas: não cria o pedido em dinheiro", async () => {
+        const tel = "81946660021", { b, ant, chk } = await abrir(tel); st = "CONFIRMED"; expect((await mandar({ direct: true, phone: tel, anterior: ant })).j).toMatchObject({ id: b.j.id, jaPago: true }); expect(await abertos(tel)).toEqual([b.j.id]); expect(cancelados).not.toContain(chk);
+      });
+    });
     describe("Mercado Pago, sem sair da loja", () => {
       let cartao = "approved", valor = 0; const mpFetch = async (u: any, i: any) => {
         const t = String(u); if (!t.includes("api.mercadopago.com")) return real(u, i);
