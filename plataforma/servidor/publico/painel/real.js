@@ -678,7 +678,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     { const de = c.temas?.itens || []; S.temas = { itens: TEMAS_PADRAO.map((p) => { const x = de.find((y) => y.id === p.id); return x ? { ...p, ...x, efeitos: { ...p.efeitos, ...x.efeitos } } : JSON.parse(JSON.stringify(p)); }) }; }
-    { const j = c.compreJunto || {}; S.junto = { ativo: j.ativo !== false, titulos: { treino: "", definicao: "", saude: "", ...j.titulos }, kits: (j.kits || []).map((k) => ({ skus: [...k.skus], ativo: k.ativo !== false })) }; } // sem a chave = ligado, sem kit
+    { const j = c.compreJunto || {}; S.junto = { ativo: j.ativo !== false, vendas: j.vendas !== false, titulos: { treino: "", definicao: "", saude: "", ...j.titulos }, kits: (j.kits || []).map((k) => ({ skus: [...k.skus], ativo: k.ativo !== false })) }; } // sem a chave = ligado, sem kit
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
@@ -755,7 +755,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       for (const x of S.temas.itens) if (x.modo === "datas" && !(x.de && x.ate && x.de <= x.ate)) erro("Tema por data: confira o começo e o fim.");
       out.temas = S.temas;
     }
-    if (mudou("junto")) out.compreJunto = { ativo: !!S.junto.ativo, titulos: { ...S.junto.titulos }, kits: S.junto.kits.map((k) => ({ skus: [...k.skus], ativo: !!k.ativo })) };
+    if (mudou("junto")) out.compreJunto = { ativo: !!S.junto.ativo, vendas: !!S.junto.vendas, titulos: { ...S.junto.titulos }, kits: S.junto.kits.map((k) => ({ skus: [...k.skus], ativo: !!k.ativo })) };
     montarLoja(out, naoVao, erro);
     return out;
   }
@@ -826,6 +826,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         }
       } else if (k === "compreJunto") {
         olho(P, a.ativo !== false, d.ativo, "Compre junto na página do produto");
+        if ((a.vendas !== false) !== d.vendas) P.txt(`Sugerir pelo que os clientes compram juntos: ${sn(d.vendas)}`);
         campos(P, a.titulos || {}, d.titulos, [["treino", "Título de treino", (v) => v || "padrão"], ["definicao", "Título de definição", (v) => v || "padrão"], ["saude", "Título de saúde", (v) => v || "padrão"]]);
         const nomeKit = (x) => "kit " + x.skus.map((s) => S.produtos.find((p) => p.sku === s)?.n || s).join(" + ");
         lista(P, a.kits || [], d.kits, { id: (x) => x.skus.join("|"), nome: nomeKit, on: (x) => x.ativo !== false, ver: () => {} });
@@ -1323,6 +1324,18 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   {
     const P = window.__painel, V = P.V;
     const breve = (titulo, txt) => P.ph(titulo, "", ["mais", "Configurar"]) + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">${txt}</p></div>`);
+    // Compre junto > Das vendas: os pares vêm do servidor quando a aba abre; produto que não está mais no catálogo não aparece
+    { const antes = V.junto; let pedindo = false; S.juV = null;
+      V.junto = () => {
+        if (S._juAba === "vendas" && !S.juV && !pedindo) {
+          pedindo = true;
+          API("/api/admin/juntos").then((x) => {
+            const sku = Object.fromEntries(Object.entries(real).map(([k, r]) => [r.id, k]));
+            S.juV = { vendas: x.vendas, pares: x.pares.map(([a, b, n]) => [sku[a], sku[b], n]).filter(([a, b]) => a && b).slice(0, 30) };
+          }).catch(() => { S.juV = { erro: true, pares: [] }; setTimeout(() => { S.juV = null; }, 3000); }).finally(() => { pedindo = false; if (S._juAba === "vendas" && !document.querySelector("#layer .sheet")) P.render(); });
+        }
+        return antes();
+      }; }
     // Venda no balcão (PDV): baixa o estoque mas ainda não cria o pedido, o que deixaria caixa e relatórios errados. Fica guardada.
     if (V.pdv) V.pdv = () => breve("Venda no balcão", "A venda no balcão volta quando passar a registrar o pedido junto com a baixa do estoque. Até lá, lance a venda no Olist.");
     { const st = document.createElement("style"); st.textContent = '[data-go="pdv"],[data-act="scanSim"]{display:none!important}'; document.head.append(st); }

@@ -16,13 +16,14 @@ const preco = (p) => p.pp ?? p.pr;
   const b = await chromium.launch(process.env.CANAL ? { channel: process.env.CANAL } : {}); let falhas = 0;
   const confere = (ok, n) => { if (!ok) falhas++; console.log(`${ok ? "ok   " : "FALHA"} ${n}`); };
   const casos = []; const abre = (...a) => casos.push(a); // guarda aqui e roda 4 de cada vez no fim
-  const roda = async (nome, { opt = devices["iPhone 13"], mexe = () => {}, cep, guarda = {}, sku = whey.sku }, faz) => {
+  const roda = async (nome, { opt = devices["iPhone 13"], mexe = () => {}, juntos, cep, guarda = {}, sku = whey.sku }, faz) => {
     const { defaultBrowserType, ...o } = opt, ctx = await b.newContext({ deviceScaleFactor: 1, ...o, ...(process.env.FOTOS ? { deviceScaleFactor: 2 } : { deviceScaleFactor: 1 }) }), erros = [];
     const dados = JSON.parse(JSON.stringify(DADOS)); mexe(dados);
     if (cep) await ctx.addInitScript((c) => localStorage.setItem("drgiga-cep", JSON.stringify(c)), cep);
     await ctx.addInitScript((g) => { for (const [k, v] of Object.entries(g)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, guarda);
     await ctx.route("**/*", (r) => {
       const u = new URL(r.request().url());
+      if (juntos && u.pathname === "/api/estoque") return r.fulfill({ json: { ativo: false, juntos }, headers: { "Access-Control-Allow-Origin": "*" } });
       if (u.origin !== BASE) return r.abort();
       if (u.pathname === "/dados.json") return r.fulfill({ body: JSON.stringify(dados), contentType: "application/json" });
       let f = path.join(RAIZ, decodeURIComponent(u.pathname));
@@ -110,6 +111,19 @@ const preco = (p) => p.pp ?? p.pr;
     await K.getByRole("button", { name: /Levar os 3/ }).click(); await p.locator("[role=dialog]").first().waitFor();
     const l = await carrinho(p); confere(l.length === 3 && l.find((x) => x.productId === whey.id).qty === 1, "a última unidade já está no carrinho: não põe a segunda");
   });
+  // o que os clientes mais compram juntos: depois do kit do painel e antes da regra por categoria
+  const PADRAO = NS.slice(1), porNome = (n) => DADOS.produtos.find((p) => p.n === n), grupo = (p) => String(p.c).split("-")[0];
+  const outroTipo = DADOS.produtos.filter((p) => vende(p) && p.id !== whey.id && !NS.includes(p.n) && !/sach|dose|salgad/i.test(p.n) && !(p.v ?? []).length && !["proteinas", grupo(porNome(PADRAO[0]))].includes(grupo(p)));
+  const [V1, V2] = [outroTipo[0], outroTipo.find((p) => p.c !== outroTipo[0].c)], mesmoTipo = DADOS.produtos.find((p) => vende(p) && p.id !== whey.id && p.c === whey.c), sache = DADOS.produtos.find((p) => vende(p) && /sach/i.test(p.n) && p.c !== whey.c && p.id !== whey.id);
+  const vendas = (...l) => ({ [whey.id]: l.filter(Boolean).map((p) => p.id) });
+  const lista = (nome, o, espera) => abre(nome, o, async ({ K }) => { const ns = await nomes(K); confere(JSON.stringify(ns.slice(1)) === JSON.stringify(espera), `${nome}: ${ns.slice(1).join(" + ")}`); });
+  lista("vendas", { juntos: vendas(V1, V2) }, [V1.n, V2.n]);
+  lista("vendas sem outro do mesmo tipo nem sachê", { juntos: vendas(mesmoTipo, sache, V1, V2) }, [V1.n, V2.n]);
+  lista("vendas com um só par: a categoria completa", { juntos: vendas(V1) }, [V1.n, PADRAO[0]]);
+  lista("vendas com item esgotado: pula", { juntos: vendas(V1, V2), mexe: (d) => { d.produtos.find((p) => p.id === V1.id).st = 0; } }, [V2.n, PADRAO[0]]);
+  lista("vendas desligadas no painel: categoria", { juntos: vendas(V1, V2), mexe: (d) => { d.config.compreJunto = { vendas: false }; } }, PADRAO);
+  lista("sem par para este produto: categoria", { juntos: { 999999: [V1.id] } }, PADRAO);
+  lista("kit do painel na frente das vendas", { juntos: vendas(V1, V2), mexe: (d) => { d.config.compreJunto = { kits: [{ skus: [whey.sku, V2.sku], ativo: true }] }; } }, [V2.n]);
   // escolhas do painel
   abre("desligado", { mexe: (d) => { d.config.compreJunto = { ativo: false }; } }, async ({ K }) => confere(!(await K.count()), "desligado no painel: a lista some"));
   const outros = DADOS.produtos.filter((p) => vende(p) && p.sku && p.id !== whey.id && !(p.v ?? []).length && !p.sku.includes("/")).slice(0, 4);
