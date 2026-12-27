@@ -3,7 +3,7 @@
 // Usa uma chave NOVA do Asaas (a da conta já usada pelo Vendizap não é tocada).
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, json } from "./util";
-import { mudarSituacao } from "./pedidos";
+import { avisarPagoEmDobro, mudarSituacao } from "./pedidos";
 
 // Duas contas (25/12): a de testes (sandbox, ASAAS_API_KEY) continua para o teste do painel e a página de teste;
 // a REAL (ASAAS_API_KEY_PRODUCAO) só vale com ASAAS_ENV=producao, para os clientes.
@@ -96,6 +96,7 @@ export async function webhookAsaas(env: Env, req: Request) {
           env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), ped.id),
           env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(ped.id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado pelo Asaas com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "asaas", agora()),
         ]);
+        await avisarPagoEmDobro(env, ped.id);
         resultado = "pago_fora_do_prazo";
       }
       else if ((ev.event === "CHECKOUT_EXPIRED" || ev.event === "CHECKOUT_CANCELED") && ped.situacao === "aguardando_pagamento") {
