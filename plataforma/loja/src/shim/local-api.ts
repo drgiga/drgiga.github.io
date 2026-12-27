@@ -174,6 +174,8 @@ function toSettings(c: Raw) {
   return {
     // Desconto progressivo por quantidade (prévia 18/12/2026).
     qtyDiscount: c.descontoQuantidade ?? null,
+    // Compre junto na página do produto (27/12/2026): sem a chave = ligado, com os textos padrão e a regra por categoria.
+    buyTogether: c.compreJunto ?? null,
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
     // CPF opcional (23/12/2026): sem a chave = desligado.
