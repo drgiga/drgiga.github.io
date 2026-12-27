@@ -11,6 +11,7 @@ const srv = http.createServer((q, r) => {
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
   let b = fs.readFileSync(f);
+  if (f === path.join(ROOT, "dados.json")) { const d = JSON.parse(b); d.config.checkoutCpf = { ativo: true }; b = JSON.stringify(d); } // CPF ligado só nesta cópia
   // liga o pagamento online só nesta cópia, em todas as páginas (a loja no ar continua sem a meta)
   if (f.endsWith(".html")) b = String(b).replace("<head>", '<head><meta name="pagamento-servidor" content="https://srv.workers.dev">');
   r.writeHead(200, { "content-type": T[path.extname(f)] || "application/octet-stream" }); r.end(b);
@@ -30,7 +31,7 @@ const SDK = `window.MercadoPago = function (chave, o) { window.__mpChave = chave
 let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
 (async () => {
   const b = await chromium.launch();
-  const caso = async (forma, fn, emailInicio) => {
+  const caso = async (forma, fn, emailInicio, cpfInicio) => {
     const c = await b.newContext({ ...devices["iPhone 13"], ...(FOTO ? { deviceScaleFactor: 2 } : {}) }), erros = [], s = { pedidos: [], cartoes: [], consultas: 0, pagoApos: 3, conferir: 0, qr: process.env.QR_PNG && fs.existsSync(process.env.QR_PNG) ? fs.readFileSync(process.env.QR_PNG, "utf8").trim() : null };
     await c.route((u) => u.hostname !== "localhost", async (r) => {
       const u = r.request().url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
@@ -58,6 +59,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     await cont();
     await D.locator("input[name=customerName]").fill("Maria Silva"); await D.locator("input[name=customerPhone]").pressSequentially("81999998888");
     if (emailInicio) await D.locator("#co-email").fill(emailInicio);
+    if (cpfInicio) await D.locator("#co-cpf").fill(cpfInicio);
     await cont(); await p.waitForTimeout(700);
     await D.locator("label:visible,button:visible", { hasText: /Retirar|Retirada/i }).first().click(); await p.waitForTimeout(300);
     await cont(); await p.waitForTimeout(1000);
@@ -149,5 +151,19 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(/Pagamento confirmado!/i.test(await M.innerText()), "cartão: outro cartão aprovado, confirmado na tela");
     ok(!JSON.stringify(s.cartoes).match(/\b\d{16}\b/), "cartão: nenhum número de cartão passa pela loja");
   });
+  for (const forma of ["pix", "cartao"]) await caso(forma, async ({ p, M, s }) => {
+    s.pagoApos = 1e9;
+    ok(s.pedidos[0]?.cpf === "52998224725", forma + " com CPF: o servidor recebe");
+    const guardado = () => p.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+    const g = await guardado();
+    ok(/drgiga-pagamento/.test(g) && !/529\D?982|12345678909|\\"cpf\\"/.test(g), forma + " com CPF: número não fica no aparelho");
+    await p.reload(); await p.waitForTimeout(2500);
+    ok(await M.count() === 1, forma + " com CPF: recarregar ainda retoma o pagamento");
+    ok(!/529\D?982|12345678909/.test(await guardado()), forma + " com CPF: nem depois de recarregar");
+    // mais de 1 dia: some quando a loja abre
+    await p.evaluate(() => { const g = JSON.parse(localStorage.getItem("drgiga-pagamento")); g.em -= 25 * 3600e3; localStorage.setItem("drgiga-pagamento", JSON.stringify(g)); });
+    await p.reload(); await p.waitForTimeout(2000);
+    ok(!(await M.count()) && await p.evaluate(() => !localStorage.getItem("drgiga-pagamento")), forma + ": pagamento guardado há mais de 1 dia é apagado");
+  }, "joao@exemplo.com", "529.982.247-25");
   await b.close(); srv.close(); process.exit(falhou ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -172,6 +172,25 @@ export async function clubeNoPedido(env: Env, b: Raw | null | undefined, p: Pedi
     return null;
   }
 }
+/**
+ * Compra refeita (26/12): o pedido em dinheiro que a tela não confirmou segura o crédito que o cliente quer usar no pedido novo.
+ * Solta o crédito na hora, sem cancelar o antigo. Se ele for cancelado depois, a apuração não devolve de novo (mesma referência).
+ */
+export type CreditoSolto = { pedido: string; membro: number; pontos: number };
+export async function soltarCredito(env: Env, pedido: string): Promise<CreditoSolto | null> {
+  const c = await env.DB.prepare("SELECT membro_id, usou FROM clube_pedidos WHERE pedido_id=? AND usou>0 AND resolvido=0").bind(pedido).first<Raw>();
+  if (!c?.membro_id) return null;
+  const t = agora();
+  await lancar(env, c.membro_id, "estorno", c.usou, pedido, t, t, "Compra refeita em outro pedido: crédito devolvido").run();
+  return { pedido, membro: c.membro_id, pontos: c.usou };
+}
+/** O pedido novo não foi adiante: o antigo, que continua valendo, pega o crédito de volta. Se outro pedido usou nesse meio tempo, a loja é avisada. */
+export async function prenderCredito(env: Env, s: CreditoSolto) {
+  const g = await env.DB.prepare(`DELETE FROM clube_lancamentos WHERE membro_id=?1 AND tipo='estorno' AND ref=?3 AND ${SALDO}>=?4 AND EXISTS (SELECT 1 FROM pedidos WHERE id=?3 AND situacao NOT IN ${CANCELADOS})`)
+    .bind(s.membro, agora(), s.pedido, s.pontos).run();
+  if (!g.meta.changes) await env.DB.prepare(`UPDATE clube_pedidos SET usou=0, credito=0, aviso=TRIM(COALESCE(aviso,'')||' O crédito do clube deste pedido já foi usado em outro. Confira o total antes de cobrar.')
+    WHERE pedido_id=?1 AND usou>0 AND EXISTS (SELECT 1 FROM pedidos WHERE id=?1 AND situacao NOT IN ${CANCELADOS})`).bind(s.pedido).run();
+}
 async function avisar(env: Env, id: string, membro: number | null, aviso: string, t: string) {
   await env.DB.prepare("INSERT OR IGNORE INTO clube_pedidos (pedido_id, membro_id, aviso, em) VALUES (?,?,?,?)").bind(id, membro, aviso, t).run();
   return aviso;
