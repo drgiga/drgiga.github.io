@@ -384,7 +384,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
-    if (p.img && IMG) IMG[k] = arteDe(p.img);
+    if (IMG) p.img ? (IMG[k] = arteDe(p.img)) : delete IMG[k]; // sem foto: não deixa a que foi descartada
     real[p.sku] = { id: p.id, rotulos: p.variacoes.map((v) => v.rotulo) };
     const base = { k, id: p.id, sku: p.sku, cat: p.cat, sub: p.semCat ? "" : p.sub, ex: p.extras || [], marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.vh = p.variacoes.filter((v) => !v.ativo).map((v) => v.rotulo); base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
@@ -406,10 +406,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     let est = null;
     try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; est = e; } catch {}
     const r = await API("/api/admin/produtos?completo=1");
+    // a lista relida (mudou um pedido, falhou um estoque) não pode apagar da tela o que ainda não foi publicado
+    const meus = S.pend.length && CFG ? montarProdutos().produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) : [];
     S.produtos = r.itens.map(converter);
     { const cs = r.categorias || []; S.catsLoja = cs.filter((c) => !c.pai).map((c) => { const f = cs.filter((s) => s.pai === c.chave && s.chave !== c.chave), nu = (l) => l.map((s) => [s.chave, s.nome]); return [c.chave, c.nome, f.filter((s) => !s.grupo && !s.marca).map((s) => [s.chave, s.nome, nu(f.filter((t) => t.grupo === s.chave)), s.textoTipos || ""]), nu(f.filter((s) => s.marca))]; }); S.estFora = r.estoqueFora || []; }
     fotoEst = mapaEstoque(); fotoCod = mapaCodigos(); fotoProdEx = JSON.stringify(mapaProdEx());
     baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, fotos: FOTOS_DE(p), ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
+    if (meus.length) { const { fora } = porProdutos(meus); if (fora.length) toast(`Mudou na loja enquanto você editava: ${fora.join(", ")}. Vale o que está na loja.`); }
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
       S.rec = { ...(est.recompra || {}) }; // aviso de recompra: quem já foi chamado, duração corrigida à mão e a mensagem
@@ -900,6 +903,26 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   for (const ev of ["input", "change", "click"]) document.addEventListener(ev, () => { if (S.pend.length) { clearTimeout(tRasc); tRasc = setTimeout(guardarRascunho, 300); } });
   addEventListener("pagehide", () => guardarRascunho());
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") guardarRascunho(); });
+  /** Põe de volta na lista de produtos as mudanças que ainda não foram publicadas (rascunho, ou lista relida do servidor no meio da edição). */
+  function porProdutos(lista) {
+    const fora = [], igual = (a, b) => JSON.stringify(a) === JSON.stringify(b); let voltou = 0;
+    for (const x of lista) {
+      const p = S.produtos.find((y) => y.sku === x.sku), b = baseProd[x.sku];
+      if (!p || !b || !igual(x.base.fotos === undefined ? { ...b, fotos: undefined } : b, x.base)) { fora.push(p?.n || x.sku); continue; }
+      if (x.fotos?.g.includes("") && Object.keys(x).every((k) => ["id", "sku", "base", "fotos"].includes(k))) continue; // só as fotos, e elas não couberam: nada voltou
+      if ("ativo" in x) p.site = x.ativo;
+      if ("preco_promo" in x) p.pp = x.preco_promo ?? 0;
+      if ("categoria" in x) p.sub = x.categoria;
+      if ("extras" in x) p.ex = x.extras;
+      if ("ocultos" in x) p.vh = x.ocultos;
+      if ("fotos" in x) { // rascunho que não coube no aparelho volta sem as imagens: aí as fotos ficam como estão na loja
+        if (!x.fotos.g.includes("")) { p.fg = x.fotos.g; p.fs = Object.fromEntries(Object.entries(x.fotos.sabores).filter(([, f]) => f)); S.ftCapa(p); }
+      }
+      if ("ordem" in x) { const de = x.ordem.map((n) => p.v.findIndex((v) => v[0] === n)); for (const k of ["v", "ean", "vsku"]) if (Array.isArray(p[k])) p[k] = de.map((i) => p[k][i]); }
+      voltou++;
+    }
+    return { voltou, fora };
+  }
   /** Ao abrir: volta só o que não mudou na loja nesse meio tempo (o que alguém publicou depois vale mais que o rascunho). */
   function voltarRascunho() {
     const r = le(RASCUNHO); if (!r) return;
@@ -922,21 +945,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       else if (!(S.lj && (k === "letreiro" || k === "cores"))) S[k] = r.est[k];
       voltou++;
     }
-    for (const x of r.prods || []) {
-      const p = S.produtos.find((y) => y.sku === x.sku), b = baseProd[x.sku];
-      if (!p || !b || !igual(x.base.fotos === undefined ? { ...b, fotos: undefined } : b, x.base)) { fora.push(p?.n || x.sku); continue; }
-      if (x.fotos?.g.includes("") && Object.keys(x).every((k) => ["id", "sku", "base", "fotos"].includes(k))) continue; // só as fotos, e elas não couberam: nada voltou
-      if ("ativo" in x) p.site = x.ativo;
-      if ("preco_promo" in x) p.pp = x.preco_promo ?? 0;
-      if ("categoria" in x) p.sub = x.categoria;
-      if ("extras" in x) p.ex = x.extras;
-      if ("ocultos" in x) p.vh = x.ocultos;
-      if ("fotos" in x) { // rascunho que não coube no aparelho volta sem as imagens: aí as fotos ficam como estão na loja
-        if (!x.fotos.g.includes("")) { p.fg = x.fotos.g; p.fs = Object.fromEntries(Object.entries(x.fotos.sabores).filter(([, f]) => f)); if (IMG) IMG[p.k] = S.fotoUrl(p.fg[0]) || IMG[p.k]; }
-      }
-      if ("ordem" in x) { const de = x.ordem.map((n) => p.v.findIndex((v) => v[0] === n)); for (const k of ["v", "ean", "vsku"]) if (Array.isArray(p[k])) p[k] = de.map((i) => p[k][i]); }
-      voltou++;
-    }
+    { const v = porProdutos(r.prods || []); voltou += v.voltou; fora.push(...v.fora); }
     if (voltou) { S.pend = r.pend; toast(`Suas mudanças de ${hm(r.em)} voltaram. Falta publicar.`); } else limparRascunho();
     if (r.semImagem) alert(`As imagens novas eram grandes demais para ficar guardadas neste aparelho. ${voltou ? "As outras mudanças voltaram; escolha" : "Escolha"} as imagens de novo antes de publicar.`);
     if (fora.length) alert(`Mudou na loja depois do seu rascunho de ${hm(r.em)}, então vale o que está na loja: ${[...new Set(fora)].join(", ")}. ${voltou ? "O resto do rascunho voltou." : ""}`);
@@ -1048,13 +1057,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   // ===== Fotos dos produtos (27/12): a tela fica em painel.tpl.html (fotosSheet). Foto nova é data: até publicar =====
   // Foto antiga pode estar num pacote (g/N.json#i): o endereço não abre sozinho, precisa baixar o pacote.
-  const pacotes = {};
-  S.fotoUrl = (f) => (!f ? "" : f.startsWith("data:") ? f : f.includes("#") ? "" : arteDe(f));
+  const pacotes = {}, abertas = {}; // abertas: foto de pacote já baixada, para aparecer na hora
+  S.fotoUrl = (f) => (!f ? "" : f.startsWith("data:") ? f : f.includes("#") ? abertas[f] || "" : arteDe(f));
   S.fotoPacote = async (f) => {
     const [arq, i] = f.split("#");
     const l = await (pacotes[arq] ??= fetch(LOJA + arq).then((r) => { if (!r.ok) throw new Error(); return r.json(); }).catch((e) => { delete pacotes[arq]; throw e; }));
     if (!l[i]) throw new Error();
-    return "data:image/webp;base64," + l[i];
+    return (abertas[f] = "data:image/webp;base64," + l[i]);
   };
   async function enviarFotos(produtos) {
     const L = produtos.filter((x) => x.fotos), conta = L.reduce((n, x) => n + x.fotos.g.filter((f) => f.startsWith("data:")).length, 0), bt = document.getElementById("pubGo"); let feitas = 0;
@@ -1363,7 +1372,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("click", agendar);
   document.addEventListener("change", agendar);
   document.addEventListener("input", (e) => { if (e.target.closest?.("[data-pnota]")) { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 1200); } });
-  window.__painelReal = { conferirMudancas, espera: () => gravando };
+  window.__painelReal = { conferirMudancas, carregar, espera: () => gravando };
 
   // ===== O que ainda não é de verdade fica escondido (22/12, Fernando: "conserte tudo"). As telas fora do menu estão em NAO_PRONTAS, na prévia =====
   {

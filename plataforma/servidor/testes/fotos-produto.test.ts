@@ -19,6 +19,7 @@ const doSite = (id: number) => site.produtos.find((x: any) => x.id === id);
 const doBanco = async (id: number) => (await exportar(env)).produtos.find((x: any) => x.id === id);
 // com sabores com foto e com foto em pacote (g/N.json#i)
 const X = site.produtos.find((x: any) => x.at !== false && x.g?.length >= 5 && x.g.length < 9 && x.g.some((f: string) => f.includes("#")) && x.v.filter((v: any) => v.img).length >= 2);
+const Y = site.produtos.find((x: any) => x.at !== false && x.id !== X.id && x.g?.[0]?.includes("#") && x.g.length > 1); // como a que o Fernando mudou
 const SEM = site.produtos.find((x: any) => x.at !== false && !x.img);
 
 beforeAll(async () => {
@@ -135,9 +136,27 @@ describe.skipIf(!pronto)("tela no celular", () => {
     await p.click(`#ftG [data-fi="${i}"]`); await p.click('[data-ft="capa"]'); await publicar();
     expect(doSite(X.id).img).toMatch(new RegExp(`^v/${X.id}-[0-9a-f]{12}\\.webp$`)); expect(doSite(X.id).g.length).toBe(g.length); expect(doSite(X.id).g).not.toContain(g[i]);
   });
+  it("capa nova aparece na hora na lista e na ficha, sem publicar (Fernando 27/12), e não some se a lista for relida", async () => {
+    const mini = () => p.evaluate((k: string) => (document.querySelector(`.r[data-prod="${k}"] .thumb`) as any).src, Y.sku), pac = Y.g.find((f: string) => f.includes("#")), i = async () => (await fg(Y.sku)).indexOf(pac), antes = structuredClone(site);
+    await recarregar(); await abrir(Y.sku); const velha = await mini(), n = await i(); expect(n).toBeGreaterThan(0);
+    await p.click(`#ftG [data-fi="${n}"]`); await p.click('[data-ft="capa"]'); await p.waitForSelector("#ftG");
+    const nova = await mini(); expect(nova).not.toBe(velha); expect(nova).toMatch(/^data:/);
+    expect(await p.evaluate(() => (document.querySelector("#layer .pmh img") as any).src)).toBe(nova);
+    await p.click('[data-ft^="voltar|"]'); expect(await p.evaluate(() => (document.querySelector("#layer .thumb") as any).src)).toBe(nova);
+    // mudar a situação de um pedido relê os produtos: a mudança que falta publicar continua na tela
+    await p.evaluate(() => (window as any).__painelReal.carregar()); await p.evaluate(() => (window as any).__painel.closeSheet());
+    expect(await mini()).toBe(nova); expect((await fg(Y.sku))[0]).toBe(pac);
+    await p.waitForTimeout(500); await recarregar(); await p.evaluate(() => (window as any).__painel.go("produtos", "")); await p.fill("[data-prq]", Y.sku); await p.waitForFunction(([k, u]: any) => (document.querySelector(`.r[data-prod="${k}"] .thumb`) as any)?.src === u, [Y.sku, nova]);
+    expect(site).toEqual(antes); // nada foi para a loja
+    await p.click("#pubGo"); await p.click("[data-pubdesc]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length); await p.waitForTimeout(400); expect(await mini()).toBe(velha); erros.length = 0;
+  }, 40_000);
   it("a única foto não apaga; produto sem foto ganha a primeira; mudança guardada volta ao recarregar", async () => {
     await abrir(SEM.sku); expect(await p.locator("#ftG [data-fi]").count()).toBe(0);
     await p.setInputFiles("#ftFile", { name: "x.png", mimeType: "image/png", buffer: Buffer.from(PNG.split(",")[1], "base64") }); await p.waitForSelector('#ftG [data-fi="0"]');
+    // descartada, a lista volta a mostrar "sem foto"
+    const mini = () => p.evaluate((k: string) => (document.querySelector(`.r[data-prod="${k}"] .thumb`) as any).src, SEM.sku); expect(await mini()).toMatch(/^data:image\/(webp|jpeg)/);
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.click("#pubGo"); await p.click("[data-pubdesc]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length); await p.waitForTimeout(400); expect(await mini()).toMatch(/^data:image\/svg/); erros.length = 0;
+    await abrir(SEM.sku); await p.setInputFiles("#ftFile", { name: "x.png", mimeType: "image/png", buffer: Buffer.from(PNG.split(",")[1], "base64") }); await p.waitForSelector('#ftG [data-fi="0"]');
     await p.click('#ftG [data-fi="0"]'); await p.click('[data-ft="apagar"]'); expect((await fg(SEM.sku)).length).toBe(1);
     await p.waitForTimeout(500); await recarregar(); expect((await fg(SEM.sku))[0]).toMatch(/^data:/);
     expect(await publicar()).toMatch(/primeira foto/); expect(doSite(SEM.id).g).toEqual([doSite(SEM.id).img]);
