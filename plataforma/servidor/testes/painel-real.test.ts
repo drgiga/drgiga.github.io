@@ -619,6 +619,7 @@ describe.skipIf(!pronto)("painel real", () => {
       await p.evaluate(() => (window as any).__painel.go("mais", "junto")); await p.locator('[data-juaba="kits"]').waitFor();
       expect(await p.locator('[data-sw="junto"]').isChecked()).toBe(true);
       expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+      await p.locator('[data-juaba="vendas"]').click(); expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(false); await p.locator('[data-sw="juv"]').evaluate((e: any) => e.click());
       await p.locator('[data-juaba="kits"]').click(); await p.locator('[data-jupick="0"]').click();
       const ck = p.locator("#jul [data-jupk]"), skus = [await ck.nth(0).getAttribute("data-jupk"), await ck.nth(1).getAttribute("data-jupk")];
       await ck.nth(0).check(); await p.locator("[data-juok]").click();
@@ -628,7 +629,7 @@ describe.skipIf(!pronto)("painel real", () => {
       await confirmar(p, alertas);
       await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 5);
       expect(alertas.at(-1)).toContain("Compre junto"); expect(alertas.at(-1)).toContain("Kit da casa");
-      expect(PUTS[nAntes + 4].config.compreJunto).toEqual({ ativo: true, titulos: { treino: "Kit da casa", definicao: "", saude: "" }, kits: [{ skus, ativo: true }] });
+      expect(PUTS[nAntes + 4].config.compreJunto).toEqual({ ativo: true, vendas: true, titulos: { treino: "Kit da casa", definicao: "", saude: "" }, kits: [{ skus, ativo: true }] });
       expect({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, compreJunto: 0 } }).toEqual({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, compreJunto: 0 } }); // o resto igual
       PUTS.splice(nAntes, 5);
     }
