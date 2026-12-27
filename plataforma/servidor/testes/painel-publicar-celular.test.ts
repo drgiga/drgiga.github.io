@@ -160,7 +160,7 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     await entrar(q); expect(avisos.length).toBe(1);
     // 9 guardado, depois 0 com uma imagem que não cabe: volta o 0, sem a imagem, e diz isso
     await abrirLetreiro(q); await mudar(9); await mudar(0, 6_000_000); expect(await guardado()).toMatchObject({ semImagem: true, est: { pix: 0 } });
-    await entrar(q); expect([await pix(), avisos.length]).toEqual([0, 2]); expect(avisos[1]).toContain("escolha a imagem de novo");
+    await entrar(q); expect([await pix(), avisos.length]).toEqual([0, 2]); expect(avisos[1]).toContain("escolha as imagens de novo");
     // nem sem a imagem coube: apaga o velho
     await q.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("cheio"); }; }); await mudar(4); expect(await guardado()).toBe(null);
     expect(erros).toEqual([]); await q.context().close();

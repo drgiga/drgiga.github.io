@@ -4,6 +4,14 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Fotos dos produtos pelo painel (27/12, pedido do Fernando)
+- Gerenciar > Produtos > tocar no produto > Fotos: adicionar (câmera ou galeria, várias de uma vez), trocar, apagar, capa, ordem segurando e arrastando, e de qual sabor é cada foto. Até 10 por produto. A loja só muda no Publicar, e o resumo mostra em vermelho as fotos que saem.
+- A primeira foto é a capa (`img` = `g[0]`). Em 7 produtos a página abria em outra foto que não a capa: eles só mudam se o Fernando mexer nas fotos deles.
+- Foto nova: 1200 x 1200, fundo branco em volta, webp (jpeg no iPhone). Fica no aparelho até publicar; sobe em `v/<id>-<hash>` antes do dados.json. Foto antiga de pacote (`g/N.json#i`) que vira capa ou foto de sabor sobe como arquivo.
+- Foto apagada sai da lista, mas o arquivo continua no repositório. A última foto não apaga: produto sem foto some da loja. Produto sem foto que ganha a primeira pode passar a aparecer, e o resumo avisa.
+- `salvarFotos` em `src/variacoes.ts`; `fotos` em POST /api/admin/config/publicar; POST /api/admin/produtos/:id/foto; tela em `painel.tpl.html` (`fotosSheet`). A loja não mudou. Sem migração.
+- Testes: `testes/fotos-produto.test.ts`. Arrastar foi testado só no Chromium com toque simulado: falta o iPhone do Fernando. Volta: 2fb459d8.
+
 ## Aviso de pedido no celular e sino (26/12, pedido do Fernando)
 - Notificação no celular ou computador, mesmo com o painel fechado, quando um pedido é pago pelo site ou chega em dinheiro. No iPhone só funciona com o painel aberto pelo ícone da Tela de Início (iOS 16.4 ou mais novo). A loja não mudou.
 - O sino, o selo do ícone e a lista de notificações não contam mais quem está aguardando pagamento no site. Esse pedido continua em Vendas.
@@ -244,7 +252,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
   - Marketing: a chave Ativo do cupom estava com largura zero (não dava para ver).
   - Promoção não promete mais data de início e fim, porque a loja não agenda: começa ao publicar e fica até tirar.
   - Dar entrada (nota ou leitor) fica travado enquanto o Olist manda no estoque e o envio ao Olist está desligado.
-  - Fora da tela até existirem de verdade: exportar, produto novo, categoria, preço, dados fiscais, excluir, combos, ofertas com data, atacado, transportadoras, redes sociais, mensagens automáticas, convidar usuário, limite de usos e frete grátis no cupom, foto por sabor (o servidor já aceita; falta ligar). CEP da loja só leitura, porque o frete mede desse ponto.
+  - Fora da tela até existirem de verdade: exportar, produto novo, categoria, preço, dados fiscais, excluir, combos, ofertas com data, atacado, transportadoras, redes sociais, mensagens automáticas, convidar usuário, limite de usos e frete grátis no cupom. CEP da loja só leitura, porque o frete mede desse ponto.
   - Teste: `servidor/testes/painel-telas-reais.test.ts`.
 - 24/12 Início e Relatórios somam Site, Olist e PDV (imagem aprovada por Fernando): botões "Todas / Site / Presencial (balcão) / Digitadas no Olist" no topo do Início e embaixo do período em Relatórios, e o quadro "De onde veio cada venda" no Início. Olist/PDV só dos últimos 60 dias; cancelada não conta; "Pedidos para cuidar" segue só com o site. Junto: CORRIGIDO defeito do painel real (olSt não era exposta à camada real; a lista do Olist podia travar Pedidos); teste em painel-real.
 - 23/12 (noite) Junção site x Olist em Pedidos (venda do site lançada à mão no Olist com desconto no frete aparecia em dobro): junta também pelo nº do site escrito nas observações do pedido no Olist (mesmo celular, até 7 dias; migração 0036 guarda só os números, `obs_nums`), ou quando o total do Olist é menor só no valor do frete do site. Compra diferente do mesmo cliente continua aparecendo.
