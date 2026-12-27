@@ -69,6 +69,12 @@ const res = [], ok = (c, n, d) => res.push([!!c, n, d]);
       if (await varios.count()) { await varios.locator("button", { hasText: "Avise-me" }).click(); await p.waitForURL(/\/produto\//); ok(true, "lista: com vários sabores abre o produto"); } else ok(false, "lista: sem produto de vários sabores para testar");
       ok(!erros.length, "lista: sem erro de JavaScript", erros); await ctx.close();
     } }
+  // produto com um sabor só, pedido pela lista: vai com o sabor, senão a página do produto mostraria Avise-me de novo
+  { const d = structuredClone(dados), alvo = d.produtos.find((p) => p.at !== false && !p.v?.length && p.st === 0 && /creatina/i.test(p.n)); alvo.v = [{ l: "Natural", st: 0, pr: null, pp: null, img: null }];
+    const ctx = await b.newContext({ ...devices["iPhone 13"], deviceScaleFactor: 1 }), mandou = []; await ctx.route("**/dados.json*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(d) }));
+    await ctx.route((u) => /workers\.dev$/.test(u.hostname), (r) => { const c = new URL(r.request().url()).pathname; if (c === "/api/avise") mandou.push(JSON.parse(r.request().postData())); r.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify(c === "/api/estoque" ? { ativo: false, avise: { ativo: true, email: false, lista: true } } : { ok: true, token: "tk-8" }) }); });
+    const p = await ctx.newPage(); p.setDefaultTimeout(6000); await p.goto(BASE + "/categoria/creatina-aminoacidos/"); const card = p.locator("article", { hasText: alvo.n }).first(); await card.locator("button", { hasText: "Avise-me" }).click();
+    await p.locator("#avm-telefone").fill("81988887777"); await p.getByText("Quero ser avisado").click(); await p.getByText("Pronto, aviso ligado!").waitFor(); ok(mandou[0]?.sabor === "Natural", "lista: produto com um sabor só manda o sabor", mandou); await ctx.close(); }
   await b.close();
   for (const [c, n, d] of res) console.log(c ? "ok   " : "FALHA", n, c || d === undefined ? "" : JSON.stringify(d));
   process.exit(res.every((r) => r[0]) ? 0 : 1);

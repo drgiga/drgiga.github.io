@@ -22,10 +22,11 @@ const CSS = `
 
 /** Na lista de produtos (Fernando, 27/12), no lugar do botão "Esgotado". Um sabor só ou nenhum: abre a janela ali mesmo; vários: abre o produto para escolher o sabor. */
 export function AvisemeNoCartao({ product, sabores, onOpen }: { product: Product; sabores: number; onOpen: () => void }) {
+  const sabor = product.variants.length === 1 ? product.variants[0]!.label : ""; // um sabor só: o mesmo pedido que a página do produto mostra
   const [aberto, setAberto] = useState(false), [, muda] = useState(0);
   useEffect(() => onWatchesChange(() => muda((n) => n + 1)), []);
-  useEffect(() => { void conferirAvisos(product.id, [""]); }, [product]);
-  const ligado = avisoLigado(product.id, "");
+  useEffect(() => { void conferirAvisos(product.id, [sabor]); }, [product]);
+  const ligado = avisoLigado(product.id, sabor);
   return (
     <>
       <p className="mt-1 text-[12px] font-bold text-[var(--dim)]">Esgotado</p>
@@ -34,7 +35,7 @@ export function AvisemeNoCartao({ product, sabores, onOpen }: { product: Product
         aria-label={`${ligado ? "Aviso ligado" : "Avise-me quando chegar"}: ${product.name}`} onClick={() => (sabores > 1 && !ligado ? onOpen() : setAberto(true))}>
         {ligado ? <Check size={18} strokeWidth={2.8} aria-hidden /> : <Bell size={17} strokeWidth={2.6} aria-hidden />}{ligado ? "Aviso ligado" : "Avise-me"}
       </button>
-      {aberto && createPortal(<AvisemeSheet product={product} flavor="" onClose={() => setAberto(false)} />, document.body)}
+      {aberto && createPortal(<AvisemeSheet product={product} flavor={sabor} onClose={() => setAberto(false)} />, document.body)}
     </>
   );
 }
