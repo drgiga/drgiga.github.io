@@ -4104,7 +4104,9 @@ const ftImg=(f,c='')=>`<img ${c} src="${S.fotoUrl(f)||SEM_FOTO}" ${f.includes('#
 function ftPacotes(){document.querySelectorAll('img[data-ftpac]').forEach(im=>{const f=im.dataset.ftpac;im.removeAttribute('data-ftpac');S.fotoPacote(f).then(u=>im.src=u).catch(()=>{})})}
 function fotosCard(p){const g=p.fg||[],n=g.length;setTimeout(ftPacotes);
  return card('Fotos'+(n?' · '+n:''),`<button class="ftc" data-ft="abrir|${p.sku}">${n?g.slice(0,4).map((f,i)=>`<span>${ftImg(f)}${i==3&&n>4?`<em>+${n-3}</em>`:''}</span>`).join(''):'<small class="sub">Sem foto, este produto não aparece na loja.</small>'}<b>${n?'Editar fotos':'Adicionar'}</b></button>`)}
-const ftMuda=(p,o)=>{IMG[p.k]=S.fotoUrl(p.fg[0])||IMG[p.k];if(p.fg[0]?.includes('#')){const f=p.fg[0];S.fotoPacote(f).then(u=>{if(p.fg[0]==f)IMG[p.k]=u}).catch(()=>{})}change(o+': '+pN(p))};
+/* a capa nova aparece na hora em todo o painel, publicada ou não. Foto de pacote ainda não baixada: redesenha quando chega */
+S.ftCapa=p=>{const f=p.fg[0],u=S.fotoUrl(f);if(u){IMG[p.k]=u;return}if(!f)return;S.fotoPacote(f).then(d=>{if(p.fg[0]!=f)return;IMG[p.k]=d;render();if($('#ftG')&&S._ftSku==p.sku)fotosSheet(p.sku)}).catch(()=>{})};
+const ftMuda=(p,o)=>{S.ftCapa(p);change(o+': '+pN(p))};
 const ftDe=(p,f)=>(p.v||[]).map(v=>v[0]).filter(s=>p.fs[s]==f);
 function fotosSheet(sku){S._ftSku=sku;S._ftI=-1;const p=ftP(),g=p.fg,tp=(p.vt||'Sabor').toLowerCase();
  sheet('Fotos do produto',`<div class="sbody">${pHead(p)}
