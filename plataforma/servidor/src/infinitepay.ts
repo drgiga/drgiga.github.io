@@ -6,7 +6,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, tokenAleatorio } from "./util";
 import { Est } from "./estado-sync";
-import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { avisarPagoEmDobro, mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
 
 const API = "https://api.checkout.infinitepay.io";
 
@@ -93,6 +93,7 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
       env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), id),
       env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado na InfinitePay com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "infinitepay", agora()),
     ]);
+    await avisarPagoEmDobro(env, id);
   }
   return { ok: true, pago: true };
 }

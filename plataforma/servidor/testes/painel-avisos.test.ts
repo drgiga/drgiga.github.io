@@ -57,17 +57,17 @@ describe.skipIf(!pronto)("sino e aviso no celular", () => {
     await p.click("#bell"); await p.waitForSelector("[data-avz=eu]");
     expect(await p.locator("#layer .nt-i").allInnerTexts()).toEqual([expect.stringContaining("Cliente 2"), expect.stringContaining("Cliente 3")]);
     if (FOTO) await p.screenshot({ path: FOTO + "/sino-desligado.png" });
-    await p.locator("[data-avz=whatsapp]").check({ force: true }); await expect.poll(() => sino(p)).toBe("3"); expect(s.mandou.at(-1)).toEqual(["PUT", "", { whatsapp: true }]);
+    await p.locator("[data-avz=whatsapp]").click(); await expect.poll(() => sino(p)).toBe("3"); expect(s.mandou.at(-1)).toEqual(["PUT", "", { whatsapp: true }]);
     expect(erros).toEqual([]); await fim();
   });
   it("liga neste aparelho, testa, remove outro aparelho e desliga; ao sair, para de avisar", async () => {
     const { p, s, erros, fim } = await abrir(); await p.click("#bell"); await p.waitForSelector("[data-avz=eu]:enabled", { state: "attached" });
-    await p.locator("[data-avz=eu]").check({ force: true }); await p.waitForSelector("[data-avzt]:enabled"); expect(s.aparelhos).toHaveLength(2);
+    await p.locator("[data-avz=eu]").click(); await p.waitForSelector("[data-avzt]:enabled"); expect(s.aparelhos).toHaveLength(2);
     if (FOTO) { await p.waitForTimeout(3500); await p.locator("[data-avz=whatsapp]").scrollIntoViewIfNeeded(); await p.screenshot({ path: FOTO + "/sino-ligado.png" }); }
     await p.click("[data-avzt]"); await expect.poll(() => s.mandou.at(-1)[1]).toBe("/teste"); await p.waitForSelector("[data-avzt]:enabled");
     await p.click("[data-avzx='9']"); await expect.poll(() => s.aparelhos.length).toBe(1); await expect.poll(() => p.locator("[data-avzx]").count()).toBe(0);
-    await p.locator("[data-avz=eu]").uncheck({ force: true }); await expect.poll(() => s.aparelhos.length).toBe(0); await p.waitForSelector("[data-avz=eu]:enabled", { state: "attached" });
-    await p.locator("[data-avz=eu]").check({ force: true }); await expect.poll(() => s.aparelhos.length).toBe(1); await p.waitForSelector("[data-avzt]:enabled");
+    await p.locator("[data-avz=eu]").click(); await expect.poll(() => s.aparelhos.length).toBe(0); await p.waitForSelector("[data-avz=eu]:enabled", { state: "attached" });
+    await p.locator("[data-avz=eu]").click(); await expect.poll(() => s.aparelhos.length).toBe(1); await p.waitForSelector("[data-avzt]:enabled");
     await p.evaluate(() => (window as any).__avisosSair()); expect(s.aparelhos).toHaveLength(0);
     expect(erros).toEqual([]); await fim();
   });
