@@ -19,7 +19,7 @@
     P.sheet("Claude no Olist", `<div class="sbody"><p class="sub">Deixa o Claude corrigir cadastros e lançar pedidos no Olist sem o computador da loja. Ele mostra o resumo na conversa e só grava depois do seu ok. Nada disso muda a loja.</p>
 ${escolha("contatos", "Corrigir contatos", "Celular, nome e endereço. Procura o celular antes, para não repetir cadastro.")}
 ${escolha("pedidos", "Lançar pedidos", "Pedido de verdade: mexe no estoque e nas contas a receber do Olist.")}
-<p class="tiny">Em teste, só funciona com cadastro que tem o nome começando por TESTE.</p>
+<p class="tiny">Desligado, o Claude não lê nem grava. Em teste, ele consulta os cadastros, mas só grava nos que têm o nome começando por TESTE.</p>${D.servidorEscreve ? "" : `<p class="tiny" style="color:#8a5a00">O servidor ainda não está liberado para gravar no Olist. Até lá, em teste e ligado só consultam.</p>`}
 <b class="rl-pt">Chave de acesso</b>${chave ? `<p class="tiny" style="margin:2px 0 8px">Copie agora: ela não aparece de novo. Cole só nas configurações do projeto, nunca na conversa.</p><button class="btn p" data-ascopiar>Copiar chave</button>`
   : D.chave ? `<p class="tiny" style="margin:2px 0 8px">Criada em ${quando(D.chave.criadaEm)}. ${D.chave.usadaEm ? "Último uso em " + quando(D.chave.usadaEm) + "." : "Ainda não foi usada."}</p><button class="btn s" data-aschave>Trocar chave</button> <button class="btn t" data-asapagar>Apagar chave</button>`
     : `<p class="tiny" style="margin:2px 0 8px">Ainda não existe. Sem ela, o Claude não entra.</p><button class="btn s" data-aschave>Criar chave</button>`}

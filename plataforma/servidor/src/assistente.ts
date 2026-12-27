@@ -1,7 +1,7 @@
 // Claude -> Olist pelo servidor (27/12): corrigir contato e lançar pedido sem o computador da loja.
-// Separado de OLIST_ESCRITA de propósito: aquela variável também liga o envio de estoque e promoção.
+// Grava só com as duas travas abertas: OLIST_ESCRITA = "ligado" (regra do CLAUDE.md) e o liga/desliga do dono no painel.
 //  - entra com uma chave própria, que só abre /api/assistente/* (não é login do painel); o dono cria, troca e apaga no painel;
-//  - quem liga é o dono, no painel: desligado | teste (só cadastro com nome começando por "TESTE") | ligado;
+//  - quem liga é o dono, no painel: desligado (nem lê) | teste (grava só em cadastro com nome começando por "TESTE") | ligado;
 //  - duas etapas: "propor" só lê o Olist e devolve o resumo; "confirmar" envia exatamente o que foi proposto, uma vez;
 //  - sem resposta clara do Olist = "incerto": procura antes e nunca reenvia sozinho.
 import { olist, OlistIncerto } from "./olist";
@@ -24,7 +24,7 @@ async function modos(env: Env): Promise<{ contatos: Modo; pedidos: Modo }> {
 export async function situacaoAssistente(env: Env) {
   const k: Raw = JSON.parse((await Est.get(env, "assistente:chave")) ?? "null");
   const l = (await env.DB.prepare("SELECT id, tipo, estado, resumo, olist_numero, erro, criado_em, terminado_em FROM assistente_propostas WHERE estado<>'pronta' ORDER BY criado_em DESC LIMIT 20").all<Raw>()).results;
-  return { ...(await modos(env)), chave: k ? { criadaEm: k.em, usadaEm: await Est.get(env, "assistente:usada") } : null, ultimas: l.map((x) => ({ ...x, resumo: JSON.parse(x.resumo) })) };
+  return { ...(await modos(env)), servidorEscreve: env.OLIST_ESCRITA === "ligado", chave: k ? { criadaEm: k.em, usadaEm: await Est.get(env, "assistente:usada") } : null, ultimas: l.map((x) => ({ ...x, resumo: JSON.parse(x.resumo) })) };
 }
 export async function mudarAssistente(env: Env, b: Raw, por: string) {
   const antes = await modos(env), novo: Raw = { ...antes };
@@ -58,7 +58,11 @@ export async function portaAssistente(env: Env, req: Request, url: URL): Promise
   await Est.put(env, "assistente:usada", agora());
   const r = `${req.method} ${url.pathname.slice("/api/assistente".length)}`, q = url.searchParams;
   try {
-    if (r === "GET /estado") return json(await situacaoAssistente(env));
+    const md = await modos(env), le = (...t: Modo[]) => { if (t.every((x) => x === "desligado")) throw new ErroUsuario("Desligado no painel: não leio nem gravo.", 403); };
+    if (r === "GET /estado") { const { contatos, pedidos, servidorEscreve } = await situacaoAssistente(env); return json({ contatos, pedidos, servidorEscreve }); }
+    if (/^GET \/(opcoes|produtos|estoque)$|^POST \/(pedidos|situacao)\//.test(r)) le(md.pedidos);
+    if (r === "GET /contatos") le(md.contatos, md.pedidos);
+    if (r.startsWith("POST /contatos/")) le(md.contatos);
     if (r === "GET /opcoes") return json(await opcoes(env));
     if (r === "GET /produtos") return json({ itens: await procurarProdutos(env, q.get("q") ?? "") });
     if (r === "GET /estoque") return json(await estoqueAgora(env, (q.get("ids") ?? "").split(",").map(Number).filter((n) => n > 0).slice(0, 10)));
@@ -67,8 +71,8 @@ export async function portaAssistente(env: Env, req: Request, url: URL): Promise
     if (r === "POST /pedidos/propor") return json(await proporPedido(env, await lerJson(req)));
     if (r === "POST /situacao/propor") return json(await proporSituacao(env, await lerJson(req)));
     const m = r.match(/^(GET|POST) \/propostas\/([\w-]{8,40})(\/confirmar)?$/);
-    if (m && m[1] === "GET" && !m[3]) return json(ver(await proposta(env, m[2])));
-    if (m && m[1] === "POST" && m[3]) return json(await confirmar(env, m[2], await lerJson(req)));
+    if (m && m[1] === "GET" && !m[3]) return json(await mostrar(env, m[2]));
+    if (m && m[1] === "POST" && m[3]) { await confirmar(env, m[2], await lerJson(req)); return json(await mostrar(env, m[2])); }
   } catch (e: any) {
     if (e instanceof ErroUsuario) throw e;
     if (/^Olist /.test(String(e?.message))) throw new ErroUsuario(String(e.message), 502); // recusa do Olist: mostra o motivo
@@ -95,10 +99,13 @@ function dinheiro(v: unknown, campo: string) {
   if (typeof v !== "number" || !Number.isFinite(c) || c < 0 || c > 10_000_000) throw new ErroUsuario(`Valor inválido em ${campo}: use número em reais, ex.: 115.9.`, 400, campo);
   return c;
 }
-function exigirModo(m: { contatos: Modo; pedidos: Modo }, tipo: Tipo, teste: boolean) {
-  const v = tipo === "contato" ? m.contatos : m.pedidos;
+const tipoDe = (p: Raw): Tipo => (p.tipo === "contato" ? "contato" : "pedido");
+/** Lido de novo antes de CADA gravação: desligar no painel para na hora, até no meio de um pedido. */
+async function exigirModo(env: Env, tipo: Tipo, teste: boolean) {
+  const m = await modos(env), v = tipo === "contato" ? m.contatos : m.pedidos;
   if (v === "desligado") throw new ErroUsuario(`Envio de ${tipo === "contato" ? "contatos" : "pedidos"} ao Olist está desligado no painel. Nada foi gravado.`, 403);
   if (v === "teste" && !teste) throw new ErroUsuario('Em teste: só vale para cadastro com o nome começando por "TESTE". Nada foi gravado.', 403);
+  if (env.OLIST_ESCRITA !== "ligado") throw new ErroUsuario("O servidor ainda não está liberado para gravar no Olist (OLIST_ESCRITA). Nada foi gravado.", 403);
 }
 async function proposta(env: Env, id: string): Promise<Raw> {
   const p = await env.DB.prepare("SELECT * FROM assistente_propostas WHERE id=?").bind(id).first<Raw>();
@@ -106,6 +113,11 @@ async function proposta(env: Env, id: string): Promise<Raw> {
   return p;
 }
 const ver = (p: Raw) => ({ proposta: p.id, tipo: p.tipo, estado: p.estado, resumo: JSON.parse(p.resumo), olistId: p.olist_id, olistNumero: p.olist_numero, resultado: p.resultado ? JSON.parse(p.resultado) : null, erro: p.erro });
+/** Com a função desligada, a resposta diz só o estado: nenhum dado de cliente. */
+async function mostrar(env: Env, id: string) {
+  const p = await proposta(env, id), m = await modos(env), v = ver(p);
+  return (p.tipo === "contato" ? m.contatos : m.pedidos) !== "desligado" ? v : { ...v, resumo: null, resultado: null, erro: null };
+}
 async function guardar(env: Env, tipo: string, ref: string | null, corpo: Raw, resumo: Raw, antes: Raw | null, olistId: number | null = null) {
   const id = tokenAleatorio(9);
   await env.DB.prepare("INSERT INTO assistente_propostas (id, tipo, estado, ref, corpo, resumo, antes, olist_id, criado_em) VALUES (?,?,'pronta',?,?,?,?,?,?)")
@@ -169,15 +181,26 @@ const SIMPLES = ["nome", "codigo", "fantasia", "tipoPessoa", "cpfCnpj", "inscric
 const ENDERECO = ["endereco", "numero", "complemento", "bairro", "municipio", "cep", "uf", "pais"];
 const MUDA = ["nome", "celular", "telefone", "email", "cpfCnpj"];
 const vazio = (v: unknown) => v === null || v === undefined || v === "" || /^0000-00-00/.test(String(v));
-/** Cadastro inteiro como o Olist devolve, em uma lista plana, para comparar antes e depois. */
+const SOZINHOS = ["id", "dataCriacao", "dataAtualizacao"]; // o Olist muda por conta própria
+/** Cadastro INTEIRO como o Olist devolve, em lista plana, inclusive campo que este código não conhece. */
 function plano(c: Raw): Record<string, string> {
-  const o: Record<string, string> = {}, por = (k: string, v: unknown) => { if (!vazio(v)) o[k] = /celular|telefone|cpf|cep/i.test(k) ? soDigitos(v) : txt(v); };
-  for (const k of SIMPLES) por(k, c[k]);
-  for (const g of ["endereco", "enderecoCobranca"]) for (const k of ENDERECO) por(`${g}.${k}`, c[g]?.[k]);
-  por("vendedor", c.vendedor?.id || null);
-  por("tipos", (c.tipos ?? []).map((t: Raw) => t.id).sort().join(","));
-  por("contatos", (c.contatos ?? []).map((p: Raw) => [p.nome, p.telefone, p.email].map(txt).join("/")).sort().join(";"));
-  return o;
+  const o: Record<string, string> = {};
+  const andar = (k: string, v: any) => {
+    if (vazio(v) || (Array.isArray(v) && !v.length)) return;
+    if (k === "vendedor") { if (v.id) o[k] = String(v.id); return; }
+    if (k === "tipos") { o[k] = v.map((t: Raw) => String(t.id ?? t)).sort().join(","); return; }
+    if (k === "contatos") { o[k] = v.map(({ id: _, ...p }: Raw) => JSON.stringify(plano(p))).sort().join(";"); return; }
+    if (Array.isArray(v)) { o[k] = v.map((x) => JSON.stringify(x)).sort().join(";"); return; }
+    if (typeof v === "object") { for (const [x, y] of Object.entries(v)) andar(k ? `${k}.${x}` : x, y); return; }
+    o[k] = /(celular|telefone|telefoneAdicional|cpfCnpj|cpfPai|cpfMae|cep)$/.test(k) ? soDigitos(v) || txt(v) : txt(v);
+  };
+  for (const [k, v] of Object.entries(c)) if (!SOZINHOS.includes(k)) andar(k, v);
+  return Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+/** O que o cadastro tem e a alteração do Olist não aceita receber: pode se perder, então vai no resumo antes do ok. */
+function naoEnviados(c: Raw) {
+  const vai = (k: string) => SIMPLES.includes(k) || k === "vendedor" || k === "tipos" || ENDERECO.some((e) => k === `endereco.${e}` || k === `enderecoCobranca.${e}`);
+  return [...new Set(Object.keys(plano(c)).filter((k) => !vai(k)).map((k) => (k.startsWith("endereco") ? k : k.split(".")[0])))];
 }
 function mudancasContato(b: Raw) {
   const m: Raw = {};
@@ -207,7 +230,7 @@ async function proporContato(env: Env, b: Raw) {
   if (!muda.length) throw new ErroUsuario("O cadastro já está assim. Nada a mudar.", 409);
   const resumo = {
     acao: id ? "corrigir cadastro" : "cadastro novo", contatoId: id, nome: atual?.nome ?? m.nome, muda, teste: eTeste(atual?.nome ?? m.nome) && eTeste(m.nome ?? atual?.nome),
-    repetidos: outros.map((c) => `${c.nome} (${c.id}) já usa este celular`), avisos: donos.parecidos.filter((c) => c.id !== id).map((c) => `Mesmo número com outro DDD: ${c.nome} (${c.id})`),
+    repetidos: outros.map((c) => `${c.nome} (${c.id}) já usa este celular`), avisos: [...(atual && naoEnviados(atual).length ? [`Este cadastro tem dados que a API não recebe e podem se perder: ${naoEnviados(atual).join(", ")}. Confiro depois de gravar`] : []), ...donos.parecidos.filter((c) => c.id !== id).map((c) => `Mesmo número com outro DDD: ${c.nome} (${c.id})`)],
   };
   return guardar(env, "contato", id ? null : `cel:${celular(m.celular)}`, m, resumo, atual, id);
 }
@@ -237,8 +260,12 @@ async function porLigacao(env: Env, ref: string): Promise<Raw | null> {
   return l.find((p) => txt(p.ecommerce?.numeroPedidoEcommerce) === ref && Number(p.situacao) !== 2) ?? null;
 }
 /** O que parece ser o mesmo pedido já lançado: mesmo nº do site nas observações, ou mesmo cliente e valor em 3 dias. */
+const VIVAS = "tipo='pedido' AND estado IN ('enviando','incerto','feita','divergente') AND iniciado_em>? AND json_extract(corpo,'$.contato.id')=? AND json_extract(corpo,'$.total')=?";
+const tresDias = () => new Date(Date.now() - 3 * 864e5).toISOString();
 async function repetidos(env: Env, contato: Raw, total: number, nums: string[]) {
   const r: string[] = [];
+  // o que saiu daqui conta mesmo sem resposta do Olist (incerto): lá pode ainda não aparecer
+  for (const x of (await env.DB.prepare(`SELECT estado, olist_numero FROM assistente_propostas WHERE ${VIVAS} ORDER BY iniciado_em DESC LIMIT 5`).bind(tresDias(), Number(contato.id), total).all<Raw>()).results) r.push(x.olist_numero ? `Pedido ${x.olist_numero}: mesmo cliente e mesmo valor` : "Outro envio com mesmo cliente e valor ainda sem resposta do Olist");
   for (const n of nums) for (const o of (await env.DB.prepare("SELECT numero FROM olist_pedidos WHERE obs_nums LIKE ? AND COALESCE(situacao,'') NOT LIKE '%ancel%' ORDER BY data DESC LIMIT 5").bind(`% ${n} %`).all<Raw>()).results) r.push(`Pedido ${o.numero} do Olist cita o número ${n}`);
   for (const p of await pedidosDoContato(env, contato, 3)) if (cent(p.valor) === total) r.push(`Pedido ${p.numeroPedido}: mesmo cliente e mesmo valor`);
   return [...new Set(r)];
@@ -297,7 +324,7 @@ async function proporPedido(env: Env, b: Raw) {
     entrega: e ? [e.endereco, e.numero, e.bairro, e.municipio].map(txt).filter(Boolean).join(", ") : "endereço do cadastro ou retirada", numeroSite: n || null, teste: eTeste(contato.nome),
     repetidos: await repetidos(env, contato, total, nums), avisos,
   };
-  return guardar(env, "pedido", ref, { pedido, total, ate, nums, contato: { id: contato.id, nome: contato.nome } }, resumo, null);
+  return guardar(env, "pedido", ref, { pedido, total, ate, nums, contato: { id: Number(contato.id), nome: contato.nome } }, resumo, null);
 }
 /** Mesmo pedido já lançado por aqui, pela fila do site ou já presente no Olist: não passa, nem com confirmação. */
 async function livre(env: Env, ref: string) {
@@ -316,7 +343,8 @@ async function proporSituacao(env: Env, b: Raw) {
   if (Number(o.situacao) === SITUACAO[para]) throw new ErroUsuario(`O pedido já está ${para}.`, 409);
   return guardar(env, "situacao", null, { para, origem: p.id }, { acao: "mudar situação", numero: p.olist_numero, cliente: r.cliente, total: r.total, de: NOME_SIT[Number(o.situacao)] ?? String(o.situacao), para, teste: r.teste, repetidos: [], avisos: [] }, null, p.olist_id);
 }
-async function irPara(env: Env, id: number, sit: number) {
+async function irPara(env: Env, id: number, sit: number, teste: boolean) {
+  await exigirModo(env, "pedido", teste);
   await olist(env, "PUT", `/pedidos/${id}/situacao`, { situacao: sit });
   const v = Number((await olist(env, "GET", `/pedidos/${id}`)).situacao);
   return v === sit;
@@ -325,13 +353,17 @@ async function irPara(env: Env, id: number, sit: number) {
 // ---------- confirmar ----------
 async function confirmar(env: Env, id: string, b: Raw) {
   const p = await proposta(env, id), resumo = JSON.parse(p.resumo), corpo = JSON.parse(p.corpo);
-  if (["feita", "divergente", "cancelada", "recusada"].includes(p.estado)) return ver(p); // repetir o pedido de confirmação não repete o envio
+  if (["feita", "divergente", "cancelada", "recusada"].includes(p.estado) || resumo.limpo) return ver(p); // repetir o pedido de confirmação não repete o envio
   const preso = p.estado === "enviando" && Date.now() - Date.parse(p.iniciado_em) > TRAVA_MS;
   if (p.estado === "enviando" && !preso) throw new ErroUsuario("Já está sendo enviado. Consulte em 2 minutos.", 409);
-  if (p.estado === "incerto" || preso) return conferirIncerto(env, p, corpo);
+  if (p.estado === "incerto" || preso) {
+    const t = await env.DB.prepare("UPDATE assistente_propostas SET conferindo_em=? WHERE id=? AND estado=? AND (conferindo_em IS NULL OR conferindo_em<?)").bind(agora(), id, p.estado, new Date(Date.now() - TRAVA_MS).toISOString()).run();
+    if (!t.meta.changes) throw new ErroUsuario("Já estou conferindo este envio. Consulte em 2 minutos.", 409);
+    try { return await conferirIncerto(env, p, corpo); } finally { await marcar(env, id, { conferindo_em: null }); }
+  }
   if (b.confirmo !== true) throw new ErroUsuario("Falta a confirmação do dono (confirmo: true).", 400, "confirmo");
   if (Date.now() - Date.parse(p.criado_em) > VALE_MS) throw new ErroUsuario("Este resumo tem mais de 24 horas. Faça outro.", 409);
-  exigirModo(await modos(env), p.tipo === "contato" ? "contato" : "pedido", resumo.teste === true);
+  await exigirModo(env, tipoDe(p), resumo.teste === true);
   // o mundo pode ter mudado entre o resumo e o ok
   let rep: string[] = resumo.repetidos;
   if (p.tipo === "pedido") {
@@ -342,9 +374,12 @@ async function confirmar(env: Env, id: string, b: Raw) {
   if (p.tipo === "contato" && p.olist_id && JSON.stringify(plano(await olist(env, "GET", `/contatos/${p.olist_id}`))) !== JSON.stringify(plano(JSON.parse(p.antes)))) throw new ErroUsuario("O cadastro mudou no Olist depois do resumo. Faça outro.", 409);
   if (p.tipo === "contato" && !p.olist_id) { const d = await donosDoCelular(env, celular(corpo.celular)); if (d.iguais.length) throw new ErroUsuario(`Este celular já tem cadastro no Olist: ${d.iguais[0].nome}.`, 409); }
   if (rep.length && b.repetidoOk !== true) throw new ErroUsuario(`Pode ser repetido: ${rep.join("; ")}. Só envio com a confirmação do dono (repetidoOk: true).`, 409, "repetidoOk");
-  // pega a vez: o índice único do banco impede o mesmo número de ligação de sair duas vezes
-  const vez = await env.DB.prepare("UPDATE assistente_propostas SET estado='enviando', iniciado_em=? WHERE id=? AND estado='pronta'").bind(agora(), id).run().catch((e) => { if (/UNIQUE/i.test(String(e))) return null; throw e; });
-  if (!vez?.meta.changes) throw new ErroUsuario("Já foi enviado ou está sendo enviado agora.", 409);
+  await exigirModo(env, tipoDe(p), resumo.teste === true); // as consultas acima demoram: pode ter sido desligado nesse meio-tempo
+  // pega a vez em uma instrução só: o índice único barra o mesmo número de ligação; o NOT EXISTS, dois resumos iguais confirmados juntos
+  const livreDeIgual = p.tipo === "pedido" && b.repetidoOk !== true;
+  const vez = await env.DB.prepare(`UPDATE assistente_propostas SET estado='enviando', iniciado_em=? WHERE id=? AND estado='pronta'${livreDeIgual ? ` AND NOT EXISTS (SELECT 1 FROM assistente_propostas WHERE ${VIVAS})` : ""}`)
+    .bind(agora(), id, ...(livreDeIgual ? [tresDias(), corpo.contato.id, corpo.total] : [])).run().catch((e) => { if (/UNIQUE/i.test(String(e))) return null; throw e; });
+  if (!vez?.meta.changes) throw new ErroUsuario("Este pedido, ou um igual, já foi enviado ou está sendo enviado agora.", 409);
   try {
     if (p.tipo === "situacao") return await enviarSituacao(env, p, corpo);
     if (p.tipo === "contato") {
@@ -397,13 +432,15 @@ async function fecharPedido(env: Env, id: string, corpo: Raw) {
   // pedido que não bateu não é aprovado: fica em aberto para corrigir ou cancelar
   if (corpo.ate && !dif.length) for (const alvo of corpo.ate === "entregue" ? ["aprovado", "entregue"] : ["aprovado"]) {
     if (sit === SITUACAO[alvo]) continue;
-    try { if (!(await irPara(env, p.olist_id, SITUACAO[alvo]))) { dif.push(`o Olist não ficou como ${alvo}`); break; } sit = SITUACAO[alvo]; }
+    try { if (!(await irPara(env, p.olist_id, SITUACAO[alvo], JSON.parse(p.resumo).teste === true))) { dif.push(`o Olist não ficou como ${alvo}`); break; } sit = SITUACAO[alvo]; }
     catch (e: any) { dif.push(`não consegui marcar ${alvo}: ${String(e?.message ?? e).slice(0, 150)}`); break; }
   }
   return terminar(env, p, dif, { numero: txt(o.numeroPedido) || p.olist_numero, situacao: NOME_SIT[sit] ?? sit, deposito: o.deposito?.nome ?? null, ligacaoGuardada: txt(o.ecommerce?.numeroPedidoEcommerce) === p.ref });
 }
 async function enviarSituacao(env: Env, p: Raw, corpo: Raw) {
-  const ok = await irPara(env, p.olist_id, SITUACAO[corpo.para]);
+  // já está como pedido (envio anterior que ficou sem resposta)? então não grava de novo
+  const ja = Number((await olist(env, "GET", `/pedidos/${p.olist_id}`)).situacao) === SITUACAO[corpo.para];
+  const ok = ja || (await irPara(env, p.olist_id, SITUACAO[corpo.para], JSON.parse(p.resumo).teste === true));
   if (ok && corpo.para === "cancelado") await marcar(env, corpo.origem, { estado: "cancelada" }); // libera o número para um lançamento novo
   await marcar(env, p.id, { olist_numero: JSON.parse(p.resumo).numero });
   return terminar(env, p, ok ? [] : [`o Olist não ficou como ${corpo.para}`], { situacao: ok ? corpo.para : "não mudou" });

@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS assistente_propostas (
   antes TEXT,                     -- cadastro inteiro como estava, para poder voltar
   olist_id INTEGER, olist_numero TEXT,
   resultado TEXT, erro TEXT,
-  criado_em TEXT NOT NULL, iniciado_em TEXT, terminado_em TEXT
+  criado_em TEXT NOT NULL, iniciado_em TEXT, terminado_em TEXT,
+  conferindo_em TEXT              -- uma conferência de "incerto" por vez
 );
 CREATE UNIQUE INDEX IF NOT EXISTS assistente_ref ON assistente_propostas(ref) WHERE ref IS NOT NULL AND estado IN ('enviando','incerto','feita','divergente');

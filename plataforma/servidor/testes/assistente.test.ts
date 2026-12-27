@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
 import { criarChaveAssistente, mudarAssistente } from "../src/assistente";
+import { limparRegistrosAntigos } from "../src/retencao";
 import worker from "../src/index";
 
 let env: any, fim: any, chave = "", modo = "ok", escritas: string[] = [], vendedoresFechado = false, semLigacao = false, erraTotal = false;
@@ -18,7 +19,7 @@ const passaTempo = (id: string, seg: number) => env.DB.prepare("UPDATE assistent
 const venda = (o: any = {}) => ({ contatoId: 11, vendedorId: 5, formaId: 33, itens: [{ sku: "AAA", quantidade: 2, valorUnitario: 100 }], desconto: 10, frete: 5, total: 195, ...o });
 
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "k".repeat(48), OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" }));
+  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "k".repeat(48), OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y", OLIST_ESCRITA: "ligado" }));
   await env.KV.put("olist3:teste", await cifrar(env, JSON.stringify({ access: "a", refresh: "r", expira: Date.now() + 3_600_000 })));
   const it = "INSERT INTO olist_itens (olist_id, codigo, nome, tipo, pai_id, grade, saldo, reservado, preco, lido_em) VALUES (?,?,?,?,?,?,?,0,?,'x')";
   for (const x of [[501, "AAA", "Whey", "N", null, null, 9, 10000], [502, "PAI", "Creatina", "P", null, null, 0, 5000], [503, "PAI-1", "Creatina", "V", 502, "Uva", 1, 5000], [504, "DUP", "Um", "N", null, null, 1, 100], [505, "DUP", "Dois", "N", null, null, 1, 100]]) await env.DB.prepare(it).bind(...x).run();
@@ -68,10 +69,13 @@ describe("porta", () => {
     expect((await worker.fetch(new Request(BASE + "/api/admin/assistente", { method: "PUT", headers: { Authorization: "Bearer " + chave }, body: '{"pedidos":"ligado"}' }), env)).status).toBe(401);
     expect(JSON.stringify((await env.DB.prepare("SELECT * FROM estado_sync").all()).results)).not.toContain(chave);
   });
-  it("nasce desligado: propõe, mas não grava", async () => {
+  it("nasce desligado: não lê cliente, não propõe, não grava, nem o que já estava proposto", async () => {
+    const ps = [await api("POST", "/contatos/propor", { id: 11, email: "x@y.z" }), await api("POST", "/pedidos/propor", venda())];
     await env.DB.prepare("DELETE FROM estado_sync WHERE chave='assistente:modos'").run();
     expect(await api("GET", "/estado")).toMatchObject({ contatos: "desligado", pedidos: "desligado" });
-    for (const p of [await api("POST", "/contatos/propor", { id: 11, email: "x@y.z" }), await api("POST", "/pedidos/propor", venda())]) expect(await ok(p)).toMatchObject({ s: 403, erro: /desligado/ });
+    for (const p of ps) { expect(await ok(p)).toMatchObject({ s: 403, erro: /desligado/ }); expect((await api("GET", `/propostas/${p.proposta}`)).resumo).toBeNull(); }
+    for (const [m, c, b] of [["GET", "/contatos?celular=81988880002"], ["GET", "/opcoes"], ["GET", "/produtos?q=whey"], ["GET", "/estoque?ids=501"], ["POST", "/contatos/propor", { id: 11, email: "z@z.z" }], ["POST", "/pedidos/propor", venda()], ["POST", "/situacao/propor", {}]] as any) expect(await api(m, c, b)).toMatchObject({ s: 403, erro: /Desligado/ });
+    expect(JSON.stringify(await api("GET", "/estado"))).not.toMatch(/TESTE|8888/);
     expect(escritas).toEqual([]);
   });
   it("em teste: só cadastro TESTE", async () => {
@@ -79,6 +83,9 @@ describe("porta", () => {
     for (const p of [await api("POST", "/contatos/propor", { id: 12, email: "x@y.z" }), await api("POST", "/contatos/propor", { id: 12, nome: "TESTE Maria" }), await api("POST", "/pedidos/propor", venda({ contatoId: 12 }))]) expect((await ok(p)).s).toBe(403);
     expect(escritas).toEqual([]);
     expect((await ok(await api("POST", "/contatos/propor", { id: 11, email: "x@y.z" }))).estado).toBe("feita"); expect((await ok(await api("POST", "/pedidos/propor", venda()))).estado).toBe("feita");
+  });
+  it("servidor sem OLIST_ESCRITA ligado: consulta, mas não grava", async () => {
+    env.OLIST_ESCRITA = "desligado"; const p = await api("POST", "/pedidos/propor", venda()); expect(await ok(p)).toMatchObject({ s: 403, erro: /OLIST_ESCRITA/ }); expect(escritas).toEqual([]); env.OLIST_ESCRITA = "ligado";
   });
   it("sem confirmo não grava", async () => { const p = await api("POST", "/pedidos/propor", venda()); expect((await api("POST", `/propostas/${p.proposta}/confirmar`, {})).s).toBe(400); expect(escritas).toEqual([]); });
 });
@@ -100,6 +107,10 @@ describe("contato", () => {
   it("trocar para o celular de outro cadastro pede confirmação a mais", async () => {
     const p = await api("POST", "/contatos/propor", { id: 11, celular: "81988880002" }); expect((await ok(p)).s).toBe(409); expect(escritas).toEqual([]);
     expect((await ok(p, { repetidoOk: true })).estado).toBe("feita");
+  });
+  it("campo que a API não recebe: avisa no resumo e acusa se sumir", async () => {
+    contatos.get(11).listaPreco = { id: 7 }; const p = await api("POST", "/contatos/propor", { id: 11, email: "n@n.n" });
+    expect(p.resumo.avisos[0]).toMatch(/podem se perder: contatos, listaPreco/); expect(await ok(p)).toMatchObject({ estado: "divergente", erro: /listaPreco/ });
   });
   it("cadastro mudou depois do resumo: não passa por cima", async () => { const p = await api("POST", "/contatos/propor", { id: 11, email: "n@n.n" }); contatos.get(11).nome = "TESTE Outro"; expect((await ok(p)).s).toBe(409); expect(escritas).toEqual([]); });
   it("novo que caiu depois de gravar: acha e não cria outro", async () => {
@@ -132,6 +143,31 @@ describe("pedido", () => {
   it("dois resumos do mesmo pedido confirmados juntos: sai um só", async () => {
     const a = await api("POST", "/pedidos/propor", venda({ numeroSite: "777777" })), b = await api("POST", "/pedidos/propor", venda({ numeroSite: "777777" }));
     await Promise.all([ok(a), ok(b), ok(a)]); expect(pedidos.size).toBe(1);
+  });
+  it("igual a um que ficou incerto: aparece no resumo e pede confirmação a mais", async () => {
+    const a = await api("POST", "/pedidos/propor", venda()); modo = "caiu-antes"; expect((await ok(a)).estado).toBe("incerto"); modo = "ok";
+    const b = await api("POST", "/pedidos/propor", venda()); expect(b.resumo.repetidos[0]).toMatch(/sem resposta/); expect((await ok(b)).s).toBe(409); expect(pedidos.size).toBe(0);
+  });
+  it("dois resumos iguais sem número do site, confirmados juntos: sai um só", async () => {
+    const l = [await api("POST", "/pedidos/propor", venda()), await api("POST", "/pedidos/propor", venda()), await api("POST", "/pedidos/propor", venda())];
+    await Promise.all(l.map((x) => ok(x))); expect(pedidos.size).toBe(1);
+  });
+  it("desligado no meio: o incerto só procura, sem mudar a situação", async () => {
+    const p = await api("POST", "/pedidos/propor", venda({ situacao: "entregue" })); modo = "caiu-depois"; await ok(p); modo = "ok"; escritas = [];
+    await ligar("desligado", "desligado"); expect(await ok(p)).toMatchObject({ s: 200, estado: "divergente", resumo: null }); expect(escritas).toEqual([]); expect(pedidos.get(9000).situacao).toBe(0);
+  });
+  it("mudança de situação incerta: desligado não grava; duas conferências juntas não gravam em dobro", async () => {
+    await ok(await api("POST", "/pedidos/propor", venda())); const c = await api("POST", "/situacao/propor", { numero: "8000", para: "aprovado" });
+    await env.DB.prepare("UPDATE assistente_propostas SET estado='incerto', iniciado_em=criado_em WHERE id=?").bind(c.proposta).run(); escritas = [];
+    await ligar("ligado", "desligado"); expect((await ok(c)).s).toBe(403); expect(escritas).toEqual([]);
+    await ligar("ligado", "ligado"); await Promise.all([ok(c), ok(c), ok(c)]); expect(escritas).toEqual(["PUT /pedidos/9000/situacao"]); expect((await api("GET", `/propostas/${c.proposta}`)).estado).toBe("feita");
+  });
+  it("30 dias depois: sai o dado do cliente, ficam número, estado e data", async () => {
+    await ok(await api("POST", "/pedidos/propor", venda())); await ok(await api("POST", "/contatos/propor", { id: 11, email: "n@n.n" }));
+    await limparRegistrosAntigos(env, Date.now() + 29 * 864e5); expect(JSON.stringify((await env.DB.prepare("SELECT * FROM assistente_propostas").all()).results)).toMatch(/TESTE CLAUDE/);
+    await limparRegistrosAntigos(env, Date.now() + 31 * 864e5); const l = (await env.DB.prepare("SELECT * FROM assistente_propostas ORDER BY tipo").all()).results;
+    expect(JSON.stringify(l)).not.toMatch(/TESTE|8888|a@b|n@n|Rua A/); expect(l[1]).toMatchObject({ olist_numero: "8000", estado: "feita", antes: null }); expect(l[1].terminado_em).toBeTruthy();
+    expect((await ok({ proposta: l[1].id })).estado).toBe("feita");
   });
   for (const [m, sem] of [["caiu-depois", false], ["502-depois", true]] as const) it(`${m}${sem ? ", e o Olist sem guardar a ligação" : ""}: acha o pedido e não manda outro`, async () => {
     const p = await api("POST", "/pedidos/propor", venda()); modo = m; semLigacao = sem; expect((await ok(p)).estado).toBe("incerto");
