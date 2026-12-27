@@ -19,7 +19,7 @@ const passaTempo = (id: string, seg: number) => env.DB.prepare("UPDATE assistent
 const venda = (o: any = {}) => ({ contatoId: 11, vendedorId: 5, formaId: 33, itens: [{ sku: "AAA", quantidade: 2, valorUnitario: 100 }], desconto: 10, frete: 5, total: 195, ...o });
 
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "k".repeat(48), OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y", OLIST_ESCRITA: "ligado" }));
+  ({ env, fim } = await ambiente({ CHAVE_CRIPTO: "k".repeat(48), OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" }));
   await env.KV.put("olist3:teste", await cifrar(env, JSON.stringify({ access: "a", refresh: "r", expira: Date.now() + 3_600_000 })));
   const it = "INSERT INTO olist_itens (olist_id, codigo, nome, tipo, pai_id, grade, saldo, reservado, preco, lido_em) VALUES (?,?,?,?,?,?,?,0,?,'x')";
   for (const x of [[501, "AAA", "Whey", "N", null, null, 9, 10000], [502, "PAI", "Creatina", "P", null, null, 0, 5000], [503, "PAI-1", "Creatina", "V", 502, "Uva", 1, 5000], [504, "DUP", "Um", "N", null, null, 1, 100], [505, "DUP", "Dois", "N", null, null, 1, 100]]) await env.DB.prepare(it).bind(...x).run();
@@ -84,8 +84,9 @@ describe("porta", () => {
     expect(escritas).toEqual([]);
     expect((await ok(await api("POST", "/contatos/propor", { id: 11, email: "x@y.z" }))).estado).toBe("feita"); expect((await ok(await api("POST", "/pedidos/propor", venda()))).estado).toBe("feita");
   });
-  it("servidor sem OLIST_ESCRITA ligado: consulta, mas não grava", async () => {
-    env.OLIST_ESCRITA = "desligado"; const p = await api("POST", "/pedidos/propor", venda()); expect(await ok(p)).toMatchObject({ s: 403, erro: /OLIST_ESCRITA/ }); expect(escritas).toEqual([]); env.OLIST_ESCRITA = "ligado";
+  it("separado de estoque e promoção: OLIST_ESCRITA segue desligado e não libera nem impede; quem manda é o botão do dono", async () => {
+    expect(env.OLIST_ESCRITA).toBe("desligado"); const p = await api("POST", "/pedidos/propor", venda()); expect((await ok(p)).estado).toBe("feita");
+    env.OLIST_ESCRITA = "ligado"; try { const q = await api("POST", "/pedidos/propor", venda({ frete: 6, total: 196 })); await ligar("desligado", "desligado"); escritas = []; expect((await ok(q)).s).toBe(403); expect(escritas).toEqual([]); } finally { env.OLIST_ESCRITA = "desligado"; }
   });
   it("sem confirmo não grava", async () => { const p = await api("POST", "/pedidos/propor", venda()); expect((await api("POST", `/propostas/${p.proposta}/confirmar`, {})).s).toBe(400); expect(escritas).toEqual([]); });
 });
