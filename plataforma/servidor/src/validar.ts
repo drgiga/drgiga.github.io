@@ -150,6 +150,22 @@ export function validarTemas(t: Raw) {
   if (itens.filter((x: Raw) => x.modo === "agora").length > 1) throw new ErroUsuario("Só um tema pode ficar ligado de cada vez.");
   return { itens };
 }
+/** Compre junto (27/12): lista na página do produto. Kits por SKU, de 2 a 4 produtos; só dizem o que anda junto, preço e estoque saem do catálogo. */
+export function validarCompreJunto(j: Raw) {
+  if (!j || typeof j !== "object") throw new ErroUsuario("Compre junto: ajuste inválido.");
+  for (const k of ["treino", "definicao", "saude"]) texto(j.titulos?.[k], 40, "Título do Compre junto");
+  const kits = j.kits ?? [];
+  if (!Array.isArray(kits) || kits.length > 60) throw new ErroUsuario("Compre junto: no máximo 60 kits.");
+  return {
+    ativo: j.ativo !== false,
+    titulos: Object.fromEntries(["treino", "definicao", "saude"].map((k) => [k, String(j.titulos?.[k] ?? "").trim()])),
+    kits: kits.map((k: Raw) => {
+      const skus = Array.isArray(k?.skus) ? k.skus : [];
+      if (skus.length < 2 || skus.length > 4 || skus.some((s: unknown) => typeof s !== "string" || !s.trim() || s.length > 60) || new Set(skus).size !== skus.length) throw new ErroUsuario("Compre junto: cada kit tem de 2 a 4 produtos diferentes.");
+      return { skus, ativo: k.ativo !== false };
+    }),
+  };
+}
 export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
 export function validarParcerias(l: Raw) {
   if (!Array.isArray(l)) throw new ErroUsuario("Parcerias inválidas.");

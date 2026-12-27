@@ -952,11 +952,12 @@ export function App() {
   // Base do frete grátis: produtos depois do cupom (sem o Pix).
   const savedCouponInfo = useSavedCouponInfo();
   const partnerInfo = PARTNER && PARTNER_ON ? PARTNER : null;
-  const shippingBaseCents = useMemo(() => {
-    const c: SavedCouponInfo | null =
+  const pedidoAtual = useMemo(() => {
+    const cupom: SavedCouponInfo | null =
       savedCouponInfo ?? (partnerInfo ? { discountType: "percent", discountValue: partnerInfo.pct, minSubtotalCents: null, skus: partnerInfo.skus, pcts: partnerInfo.pcts } : null);
-    return stripBaseCents(cartItems, c);
+    return { items: cartItems, cupom };
   }, [cartItems, savedCouponInfo, partnerInfo]);
+  const shippingBaseCents = useMemo(() => stripBaseCents(pedidoAtual.items, pedidoAtual.cupom), [pedidoAtual]);
   // Barra do pedido: com cupom por produto (parceiro) já mostra o valor com ele; nos outros cupons segue como antes.
   const barTotal = savedCouponInfo ? (savedCouponInfo.skus ? shippingBaseCents : cartTotal) : partnerInfo ? shippingBaseCents : cartTotal;
 
@@ -1695,6 +1696,7 @@ export function App() {
           onSearchChange={handleSearchChange}
           onClearSearch={() => handleSearchChange("")}
           productPage={productPageProduct}
+          pedido={pedidoAtual}
           productNotFound={productNotFound}
           onOpenProduct={openProduct}
           onBackFromProduct={backFromProduct}

@@ -12,6 +12,7 @@ import { QueroParticipar, RendePontos, UsarCredito } from "./Clube";
 import { amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
+import { recusadosNoKit } from "./CompreJunto";
 import { api } from "./api";
 import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
@@ -148,6 +149,7 @@ function suggestCompletions(
   limit = 8,
 ): { product: Product; flavor: string; priceCents: number; unlocksFree: boolean }[] {
   const inCart = new Set(cart.map((l) => l.productId));
+  const recusados = recusadosNoKit(); // o que ele desmarcou no Compre junto não volta aqui em seguida
   const cartProducts = products.filter((p) => inCart.has(p.id));
   const cartMains = new Set(cartProducts.map((p) => mainCategoryOf(p.category) as string));
   const wanted = new Set<string>();
@@ -157,6 +159,7 @@ function suggestCompletions(
     .filter(
       (p) =>
         !inCart.has(p.id) &&
+        !recusados.has(p.id) &&
         // Nada do mesmo tipo do que já está no carrinho (2 creatinas, 2 wheys).
         !cartProducts.some((c) => groupCategoryOf(c.category) === groupCategoryOf(p.category)) &&
         inStorefront(p, settings) &&
