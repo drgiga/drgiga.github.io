@@ -141,7 +141,7 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
 describe("empresa do pagamento online (26/12)", () => {
   it("o painel lê e muda; empresa fora da lista é barrada; fica no histórico", async () => {
     const g = (await chamar("GET", "/api/admin/ajustes/empresas-pagamento")).corpo;
-    expect(g).toMatchObject({ pix: "infinitepay", cartao: "asaas", opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "infinitepay" } });
+    expect(g).toMatchObject({ pix: "infinitepay", cartao: "asaas", opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "asaas" } });
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { cartao: "mercadopago" })).status).toBe(400);
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas" });
     // sem a chave da InfinitePay neste teste: não deixa escolher (todo pedido daria erro)

@@ -98,11 +98,11 @@ export async function guardarResposta(env: Env, chave: string | null, resposta: 
 // Limites do pedido com pagamento online. Por IP é folgado porque celulares da mesma operadora dividem o mesmo IP.
 export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 };
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
-// Empresa que recebe cada forma de pagamento online (Fernando 26/12: tudo pela InfinitePay, D+1; Asaas fica como opção no
-// painel; outras, como Mercado Pago, entram nesta lista depois). Fica no KV (ajuste do servidor).
+// Empresa que recebe cada forma de pagamento online (Fernando 27/12: Pix pela InfinitePay, cartão pelo Asaas; Mercado Pago
+// fica pronto como opção no painel). Fica no KV (ajuste do servidor).
 export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas", "mercadopago"] as const;
 export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
-export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
+export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "asaas" };
 export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRAO> {
   let v: Raw = null;
   try { v = JSON.parse((await env.KV.get("ajuste:empresasPagamento")) ?? "null"); } catch { /* padrão */ }

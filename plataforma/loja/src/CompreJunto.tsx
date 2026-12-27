@@ -60,15 +60,13 @@ const MOTIVO: [RegExp, string][] = [
 const motivoDe = (p: Product) => MOTIVO.find(([re]) => re.test(String(p.category)))?.[1] ?? "";
 
 export type TituloKit = "treino" | "definicao" | "saude";
-export const TITULOS: Record<TituloKit, string> = {
-  treino: "Monte seu treino completo", definicao: "Turbine sua definição", saude: "Monte sua rotina de saúde",
-};
-const FRASES: Record<TituloKit, string> = { treino: "Cada um faz uma parte no seu treino.", definicao: "Cada um faz uma parte na sua fase.", saude: "Cada um faz uma parte no seu dia." };
+// Título e fundo claro escolhidos pelo Fernando (27/12). O painel pode trocar o título de cada grupo.
+const TITULO = "Leve junto", FRASE = "Combina com este produto.";
 const grupoDe = (p: Product): TituloKit => (/^peso-/.test(String(p.category)) ? "definicao" : /^saude-/.test(String(p.category)) ? "saude" : "treino");
 
 type ConfigKit = { ativo?: boolean; titulos?: Partial<Record<TituloKit, string>>; kits?: { skus?: string[]; ativo?: boolean }[] } | null;
 type Item = { product: Product; flavor: string; why: string };
-export type Kit = { titulo: string; frase: string; items: Item[] };
+export type Kit = { titulo: string; items: Item[] };
 
 const saboresComEstoque = (p: Product) => flavorOptions(p).filter((f) => { const st = flavorStock(p, f); return st === null || st > 0; });
 const temPraVender = (p: Product, settings: Settings) =>
@@ -99,7 +97,7 @@ export function montarKit(products: Product[], product: Product, settings: Setti
   }
   if (extras.length === 0) return null;
   const g = grupoDe(product);
-  return { titulo: cfg.titulos?.[g]?.trim() || TITULOS[g], frase: FRASES[g], items: [{ product, flavor: "", why: motivoDe(product) }, ...extras.slice(0, 3)] };
+  return { titulo: cfg.titulos?.[g]?.trim() || TITULO, items: [{ product, flavor: "", why: motivoDe(product) }, ...extras.slice(0, 3)] };
 }
 
 // O que o cliente desmarcou aqui não volta em seguida no "Ofertas para você" do carrinho. Vale nesta visita.
@@ -212,16 +210,16 @@ export function CompreJunto({ kit, settings, pedido, flavor, onFlavor, onAddProd
 
   return (
     <section ref={caixa} aria-label="Compre junto" className="mt-8 max-w-3xl overflow-hidden rounded-[20px] border border-[#ddd6cc] bg-white shadow-[0_6px_24px_rgba(0,0,0,0.10)]">
-      <div className="cj-topo px-3 pb-[18px] pt-4 text-center text-white">
+      <div className="cj-topo border-b border-[#e6e0d6] px-3 pb-[18px] pt-4 text-center">
         <h2 className="text-balance font-display text-[20px] font-black uppercase leading-[1.05] tracking-tight">{kit.titulo}</h2>
-        <p className="mb-3.5 mt-1 text-[13.5px] font-medium text-white/85">{kit.frase}</p>
+        <p className="mb-3.5 mt-1.5 text-[13.5px] font-medium text-[#5b5b5b]">{FRASE}</p>
         <div className="flex items-center justify-center">
           {linhas.map((l, i) => {
             const img = flavorImage(l.product, l.flavor) || productImage(l.product);
             const z = quatro ? (l.main ? 82 : 72) : l.main ? 112 : 96;
             return (
               <span key={l.product.id} className="contents">
-                {i > 0 && <b aria-hidden className="relative z-[2] -mx-[7px] h-6 w-6 shrink-0 rounded-full bg-[var(--accent)] text-center text-[19px] leading-[23px]">+</b>}
+                {i > 0 && <b aria-hidden className="relative z-[2] -mx-[7px] h-6 w-6 shrink-0 rounded-full bg-[var(--accent)] text-center text-[19px] leading-[23px] text-white">+</b>}
                 <button
                   type="button"
                   tabIndex={-1}
