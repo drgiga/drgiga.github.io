@@ -4,7 +4,8 @@
 // um token de uso único e manda ao servidor, que cobra o valor DO SERVIDOR.
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Lock, MessageCircle, X } from "lucide-react";
-import { RESERVA_MS, esquecerPagamento, pagamentoGuardado, retornoPagamento, servidorPagamento, situacaoPedido, type PagamentoDentro } from "./pagamento-online";
+import { RESERVA_MS, esquecerPagamento, pagamentoAberto, pagamentoGuardado, retornoPagamento, servidorPagamento, situacaoPedido, type PagamentoDentro } from "./pagamento-online";
+import { enviarPedidoAoPainel } from "./painel-pedido";
 
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const EVENTO = "drgiga-pagar-dentro";
@@ -68,7 +69,7 @@ export function PagamentoDentroDaLoja() {
     if (g?.mp && g.c && Date.now() - g.em < 24 * 60 * 60_000 && !retornoPagamento()) {
       void situacaoPedido(g.id, g.c).then((s) => {
         if (!s) return;
-        const dentro: PagamentoDentro = { id: g.id, c: g.c, totalCents: g.totalCents, waUrl: g.waUrl, mp: g.mp! };
+        const dentro: PagamentoDentro = { id: g.id, c: g.c, totalCents: g.totalCents, waUrl: g.waUrl, mp: g.mp!, painel: g.painel };
         if (s.pagamento === "pago" || PAGO.includes(s.situacao)) { setP(dentro); setAberto(true); confirmar(); }
         else if (s.situacao === "aguardando_pagamento" && Date.now() - g.em < RESERVA_MS) { setP(dentro); setAberto(true); }
         else if (s.situacao !== "aguardando_pagamento") esquecerPagamento();
@@ -142,6 +143,14 @@ export function PagamentoDentroDaLoja() {
     return () => { vivo = false; try { brick.current?.unmount(); } catch { /* */ } brick.current = null; };
   }, [p, pago, aberto]);
 
+  // "enviar pelo WhatsApp e pagar depois": o pedido entra no painel como os outros do WhatsApp, e este pagamento é encerrado
+  const pagarDepois = () => {
+    if (p?.aoWhatsapp) p.aoWhatsapp();
+    else if (p?.painel) { enviarPedidoAoPainel({ ...p.painel, ...pagamentoAberto() }); tirarDoCarrinho(pagamentoGuardado()?.itens); esquecerPagamento(); }
+    else return;
+    setP(null);
+  };
+
   if (!p || !aberto) return null;
   const fechar = () => { if (pago) { setP(null); location.reload(); return; } setAberto(false); setCartaoPronto(false); };
   const resta = p.mp.forma === "pix" ? Math.max(0, Math.floor((p.mp.expiraEm - agora) / 1000)) : 0;
@@ -209,7 +218,7 @@ export function PagamentoDentroDaLoja() {
               <p className="mt-3 text-left text-[13px] leading-normal text-[#555]">Assim que o Pix cair, esta tela muda sozinha para <b>“Pagamento confirmado!”</b> e o pedido chega na loja. Não precisa mandar comprovante.</p>
             )}
             <div className="mt-3.5 flex items-center justify-center gap-1 text-xs text-[#666]"><Lock size={12} aria-hidden /> Pagamento processado pelo <b className="text-[#009ee3]">Mercado Pago</b></div>
-            {wa && <a href={wa} className="mt-3 block text-center text-[15px] font-bold text-[#14934a] underline">ou enviar pelo WhatsApp e pagar depois</a>}
+            {wa && <a href={wa} onClick={pagarDepois} className="mt-3 block text-center text-[15px] font-bold text-[#14934a] underline">ou enviar pelo WhatsApp e pagar depois</a>}
           </>
         )}
       </div>

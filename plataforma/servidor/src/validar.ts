@@ -67,6 +67,8 @@ export function validarPagamento(p: Raw) {
   const m = p?.metodosAceitos, c = p?.condicoes;
   if (!m || !c) throw new ErroUsuario("Formas de pagamento inválidas.");
   if (!m.pix && !m.cartao && !m.dinheiro) throw new ErroUsuario("Deixe pelo menos uma forma de pagamento ligada.");
+  for (const k of ["dinheiroEntrega", "dinheiroRetirada", "dinheiroDireto"]) if (p[k] !== undefined && typeof p[k] !== "boolean") throw new ErroUsuario("Formas de pagamento inválidas.");
+  if (!m.pix && !m.cartao && (p.dinheiroEntrega === false || p.dinheiroRetirada === false)) throw new ErroUsuario("Só com dinheiro ligado, ele precisa valer na entrega e na retirada.");
   if (!(typeof c.descontoPixPercentual === "number" && c.descontoPixPercentual >= 0 && c.descontoPixPercentual <= 30)) throw new ErroUsuario("Desconto no Pix entre 0% e 30%.");
   if (!(int(c.parcelasSemJurosMaximas) && c.parcelasSemJurosMaximas >= 1 && c.parcelasSemJurosMaximas <= 12)) throw new ErroUsuario("Parcelas sem juros entre 1 e 12.");
   return p;
