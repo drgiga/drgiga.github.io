@@ -19,7 +19,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Nome, foto, link e preço do e-mail vêm do `dados.json` publicado, com o desconto do Pix da loja.
 - `src/email.ts` é a peça única de e-mail (`mandarEmail`, `moldura`), para as avaliações e avisos de pedido também. Desligada até a loja ter domínio (como ligar: comentário no `wrangler.toml`); enquanto isso a loja pede só o WhatsApp, sozinha.
 - O contato é apagado 90 dias depois do aviso, um ano sem o produto voltar, ou na hora em que o cliente cancela (na loja ou no link do e-mail).
-- **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, e-mail sozinho, aviso no celular do dono, texto do aviso. WhatsApp sozinho depende do WhatsApp oficial.
+- **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, mostrar também na lista de produtos no lugar do "Esgotado" (produto com vários sabores abre a página para escolher), e-mail sozinho, aviso no celular do dono, texto do aviso. WhatsApp sozinho depende do WhatsApp oficial.
 - Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
 - Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: d3e595e0 (a tabela pode ficar).
 

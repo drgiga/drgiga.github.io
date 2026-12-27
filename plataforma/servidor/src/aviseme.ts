@@ -5,9 +5,12 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, soDigitos, tokenAleatorio } from "./util";
 import { emailLigado, emailValido, esc, mandarEmail, moldura } from "./email";
 import { avisarLoja } from "./avisos";
+import { Est } from "./estado-sync";
+
+const ENDERECO = "avise:endereco";
 
 export const TEXTO_PADRAO = "{produto} voltou! Você pediu para a gente avisar. Enquanto durar o estoque.";
-export interface Ajuste { ativo: boolean; email: boolean; celular: boolean; texto: string }
+export interface Ajuste { ativo: boolean; lista: boolean; email: boolean; celular: boolean; texto: string }
 const CHAVE = "ajuste:avise", MIN = 60_000, DIA = 86400_000;
 const TENTATIVAS = 6, POR_VEZ = 40, POR_HORA = 20;
 /** Estoque que volta e some (reserva desfeita, contagem no meio) não avisa ninguém: precisa continuar lá por 5 minutos. */
@@ -16,11 +19,11 @@ const FIRME = (env: Env) => (env.AMBIENTE === "teste" ? 0 : 5 * MIN);
 export async function ajusteAvise(env: Env): Promise<Ajuste> {
   let v: Raw = {};
   try { v = JSON.parse((await env.KV.get(CHAVE)) ?? "{}") ?? {}; } catch { /* padrão */ }
-  return { ativo: v.ativo !== false, email: v.email !== false, celular: v.celular !== false, texto: typeof v.texto === "string" && v.texto.trim() ? v.texto : TEXTO_PADRAO };
+  return { ativo: v.ativo !== false, lista: v.lista !== false, email: v.email !== false, celular: v.celular !== false, texto: typeof v.texto === "string" && v.texto.trim() ? v.texto : TEXTO_PADRAO };
 }
 export async function salvarAjusteAvise(env: Env, b: Raw, por: string) {
   const antes = await ajusteAvise(env), novo: Raw = { ...antes };
-  for (const k of ["ativo", "email", "celular"]) if (b?.[k] !== undefined) {
+  for (const k of ["ativo", "lista", "email", "celular"]) if (b?.[k] !== undefined) {
     if (typeof b[k] !== "boolean") throw new ErroUsuario("Escolha ligado ou desligado.", 400, k);
     novo[k] = b[k];
   }
@@ -36,7 +39,7 @@ export async function salvarAjusteAvise(env: Env, b: Raw, por: string) {
 /** O que a loja precisa saber. Sem isto (servidor fora do ar), ela continua como sempre: o aviso fica só no aparelho. */
 export async function avisePublico(env: Env) {
   const a = await ajusteAvise(env);
-  return { ativo: a.ativo, email: a.email && emailLigado(env) };
+  return { ativo: a.ativo, email: a.email && emailLigado(env), lista: a.lista };
 }
 
 // Tem para vender agora? Sem controle de estoque conta como sim; produto com sabores vale se algum tiver. (a = avise_pedidos)
@@ -49,7 +52,7 @@ const TEM = `EXISTS (SELECT 1 FROM produtos p WHERE p.id=a.produto_id AND p.ativ
 const foneLimpo = (v: unknown) => { const d = soDigitos(v); return d.length >= 12 && d.startsWith("55") ? d.slice(2) : d; };
 
 /** Pedido feito na loja. A resposta é a mesma se a pessoa já tinha pedido: não conta quem é cliente. Repetido vira um aviso só no envio. */
-export async function pedirAviso(env: Env, b: Raw, ip: string) {
+export async function pedirAviso(env: Env, b: Raw, ip: string, endereco: string) {
   const aj = await ajusteAvise(env);
   if (!aj.ativo) throw new ErroUsuario("O aviso não está disponível agora.", 409);
   const comEmail = aj.email && emailLigado(env);
@@ -63,8 +66,16 @@ export async function pedirAviso(env: Env, b: Raw, ip: string) {
   const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas").bind(`rl:avise:${ip}:${agora().slice(0, 13)}`).first<{ falhas: number }>();
   if ((n?.falhas ?? 0) > POR_HORA) throw new ErroUsuario("Muitos pedidos de aviso agora. Tente de novo daqui a uma hora.", 429);
   const token = tokenAleatorio(18);
+  if ((await Est.get(env, ENDERECO)) !== endereco) await Est.put(env, ENDERECO, endereco); // o e-mail sai pela tarefa do minuto, que não sabe o próprio endereço
   await env.DB.prepare("INSERT INTO avise_pedidos (produto_id, rotulo, email, telefone, token, criado_em) VALUES (?,?,?,?,?,?)").bind(id, rotulo, email || null, fone || null, token, agora()).run();
   return { ok: true, token };
+}
+/** Dos pedidos guardados no aparelho, quais ainda valem? Depois de avisado (ou apagado), o cliente precisa pedir de novo. */
+export async function aindaEsperam(env: Env, tokens: unknown) {
+  const l = (Array.isArray(tokens) ? tokens : []).slice(0, 40).map(String);
+  if (!l.length) return { esperando: [] };
+  const r = await env.DB.prepare(`SELECT token FROM avise_pedidos WHERE token IN (${l.map(() => "?").join(",")}) AND estado IN ('esperando','chegou')`).bind(...l).all<Raw>();
+  return { esperando: r.results.map((x) => x.token as string) };
 }
 /** Cancelar na loja apaga aquele pedido; pelo e-mail (`todos`), apaga tudo que aquele endereço espera. */
 export async function cancelarAviso(env: Env, token: unknown, todos = false) {
@@ -108,8 +119,8 @@ ${f.foto ? `<img src="${esc(f.foto)}" alt="" height="190" style="display:block;h
   };
 }
 
-/** A cada minuto: vê o que voltou e avisa. Pode rodar em paralelo: cada pedido é separado por um só. `base` = endereço deste servidor. */
-export async function rodarAvise(env: Env, base: string, t = Date.now()) {
+/** A cada minuto: vê o que voltou e avisa. Pode rodar em paralelo: cada pedido é separado por um só. */
+export async function rodarAvise(env: Env, t = Date.now()) {
   const iso = (ms: number) => new Date(ms).toISOString(), t0 = iso(t);
   // quase sempre não há ninguém esperando produto que voltou: uma consulta e acabou
   const mudou = await env.DB.prepare(`SELECT 1 AS x FROM avise_pedidos a WHERE a.estado IN ('esperando','chegou') AND (a.chegou_em IS NOT NULL OR ${TEM}) LIMIT 1`).first();
@@ -130,7 +141,7 @@ export async function rodarAvise(env: Env, base: string, t = Date.now()) {
   if (comEmail) {
     // separa a leva: quem gravar tentar_em primeiro manda; se o servidor cair no meio, sai na próxima
     const leva = (await env.DB.prepare(`UPDATE avise_pedidos SET tentar_em=?, tentativas=tentativas+1 WHERE id IN (SELECT id FROM avise_pedidos WHERE estado='esperando' AND email IS NOT NULL AND chegou_em<=? AND (tentar_em IS NULL OR tentar_em<=?) ORDER BY id LIMIT ${POR_VEZ}) RETURNING *`).bind(iso(t + 10 * MIN), firme, t0).all<Raw>()).results;
-    const d = leva.length ? await doSite() : null, feitos = new Map<string, string>();
+    const d = leva.length ? await doSite() : null, base = leva.length ? (await Est.get(env, ENDERECO)) ?? "" : "", feitos = new Map<string, string>();
     for (const a of leva) {
       const k = `${a.produto_id}|${a.rotulo}|${a.email}`;
       let r = feitos.get(k);

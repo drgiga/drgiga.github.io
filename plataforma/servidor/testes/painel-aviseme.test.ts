@@ -9,7 +9,7 @@ const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json")
 let nav: any;
 async function abrir(o: { largura?: number; caminho?: string; falha?: boolean; atraso?: number; emailLigado?: boolean } = {}) {
   const x = (id: number, c: any) => ({ id, produto_id: 1, rotulo: "Coco", nome: "Whey <b>X</b>", img: "c/1.webp", telefone: null, email: null, chegou_em: "2026-12-27T12:00:00Z", texto: "Oi! Whey & Coco voltou.", ...c });
-  const s = { falha: !!o.falha, mandou: [] as any[], d: { ajuste: { ativo: true, email: true, celular: true, texto: "{produto} voltou!" }, padrao: "Original {produto}", emailLigado: o.emailLigado !== false, total: 42, avisados: 3, compraram: 1,
+  const s = { falha: !!o.falha, mandou: [] as any[], d: { ajuste: { ativo: true, lista: true, email: true, celular: true, texto: "{produto} voltou!" }, padrao: "Original {produto}", emailLigado: o.emailLigado !== false, total: 42, avisados: 3, compraram: 1,
     faltam: [x(1, { telefone: "81988887777" }), x(2, { email: "ana@b.com" })], esperando: Array.from({ length: 40 }, (_, i) => ({ produto_id: i, rotulo: i ? "" : "Morango", nome: "Produto " + i, img: null, n: 3, e: 1 })) } };
   const ctx = await nav.newContext({ viewport: { width: o.largura ?? 390, height: 844 }, serviceWorkers: "block" }), p = await ctx.newPage(), erros: string[] = [], saiu: string[] = [];
   p.on("pageerror", (e: any) => erros.push(String(e)));
@@ -52,6 +52,7 @@ describe.skipIf(!pronto)("Avise-me no painel", () => {
   });
   it("ajustes gravam na hora; sem domínio o e-mail fica travado e explicado", async () => {
     const { p, s, erros, ir, fim } = await abrir({ emailLigado: false }); await ir(); await p.click("[data-avmaj]"); expect(await p.locator("#layer").innerText()).toContain("Falta ligar o domínio"); expect(await p.locator("[data-avm=email]").isDisabled()).toBe(true); expect(await p.locator("[data-avm=zap]").isDisabled()).toBe(true);
+    await p.locator("[data-avm=lista]").uncheck({ force: true }); await expect.poll(() => s.mandou.splice(0)).toEqual([["PUT", "", { lista: false }]]);
     await p.locator("[data-avm=ativo]").uncheck({ force: true }); await expect.poll(() => s.mandou).toEqual([["PUT", "", { ativo: false }]]); await p.click("[data-avmpad]"); expect(await p.inputValue("#avmT")).toBe("Original {produto}"); await p.click("[data-avmtx]"); await expect.poll(() => s.mandou.at(-1)).toEqual(["PUT", "", { texto: "Original {produto}" }]);
     await p.getByText("O Avise-me está desligado na loja.").waitFor(); expect(erros).toEqual([]); await fim();
   });

@@ -2,6 +2,8 @@
 // e os vistos recentemente. Usado pela vitrine, pela página do produto, pelos favoritos e pela página do parceiro.
 import { Heart, Leaf, Package, ShoppingCart, Star, TicketPercent } from "lucide-react";
 import { effectivePrice, installmentFor, pixDiscountFor, qtyTiersFor, variantOf } from "./contas";
+import { AvisemeNoCartao } from "./Aviseme";
+import { configAvise } from "./shim/aviseme";
 import {
   brl, type Category, flavorOptions, groupCategoryOf, inSubcategory, isOutOfStock, PARTNER_ON, partnerPctFor, type Product, productImage, type Settings, subcategoryOf, TAXONOMY, visitPrice,
 } from "./comum";
@@ -417,7 +419,7 @@ export function ProductCard({
               </span>
             );
           })()}
-          <button
+          {outOfStock && configAvise()?.ativo && configAvise()?.lista ? <AvisemeNoCartao product={product} sabores={flavors.length} onOpen={onOpen} /> : <button
             type="button"
             onClick={onOpen}
             aria-label={
@@ -437,7 +439,7 @@ export function ProductCard({
                 Comprar
               </>
             )}
-          </button>
+          </button>}
         </div>
       </div>
     </article>
