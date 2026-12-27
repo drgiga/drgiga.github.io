@@ -164,7 +164,7 @@ export async function cancelarCheckoutAsaas(env: Env, pedidoId: string) {
   const conta = contaDoPedido(env, ped);
   if (!conta.chave) return;
   try {
-    const r = await fetch(`${conta.base}/checkouts/${encodeURIComponent(String(ped.asaas_checkout_id))}/cancel`, { method: "POST", headers: { access_token: conta.chave, "User-Agent": "drgiga-plataforma" } });
+    const r = await fetch(`${conta.base}/checkouts/${encodeURIComponent(String(ped.asaas_checkout_id))}/cancel`, { method: "POST", headers: { access_token: conta.chave, "User-Agent": "drgiga-plataforma" }, signal: AbortSignal.timeout(5000) }); // o cliente está esperando a confirmação do pedido
     if (!r.ok) console.error("asaas cancelar checkout", pedidoId, r.status);
   } catch (e) { console.error("asaas cancelar checkout", pedidoId, e); }
 }
