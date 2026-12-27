@@ -384,7 +384,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
-    if (p.img && IMG) IMG[k] = arteDe(p.img);
+    if (IMG) p.img ? (IMG[k] = arteDe(p.img)) : delete IMG[k]; // sem foto: não deixa a que foi descartada
     real[p.sku] = { id: p.id, rotulos: p.variacoes.map((v) => v.rotulo) };
     const base = { k, id: p.id, sku: p.sku, cat: p.cat, sub: p.semCat ? "" : p.sub, ex: p.extras || [], marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.vh = p.variacoes.filter((v) => !v.ativo).map((v) => v.rotulo); base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
