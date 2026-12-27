@@ -41,7 +41,7 @@ describe("pedido na loja", () => {
     expect(await linhas()).toHaveLength(2);
   });
   it("sem o domínio ligado, a loja não promete e-mail e pede só o WhatsApp", async () => {
-    env.EMAIL = undefined; expect((await api("GET", "/api/estoque")).j.avise).toEqual({ ativo: true, email: false });
+    env.EMAIL = undefined; expect((await api("GET", "/api/estoque")).j.avise).toEqual({ ativo: true, email: false, lista: true });
     expect(await pedir({ email: "a@b.com" })).toMatchObject({ status: 400, j: { campo: "telefone" } });
     await pedir({ email: "a@b.com", telefone: "81988887777" }); expect((await linhas())[0].email).toBe(null);
   });
@@ -56,40 +56,40 @@ describe("pedido na loja", () => {
 describe("quando o produto volta", () => {
   it("só avisa com o estoque firme por 5 minutos, e uma vez por pessoa", async () => {
     await pedir({ email: "ana@b.com" }); await pedir({ email: "ANA@b.com" }); await pedir({ email: "bia@b.com" });
-    expect(await rodarAvise(env, BASE, T)).toEqual({ emails: 0, chegou: 0 });
-    await estoque(2); await rodarAvise(env, BASE, T); expect(saiu).toHaveLength(0);
-    await estoque(0); await rodarAvise(env, BASE, T + 2 * MIN); expect((await linhas()).every((x) => x.chegou_em === null)).toBe(true);
-    await estoque(2); await rodarAvise(env, BASE, T + 3 * MIN); await rodarAvise(env, BASE, T + 7 * MIN); expect(saiu).toHaveLength(0);
-    expect((await rodarAvise(env, BASE, T + 8 * MIN)).emails).toBe(2); expect(saiu.map((m) => m.to).sort()).toEqual(["ana@b.com", "bia@b.com"]);
-    await rodarAvise(env, BASE, T + 30 * MIN); expect(saiu).toHaveLength(2); expect((await linhas()).every((x) => x.estado === "avisado" && x.canal === "email")).toBe(true);
+    expect(await rodarAvise(env, T)).toEqual({ emails: 0, chegou: 0 });
+    await estoque(2); await rodarAvise(env, T); expect(saiu).toHaveLength(0);
+    await estoque(0); await rodarAvise(env, T + 2 * MIN); expect((await linhas()).every((x) => x.chegou_em === null)).toBe(true);
+    await estoque(2); await rodarAvise(env, T + 3 * MIN); await rodarAvise(env, T + 7 * MIN); expect(saiu).toHaveLength(0);
+    expect((await rodarAvise(env, T + 8 * MIN)).emails).toBe(2); expect(saiu.map((m) => m.to).sort()).toEqual(["ana@b.com", "bia@b.com"]);
+    await rodarAvise(env, T + 30 * MIN); expect(saiu).toHaveLength(2); expect((await linhas()).every((x) => x.estado === "avisado" && x.canal === "email")).toBe(true);
     const m = saiu[0]; expect(m.subject).toBe("Chegou! Whey 2W 907g, Leitinho"); expect(m.from).toEqual({ email: "avisos@loja.exemplo", name: "Loja Exemplo" });
     expect(m.html).toContain("https://drgiga.github.io/produto/whey-2w-907g-byopure-byo10/"); expect(m.html).toContain("R$ 303,90"); expect(m.html).toContain("https://drgiga.github.io/c/15.webp"); expect(m.headers["List-Unsubscribe"]).toMatch(/^<https:\/\/p\.teste\/api\/avise\/sair\?t=/);
   });
   it("duas passadas ao mesmo tempo não repetem o e-mail", async () => {
-    await pedir({ email: "ana@b.com" }); await estoque(1); await rodarAvise(env, BASE, T);
-    await Promise.all([1, 2, 3].map(() => rodarAvise(env, BASE, T + 6 * MIN))); expect(saiu).toHaveLength(1);
+    await pedir({ email: "ana@b.com" }); await estoque(1); await rodarAvise(env, T);
+    await Promise.all([1, 2, 3].map(() => rodarAvise(env, T + 6 * MIN))); expect(saiu).toHaveLength(1);
   });
   it("estoque todo reservado não conta; sabor de outro não avisa; produto inteiro volta com qualquer sabor", async () => {
     await pedir({ email: "ana@b.com" }); await pedir({ sabor: "", email: "bia@b.com" }); await estoque(0, "Coco");
-    await env.DB.prepare("UPDATE variacoes SET estoque=1, reservado=1 WHERE rotulo='Leitinho'").run(); await rodarAvise(env, BASE, T); await rodarAvise(env, BASE, T + 6 * MIN); expect(saiu).toHaveLength(0);
-    await estoque(5, "Coco"); await rodarAvise(env, BASE, T + 7 * MIN); await rodarAvise(env, BASE, T + 13 * MIN); expect(saiu.map((m) => m.to)).toEqual(["bia@b.com"]);
+    await env.DB.prepare("UPDATE variacoes SET estoque=1, reservado=1 WHERE rotulo='Leitinho'").run(); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); expect(saiu).toHaveLength(0);
+    await estoque(5, "Coco"); await rodarAvise(env, T + 7 * MIN); await rodarAvise(env, T + 13 * MIN); expect(saiu.map((m) => m.to)).toEqual(["bia@b.com"]);
   });
   it("produto sem sabores e sem controle de estoque; produto escondido não avisa", async () => {
     await pedir({ produto: 2, sabor: "", email: "ana@b.com" });
-    await env.DB.prepare("UPDATE produtos SET estoque=4, ativo=0 WHERE id=2").run(); await rodarAvise(env, BASE, T); await rodarAvise(env, BASE, T + 6 * MIN); expect(saiu).toHaveLength(0);
-    await env.DB.prepare("UPDATE produtos SET estoque=NULL, ativo=1 WHERE id=2").run(); await rodarAvise(env, BASE, T + 7 * MIN); await rodarAvise(env, BASE, T + 13 * MIN); expect(saiu).toHaveLength(1); expect(saiu[0].html).toContain("R$ 85,40");
+    await env.DB.prepare("UPDATE produtos SET estoque=4, ativo=0 WHERE id=2").run(); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); expect(saiu).toHaveLength(0);
+    await env.DB.prepare("UPDATE produtos SET estoque=NULL, ativo=1 WHERE id=2").run(); await rodarAvise(env, T + 7 * MIN); await rodarAvise(env, T + 13 * MIN); expect(saiu).toHaveLength(1); expect(saiu[0].html).toContain("R$ 85,40");
   });
   it("falha passageira tenta de novo; endereço recusado vai para a loja avisar", async () => {
-    await pedir({ email: "ana@b.com" }); await estoque(1); await rodarAvise(env, BASE, T);
-    erroEmail = "E_RATE_LIMIT_EXCEEDED"; await rodarAvise(env, BASE, T + 6 * MIN); erroEmail = null; await rodarAvise(env, BASE, T + 8 * MIN); expect(saiu).toHaveLength(0);
-    await rodarAvise(env, BASE, T + 17 * MIN); expect(saiu).toHaveLength(1);
-    await pedir({ email: "ruim@b.com", telefone: "81988887777" }); erroEmail = "E_RECIPIENT_SUPPRESSED"; await rodarAvise(env, BASE, T + 20 * MIN); await rodarAvise(env, BASE, T + 26 * MIN);
+    await pedir({ email: "ana@b.com" }); await estoque(1); await rodarAvise(env, T);
+    erroEmail = "E_RATE_LIMIT_EXCEEDED"; await rodarAvise(env, T + 6 * MIN); erroEmail = null; await rodarAvise(env, T + 8 * MIN); expect(saiu).toHaveLength(0);
+    await rodarAvise(env, T + 17 * MIN); expect(saiu).toHaveLength(1);
+    await pedir({ email: "ruim@b.com", telefone: "81988887777" }); erroEmail = "E_RECIPIENT_SUPPRESSED"; await rodarAvise(env, T + 20 * MIN); await rodarAvise(env, T + 26 * MIN);
     expect((await painelAvise(env)).faltam).toMatchObject([{ telefone: "81988887777" }]);
   });
   it("só WhatsApp: entra na fila, some se acabar de novo, e avisado conta quem comprou", async () => {
-    await pedir({ telefone: "81988887777" }); await estoque(1); await rodarAvise(env, BASE, T); await rodarAvise(env, BASE, T + 6 * MIN);
-    await estoque(0); await rodarAvise(env, BASE, T + 7 * MIN); expect((await painelAvise(env)).faltam).toHaveLength(0); expect((await painelAvise(env)).total).toBe(1);
-    await estoque(1); await rodarAvise(env, BASE, T + 8 * MIN); await rodarAvise(env, BASE, T + 14 * MIN);
+    await pedir({ telefone: "81988887777" }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN);
+    await estoque(0); await rodarAvise(env, T + 7 * MIN); expect((await painelAvise(env)).faltam).toHaveLength(0); expect((await painelAvise(env)).total).toBe(1);
+    await estoque(1); await rodarAvise(env, T + 8 * MIN); await rodarAvise(env, T + 14 * MIN);
     const p = (await api("GET", "/api/admin/avise")).j; expect(p.faltam[0].texto).toBe("Oi! Whey 2W 907g, Leitinho, voltou! Você pediu para a gente avisar. Enquanto durar o estoque. https://drgiga.github.io/produto/whey-2w-907g-byopure-byo10/");
     expect((await api("POST", "/api/admin/avise/avisado", { id: p.faltam[0].id })).status).toBe(200);
     const d = new Date(Date.now() + 1000).toISOString();
@@ -108,14 +108,25 @@ describe("cancelar, ajustes e prazos", () => {
     await api("POST", "/api/avise/sair?t=" + b); expect((await linhas()).map((x) => x.email)).toEqual(["bia@b.com"]);
     const pg = await servidor.fetch(new Request(BASE + '/api/avise/sair?t="><script>'), env); expect(await pg.text()).not.toContain("<script>");
   });
+  it("a loja confere se o pedido guardado ainda vale: depois de avisado, não vale mais", async () => {
+    const tk = (await pedir({ email: "ana@b.com" })).j.token, outro = (await pedir({ telefone: "81988887777" })).j.token, vale = async () => (await api("POST", "/api/avise/esperando", { tokens: [tk, outro, "x"] })).j.esperando.sort();
+    expect(await vale()).toEqual([tk, outro].sort()); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); expect(await vale()).toEqual([outro]);
+    await api("POST", "/api/admin/avise/avisado", { id: (await painelAvise(env)).faltam[0].id }); expect(await vale()).toEqual([]); expect((await api("POST", "/api/avise/esperando", { tokens: "x" })).j).toEqual({ esperando: [] });
+  });
+  it("a tarefa do minuto não depende do Olist", async () => {
+    const o = env.OLIST_REDIRECT_URI; delete env.OLIST_REDIRECT_URI; await pedir({ email: "ana@b.com" }); await estoque(1); const fila: any[] = [];
+    await env.DB.prepare("UPDATE avise_pedidos SET chegou_em='2026-01-01T00:00:00Z'").run();
+    await servidor.scheduled({ cron: "* * * * *", scheduledTime: Date.now() } as any, env, { waitUntil: (p: any) => fila.push(Promise.resolve(p).catch(() => {})) } as any); await Promise.all(fila); env.OLIST_REDIRECT_URI = o;
+    expect(saiu.map((m) => m.to)).toEqual(["ana@b.com"]); expect(saiu[0].html).toContain(BASE + "/api/avise/sair?t=");
+  });
   it("painel exige entrada; ajustes conferidos; texto do cliente não vira código", async () => {
     for (const [m, c] of [["GET", ""], ["PUT", ""], ["POST", "/avisado"]]) expect((await api(m, "/api/admin/avise" + c, m === "GET" ? undefined : {}, { Cookie: "" })).status).toBe(401);
     expect((await api("PUT", "/api/admin/avise", { email: "sim" })).status).toBe(400); expect((await api("PUT", "/api/admin/avise", { texto: "x".repeat(401) })).status).toBe(400);
     expect((await api("PUT", "/api/admin/avise", { texto: "O {sabor} <b>voltou</b>" })).j.ajuste.texto).toBe("O {sabor} <b>voltou</b>");
-    await pedir({ email: "ana@b.com" }); await estoque(1); await rodarAvise(env, BASE, T); await rodarAvise(env, BASE, T + 6 * MIN); expect(saiu[0].html).toContain("O Leitinho &lt;b&gt;voltou&lt;/b&gt;");
+    await pedir({ email: "ana@b.com" }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); expect(saiu[0].html).toContain("O Leitinho &lt;b&gt;voltou&lt;/b&gt;");
   });
   it("e-mail desligado no painel: todos vão para a fila da loja", async () => {
-    await pedir({ email: "ana@b.com" }); await api("PUT", "/api/admin/avise", { email: false }); await estoque(1); await rodarAvise(env, BASE, T); await rodarAvise(env, BASE, T + 6 * MIN);
+    await pedir({ email: "ana@b.com" }); await api("PUT", "/api/admin/avise", { email: false }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN);
     expect(saiu).toHaveLength(0); expect((await painelAvise(env)).faltam).toMatchObject([{ email: "ana@b.com" }]);
   });
   it("apaga o contato 90 dias depois do aviso e um ano sem o produto voltar", async () => {

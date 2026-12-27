@@ -4,7 +4,7 @@ import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./i
 import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
-import { avisePublico, cancelarAviso, limparAvise, marcarAvisado, paginaSair, painelAvise, pedirAviso, rodarAvise, salvarAjusteAvise } from "./aviseme";
+import { aindaEsperam, avisePublico, cancelarAviso, limparAvise, marcarAvisado, paginaSair, painelAvise, pedirAviso, rodarAvise, salvarAjusteAvise } from "./aviseme";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { PAGINA_INSTALAR } from "./instalar";
@@ -184,7 +184,8 @@ async function publicas(c: Ctx): Promise<Response | null> {
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
   // Avise-me quando chegar (27/12)
-  if (rota("POST", "/api/avise")(c)) return json(await pedirAviso(env, await lerJson(req, 2_000), c.ip));
+  if (rota("POST", "/api/avise")(c)) return json(await pedirAviso(env, await lerJson(req, 2_000), c.ip, url.origin));
+  if (rota("POST", "/api/avise/esperando")(c)) return json(await aindaEsperam(env, (await lerJson(req, 3_000)).tokens));
   if (rota("POST", "/api/avise/cancelar")(c)) return json(await cancelarAviso(env, (await lerJson(req, 1_000)).token));
   if (rota("GET", "/api/avise/sair")(c)) return paginaSair(url.searchParams.get("t") ?? "");
   if (rota("POST", "/api/avise/sair")(c)) { await cancelarAviso(env, url.searchParams.get("t"), true); return paginaSair("", true); }
@@ -696,7 +697,7 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
-    if (ev.cron === "* * * * *") ctx.waitUntil(rodarAvise(env, new URL(env.OLIST_REDIRECT_URI).origin).then(() => {}, (e) => console.log("avise-me", e)));
+    if (ev.cron === "* * * * *") ctx.waitUntil(rodarAvise(env).then(() => {}, (e) => console.log("avise-me", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
