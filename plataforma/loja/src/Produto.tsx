@@ -1,17 +1,18 @@
 // Página do produto: galeria, sabores, preço, leve mais pague menos, "Turbine seu resultado", descrição, avaliações e compartilhar.
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, Bell, CreditCard, MessageCircle, Package, Plus, QrCode, Share2, ShoppingCart, Star, TicketPercent, Zap } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, ChevronLeft, Bell, CreditCard, MessageCircle, Package, Plus, QrCode, Share2, ShoppingCart, TicketPercent, Zap } from "lucide-react";
 import { api } from "./api";
 import { effectivePrice, installmentFor, lessPercent, pixDiscountFor, qtyPercentFor, qtyTiersFor, qtyUnitPrice, variantOf } from "./contas";
 import { isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
 import {
-  brl, FIELDS, flavorImage, flavorOptions, flavorStock, groupCategoryOf, helpUrl, inStorefront, inSubcategory, isOutOfStock, mainCategoryOf, PARTNER, partnerPctFor, type Product,
+  brl, flavorImage, flavorOptions, flavorStock, groupCategoryOf, helpUrl, inStorefront, inSubcategory, isOutOfStock, mainCategoryOf, PARTNER, partnerPctFor, type Product,
   PRODUCT_IMAGES, productImage, QuantityStepper, type Settings, subcategoryOf, TAXONOMY, visitPrice, whatsappLinkProps, whatsappUrl,
 } from "./comum";
 import {
-  categoryLabelOf, CleanFormulaSeal, discountPercent, PATH_ROUTES, ProductBadges, productSlug, readViewedProducts, Stars, VIEWED_KEY,
+  categoryLabelOf, CleanFormulaSeal, discountPercent, PATH_ROUTES, ProductBadges, productSlug, readViewedProducts, VIEWED_KEY,
 } from "./cartao";
+import { ProductReviews } from "./Avaliacoes";
 
 // "Leve junto" (18/12/2026): par certo pra cada tipo de produto, com o
 // motivo em poucas palavras. Só produtos reais com estoque e foto.
@@ -163,205 +164,6 @@ async function shareStoreLink(
   } catch {
     return `Endereço: ${shareUrl ?? path}`;
   }
-}
-
-// Avaliações na página do produto (15/12/2026): nasce vazia, sem
-// nenhuma avaliação inventada — "seja o primeiro a avaliar". O
-// cliente envia nome + estrelas + comentário sem login; a avaliação
-// fica pendente e só aparece depois que o Fernando aprova no
-// Gerenciar > Avaliações. Média/contagem contam só as aprovadas.
-function ProductReviews({ product }: { product: Product }) {
-  const queryClient = useQueryClient();
-  const reviews = useQuery({
-    queryKey: ["reviews", product.id],
-    queryFn: () => api.listProductReviews({ productId: product.id }),
-  });
-  const [name, setName] = useState("");
-  const [rating, setRating] = useState(0);
-  const [comment, setComment] = useState("");
-  const [error, setError] = useState("");
-  const [sent, setSent] = useState(false);
-  const submit = useMutation({
-    mutationFn: async () =>
-      await api.submitReview({
-        productId: product.id,
-        customerName: name.trim(),
-        rating,
-        comment: comment.trim(),
-      }),
-    onSuccess: () => {
-      setSent(true);
-      setError("");
-      queryClient.invalidateQueries({ queryKey: ["reviews", product.id] });
-    },
-    onError: (err) =>
-      setError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Não deu pra enviar agora. Tente de novo.",
-      ),
-  });
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError("Me diz seu nome pra assinar a avaliação.");
-      return;
-    }
-    if (rating < 1) {
-      setError("Toque nas estrelas pra dar sua nota.");
-      return;
-    }
-    setError("");
-    submit.mutate();
-  };
-  const data = reviews.data;
-  const inputCls =
-    "mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black";
-
-  return (
-    <section aria-label="Avaliações de clientes" className="mt-12 max-w-3xl">
-      <h2 className="font-display text-lg font-extrabold uppercase">
-        Avaliações de clientes
-      </h2>
-      {reviews.isPending && (
-        <p className="mt-2 text-sm text-[var(--dim)]">Carregando avaliações…</p>
-      )}
-      {data && data.count > 0 && data.average !== null ? (
-        <>
-          <p className="mt-2 flex flex-wrap items-center gap-2">
-            <Stars rating={data.average} size={18} />
-            <strong className="font-display text-lg font-black">
-              {data.average.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}
-            </strong>
-            <span className="text-sm text-[var(--dim)]">
-              ({data.count} {data.count === 1 ? "avaliação" : "avaliações"})
-            </span>
-          </p>
-          <ul className="mt-4 flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]">
-            {data.reviews.map((review) => (
-              <li key={review.id} className="py-3.5">
-                <p className="flex flex-wrap items-center gap-2">
-                  <Stars rating={review.rating} />
-                  <strong className="text-sm">{review.customerName}</strong>
-                  <span className="text-xs text-[var(--dim)]">
-                    {new Date(review.createdAt).toLocaleDateString("pt-BR")}
-                  </span>
-                </p>
-                {review.comment && (
-                  <p className="mt-1.5 text-[15px] leading-relaxed">{review.comment}</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : data ? (
-        <p className="mt-2 rounded-2xl bg-[var(--space-surface-alt)] px-4 py-3.5 text-sm font-medium">
-          Ainda sem avaliações por aqui — seja o primeiro a avaliar este produto.
-        </p>
-      ) : null}
-
-      {sent ? (
-        <p
-          role="status"
-          className="mt-5 flex items-center gap-2 rounded-2xl bg-[#e3f4ea] px-4 py-3.5 text-sm font-bold text-[#0b7a3e]"
-        >
-          <Check size={17} strokeWidth={3} aria-hidden />
-          Avaliação pronta, obrigado! Toque no botão abaixo pra mandar pra loja no WhatsApp. Ela aparece aqui depois que a loja conferir.
-        </p>
-      ) : null}
-      {sent ? (submit.data?.url ? (
-        <a
-          href={submit.data.url}
-          {...whatsappLinkProps()}
-          className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#1fa855] px-6 font-display text-sm font-extrabold uppercase text-white"
-        >
-          <MessageCircle size={18} aria-hidden /> Enviar avaliação no WhatsApp
-        </a>
-      ) : null) : (
-        <form onSubmit={handleSubmit} className="mt-6 rounded-3xl border border-[var(--border)] p-4 sm:p-5">
-          <h3 className="font-display text-base font-extrabold uppercase">
-            Avaliar este produto
-          </h3>
-          <div className="mt-3">
-            <span className="text-sm font-semibold" id={`review-stars-${product.id}`}>
-              Sua nota
-            </span>
-            <div
-              className="mt-1 flex items-center gap-1"
-              role="radiogroup"
-              aria-labelledby={`review-stars-${product.id}`}
-            >
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  key={star}
-                  type="button"
-                  role="radio"
-                  aria-checked={rating === star}
-                  aria-label={`${star} ${star === 1 ? "estrela" : "estrelas"}`}
-                  onClick={() => setRating(star)}
-                  className="flex h-11 w-11 items-center justify-center rounded-full active:scale-90"
-                >
-                  <Star
-                    size={28}
-                    aria-hidden
-                    className={
-                      star <= rating ? "fill-[#f5a623] text-[#f5a623]" : "text-[#d8d2c9]"
-                    }
-                  />
-                </button>
-              ))}
-              {rating > 0 && (
-                <span className="ml-1 text-sm font-bold">{rating} de 5</span>
-              )}
-            </div>
-          </div>
-          <div className="mt-3">
-            <label htmlFor={`review-name-${product.id}`} className="text-sm font-semibold">
-              Seu nome
-            </label>
-            <input
-              {...FIELDS.submitReview.customerName}
-              id={`review-name-${product.id}`}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ex.: Maria S."
-              autoComplete="name"
-              className={inputCls}
-            />
-          </div>
-          <div className="mt-3">
-            <label htmlFor={`review-comment-${product.id}`} className="text-sm font-semibold">
-              Comentário <span className="font-medium text-[var(--dim)]">(opcional)</span>
-            </label>
-            <textarea
-              {...FIELDS.submitReview.comment}
-              id={`review-comment-${product.id}`}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder="Conta como foi sua experiência com o produto…"
-              rows={3}
-              className={`${inputCls} min-h-[88px] resize-y`}
-            />
-          </div>
-          {error && (
-            <p role="alert" className="mt-3 text-sm font-bold text-[var(--accent)]">
-              {error}
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={submit.isPending}
-            className="mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-black font-display text-sm font-extrabold uppercase text-white active:scale-[0.99] disabled:opacity-60"
-          >
-            {submit.isPending ? "Enviando…" : "Enviar avaliação"}
-          </button>
-          <p className="mt-2 text-center text-xs text-[var(--dim)]">
-            A avaliação aparece depois que a loja conferir.
-          </p>
-        </form>
-      )}
-    </section>
-  );
 }
 
 // Página própria do produto (padrão Max Titanium/Growth, pedido do
@@ -1278,7 +1080,7 @@ export function ProductPage({
         </section>
       )}
 
-      <ProductReviews product={product} />
+      <ProductReviews product={product} settings={settings} />
     </main>
   );
 }

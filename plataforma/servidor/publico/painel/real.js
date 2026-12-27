@@ -1331,8 +1331,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         + '<p class="tiny">Variação sem estoque aparece como esgotada na loja. Para esconder uma, abra o produto e toque em Ordem e esconder.</p>';
     };
     document.addEventListener("click", (e) => { if (e.target.closest?.("[data-rl-ol2]")) olist2Abrir(); });
-    // Início: avaliações ainda não existem no site, então não há nada aguardando
-    P.S.aval = [];
+    P.S.aval = []; // Início: quantas esperam aprovação (avaliacoes.js preenche)
   }
   // ===== Parceiros (22/12): vendas pelo cupom e CRÉDITO NA LOJA, contado em reais; quem indica a loja recebe COMISSÃO EM PIX =====
   // O percentual do parceiro fica no servidor; o do cliente é o do cupom e vai para o site ao salvar.
@@ -1870,6 +1869,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
     faixa(eu, n === 0);
     window.__avisosPode = true; window.__avisosPronto?.(); // se o avisos.js ainda não chegou, ele começa sozinho quando chegar
+    window.__avalPronto?.();
     limparAvisos();
   })();
 })();

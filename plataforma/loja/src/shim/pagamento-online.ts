@@ -2,6 +2,8 @@
 // Só liga quando o index.html tem <meta name="pagamento-servidor" content="https://...">. Sem ela a loja
 // continua exatamente como antes (pedido pelo WhatsApp). <meta name="pagamento-rota"> troca a rota
 // (a página de teste usa /api/pedido/teste: pedido marcado como teste, sem reservar estoque).
+import { guardarLinkAvaliar } from "./avaliacoes";
+
 const CHAVE = "drgiga-pagamento";
 export const RESERVA_MS = 60 * 60_000; // igual a RESERVA_ONLINE_MIN do servidor
 
@@ -48,6 +50,7 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   }
   if (!r.ok || (!j.checkoutUrl && !(j.mp && dentro))) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
   const c = (() => { try { return new URL(j.acompanharUrl).searchParams.get("c") ?? ""; } catch { return ""; } })();
+  if (rota() === "/api/pedido") guardarLinkAvaliar(c);
   // itens: o pedido online reserva o estoque por 60 min; guardados para a loja não mostrar "Acabou" ao próprio cliente
   // que volta sem pagar (25/12). A página de teste não reserva, então não guarda.
   const itens = rota() === "/api/pedido" && Array.isArray(corpo.items) ? (corpo.items as PagamentoGuardado["itens"]) : undefined;
