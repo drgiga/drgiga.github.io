@@ -1,0 +1,80 @@
+// Janela do "Avise-me quando chegar" (imagem aprovada por Fernando em 27/12): deixa e-mail ou WhatsApp sem sair da loja.
+import { useCallback, useState, type FormEvent } from "react";
+import { Check } from "lucide-react";
+import { formatPhoneBR, flavorImage, type Product, productImage, SheetShell, useBackLayer, useSheetDismiss } from "./comum";
+import { cancelarAviso, configAvise, contatoSalvo, pedirAviso } from "./shim/aviseme";
+import { getWatches } from "./shim/novidades";
+
+// O app.css publicado não é gerado de novo a cada versão, por isso o estilo vai junto daqui.
+const CSS = `
+.avm{padding:6px 20px 24px;overflow-y:auto}.avm-g{padding:10px 0 8px;touch-action:none;cursor:grab}.avm-g i{display:block;width:44px;height:5px;border-radius:9px;background:#d8d8d8;margin:0 auto}
+.avm-x{position:absolute;top:14px;right:14px;width:44px;height:44px;border-radius:50%;background:#f1f1f0;font-size:24px;line-height:1;display:grid;place-items:center;z-index:1}
+.avm-p{display:flex;gap:14px;align-items:center;padding-right:48px}.avm-p img{width:72px;height:72px;object-fit:contain;border:1px solid #e6e6e4;border-radius:14px;flex:none}
+.avm h3{font-size:21px;font-weight:900;line-height:1.12;margin:0;text-wrap:balance}.avm-s{font-size:14.5px;line-height:1.35;color:#55555c;margin:5px 0 0}
+.avm label{display:block;font-weight:800;font-size:14.5px;margin-top:15px}.avm input{display:block;width:100%;height:52px;margin-top:6px;border:2px solid #cfcfcc;border-radius:14px;padding:0 14px;font-size:16px;font-weight:600;background:#fff;color:#111}
+.avm input:focus{outline:none;border-color:#111}.avm input[aria-invalid=true]{border-color:#d90429}.avm-e{margin:10px 0 0;font-size:14.5px;font-weight:700;color:#b00020}
+.avm-b{margin-top:18px;min-height:54px;width:100%;border-radius:14px;background:#00a651;color:#fff;font-weight:900;font-size:17px;text-transform:uppercase}.avm-b.k{background:#111}.avm-b:disabled{opacity:.6}
+.avm-m{font-size:13px;line-height:1.4;color:#5f5f66;text-align:center;margin:11px 0 0}.avm-c{display:block;margin:6px auto 0;min-height:44px;padding:0 12px;font-size:14.5px;font-weight:700;text-decoration:underline;color:#44444a}
+.avm-ok{width:66px;height:66px;border-radius:50%;background:#00a651;color:#fff;display:grid;place-items:center;margin:4px auto 14px;animation:avm-pop .45s cubic-bezier(.2,1.5,.4,1) both}.avm-f{text-align:center}.avm-f .avm-s{font-size:16px;overflow-wrap:anywhere}
+@keyframes avm-pop{from{transform:scale(0)}}@media(prefers-reduced-motion:reduce){.avm-ok{animation:none}}
+`;
+
+export function AvisemeSheet({ product, flavor, onClose }: { product: Product; flavor: string; onClose: () => void }) {
+  const fechar = useCallback(onClose, []);
+  const { dragHandlers, sheetStyle } = useSheetDismiss(fechar);
+  useBackLayer(() => { onClose(); return false; });
+  const comEmail = configAvise()?.email === true;
+  const watch = getWatches().find((w) => w.id === product.id && w.flavor === flavor && w.token);
+  const [feito, setFeito] = useState(!!watch), [para, setPara] = useState(watch?.para ?? "");
+  const [email, setEmail] = useState(() => contatoSalvo().email), [fone, setFone] = useState(() => formatPhoneBR(contatoSalvo().telefone));
+  const [erro, setErro] = useState<{ t: string; campo?: string } | null>(null), [indo, setIndo] = useState(false);
+  const nome = product.name.split(" / ")[0], foto = (flavor && flavorImage(product, flavor)) || productImage(product);
+
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault();
+    if (indo) return;
+    const m = comEmail ? email.trim() : "", d = fone.replace(/\D/g, "");
+    const falha = !m && !d ? { t: comEmail ? "Deixe seu e-mail ou seu WhatsApp." : "Deixe seu WhatsApp.", campo: comEmail ? "email" : "telefone" }
+      : m && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m) ? { t: "Confira o e-mail.", campo: "email" }
+      : d && d.length !== 11 ? { t: "Confira o WhatsApp, com DDD.", campo: "telefone" } : null;
+    setErro(falha);
+    if (falha) return document.getElementById("avm-" + falha.campo)?.focus();
+    setIndo(true);
+    try { await pedirAviso(product.id, flavor, m, d); setPara(m || d); setFeito(true); }
+    catch (x: any) { setErro({ t: x.message, campo: x.campo }); }
+    setIndo(false);
+  };
+  const cancelar = async () => {
+    if (indo) return;
+    setIndo(true); setErro(null);
+    try { await cancelarAviso(product.id, flavor); onClose(); } catch (x: any) { setErro({ t: x.message }); setIndo(false); }
+  };
+  return (
+    <SheetShell label="Avise-me quando chegar" onClose={onClose} sheetStyle={sheetStyle}>
+      <style>{CSS}</style>
+      <div style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0 }}>
+        <div className="avm-g" {...dragHandlers}><i /></div>
+        <button type="button" className="avm-x" aria-label="Fechar" onClick={onClose}>×</button>
+        {feito ? (
+          <div className="avm avm-f">
+            <div className="avm-ok"><Check size={36} strokeWidth={3.4} aria-hidden /></div>
+            <h3 role="status" style={{ fontSize: 24 }}>Pronto, aviso ligado!</h3>
+            <p className="avm-s">Quando {flavor ? <>o sabor <b>{flavor}</b></> : <b>{nome}</b>} chegar, {para.includes("@") ? <>você recebe um e-mail em <b>{para}</b>.</> : <>a loja te avisa no WhatsApp <b>{formatPhoneBR(para)}</b>.</>}</p>
+            {erro && <p className="avm-e" role="alert">{erro.t}</p>}
+            <button type="button" className="avm-b k" onClick={onClose}>{flavor ? "Ver outros sabores" : "Continuar na loja"}</button>
+            <button type="button" className="avm-c" disabled={indo} onClick={cancelar}>Cancelar aviso</button>
+          </div>
+        ) : (
+          <form className="avm" noValidate onSubmit={enviar}>
+            <div className="avm-p">{foto && <img src={foto} alt="" />}<div><h3>Te avisamos quando chegar</h3><p className="avm-s">{nome}{flavor && <> · sabor <b>{flavor}</b></>}</p></div></div>
+            {comEmail && <label htmlFor="avm-email">Seu e-mail<input id="avm-email" type="email" inputMode="email" autoComplete="email" maxLength={120} value={email} aria-invalid={erro?.campo === "email"} onChange={(e) => setEmail(e.target.value)} /></label>}
+            <label htmlFor="avm-telefone">Seu WhatsApp<input id="avm-telefone" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="(81) 90000-0000" value={fone} aria-invalid={erro?.campo === "telefone"} onChange={(e) => setFone(formatPhoneBR(e.target.value))} /></label>
+            {erro && <p className="avm-e" role="alert">{erro.t}</p>}
+            <button type="submit" className="avm-b" disabled={indo}>{indo ? "Enviando..." : "Quero ser avisado"}</button>
+            <p className="avm-m">{comEmail ? "Preencha um dos dois. " : ""}Usamos só para avisar deste produto.</p>
+          </form>
+        )}
+      </div>
+    </SheetShell>
+  );
+}

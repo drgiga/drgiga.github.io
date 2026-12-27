@@ -1,5 +1,6 @@
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
+import { definirAvise } from "./aviseme";
 import { temaDeHoje } from "../temas";
 import { reservaPropria } from "./pagamento-online";
 import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
@@ -85,6 +86,7 @@ function loadData(): Promise<Raw> {
     ])
       .then(([d, vivo]) => {
         definirRegrasClube(vivo?.clube);
+        definirAvise(vivo?.avise);
         return aplicarEstoqueAoVivo(d, vivo);
       })
       .then(async (d) => {

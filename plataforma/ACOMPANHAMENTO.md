@@ -4,6 +4,16 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Avise-me quando chegar (27/12, pedido do Fernando)
+- O mesmo botão de antes agora abre uma janela na loja: o cliente deixa e-mail ou WhatsApp. O pedido vai para `avise_pedidos` (migração 0050, só tabela nova). Sem resposta do painel, vale o de antes (fica só no aparelho).
+- A cada minuto `src/aviseme.ts` olha o estoque livre (menos o reservado). Voltou e ficou 5 minutos: e-mail sozinho, um por pessoa, até 6 tentativas. Só WhatsApp, e-mail recusado ou e-mail desligado: vai para "Chegou, falta avisar". Acabou de novo antes de avisar: volta a esperar. Não mexe em estoque, preço nem pedido.
+- Nome, foto, link e preço do e-mail vêm do `dados.json` publicado, com o desconto do Pix da loja.
+- `src/email.ts` é a peça única de e-mail (`mandarEmail`, `moldura`), para as avaliações e avisos de pedido também. Desligada até a loja ter domínio (como ligar: comentário no `wrangler.toml`); enquanto isso a loja pede só o WhatsApp, sozinha.
+- O contato é apagado 90 dias depois do aviso, um ano sem o produto voltar, ou na hora em que o cliente cancela (na loja ou no link do e-mail).
+- **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, e-mail sozinho, aviso no celular do dono, texto do aviso. WhatsApp sozinho depende do WhatsApp oficial.
+- Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
+- Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: d3e595e0 (a tabela pode ficar).
+
 ## Aviso de pedido no celular e sino (26/12, pedido do Fernando)
 - Notificação no celular ou computador, mesmo com o painel fechado, quando um pedido é pago pelo site ou chega em dinheiro. No iPhone só funciona com o painel aberto pelo ícone da Tela de Início (iOS 16.4 ou mais novo). A loja não mudou.
 - O sino, o selo do ícone e a lista de notificações não contam mais quem está aguardando pagamento no site. Esse pedido continua em Vendas.
