@@ -24,7 +24,7 @@ import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
 import {
   brl, buildListMessage, type CartLine, COUPON_INFO_KEY, type DeviceOrder, FIELDS, flavorImage, flavorOptions, flavorStock, formatCepDigits,
-  formatCpf, formatPhoneBR, freeShippingTarget, groupCategoryOf, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, PARTNER, pctLabel, type Product,
+  formatCpf, formatPhoneBR, freeShippingTarget, groupCategoryOf, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, NO_SUGGEST_MAINS, PARTNER, pctLabel, type Product,
   QuantityStepper, readDeviceOrders, readSavedCep, savedCepShipping, type SavedCouponInfo, type Settings, SheetShell, ShippingBandsList, useBackLayer,
   useSavedCep, useSheetDismiss, visitPrice, whatsappLinkProps, whatsappUrl, writeSavedCep,
 } from "./comum";
@@ -138,8 +138,6 @@ const COMPLEMENT_HINTS: Record<string, string[]> = {
   snacks: ["proteinas", "snacks"],
   acessorios: ["proteinas", "creatina-aminoacidos"],
 };
-// Nunca sugerimos sozinhos: pré-hormonais e "outros".
-const NO_SUGGEST_MAINS = new Set(["pre-hormonais", "outros"]);
 
 function suggestCompletions(
   products: Product[],

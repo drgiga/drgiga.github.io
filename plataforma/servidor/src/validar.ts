@@ -158,6 +158,7 @@ export function validarCompreJunto(j: Raw) {
   if (!Array.isArray(kits) || kits.length > 60) throw new ErroUsuario("Compre junto: no máximo 60 kits.");
   return {
     ativo: j.ativo !== false,
+    vendas: j.vendas === true, // sem a chave = desligado: o dono vê os pares no painel antes de ligar
     titulos: Object.fromEntries(["treino", "definicao", "saude"].map((k) => [k, String(j.titulos?.[k] ?? "").trim()])),
     kits: kits.map((k: Raw) => {
       const skus = Array.isArray(k?.skus) ? k.skus : [];
