@@ -1,8 +1,9 @@
-// Página do produto: galeria, sabores, preço, leve mais pague menos, "Turbine seu resultado", descrição, avaliações e compartilhar.
+// Página do produto: galeria, sabores, preço, leve mais pague menos, "Compre junto", descrição, avaliações e compartilhar.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, Bell, CreditCard, MessageCircle, Package, Plus, QrCode, Share2, ShoppingCart, Star, TicketPercent, Zap } from "lucide-react";
+import { Check, ChevronLeft, Bell, CreditCard, MessageCircle, Package, Plus, QrCode, Share2, ShoppingCart, Star, TicketPercent } from "lucide-react";
 import { api } from "./api";
+import { CompreJunto, montarKit, type PedidoAtual } from "./CompreJunto";
 import { effectivePrice, installmentFor, lessPercent, pixDiscountFor, qtyPercentFor, qtyTiersFor, qtyUnitPrice, variantOf } from "./contas";
 import { isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
 import {
@@ -12,90 +13,6 @@ import {
 import {
   categoryLabelOf, CleanFormulaSeal, discountPercent, PATH_ROUTES, ProductBadges, productSlug, readViewedProducts, Stars, VIEWED_KEY,
 } from "./cartao";
-
-// "Leve junto" (18/12/2026): par certo pra cada tipo de produto, com o
-// motivo em poucas palavras. Só produtos reais com estoque e foto.
-const LEVE_JUNTO_PAIRS: { from: RegExp; pairs: { cats: string[]; why: string }[] }[] = [
-  { from: /^peso-(termogenico|cafeina)/, pairs: [
-    { cats: ["proteinas-zero-lactose", "proteinas-whey"], why: "Segura o músculo na dieta" },
-    { cats: ["peso-picolinato-cromo"], why: "Ajuda a controlar a fome" },
-    { cats: ["saude-multivitaminico", "saude-vitaminas"], why: "Vitaminas em dia" },
-    { cats: ["peso-diuretico"], why: "Menos inchaço" } ] },
-  { from: /^peso-/, pairs: [
-    { cats: ["peso-termogenico"], why: "Acelera a queima" },
-    { cats: ["proteinas-zero-lactose", "proteinas-whey"], why: "Segura o músculo na dieta" },
-    { cats: ["saude-multivitaminico"], why: "Vitaminas em dia" } ] },
-  { from: /^proteinas-/, pairs: [
-    { cats: ["amino-creatina"], why: "Mais força e volume" },
-    { cats: ["energia-pre-treino"], why: "Mais gás no treino" },
-    { cats: ["saude-multivitaminico", "saude-vitaminas"], why: "Vitaminas em dia" } ] },
-  { from: /^amino-creatina/, pairs: [
-    { cats: ["proteinas-whey", "proteinas-zero-lactose"], why: "Proteína pro músculo" },
-    { cats: ["energia-pre-treino"], why: "Mais gás no treino" },
-    { cats: ["saude-multivitaminico", "saude-vitaminas"], why: "Vitaminas em dia" } ] },
-  { from: /^amino-/, pairs: [
-    { cats: ["amino-creatina"], why: "Mais força e volume" },
-    { cats: ["proteinas-whey", "proteinas-zero-lactose"], why: "Proteína pro músculo" },
-    { cats: ["energia-pre-treino"], why: "Mais gás no treino" } ] },
-  { from: /^energia-/, pairs: [
-    { cats: ["amino-creatina"], why: "Mais força e volume" },
-    { cats: ["proteinas-whey"], why: "Recuperação pós-treino" },
-    { cats: ["amino-aminoacidos"], why: "Menos fadiga" } ] },
-  { from: /^saude-/, pairs: [
-    { cats: ["saude-multivitaminico"], why: "Vitaminas em dia" },
-    { cats: ["saude-omega-3"], why: "Coração e articulações" },
-    { cats: ["saude-magnesio"], why: "Músculo e sono" } ] },
-  { from: /^snacks-/, pairs: [
-    { cats: ["proteinas-whey"], why: "Proteína do dia a dia" },
-    { cats: ["snacks-barrinhas"], why: "Lanche prático" } ] },
-  { from: /^hormonal-/, pairs: [
-    { cats: ["amino-creatina"], why: "Mais força e volume" },
-    { cats: ["proteinas-whey"], why: "Proteína pro músculo" },
-    { cats: ["hormonal-zma", "saude-magnesio"], why: "Sono e recuperação" } ] },
-];
-function leveJunto(
-  products: Product[],
-  product: Product,
-  settings: Settings,
-): { product: Product; flavor: string; why: string }[] {
-  const rule = LEVE_JUNTO_PAIRS.find((r) => r.from.test(String(product.category)));
-  if (!rule) return [];
-  const used = new Set<number>([product.id]);
-  const out: { product: Product; flavor: string; why: string }[] = [];
-  for (const pair of rule.pairs) {
-    if (out.length >= 3) break;
-    const catIndex = (p: Product) => pair.cats.findIndex((key) => inSubcategory(p, key));
-    const pick = products
-      .filter(
-        (p) =>
-          !used.has(p.id) &&
-          groupCategoryOf(p.category) !== groupCategoryOf(product.category) &&
-          catIndex(p) !== -1 &&
-          !/sach|dose|salgad/i.test(p.name) &&
-          inStorefront(p, settings) &&
-          !isOutOfStock(p),
-      )
-      .map((p) => {
-        const fl = flavorOptions(p).filter((f) => {
-          const st = flavorStock(p, f);
-          return st === null || st > 0;
-        });
-        return flavorOptions(p).length > 0 && fl.length === 0 ? null : { p, flavor: fl[0] ?? "" };
-      })
-      .filter((x): x is { p: Product; flavor: string } => x !== null)
-      .sort(
-        (a, b) =>
-          catIndex(a.p) - catIndex(b.p) ||
-          Number(b.p.bestSeller) - Number(a.p.bestSeller) ||
-          effectivePrice(a.p, a.flavor) - effectivePrice(b.p, b.flavor),
-      )[0];
-    if (pick) {
-      used.add(pick.p.id);
-      out.push({ product: pick.p, flavor: pick.flavor, why: pair.why });
-    }
-  }
-  return out;
-}
 
 // Descrição em menus (18/12/2026): descricoes.json traz tópicos em
 // <section data-secao="Título">…</section>; sem isso, vira um menu só.
@@ -385,6 +302,7 @@ export function ProductPage({
   onOpenCart,
   products = [],
   onAddProduct,
+  pedido,
 }: {
   product: Product;
   settings: Settings;
@@ -393,6 +311,7 @@ export function ProductPage({
   onOpenCart: () => void;
   products?: Product[];
   onAddProduct?: (product: Product, flavor: string, qty: number) => void;
+  pedido: PedidoAtual;
 }) {
   const options = flavorOptions(product);
   const [arrivedFlavor] = useState(() => takePreselect(product.id));
@@ -605,20 +524,21 @@ export function ProductPage({
     return st !== null && st <= 0;
   });
 
-  // Compre junto (ideia 2): 2 produtos que combinam, já com sabor
-  // disponível, pra levar tudo num toque.
-  const buyTogether = useMemo(
-    () =>
-      outOfStock || !onAddProduct || products.length === 0
-        ? []
-        : leveJunto(products, product, settings),
+  // Compre junto (27/12/2026): este produto e o que combina com ele, num botão só.
+  const kit = useMemo(
+    () => (outOfStock || !onAddProduct || products.length === 0 ? null : montarKit(products, product, settings)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [product.id, products.length],
+    [product.id, products, settings],
   );
-  const [togetherFlavor, setTogetherFlavor] = useState<Record<number, string>>({});
-  const [togetherDone, setTogetherDone] = useState<Record<number, boolean>>({});
-  const togetherFlavorOf = (x: (typeof buyTogether)[number]) =>
-    togetherFlavor[x.product.id] ?? x.flavor;
+  // Com a lista na tela, a barra de baixo sai: dois botões verdes confundem.
+  const [kitVisible, setKitVisible] = useState(false);
+  const pickFlavorFromKit = (flavor: string) => {
+    setSelectedFlavor(flavor);
+    setQty(1);
+    setHint("");
+    const photo = variantOf(product, flavor)?.imageUrl ?? null;
+    goToPhoto(Math.max(0, photo ? photos.indexOf(photo) : 0));
+  };
 
   // Compartilhar o produto pelo endereço próprio dele
   // (/produto/<slug>) — mesmo caminho do Gerenciar > Estoque.
@@ -1125,95 +1045,20 @@ export function ProductPage({
         </div>
       </div>
 
-      {buyTogether.length > 0 && (
-        <section aria-label="Combina com este" className="mt-8 max-w-3xl rounded-[20px] bg-[#fff4f5] px-3.5 pb-4 pt-3.5 sm:px-5">
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#d90429] text-white">
-              <Zap size={15} strokeWidth={2.6} aria-hidden />
-            </span>
-            <h2 className="font-display text-[17px] font-black uppercase leading-none">Turbine seu resultado</h2>
-          </div>
-          <p className="mt-1.5 text-[13px] font-semibold text-[#5b5b5b]">
-            Quem leva este costuma levar junto:
-          </p>
-          <ul className="-mx-3.5 mt-3 flex snap-x gap-2.5 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:overflow-visible sm:px-0">
-            {buyTogether.map((x) => {
-              const flavors = flavorOptions(x.product).filter((f) => {
-                const st = flavorStock(x.product, f);
-                return st === null || st > 0;
-              });
-              const fl = togetherFlavorOf(x);
-              const v = visitPrice(x.product, fl);
-              const img = flavorImage(x.product, fl) || productImage(x.product);
-              const done = !!togetherDone[x.product.id];
-              return (
-                <li
-                  key={x.product.id}
-                  className="flex w-[156px] shrink-0 snap-start flex-col rounded-2xl bg-white p-2.5 shadow-[0_1px_4px_rgba(0,0,0,0.08)] sm:w-auto"
-                >
-                  <span className="self-start rounded-full bg-[#fff1b8] px-2 py-0.5 text-[10.5px] font-extrabold leading-tight text-[#6b4e00]">
-                    {x.why}
-                  </span>
-                  <span className="mt-1.5 flex h-[104px] items-center justify-center">
-                    {img && <img src={img} alt="" className="h-full w-full object-contain" />}
-                  </span>
-                  <span className="mt-1.5 line-clamp-2 min-h-[2.4em] text-[12.5px] font-bold leading-tight">
-                    {x.product.name}
-                  </span>
-                  {flavors.length > 1 ? (
-                    <select
-                      value={fl}
-                      onChange={(e) =>
-                        setTogetherFlavor((prev) => ({ ...prev, [x.product.id]: e.target.value }))
-                      }
-                      aria-label={`Sabor de ${x.product.name}`}
-                      className="mt-1 h-[26px] w-full rounded-lg border border-[var(--border)] bg-white px-1.5 text-[11.5px] font-bold"
-                    >
-                      {flavors.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="mt-1 block h-[26px] truncate text-[11.5px] leading-[26px] text-[var(--dim)]">
-                      {flavors[0] ? `Sabor ${flavors[0]}` : ""}
-                    </span>
-                  )}
-                  <span className="mt-auto block pt-2 font-display text-[16px] font-black leading-none text-[#128c4b]">
-                    {brl(v - pixDiscountFor(v, settings))}
-                    <span className="ml-1 font-sans text-[10.5px] font-bold">no Pix</span>
-                  </span>
-                  <button
-                    type="button"
-                    disabled={done}
-                    onClick={() => {
-                      onAddProduct?.(x.product, fl, 1);
-                      setTogetherDone((prev) => ({ ...prev, [x.product.id]: true }));
-                    }}
-                    aria-label={`Adicionar ${x.product.name} ao pedido`}
-                    className={`mt-2 flex min-h-10 w-full items-center justify-center gap-1 rounded-full text-[13px] font-extrabold text-white ${
-                      done ? "bg-[#0b7a3e]" : "bg-[var(--button)]"
-                    }`}
-                  >
-                    {done ? (
-                      <>
-                        <Check size={15} strokeWidth={3} aria-hidden /> No pedido
-                      </>
-                    ) : (
-                      <>
-                        <Plus size={15} strokeWidth={3} aria-hidden /> Adicionar
-                      </>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+      {kit && (
+        <CompreJunto
+          kit={kit}
+          settings={settings}
+          pedido={pedido}
+          flavor={selectedFlavor}
+          onFlavor={pickFlavorFromKit}
+          onAddProduct={onAddProduct!}
+          onOpenCart={onOpenCart}
+          onVisible={setKitVisible}
+        />
       )}
 
-      {!outOfStock && (
+      {!outOfStock && !(kit && kitVisible) && (
         // Barra de compra SEMPRE no rodapé do celular (igual Growth):
         // o menu de baixo some na página do produto.
         <div className="fixed inset-x-0 bottom-0 z-[41] border-t border-[var(--border)] bg-white/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_18px_rgba(0,0,0,0.10)] backdrop-blur sm:hidden">

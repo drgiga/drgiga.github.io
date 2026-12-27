@@ -15,6 +15,7 @@ import {
 } from "./comum";
 import { PATH_ROUTES, ProductCard, productSlug } from "./cartao";
 import { ProductPage } from "./Produto";
+import { type PedidoAtual } from "./CompreJunto";
 import {
   BestSellersCarousel, type CampaignBanner, CampaignCarousel, CATEGORY_CARD_TINTS, CategoryCarousel, CategoryShowcase, type CategoryShowcaseBanner,
   type CategoryTile, ForYouSection, LaunchesCarousel, TrustStrip,
@@ -78,6 +79,7 @@ export function CatalogView({
   onSearchChange,
   onClearSearch,
   productPage,
+  pedido,
   productNotFound,
   onOpenProduct,
   onBackFromProduct,
@@ -103,6 +105,7 @@ export function CatalogView({
   // o lugar da vitrine sem desmontar esta vista — aba, subcategoria,
   // objetivo e busca ficam guardados pra volta.
   productPage: Product | null;
+  pedido: PedidoAtual;
   productNotFound: boolean;
   onOpenProduct: (product: Product) => void;
   onBackFromProduct: () => void;
@@ -893,6 +896,7 @@ export function CatalogView({
         onOpenCart={onOpenCart}
         products={active}
         onAddProduct={onAdd}
+        pedido={pedido}
       />
     );
   }
