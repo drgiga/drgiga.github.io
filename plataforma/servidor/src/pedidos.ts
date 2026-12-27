@@ -99,11 +99,11 @@ export async function guardarResposta(env: Env, chave: string | null, resposta: 
 // Limites do pedido com pagamento online. Por IP é folgado porque celulares da mesma operadora dividem o mesmo IP.
 export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 };
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
-// Empresa que recebe cada forma de pagamento online (Fernando 26/12: tudo pela InfinitePay, D+1; Asaas fica como opção no
-// painel; outras, como Mercado Pago, entram nesta lista depois). Fica no KV (ajuste do servidor).
+// Empresa que recebe cada forma de pagamento online (Fernando 27/12: Pix pela InfinitePay, cartão pelo Asaas; Mercado Pago
+// fica pronto como opção no painel). Fica no KV (ajuste do servidor).
 export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas", "mercadopago"] as const;
 export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
-export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
+export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "asaas" };
 export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRAO> {
   let v: Raw = null;
   try { v = JSON.parse((await env.KV.get("ajuste:empresasPagamento")) ?? "null"); } catch { /* padrão */ }
@@ -283,6 +283,7 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const mudou = res[st.length - ((para === "pago" || para === "separando") && p.cupom ? 3 : 2)]?.meta?.changes ?? 0;
   if (!mudou) throw new ErroUsuario("Este pedido acabou de ser alterado por outra pessoa ou pelo sistema. Atualize a tela e confira.", 409);
   if (!sistema) await auditar(env, por, "pedido", id, "situacao", { situacao: de }, { situacao: para });
+  if (de === "aguardando_pagamento" && para === "pago") await avisarPagoEmDobro(env, id);
   if (de === "aguardando_pagamento") await resolverTroca(env, id, para).catch((e) => console.log("troca", id, String(e))); // nunca atrapalha o pagamento
   return { ok: true, de, para };
 }
@@ -356,14 +357,48 @@ async function resolverTroca(env: Env, novoId: string, para: string) {
   if (para === "pago") await concluirTroca(env, tr, novoId); else await desfazerTroca(env, tr, novoId, AVISO_TENTOU_PAGAR);
   await Est.delete(env, `troca:${novoId}`);
 }
-/** Pedido online que o aparelho deixou aberto (ou já pagou). null = não há, não é dele ou já acabou. */
+const porAviso = (env: Env, id: string, aviso: string) => env.DB.prepare("UPDATE pedidos SET aviso=CASE WHEN COALESCE(aviso,'')='' THEN ?1 ELSE ?1||char(10)||aviso END WHERE id=?2 AND instr(COALESCE(aviso,''),?1)=0").bind(aviso, id).run();
+/**
+ * O pedido novo refaz a compra de um pedido online sem pagamento confirmado (27/12). O Pix da InfinitePay não dá para conferir antes de
+ * encerrar: se o cliente pagou, o aviso chega depois. Com os dois ligados, a loja fica sabendo nos dois pedidos e não cobra duas vezes.
+ */
+export async function ligarPedidos(env: Env, novoId: string, antigoId: string) {
+  const a = await env.DB.prepare("SELECT numero, pagamento_forma, situacao FROM pedidos WHERE id=?").bind(antigoId).first<Raw>();
+  if (!a || novoId === antigoId) return;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE pedidos SET substitui=? WHERE id=?").bind(antigoId, novoId),
+    env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT id, situacao, situacao, ?, 'sistema', ? FROM pedidos WHERE id=?")
+      .bind(`Refaz a compra do pedido nº ${a.numero} (${a.pagamento_forma === "cartao" ? "cartão" : "Pix"} pelo site, sem confirmação de pagamento)`, agora(), novoId),
+  ]);
+  // o pagamento de algum dos anteriores pode ter chegado enquanto este era gravado, ou na tentativa do meio
+  for (let id: string | null = antigoId, n = 0; id && n < 10; n++) {
+    const p: Raw = await env.DB.prepare("SELECT pagamento_status, substitui FROM pedidos WHERE id=?").bind(id).first<Raw>();
+    if (p?.pagamento_status === "pago") await avisarPagoEmDobro(env, id);
+    id = p?.substitui ?? null;
+  }
+}
+/** Entrou o pagamento de um pedido que o cliente já tinha refeito: avisa nos dois. Nunca atrapalha a confirmação do pagamento. */
+export async function avisarPagoEmDobro(env: Env, pagoId: string) {
+  try {
+    let novo: Raw = null;
+    for (let id = pagoId, n = 0; n < 10; n++) { // a última tentativa da mesma compra
+      const p = await env.DB.prepare("SELECT id, numero, situacao, pagamento_status FROM pedidos WHERE substitui=? ORDER BY numero DESC LIMIT 1").bind(id).first<Raw>();
+      if (!p) break;
+      novo = p; id = p.id;
+    }
+    if (!novo || (["expirado", "cancelado"].includes(novo.situacao) && novo.pagamento_status !== "pago")) return; // ninguém mais vai cobrar
+    const pago = await env.DB.prepare("SELECT numero, total FROM pedidos WHERE id=?").bind(pagoId).first<Raw>();
+    await porAviso(env, novo.id, `NÃO COBRE sem conferir: o cliente já pagou ${reais(pago!.total)} pelo site no pedido nº ${pago!.numero}, da mesma compra. Se este também for pago, estorne um dos dois.`);
+    await porAviso(env, pagoId, `Pago, mas o cliente refez esta compra no pedido nº ${novo.numero}. Entregue só um e não cobre os dois.`);
+  } catch (e) { console.log("pago em dobro", pagoId, String(e)); }
+}
+/** Pedido online que o aparelho deixou aberto (ou já pagou). null = não há ou não é dele. `encerrado` = já não espera pagamento. */
 async function pedidoOnlineAberto(env: Env, ant: Raw, pagoLa?: (id: string) => Promise<"pago" | "nao" | "erro">) {
   if (typeof ant?.id !== "string" || typeof ant.c !== "string" || ant.c.length < 16) return null;
   const p = await env.DB.prepare("SELECT id, numero, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
   if (!p?.acompanhar_token || !iguaisSeguro(ant.c, p.acompanhar_token)) return null;
-  const x = { id: p.id as string, numero: p.numero as number, total: p.total as number, pago: p.pagamento_status === "pago", duvida: false };
-  if (x.pago) return x;
-  if (p.situacao !== "aguardando_pagamento") return null;
+  const x = { id: p.id as string, numero: p.numero as number, total: p.total as number, pago: p.pagamento_status === "pago", duvida: false, encerrado: p.situacao !== "aguardando_pagamento" };
+  if (x.pago || x.encerrado) return x;
   const la = pagoLa ? await pagoLa(p.id).catch(() => "erro" as const) : "nao";
   return { ...x, pago: la === "pago", duvida: la === "erro" };
 }
@@ -450,7 +485,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
     : ant.duvida ? `Confira se é a mesma compra: o pedido nº ${ant.numero} estava com o pagamento aberto no site, e não deu para saber se foi pago.` : "";
   const aviso = [avisoAnt, chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
   const troca = await prepararTroca(env, b.substitui, valores.clube > 0);
-  const encerrar = ant && !ant.pago && !ant.duvida ? ant : null;
+  const encerrar = ant && !ant.pago && !ant.duvida && !ant.encerrado ? ant : null;
   if (encerrar && valores.clube > 0) { const c = await soltarCredito(env, encerrar.id); if (c) troca.creditos.push(c); }
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
@@ -472,6 +507,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
         console.log("anterior", encerrar.id, String(e)); // foi pago neste instante
         await env.DB.prepare("UPDATE pedidos SET aviso=?1||CASE WHEN COALESCE(aviso,'')='' THEN '' ELSE char(10)||aviso END WHERE id=?2").bind(`Confira antes de cobrar: o pedido nº ${encerrar.numero}, da mesma compra, pode ter sido pago pelo site agora.`, id).run().catch(() => {});
       });
+      if (ant && !ant.pago) await ligarPedidos(env, id, ant.id).catch((e) => console.log("ligar", String(e)));
       await concluirTroca(env, troca, id).catch((e) => console.log("troca", String(e))); // o pedido já está gravado: o cliente não pode ver erro
       return { ok: true, id, numero: num };
     } catch (e: any) {

@@ -1362,7 +1362,7 @@ const NEXTL={7:'Postado',1:'Separar',2:'Saiu p/ entrega',6:'Pronto p/ retirar',3
 /* Pedidos: filtros, seleção em massa, alertas e cartões no celular (Fernando escolheu 1, 2, 4 e 7 em 20/12) */
 const hm=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+String(m%60).padStart(2,'0'):'');
 function alertsOf(p){const a=[];if(p.ol||p.st==5||[3,4].includes(p.st))return a;if(p.falta)a.push(['wa',p.falta]);
- if(p.avisos&&p.sitS=='novo')p.avisos.forEach(t=>a.push(['er',esc(t.split(':')[0])]));
+ if(p.avisos)p.avisos.forEach(t=>{if(p.sitS=='novo'||t.startsWith('NÃO COBRE'))a.push(['er',esc(t.split(':')[0])])}); // pago em dobro: aparece até a entrega
  if(p.pg=='aguardando'&&/^Pix/.test(p.pag)&&p.min>=120)a.push(['er',`Pix não pago há ${hm(p.min)}`]);
  if(p.pg=='aguardando'&&p.resH!=null&&p.resH<=6)a.push(['wa',`Reserva do estoque vence em ${p.resH} h`]);
  if(p.parado>=1440)a.push(['wa',`Parado em ${STAT[stOf(p)][0]} há ${Math.floor(p.parado/1440)} dia${p.parado>=2880?'s':''}`]);return a}

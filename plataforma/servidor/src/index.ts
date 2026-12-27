@@ -27,8 +27,8 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { prepararTroca, desfazerTroca, concluirTroca, guardarTroca, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
-import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo } from "./asaas";
+import { prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
+import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
@@ -44,6 +44,13 @@ import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validar
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
 const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
 
+/** Pedido online aberto: confere na empresa (Mercado Pago ou Asaas) se já foi pago antes de encerrar (27/12).
+ *  InfinitePay não entra: o link dela só tem número de transação depois de pago (o aviso traz). */
+async function pagoNaEmpresa(env: Env, id: string): Promise<"pago" | "nao" | "erro"> {
+  const mp = await pagoNoMercadoPago(env, id);
+  if (mp !== "nao") return mp;
+  return pagoNoAsaas(env, id);
+}
 async function configChave(env: Env, k: string) {
   const r = await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string }>();
   return r ? JSON.parse(r.valor) : null;
@@ -192,7 +199,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
     if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
   }
-  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNoMercadoPago(env, id))); }
+  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id))); }
   if (rota("POST", "/api/pedido")(c)) {
     await recusarSeManutencao(env);
     if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
@@ -203,6 +210,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     // Tentou de novo (voltou da página de pagamento sem pagar): encerra antes o pedido aberto DESTE aparelho, que devolve
     // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
     const ant = inp.anterior;
+    let refeito: string | null = null; // o pedido online que este substitui: fica ligado a ele, porque o Pix da InfinitePay pode confirmar depois
     if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
       const velho = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
       if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) {
@@ -212,9 +220,10 @@ async function publicas(c: Ctx): Promise<Response | null> {
           return { id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` };
         };
         // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
-        const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNoMercadoPago(env, velho.id) : "nao";
+        const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNaEmpresa(env, velho.id) : "nao";
         if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
         if (velho.pagamento_status === "pago" || mpVelho === "pago") return json(await jaPago());
+        refeito = velho.id;
         if (velho.situacao === "aguardando_pagamento") {
           try { await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" }); } catch (e) {
             // o aviso do pagamento chegou no mesmo instante e marcou pago: responde "já pago" em vez de erro
@@ -230,6 +239,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     // compra refeita depois de um pedido em dinheiro sem confirmação: o antigo só sai quando este estiver garantido (26/12)
     const troca = await prepararTroca(env, inp.substitui, Number(inp.clube?.credito) > 0);
     const p = await criarPedido(env, inp, chave).catch(async (e) => { await desfazerTroca(env, troca, null, AVISO_TENTOU_PAGAR); throw e; });
+    if (refeito) await ligarPedidos(env, p.id, refeito).catch((e) => console.log("ligar", String(e)));
     let checkoutUrl: string | null = null, mp: Raw = null; // mp: pagamento dentro da loja (Mercado Pago)
     if (p.situacao === "aguardando_pagamento") {
       try {
@@ -280,6 +290,9 @@ async function publicas(c: Ctx): Promise<Response | null> {
       const cartaoIp = inp.paymentMethod === "cartao" && emp.cartao === "infinitepay";
       const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
       if (empresa === "mercadopago") mp = inp.paymentMethod === "cartao" ? await dadosCartaoMercadoPago(env, pedMp, 3) : await criarPixMercadoPago(env, url.origin, pedMp);
+      // Asaas (27/12): com ASAAS_ENV=producao o teste usa a conta REAL (compra de poucos reais e estorno), Pix ou cartão;
+      // no sandbox, só o cartão vai pelo Asaas de testes, como antes.
+      else if (empresa === "asaas" && env.ASAAS_ENV === "producao") checkoutUrl = await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, false, base, true);
       else checkoutUrl = inp.paymentMethod === "pix" || cartaoIp
         ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
         : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: "cartao", nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, true, base);
@@ -740,7 +753,7 @@ export default {
       // clube de pontos: pedidos a cada 5 min; balcão, aniversário e validade de hora em hora (não faz nada desligado)
       if (minuto % 5 === 0 && ev.cron === "* * * * *") { try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarClube(env, undefined, minuto === 0); } catch (e) { console.log("clube", e); } }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
-      await expirarReservas(env, async (id) => (await pagoNoMercadoPago(env, id)) !== "nao");
+      await expirarReservas(env, async (id) => (await pagoNaEmpresa(env, id)) !== "nao");
       try { await limparRegistrosAntigos(env); } catch (e) { console.log("limpar registros", e); }
       // aplicativo em teste (23/12): só renova o token (o de renovação vence em 1 dia) e refaz a prova de leitura
       if (env.OLIST_V3 !== "ligado" && (await env.KV.get(chaveTokens(env)))) {

@@ -132,6 +132,40 @@ describe("dinheiro: regra e servidor", () => {
         expect(await env.DB.prepare("SELECT usou, aviso FROM clube_pedidos WHERE pedido_id=?").bind(b.j.id).first()).toEqual({ usou: PADRAO.meta, aviso: null }); await apurarClube(env); expect(await saldoDe(env, m)).toBe(0); expect(await abertos(tel)).toEqual([b.j.id]);
       } finally { await salvarRegras(env, { ...PADRAO, modo: "desligado" }, "teste"); }
     });
+    describe("Pix da InfinitePay pago depois de a compra ser refeita (não dá para conferir antes de encerrar)", () => {
+      let antes: any; beforeAll(() => { antes = globalThis.fetch; vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).endsWith("/payment_check") ? new Response(JSON.stringify({ success: true, paid: true, paid_amount: 10_000_000, capture_method: "pix" })) : antes(u, i))); }); // o abrir continua valendo
+      afterAll(() => { abre = true; vi.stubGlobal("fetch", antes); });
+      const ant = (j: any) => ({ id: j.id, c: new URL(j.acompanharUrl).searchParams.get("c")! });
+      const caiu = async (id: string) => { const r = await worker.fetch(new Request("https://srv/api/infinitepay/conferir", { method: "POST", body: JSON.stringify({ order_nsu: id, transaction_nsu: "tx-" + id, slug: "s" }) }), env); expect((await r.json() as any).pago).toBe(true); };
+      const NAO = (n: number) => new RegExp(`NÃO COBRE sem conferir: o cliente já pagou .* no pedido nº ${n}, da mesma compra`);
+      const notas = async (id: string) => (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(id).all()).results.map((x: any) => x.nota).join("\n");
+
+      it("refez em dinheiro, pelo WhatsApp ou de novo pelo site: os dois pedidos avisam a loja, uma vez só", async () => {
+        for (const [i, refaz] of [(p: string, a: any) => mandar({ direct: true, phone: p, anterior: a }), (p: string, a: any) => mandar({ paymentMethod: "pix", phone: p, anterior: a }), (p: string, a: any) => pagar(p, "", { substitui: undefined, anterior: a })].entries()) {
+          const tel = "8194555000" + i, a = await pagar(tel, "", { substitui: undefined }), b = await refaz(tel, ant(a.j)); expect(b.status, JSON.stringify(b.j)).toBe(200);
+          expect(await linha(b.j.id)).toMatchObject({ substitui: a.j.id }); expect((await linha(b.j.id)).aviso ?? "").not.toMatch(/NÃO COBRE/); expect(await notas(b.j.id)).toMatch(new RegExp(`Refaz a compra do pedido nº ${a.j.numero} \\(Pix`));
+          await caiu(a.j.id); await caiu(a.j.id); const nb = (await linha(b.j.id)), na = await linha(a.j.id);
+          expect(nb.aviso).toMatch(NAO(a.j.numero)); expect(nb.aviso.match(/NÃO COBRE/g).length).toBe(1); expect(na).toMatchObject({ situacao: "expirado", pagamento_status: "pago" }); expect(na.aviso).toMatch(new RegExp(`refez esta compra no pedido nº ${nb.numero}`));
+          expect(await notas(a.j.id)).toMatch(/ATENÇÃO/);
+        }
+      });
+      it("o pagamento novo não abre e o cliente faz em dinheiro: o aviso chega ao pedido em dinheiro", async () => {
+        const tel = "81945550011", a = await pagar(tel, "", { substitui: undefined }); abre = false; expect((await pagar(tel, "", { substitui: undefined, anterior: ant(a.j) })).status).toBe(502); abre = true;
+        const d = await mandar({ direct: true, phone: tel, anterior: ant(a.j) }); expect(await abertos(tel)).toEqual([d.j.id]); await caiu(a.j.id); expect((await linha(d.j.id)).aviso).toMatch(NAO(a.j.numero));
+      });
+      it("três tentativas: avisa na última, mesmo se o pagamento da primeira caiu antes dela", async () => {
+        for (const cedo of [false, true]) {
+          const tel = cedo ? "81945550022" : "81945550021", a = await pagar(tel, "", { substitui: undefined }), b = await pagar(tel, "", { substitui: undefined, anterior: ant(a.j) });
+          if (cedo) await caiu(a.j.id); const d = await mandar({ direct: true, phone: tel, anterior: ant(b.j) }); if (!cedo) await caiu(a.j.id);
+          expect((await linha(d.j.id)).aviso).toMatch(NAO(a.j.numero)); expect((await linha(a.j.id)).aviso).toMatch(new RegExp(`pedido nº ${d.j.numero}\\. Entregue só um`));
+        }
+      });
+      it("o pedido novo foi cancelado: ninguém vai cobrar de novo, então não avisa; código errado não liga", async () => {
+        const tel = "81945550031", a = await pagar(tel, "", { substitui: undefined }), d = await mandar({ direct: true, phone: tel, anterior: ant(a.j) }); await mudarSituacao(env, d.j.id, "cancelado", "loja"); await caiu(a.j.id);
+        expect((await linha(d.j.id)).aviso).not.toMatch(/NÃO COBRE/); expect((await linha(a.j.id)).aviso ?? "").not.toMatch(/refez/); expect(await notas(a.j.id)).toMatch(/ATENÇÃO/);
+        const x = await mandar({ direct: true, phone: tel, anterior: { id: a.j.id, c: "z".repeat(24) } }); expect((await linha(x.j.id)).substitui).toBe(null);
+      });
+    });
     describe("Mercado Pago, sem sair da loja", () => {
       let cartao = "approved", valor = 0; const mpFetch = async (u: any, i: any) => {
         const t = String(u); if (!t.includes("api.mercadopago.com")) return real(u, i);
