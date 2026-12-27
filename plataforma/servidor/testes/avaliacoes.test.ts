@@ -27,9 +27,13 @@ describe("avaliações", () => {
   it("nome na loja nunca é o inteiro", () => {
     expect(nomeNaLoja("MARIANA da costa")).toBe("Mariana C."); expect(nomeNaLoja("josé")).toBe("José"); expect(nomeNaLoja("<b>x</b> 819")).toBe("B B."); expect(nomeNaLoja("")).toBe("Cliente");
   });
-  it("o aparelho que comprou recebe o código, inclusive na repetição", async () => {
+  it("o aparelho que comprou recebe o código só na criação do pedido", async () => {
     const p = await pedir(); expect(p.c).toMatch(/^[\w-]{20,40}$/);
-    expect((await http("POST", "/api/pedido/site", p.corpo)).j).toMatchObject({ repetido: true, c: p.c });
+    const r = (await http("POST", "/api/pedido/site", p.corpo)).j;
+    expect(r).toMatchObject({ ok: true, repetido: true, id: p.id }); expect(r).not.toHaveProperty("c");
+    // o mesmo pedido chegando duas vezes ao mesmo tempo: um cria, o outro não leva o código
+    const corpo = { ...p.corpo, ref: String(++ref) }, dois = await Promise.all([1, 2].map(() => http("POST", "/api/pedido/site", corpo)));
+    expect(dois.filter((x) => x.j.c)).toHaveLength(1); expect(dois.filter((x) => x.j.repetido)).toHaveLength(1); expect(dois[0].j.id).toBe(dois[1].j.id);
   });
   it("antes de chegar não avalia; depois avalia uma vez por produto, e só do próprio pedido", async () => {
     const p = await pedir(), u = "/api/avaliar/" + p.c;

@@ -11,6 +11,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - As fotos são reduzidas no celular do cliente (até uns 290 KB, sem a localização) e ficam no banco, não no repositório.
 - Arquivos: `servidor/src/avaliacoes.ts`, migração 0049 (só tabelas novas), `publico/painel/avaliacoes.js`, `loja/src/Avaliacoes.tsx`, `loja/src/shim/avaliacoes.ts`. Testes: `testes/avaliacoes.test.ts`, `testes/painel-avaliacoes.test.ts`, `loja/testes/avaliacoes.cjs`.
 - Ordem no ar: servidor e painel podem entrar junto com a loja. Voltar atrás: reverter o commit; as tabelas podem ficar.
+- 27/12: ajuste na resposta do pedido repetido.
 - Falta: vídeo (custo de guardar os arquivos a conferir), e-mail automático (depende do domínio) e WhatsApp automático (depende do WhatsApp oficial). O painel mostra os dois últimos como "Ainda não".
 ## Avise-me quando chegar (27/12, pedido do Fernando)
 - O mesmo botão de antes agora abre uma janela na loja: o cliente deixa e-mail ou WhatsApp. O pedido vai para `avise_pedidos` (migração 0050, só tabela nova). Sem resposta do painel, vale o de antes (fica só no aparelho).
