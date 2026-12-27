@@ -15,5 +15,7 @@ export async function limparRegistrosAntigos(env: Env, agora = Date.now()) {
   );
   // só serve para não avisar duas vezes, e o aviso olha só os últimos dias
   await env.DB.prepare("DELETE FROM avisos_pedidos WHERE em < ?").bind(new Date(agora - 30 * 86400_000).toISOString()).run();
+  // resumo do Claude que ninguém confirmou (tem nome e celular de cliente); vale só 24 h
+  await env.DB.prepare("DELETE FROM assistente_propostas WHERE estado='pronta' AND criado_em < ?").bind(new Date(agora - 7 * 86400_000).toISOString()).run();
   return Object.fromEntries(Object.keys(RETENCAO_DIAS).map((o, i) => [o, res[i].meta.changes ?? 0]));
 }

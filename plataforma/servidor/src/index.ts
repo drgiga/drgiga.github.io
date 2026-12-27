@@ -33,6 +33,7 @@ import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAces
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
+import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
 import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
@@ -603,6 +604,14 @@ async function painel(c: Ctx): Promise<Response | null> {
     await Est.put(env, "olist2:escritaTeste", JSON.stringify(l)); await auditar(env, por, "olist", "escrita-teste", "códigos do teste de envio", null, l);
     return json({ modo: env.OLIST_ESCRITA || "desligado", teste: l });
   }
+  // Claude -> Olist (27/12): só o dono liga e cria a chave
+  if (url.pathname === "/api/admin/assistente" || url.pathname === "/api/admin/assistente/chave") {
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403);
+    if (rota("GET", "/api/admin/assistente")(c)) return json(await situacaoAssistente(env));
+    if (rota("PUT", "/api/admin/assistente")(c)) return json(await mudarAssistente(env, await lerJson(req), por));
+    if (rota("POST", "/api/admin/assistente/chave")(c)) return json(await criarChaveAssistente(env, por));
+    if (rota("DELETE", "/api/admin/assistente/chave")(c)) return json(await apagarChaveAssistente(env, por));
+  }
   if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
   // pedido de teste (22/12): criar, marcar/desmarcar, apagar (só os de teste)
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
@@ -669,6 +678,7 @@ export default {
       // entrou pedido ou aviso de pagamento: avisa o celular da loja depois de responder (a cada minuto confere de novo)
       if (pub && ctx && req.method === "POST" && /^\/api\/(pedido|infinitepay|asaas|mercadopago)(\/|$)/.test(url.pathname)) ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
       if (pub) { for (const [k, v] of Object.entries(h)) pub.headers.set(k, v); return pub; }
+      if (url.pathname.startsWith("/api/assistente/")) return await portaAssistente(env, req, url); // chave própria, sem CORS: não é para navegador
       if (url.pathname.startsWith("/api/admin/")) {
         c.admin = await adminDaSessao(env, req);
         if (!c.admin) return json({ erro: "Entre no painel de novo." }, 401, h);
