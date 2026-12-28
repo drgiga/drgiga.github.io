@@ -49,21 +49,25 @@ describe("servidor", () => {
     let [x, ...resto] = await contatos(); expect(resto).toEqual([]);
     expect(x).toMatchObject({ telefone: "81988881111", objetivo: "emagrecimento", email: "ana@exemplo.com", cupom: "PRIMEIRA10", aceite_texto: textoAceite("Loja X", true) }); expect(x.aceite_em).toBeTruthy();
     await chama("contato", { ...ok, aceite: "true" }); // pedir de novo sem marcar não apaga o aceite nem o e-mail
+    await chama("contato", { ...ok, email: "outra@pessoa.com" }); // o segundo envio não troca o primeiro e-mail
     const [y] = await contatos(); expect([y.aceite_em, y.email]).toEqual([x.aceite_em, x.email]);
     await chama("contato", { ...ok, telefone: "81977772222", aceite: "true" }); expect((await contatos())[1].aceite_em).toBe(null);
     for (const [m, campo] of [[{ telefone: "8133334444" }, "telefone"], [{ email: "x" }, "email"], [{ objetivo: "outro" }, "objetivo"]] as any) expect((await chama("contato", { ...ok, ...m })).j.campo).toBe(campo);
-    let s = 0; for (let i = 0; i < 12; i++) s = (await chama("contato", ok, "9.9.9.9")).s; expect(s).toBe(429);
+    let s = 0; for (let i = 0; i < 12; i++) s = (await chama("contato", ok, "9.9.9.9")).s; expect(s).toBe(429); expect((await resultadoJanela(env)).fora).toBe(2);
+    for (const x of [null, [], 1]) expect((await chama("contato", x)).s).toBe(400);
   });
   it("vira ficha em Clientes sem repetir quem já existe, e conta quem comprou com o cupom", async () => {
     await env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES ('5581977772222','Bia','2026-01-01T00:00:00.000Z')").run();
     const { itens } = await clientesCompletos(env), nova = itens.filter((c: any) => c.nome === "Contato do site"), bia = itens.filter((c: any) => String(c.telefone).endsWith("77772222"));
-    expect(nova).toHaveLength(1); expect(nova[0]).toMatchObject({ telefone: "81988881111", email: "ana@exemplo.com", pedidos: [], janela: { objetivo: "energia" } }); expect(nova[0].id).toBeLessThan(0);
+    expect(nova).toHaveLength(1); expect(nova[0]).toMatchObject({ telefone: "81988881111", email: null, pedidos: [], janela: { objetivo: "energia", email: "ana@exemplo.com" } }); expect(nova[0].id).toBeLessThan(0);
     expect(bia).toHaveLength(1); expect(bia[0]).toMatchObject({ nome: "Bia", janela: { objetivo: "energia", aceite: null } });
+    // o e-mail digitado na janela nunca entra na ficha de quem já existe
+    await chama("contato", { ...ok, telefone: "81977772222", email: "x@y.com" }, "3.3.3.3"); const b2 = (await clientesCompletos(env)).itens.find((c: any) => c.nome === "Bia") as any; expect([b2.email, b2.janela.email]).toEqual([null, "x@y.com"]);
     // mesmo final de número com outro DDD é outra pessoa
     const l = await juntarContatosJanela(env, { itens: [{ id: 7, telefone: "11977772222" }] as any[] }); expect(l.itens).toHaveLength(3); expect(l.itens[0].janela).toBeUndefined();
     await chama("viu"); await chama("viu", {}, "2.2.2.2");
     const id = bia[0].id, ped = (n: string, cupom: string | null, sit = "novo") => env.DB.prepare("INSERT INTO pedidos (id, numero, cliente_id, situacao, subtotal, desconto, desconto_pix, frete, total, cupom, entrega, pagamento_forma, criado_em, atualizado_em) VALUES (?,?,?,?,1000,100,0,0,900,?,'retirada','pix',?,?)").bind(n, Number(n.slice(1)), id, sit, cupom, new Date(Date.now() + 1000).toISOString(), "x").run();
-    await ped("p901", null); await ped("p902", "PRIMEIRA10", "cancelado"); expect(await resultadoJanela(env)).toEqual({ viram: 2, pegaram: 2, compraram: 0 });
+    await ped("p901", null); await ped("p902", "PRIMEIRA10", "cancelado"); expect(await resultadoJanela(env)).toEqual({ viram: 2, pegaram: 2, compraram: 0, fora: 2 });
     await ped("p903", "PRIMEIRA10"); expect((await resultadoJanela(env)).compraram).toBe(1);
   });
   it("sem a tabela (código antes da migração) a lista de clientes continua abrindo", async () => {
@@ -163,14 +167,14 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("painel", () => 
     await ctx.route("**/*", async (r: any) => {
       const u = new URL(r.request().url()), j = (json: any) => r.fulfill({ json }); if (u.origin !== B) return r.abort();
       const R: Record<string, any> = { "/api/admin/eu": { nome: "Dono", email: "d@e.com", papel: "dono" }, "/api/admin/config": { config, publicar: true }, "/api/admin/produtos": { itens: [], categorias: [] }, "/api/admin/pedidos": { itens: [], situacoes: {}, agora: new Date().toISOString() },
-        "/api/admin/clientes": { agora: new Date().toISOString(), itens: [cli(-1, "81911112222", null), cli(-2, "81911113333", "2026-12-20T12:00:00.000Z")] }, "/api/admin/janela": { viram: 420, pegaram: 63, compraram: 14 }, "/api/admin/estado": {}, "/api/admin/site/chegou": { chegou: true } };
+        "/api/admin/clientes": { agora: new Date().toISOString(), itens: [cli(-1, "81911112222", null), cli(-2, "81911113333", "2026-12-20T12:00:00.000Z"), { ...cli(-3, "81911114444", "2026-12-27T12:00:00.000Z"), id: 5, nome: "Caio Lima", criado_em: "2026-01-01T00:00:00.000Z" }] }, "/api/admin/janela": { viram: 420, pegaram: 63, compraram: 14, fora: 3 }, "/api/admin/estado": { clExtra: { 5: { optout: true } } }, "/api/admin/site/chegou": { chegou: true } };
       if (u.pathname === "/api/admin/config/publicar") { pub = r.request().postDataJSON(); return j({ publicado: true, muda: true }); }
       if (u.pathname.startsWith("/api/")) return j(R[u.pathname] ?? { itens: [] });
       const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: "" });
     });
-    await p.goto(B + "/painel/"); await p.waitForFunction(() => (window as any).__painel?.S.cl?.length === 2 && (window as any).__painel.S.temOl !== undefined); await p.waitForTimeout(400);
+    await p.goto(B + "/painel/"); await p.waitForFunction(() => (window as any).__painel?.S.cl?.length === 3 && (window as any).__painel.S.temOl !== undefined); await p.waitForTimeout(400);
     await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").waitFor(); await p.waitForTimeout(400);
-    const main = p.locator("#main"); expect(await main.innerText()).toContain("420"); expect(await p.locator('[data-jn="cupom"]').inputValue()).toBe("PRIMEIRA10");
+    const main = p.locator("#main"); expect(await main.innerText()).toContain("420"); expect(await main.innerText()).toContain("3 pedidos de cupom ficaram sem contato"); expect(await p.locator('[data-jn="cupom"]').inputValue()).toBe("PRIMEIRA10");
     expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel.png"), fullPage: true });
     await p.locator('[data-sw="jn"]').dispatchEvent("click"); await p.locator("#pubGo").click(); await p.waitForTimeout(300); expect(await p.locator("#layer").innerText()).toContain("política de privacidade"); await p.locator("#layer [data-close]").last().click();
@@ -179,7 +183,8 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("painel", () => 
     await p.locator("[data-pubok]").click(); await expect.poll(() => pub).toBeTruthy(); expect(Object.keys(pub.config)).toEqual(["janelaDesconto"]);
     expect(validarJanelaDesconto(pub.config.janelaDesconto, CUPONS)).toMatchObject({ ativo: true, segundos: 60, cupom: "PRIMEIRA10", politica: "https://exemplo.com/p", email: true });
     await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").click(); await p.waitForTimeout(400);
-    expect(await main.innerText()).toMatch(/2 clientes · 1 podem receber/); expect(await main.innerText()).toContain("(81) 91111-2222 · Energia"); expect(await p.locator('a[href*="wa.me"]').first().getAttribute("href")).toMatch(/text=Oi!$/);
+    expect(await main.innerText()).toMatch(/3 clientes · 1 podem receber/); // o "não quer mensagem" que a loja marcou vale mais que o aceite da janela
+    expect(await p.locator(".rcr", { hasText: "Caio Lima" }).innerText()).toContain("não quer mensagem"); expect(await main.innerText()).toContain("(81) 91111-2222 · Energia"); expect(await p.locator('a[href*="wa.me"]').first().getAttribute("href")).toMatch(/text=Oi!$/);
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel-contatos.png") });
     await p.locator('[data-clv="-2"]').click(); const dados = p.locator("#layer button", { hasText: /^Dados$/ }); if (await dados.count()) await dados.click(); expect(await p.locator("#layer").innerText()).toMatch(/Objetivo\s*Energia[\s\S]*Sim, em 20\/12/); expect(await p.locator("#layer").innerText()).not.toContain("Código no Olist");
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel-ficha.png") });
