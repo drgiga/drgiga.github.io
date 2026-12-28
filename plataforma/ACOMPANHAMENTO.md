@@ -4,6 +4,16 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Tela de Pedidos nova, em 4 etapas (28/12, desenho aprovado pelo Fernando: "Pode construir")
+Volta: 22a70bd4. Painel e servidor, sem migração. A loja pública não muda. Teste: `testes/pedidos-dia.test.ts` (um dia de loja, com o servidor de verdade).
+- **Lista:** Novos, Separando, Entregar, Concluídos (no computador, colunas). Novos se divide em "Pode separar" e "Esperando pagamento". O que travou sobe em "Resolver agora". Cada cartão mostra os produtos e um botão só, o próximo passo. Testes, marketplace, cancelados, todos, imprimir e exportar (CSV) ficam nos três pontinhos; origem, dentro do filtro.
+- **Ficha:** em cima, a situação em uma frase (falta pagar, já está pago, saiu há tanto, não deu certo, devolvido). Atalhos de WhatsApp com a mensagem da situação, texto para o entregador, mapa e impressão. No rodapé, no máximo dois botões; o resto nos três pontinhos.
+- **Novidades:** conferir produto por produto ao separar (guardado em `pedConf`, vale em outro aparelho e some quando o pedido sai da bancada); "Não deu certo" com motivo (situação `nao_entregue`, que já existia no servidor); "Recebi e entreguei" com a conta do troco; "Devolvi o dinheiro" e "Cobrar de novo" (`marcarDevolvido` e `cobrarDeNovo` em `financeiro.ts`). O painel só anota a devolução: quem devolve é a loja, na empresa do pagamento.
+- **Sem ajuste novo em Configurar:** é organização de tela, sem regra nem texto da loja. Mudar situação continua pedindo confirmação.
+- **Defeitos corrigidos:** ver QA-09 a QA-13 em `painel-previa/qa/registro-qa.md`.
+- **Limite conhecido:** com o clube ligado, o ponto de um pedido devolvido e depois pago de novo pode não voltar sozinho (o clube está desligado).
+- **Falta:** o Fernando conferir no iPhone.
+
 ## Pedidos: venda aprovada no Olist sai de "Separando" (28/12, pedido do Fernando)
 - O painel tratava "Aprovado" do Olist como "Separando". Na loja, a venda do balcão e a digitada no Olist param em "Aprovado", então a aba só crescia. Agora "Aprovado" e "Faturado" ficam em Concluídos (a etiqueta continua com o nome do Olist). "Preparando envio" segue em Separando.
 - Marketplace não mudou: aprovada ainda falta enviar. Pedido do site também não: segue a situação que a loja marca no painel. Nada é gravado, só muda a aba. Regra em `olSt` (painel.tpl.html). Teste: `painel-real.test.ts`. Volta: 3eeafe1d.

@@ -168,7 +168,8 @@ describe.skipIf(!pronto)("painel real", () => {
     const ped = (n: number) => p.evaluate((n: any) => (window as any).__painel.S.pedidos.find((x: any) => x.n === n), a.numero);
     expect((await ped(a.numero)).st).toBe(0);
     // Separar pelo botão da lista -> confirma
-    await p.click(`[data-setst="${a.numero}|1"]`);
+    await p.click(`.pcard[data-ped="${a.numero}"]`, { position: { x: 60, y: 20 } }); // ainda não pagou: o botão do cartão é cobrar; separar fica na ficha
+    await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`);
     await p.click(`[data-dost="${a.numero}|1"]`);
     await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE numero=?").bind(a.numero).first()).situacao, { timeout: 15000 }).toBe("separando");
     await expect.poll(async () => (await ped(a.numero)).st, { timeout: 15000 }).toBe(1);
@@ -266,14 +267,14 @@ describe.skipIf(!pronto)("painel real", () => {
     const mk = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, antes = S.pedOl;
       const ol = (n: string, mkt: string) => ({ ol: true, id: n, n, or: "Olist", mkt, cli: "Cliente " + n, tel: "—", quando: "", tot: 1000, pag: "Pix", ent: "Olist", sit: "Entregue", st: 3, dias: 0, min: 5, _em: Date.now() - 300000, _forma: "pix", _retira: false, _bairro: "", itens: [], _itens: [] });
       S.pedOl = [ol("7701", "Mercado Livre"), ol("7702", "")]; S.ofil = "todos";
-      const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => +(m.querySelector(`[data-oor="${k}"] .n`)?.textContent ?? -1); return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: +m.querySelector('[data-ofil="todos"] .n')!.textContent!, todas: b("todas"), olist: b("Olist"), mkt: b("mkt"), site: b("Site"), txt: (m as HTMLElement).innerText }; };
+      const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => (P.S.oor === "mkt" ? -1 : ((m.querySelector("[data-pfopen]") as HTMLElement).click(), +(document.querySelector(`#layer [data-oor="${k}"] small`)?.textContent ?? -1))), menu = () => { (m.querySelector("[data-pdmenu]") as HTMLElement).click(); const t = document.querySelector('#layer [data-oor="mkt"]')?.textContent ?? ""; P.closeSheet(); return t; }; return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: m.querySelectorAll(".pcard").length, todas: b("todas"), olist: b("Olist"), mkt: menu(), site: b("Site"), txt: (m as HTMLElement).innerText }; };
       P.go("pedidos", ""); const lista = ve(); S.oor = "mkt"; const so = ve(); S.oor = "todas";
       const rel: any = {}; for (const k of ["todas", "Site", "PDV", "Olist", "mkt"]) { S.ror = k; const r = S.relReal("hoje"); rel[k] = r.T.vendas; if (k === "mkt") rel.reg = r.real.reg; }
-      S.ror = "todas"; P.go("inicio", ""); P.render(); rel.botao = !!document.querySelector('#main [data-ror="mkt"]'); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.render();
+      S.ror = "todas"; P.go("inicio", ""); P.render(); rel.botao = !!document.querySelector('#main [data-ror="mkt"]'); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.closeSheet(); P.render();
       return { lista, so, sem, rel }; });
-    expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: 1, todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
+    expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: expect.stringContaining("(1)"), todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
     expect(mk.so).toMatchObject({ ml: true, direta: false, aba: 1 }); expect(mk.so.txt).toContain("Mercado Livre");
-    expect(mk.sem.mkt).toBe(-1); // sem venda de marketplace, sem botão
+    expect(mk.sem.mkt).toBe(""); // sem venda de marketplace, sem botão
     expect(mk.rel).toMatchObject({ Site: banco.v, PDV: 0, Olist: 1000, mkt: 1000, todas: banco.v + 1000, botao: true });
     expect(mk.rel.reg).toEqual([["Mercado Livre", 1000]]);
     // Financeiro: começa sem o marketplace; ligando, mostra à parte (sem mudar o "a receber") e continua ligado depois de recarregar

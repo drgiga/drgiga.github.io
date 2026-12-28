@@ -391,8 +391,17 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   S.share.kits = []; // o kit da prévia é exemplo
   // entrada por nota: as notas que já entraram (para não somar duas vezes) e o que você ligou a cada código do fornecedor
   const limpo = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k && k.length <= 80 && !/["\\]/.test(k)));
-  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}), recompra: () => limpo(S.rec || {}) };
+  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}), recompra: () => limpo(S.rec || {}), pedConf: () => limpo(S.pedConf || {}) };
   let fotoItens = null; // como estão no servidor; null = ainda não carregou, então não grava
+  /** Produtos já conferidos em cada pedido: o que veio do servidor, mais o que foi tocado nesta tela e ainda não gravou.
+   *  Pedido que já saiu da bancada perde a conferência (some do servidor na gravação seguinte). */
+  function juntarConferidos(conf) {
+    const meu = fotoItens ? diferenca(fotoItens.pedConf, POR_ITEM.pedConf()) : {};
+    if (fotoItens) fotoItens.pedConf = JSON.parse(JSON.stringify(conf));
+    S.pedConf = { ...conf };
+    for (const [n, v] of Object.entries(meu)) if (v) S.pedConf[n] = v; else delete S.pedConf[n];
+    for (const p of S.pedidos || []) if (p.real && ![0, 1].includes(p.st)) delete S.pedConf[p.n];
+  }
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
@@ -427,8 +436,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (meus.length) { const { fora } = porProdutos(meus); if (fora.length) toast(`Mudou na loja enquanto você editava: ${fora.join(", ")}. Vale o que está na loja.`); }
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
+      juntarConferidos(est.pedConf || {});
       S.rec = { ...(est.recompra || {}) }; // aviso de recompra: quem já foi chamado, duração corrigida à mão e a mensagem
       fotoItens = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(POR_ITEM).map(([k, f]) => [k, f()]))));
+      fotoItens.pedConf = JSON.parse(JSON.stringify(est.pedConf || {}));
       { const velho = new Date(Date.now() - 400 * 86400e3).toISOString(); for (const [k, v] of Object.entries(S.rec)) if (k.startsWith("c:") && v?.em < velho) delete S.rec[k]; } } // chamado de mais de um ano sai na próxima gravação
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
@@ -466,18 +477,24 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       n: p.numero, real: true, sitS: p.situacao, id: p.id, cli: p.nome || "Cliente", tel: p.telefone || "—", quando: quando(p.criado_em), tot: p.total,
       // pedido do site: o número que o cliente viu na mensagem do WhatsApp aparece junto (o nº do painel é sequencial)
       pag: forma + (p.ref_site ? ` · WhatsApp nº ${p.ref_site}` : p.situacao === "novo" ? " (pedido pelo WhatsApp)" : ""), ent, st: SIT_ST[p.situacao] ?? 0,
-      pg: p.pagamento_status === "pago" ? "pago" : "aguardando", dias: diasDe(Date.parse(p.criado_em), agoraMs), min, parado,
+      pg: p.pagamento_status === "pago" ? "pago" : p.pagamento_status === "estornado" ? "estornado" : "aguardando", dias: diasDe(Date.parse(p.criado_em), agoraMs), min, parado,
       itens: p.itens.map((i) => [i.nome + (i.variacao ? " · " + i.variacao : ""), i.quantidade, i.unitario]),
     };
     if (p.reserva_ativa && p.reserva_expira_em) o.resH = Math.max(0, Math.round((Date.parse(p.reserva_expira_em) - agoraMs) / 3600000));
     if (p.rastreio) o.rastreio = p.rastreio;
     if (p.cupom) o.cup = p.cupom;
     { const av = [...String(p.aviso || "").split("\n"), p.clube_aviso && "Confira o clube: " + p.clube_aviso].filter(Boolean); if (av.length) o.avisos = av; }
-    if (p.situacao === "nao_entregue") o.falta = "Entrega não deu certo: marque Saiu p/ entrega quando sair de novo";
+    if (p.situacao === "nao_entregue") { o.falhou = p.sit_nota || ""; o.falta = "A entrega não deu certo" + (p.sit_nota ? ": " + p.sit_nota : ""); }
+    // para a ficha por situação (28/12): há quanto tempo está na etapa, quando pagou e quando o dinheiro voltou
+    if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); }
+    if (p.pago_em) o.pagoQ = quando(p.pago_em);
+    if (p.devolvido_em) o.devQ = quando(p.devolvido_em);
+    if (p.atencao) o.atencao = p.atencao;
     if (p.situacao === "aguardando_pagamento") o.falta = "Esperando o pagamento no site";
     if (p.observacao) o.obs = p.observacao;
     // janela do pedido completa (22/12): endereço inteiro e os valores (subtotal, desconto, cupom, Pix, frete)
     if (p.entrega !== "retirada" && (end.street || end.rua || end.cep)) o.endTxt = [[end.street || end.rua, end.number || end.numero].filter(Boolean).join(", "), end.complement || end.complemento, end.neighborhood || end.bairro, [end.city || end.cidade, end.state || end.uf].filter(Boolean).join("/"), end.cep ? "CEP " + end.cep : "", end.reference ? "Ref.: " + end.reference : ""].filter(Boolean).join(" · ");
+    if (o.endTxt) o.mapa = [[end.street || end.rua, end.number || end.numero].filter(Boolean).join(", "), end.neighborhood || end.bairro, [end.city || end.cidade, end.state || end.uf].filter(Boolean).join(" "), end.cep].filter(Boolean).join(", ");
     const r$ = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     o.vals = [["Subtotal", r$(p.subtotal || 0)]];
     if (p.desconto) o.vals.push([p.cupom ? `Desconto (cupom ${p.cupom})` : "Desconto", "− " + r$(p.desconto)]);
@@ -522,8 +539,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const notaSalva = {}; // nº -> { v, seq }: gravada por esta tela enquanto uma leitura estava no meio do caminho
   async function carregarPedidos() {
     const r = await API("/api/admin/pedidos?completo=1"), seq = ++seqNota;
-    let notas = notasPed;
-    try { const e = await API("/api/admin/estado"); notas = e.pedNotas || {}; prodExtra = e.prodExtra || {}; } catch {}
+    let notas = notasPed, conf = null;
+    try { const e = await API("/api/admin/estado"); notas = e.pedNotas || {}; conf = e.pedConf || {}; prodExtra = e.prodExtra || {}; } catch {}
     // daqui até trocar S.pedidos não há espera: as duas coisas mudam juntas
     for (const [n, x] of Object.entries(notaSalva)) if (x.seq > seq) { if (x.v) notas[n] = x.v; else delete notas[n]; }
     const digitando = (S.pedidos || []).filter((p) => p.real && (p.nota || "") !== (notasPed[p.n] || "")).map((p) => [p.n, p.nota]);
@@ -531,6 +548,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     situacoes = r.situacoes || {};
     const agoraMs = Date.parse(r.agora) || Date.now();
     S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
+    if (conf && fotoItens) juntarConferidos(conf); // conferido em outro aparelho aparece aqui
     for (const [n, v] of digitando) { const p = S.pedidos.find((x) => x.n === n); if (p) p.nota = v; } // o que ainda não gravou continua na tela
     // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
     S.pedOl = (r.olist || []).map((o) => converterOlist(o, agoraMs));
@@ -542,7 +560,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   function paraServidor(p, st) {
     const ret = p.ent.startsWith("Retirada");
     if (ret && (st === 3 || st === 7)) return undefined;
-    return { 1: "separando", 2: ret ? "pronto_retirada" : "saiu_entrega", 6: "pronto_retirada", 3: "entregue", 4: "retirado", 5: "cancelado", 7: "postado", 8: "em_transito" }[st];
+    return { 1: "separando", 2: ret ? "pronto_retirada" : "saiu_entrega", 6: "pronto_retirada", 3: "entregue", 4: "retirado", 5: "cancelado", 7: "postado", 8: "em_transito", 9: ret ? undefined : "nao_entregue" }[st];
   }
   S.recarregarPedidos = async () => { await carregarPedidos().catch(() => {}); await carregar().catch(() => {}); render(); };
   async function mudarSituacao(n, st, extra = {}) {
@@ -551,6 +569,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     await API(`/api/admin/pedidos/${pedReal[n]}/situacao`, { method: "POST", body: JSON.stringify({ para, ...extra }) });
   }
   async function aplicar(lista, depois) {
+    await conferirMudancas(); // pagamento lançado agora há pouco grava antes: a leitura do fim troca a lista inteira
     // lista: [[número, st, extra]]; grava um de cada vez e recarrega do servidor (estoque e reserva mudam junto)
     let ok = 0; const erros = [];
     for (const [n, st, extra] of lista) {
@@ -559,7 +578,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     await carregarPedidos().catch(() => {});
     await carregar().catch(() => {}); // estoque pode ter mudado (separar baixa, cancelar devolve)
     depois?.();
-    if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? "Situação atualizada." : `${ok} pedidos atualizados.`);
+    if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? `#${lista[0][0]}: ${window.__painel.STAT[lista[0][1]][0]}.` : `${ok} pedidos atualizados.`);
   }
   // marcar vários como teste, ou voltar um para a fila (28/12); o que o servidor recusar continua como estava e é dito
   async function marcarTestes(L, teste) {
@@ -587,7 +606,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     alert([feito, ...ficou.map((f) => `${f.numero ? "#" + f.numero : f.id}: ${f.motivo}`), erro && `Parou antes do fim: ${erro}`].filter(Boolean).join("\n"));
   }
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync],[data-pbmark],[data-pbdelgo],[data-pbtsgo],[data-tsnao]");
+    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync],[data-pbmark],[data-pbdelgo],[data-pbtsgo],[data-tsnao],[data-pdok],[data-precok],[data-pndok]");
     if (!t) return;
     const d = t.dataset;
     if (d.dost) {
@@ -603,6 +622,24 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       t.disabled = true;
       const daFicha = S._stFrom === "sheet";
       aplicar([[n, st, extra]], () => { closeSheet(); if (daFicha) pedSheet(n); });
+    } else if (d.pdok) { // devolvi o dinheiro / cobrar de novo
+      const [n, q] = d.pdok.split("|"); if (!pedReal[n]) return;
+      ev.preventDefault(); ev.stopImmediatePropagation(); t.disabled = true;
+      conferirMudancas().then(() => API(`/api/admin/pedidos/${pedReal[n]}/${q === "dev" ? "devolvido" : "cobrar-de-novo"}`, { method: "POST" }))
+        .then(() => toast(q === "dev" ? "Anotado: dinheiro devolvido." : "Voltou para a cobrança.")).catch((x) => { if (x.status === 401) return location.reload(); toast(x.message); })
+        .then(() => carregarPedidos().catch(() => {})).then(() => { closeSheet(); render(); pedSheet(+n); });
+    } else if (d.precok) { // recebi e entreguei: primeiro grava o dinheiro, só depois conclui
+      const n = +d.precok, p = S.pedidos.find((x) => x.n === n); if (!pedReal[n] || !p) return;
+      ev.preventDefault(); ev.stopImmediatePropagation(); t.disabled = true;
+      const x = window.__painel.precRec(p);
+      conferirMudancas().then(() => API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ pedidoId: pedReal[n], valor: x.v, forma: x.f, conta: x.conta, em: x.em, obs: x.obs, liquido: x.liq }) }))
+        .then(() => aplicar([[n, window.__painel.nextSt(p), {}]], closeSheet)).catch((e) => { if (e.status === 401) return location.reload(); t.disabled = false; toast("Não gravou: " + e.message); });
+    } else if (d.pndok) {
+      const n = +d.pndok; if (!pedReal[n]) return;
+      const nota = window.__painel.pndMotivo(); if (!nota) return; // a prévia mostra o erro do campo
+      ev.preventDefault(); ev.stopImmediatePropagation(); t.disabled = true;
+      const daFicha = S._stFrom === "sheet";
+      aplicar([[n, 9, { nota }]], () => { closeSheet(); if (daFicha) pedSheet(n); });
     } else if (d.clsync !== undefined && S.cl && S.cl.some((c) => c.real)) {
       ev.preventDefault(); ev.stopImmediatePropagation();
       carregarClientes().then(() => { render(); toast("Clientes atualizados."); }).catch((x) => toast("Não atualizou: " + x.message));

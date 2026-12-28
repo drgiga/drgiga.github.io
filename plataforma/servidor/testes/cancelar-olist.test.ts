@@ -157,13 +157,13 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () =>
         await rt.fulfill({ status: s.status, headers: Object.fromEntries(s.headers), body: Buffer.from(await s.arrayBuffer()) });
       });
       const foto = async (k: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, k + ".png") }); } };
-      await p.goto(BASE + "/painel/#pedidos"); for (const x of [a, b, k]) await p.click(`.pcards [data-psel="${x.numero}"]`);
+      await p.goto(BASE + "/painel/#pedidos"); await p.evaluate(() => { (window as any).__painel.S.ofil = "todos"; }); await p.click("[data-pselon]"); for (const x of [a, b, k]) await p.click(`.pcards [data-psel="${x.numero}"]`);
       await p.waitForTimeout(500); await p.click('[data-pb="st"]'); await p.click('[data-pbst="5"]'); await p.click("[data-pbgo]");
       await p.waitForSelector("[data-cogo]"); const t = await p.innerText("#layer .sbody"); expect(t).toContain(`venda ${a.oid - 1000}`); expect(t).toContain("Será cancelada"); expect(t.match(/O nome é diferente/g)?.length).toBe(1); expect(t).toContain("Fica de fora"); expect(await p.innerText("[data-cogo]")).toBe("Cancelar 2");
       expect(await p.isDisabled("[data-cogo]")).toBe(true); expect((await env.DB.prepare("SELECT COUNT(*) n FROM olist_cancelamentos").first()).n).toBe(0);
       await p.click(`[data-cov="${a.id}|0"]`); expect(await p.isDisabled("[data-cogo]")).toBe(false); await foto("c1-conferir"); await p.click("[data-cogo]");
       await expect.poll(async () => (await linha(a.id))?.estado).toBe("espera"); expect((await linha(b.id)).estado).toBe("fila"); expect(await linha(k.id)).toBeNull();
-      await p.waitForSelector("[data-cogo]", { state: "detached" }); await p.click(`.pcards [data-ped="${a.numero}"] .pc-c`); await p.waitForSelector(`[data-cor="${a.id}|voltou"]`); await foto("c2-pedido");
+      await p.waitForSelector("[data-cogo]", { state: "detached" }); await p.click(".nv-av"); await p.click(`.pcards [data-ped="${a.numero}"] .pc-c`); await p.waitForSelector(`[data-cor="${a.id}|voltou"]`); await foto("c2-pedido");
       await p.click(`[data-cor="${a.id}|voltou"]`); await expect.poll(async () => (await linha(a.id)).estado).toBe("fila");
       await p.evaluate(() => { location.hash = "#mais"; }); await p.click("div[data-coabrir]"); await p.waitForSelector("[data-como]"); await foto("c3-configurar");
       expect(erros).toEqual([]);

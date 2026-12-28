@@ -122,7 +122,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     expect(await p.evaluate((n: number) => { const P = (window as any).__painel, x = P.S.pedidos.find((q: any) => q.n === n), r = P.S.pedidos.find((q: any) => q.ent.startsWith("Retirada")); return [P.S.podeIr(x, 1), P.S.podeIr(r, 7), P.S.podeIr(r, 3)]; }, n)).toEqual([true, false, false]);
     await mudarEstado(env, "pedNotas", { "777": "de outro aparelho" }, "x");
     await p.evaluate((n: number) => (window as any).__painel.pedSheet(n), n);
-    await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
+    await p.click(`[data-pnt="${n}"]`); await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
     const e = (await lerEstado(env)).pedNotas; expect([e["777"], e[n]]).toEqual(["de outro aparelho", "Portão azul"]);
   });
   it("nota de outro aparelho não some se tocar na tela com os pedidos demorando ou falhando", async () => {

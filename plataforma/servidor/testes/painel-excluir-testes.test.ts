@@ -39,12 +39,12 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     const foto = async (n: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, n + ".png") }); } };
     const quantos = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM pedidos").first()).n;
     const semRolagemLateral = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
-    await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector('[data-ofil="ts"]');
+    await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector("[data-pdmenu]");
     // aba Testes > selecionar todos > Excluir
-    await p.click('[data-ofil="ts"]'); expect(await p.innerText('[data-ofil="ts"] .n')).toBe("43");
-    await p.click(".pselrow input"); await p.waitForSelector('[data-pb="del"]'); expect(await semRolagemLateral()).toBe(true); await foto("1-aba-testes");
+    await p.click("[data-pdmenu]"); expect(await p.innerText('#layer [data-ofil="ts"]')).toContain("Pedidos de teste (43)"); await p.click('#layer [data-ofil="ts"]'); await p.click("[data-pselon]");
+    await p.click(".pselrow input"); await p.waitForSelector('[data-pb="del"]:enabled'); expect(await p.innerText("#main h1")).toBe("43 selecionados"); expect(await semRolagemLateral()).toBe(true); await foto("1-aba-testes");
     // junta também o de cliente e o que não tem a marca
-    await p.click('[data-ofil="todos"]'); for (const x of [cliente, semMarca]) await p.click(`.pcards [data-psel="${x.numero}"]`);
+    await p.evaluate((L: number[]) => { const P = (window as any).__painel; for (const n of L) P.S.psel[n] = 1; P.render(); }, [cliente.numero, semMarca.numero]);
     await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbdelgo]");
     expect(await p.innerText("[data-pbdelgo]")).toBe("Excluir 40"); for (const t of ["Teste pago", "Esperando pagamento", "Com recebimento registrado", "Sem a marca de teste"]) expect(await p.innerText("#layer .sbody")).toContain(t); expect(await p.locator("[data-pbmark]").count()).toBe(2);
     expect(await quantos()).toBe(45); // abrir a janela não apaga nada
@@ -55,7 +55,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     expect((await env.DB.prepare("SELECT id FROM pedidos ORDER BY numero").all()).results.map((x: any) => x.id)).toEqual([recebido.id, espera.id, cliente.id, pago.id]);
     await foto("4-depois");
     // só cliente marcado: nada para excluir, e o botão leva ao cancelamento
-    await p.click(`.pcards [data-psel="${cliente.numero}"]`); await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbcan]"); expect(await p.locator("[data-pbdelgo]").count()).toBe(0); await foto("5-cliente");
+    await p.click(".tslk"); await p.click("[data-pselon]"); await p.click(`.pcards [data-psel="${cliente.numero}"]`); await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbcan]"); expect(await p.locator("[data-pbdelgo]").count()).toBe(0); await foto("5-cliente");
     await p.click("[data-pbcan]"); await p.waitForSelector("[data-pbgo]"); await foto("6-cancelar"); await p.click("[data-pbgo]");
     await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(cliente.id).first()).situacao).toBe("cancelado");
     expect(await quantos()).toBe(4); expect(erros).toEqual([]);
@@ -81,19 +81,19 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
       await rt.fulfill({ status: s.status, headers: Object.fromEntries(s.headers), body: Buffer.from(await s.arrayBuffer()) });
     });
     const foto = async (n: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, n + ".png") }); } };
-    const conta = (k: string) => p.innerText(`[data-ofil="${k}"] .n`), cartoes = () => p.locator(".pcards [data-psel]").count(), ir = (h: string) => p.evaluate((x: string) => { location.hash = x; }, h);
+    const conta = (k: string) => p.innerText(`[data-ofil="${k}"] .n`), cartoes = () => p.locator(".pcards [data-ped]").count(), nTestes = async () => { await p.click("[data-pdmenu]"); const t = await p.innerText('#layer [data-ofil="ts"]'); await p.click("#layer [data-close]"); return t; }, ir = (h: string) => p.evaluate((x: string) => { location.hash = x; }, h);
     const txt = async (sel: string) => (await p.innerText(sel)).replace(/\s/g, " ");
-    await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector(".tslk");
+    await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector(".pcards [data-ped]");
     // a fila só tem os sem marca; os marcados estão na aba deles, inclusive o cancelado
-    expect(await conta("todos")).toBe("4"); expect(await conta("0")).toBe("4"); expect(await cartoes()).toBe(4); expect(await p.innerText(".tslk")).toContain("3 pedidos de teste");
+    expect(await conta("0")).toBe("4"); expect(await cartoes()).toBe(4); expect(await nTestes()).toContain("(3)");
     await expect.poll(() => p.textContent("#bellN")).toBe("4"); await foto("s1-fila");
     // marcar vários: mostra os nomes, e nada muda antes de confirmar
-    for (const x of [t1, t2]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="st"]'); await foto("s2-situacao"); await p.click('[data-pbst="ts"]'); await p.waitForSelector("[data-pbtsgo]");
+    await p.click("[data-pselon]"); for (const x of [t1, t2]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="st"]'); await foto("s2-situacao"); await p.click('[data-pbst="ts"]'); await p.waitForSelector("[data-pbtsgo]");
     const s = await p.innerText("#layer .sbody"); expect(s).toContain("teste 1"); expect(s).toContain("Fernando Teste"); expect(s).not.toContain("Maria"); expect(s).toContain("a reserva continua até vencer"); expect(s).toContain("Tem pedido pago na lista"); await foto("s3-conferir");
     const marcados = async () => (await env.DB.prepare("SELECT id FROM pedidos WHERE teste=1 ORDER BY numero").all()).results.map((x: any) => x.id);
     expect(await marcados()).toEqual([m1.id, m2.id, m3.id]); await p.click("[data-pbtsgo]"); await expect.poll(marcados).toEqual([t1.id, t2.id, m1.id, m2.id, m3.id]);
-    await expect.poll(() => conta("todos")).toBe("2"); await p.waitForSelector("[data-pbtsgo]", { state: "detached" });
-    await p.click(".tslk"); expect(await cartoes()).toBe(5); await foto("s4-testes");
+    await expect.poll(() => conta("0")).toBe("2"); expect(await p.locator(".pbulk").count()).toBe(0); await p.waitForSelector("[data-pbtsgo]", { state: "detached" });
+    await p.click("[data-pdmenu]"); await p.click('#layer [data-ofil="ts"]'); expect(await cartoes()).toBe(5); await foto("s4-testes");
     // Financeiro: só Maria e João em aberto e só o recebimento do João; testes numa lista que não soma
     await ir("#receber"); await p.waitForSelector(".pxhero"); const h = await txt(".pxhero"); expect(h).toContain(brl(total * 2 - 500)); expect(h).toMatch(/2 contas em aberto/); expect(h).toContain("R$ 5,00 recebido"); await foto("s5-financeiro");
     await p.click("[data-fnpick]"); expect(await p.locator("#layer [data-rcb]").count()).toBe(2); await foto("s6-receber"); await p.click("#layer [data-close]");
@@ -101,9 +101,9 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     const lista = await p.innerText(".rclist"); expect(lista).not.toContain("Maria"); await foto("s7-fin-testes");
     await p.click("[data-fnhome]"); await p.click('[data-fngo="tudo|"]'); await p.waitForSelector('[data-fnsit="ts"]'); expect(await p.innerText(".rclist")).not.toMatch(/teste/i);
     // engano: "Não é teste" volta para a fila
-    await ir("#pedidos"); await p.click('[data-ofil="ts"]'); await p.click(`.pcards [data-ped="${t1.numero}"] .pc-c`); await p.waitForSelector("[data-tsnao]"); await foto("s8-ficha"); await p.click("[data-tsnao]");
-    await expect.poll(marcados).toEqual([t2.id, m1.id, m2.id, m3.id]); await expect.poll(() => conta("todos")).toBe("3");
+    await ir("#pedidos"); await p.waitForSelector(".tslk"); await p.click(`.pcards [data-ped="${t1.numero}"] .pc-c`); await p.waitForSelector("[data-tsnao]"); await foto("s8-ficha"); await p.click("[data-tsnao]");
+    await expect.poll(marcados).toEqual([t2.id, m1.id, m2.id, m3.id]); await p.waitForSelector("[data-tsnao]", { state: "detached" }); await p.click(".tslk"); await expect.poll(() => conta("0")).toBe("3");
     expect(erros).toEqual([]);
-    if (FOTOS) { await p.click('[data-ofil="todos"]'); await p.setViewportSize({ width: 1280, height: 800 }); await foto("s9-pc"); }
+    if (FOTOS) { await p.setViewportSize({ width: 1280, height: 800 }); await foto("s9-pc"); }
   }, 120_000);
 });
