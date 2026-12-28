@@ -15,3 +15,7 @@ for (const t of ["olist_contatos", "olist_pedidos", "olist_pedido_origem", "clie
   writeFileSync(`${pasta}/${t}.json`, JSON.stringify(l));
   console.log(t, l.length, "linhas");
 }
+// em que ponto está a volta que liga as vendas aos cadastros (só fase e página)
+for (const x of q("SELECT chave, valor, em FROM estado_sync WHERE chave='olist3:vinculos'")) console.log("volta dos vínculos", x.valor, x.em);
+for (const x of q("SELECT COUNT(*) AS n, SUM(contato_id IS NOT NULL) AS c FROM olist_pedido_origem")) console.log("vendas com origem lida", x.n, "com cadastro", x.c);
+for (const x of q("SELECT em FROM estado_sync WHERE chave='olist3:vinculosErro'")) console.log("último erro da volta em", x.em);
