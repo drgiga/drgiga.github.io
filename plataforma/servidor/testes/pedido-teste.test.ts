@@ -60,6 +60,17 @@ describe("excluir vários de uma vez (28/12)", () => {
     await expect(apagarPedidosTeste(env, ["x' OR 1"], "dono")).rejects.toThrow(/Escolha/);
     await expect(apagarPedidosTeste(env, Array.from({ length: 41 }, (_, i) => "DG" + i), "dono")).rejects.toThrow(/40/);
   });
+  it("com recebimento registrado ou esperando pagamento, fica (o dinheiro não some junto); resolvido, sai", async () => {
+    const rec = await criarPedidoTeste(env, "dono"), esp = await criarPedidoTeste(env, "dono");
+    await env.DB.prepare("INSERT INTO recebimentos (pedido_id, valor, forma, recebido_em, por, criado_em) VALUES (?,100,'Pix','2026-12-28','dono','2026-12-28')").bind(rec.id).run();
+    await env.DB.prepare("UPDATE pedidos SET situacao='aguardando_pagamento' WHERE id=?").bind(esp.id).run();
+    const x = await apagarPedidosTeste(env, [rec.id, esp.id], "dono");
+    expect(x.apagados).toEqual([]); expect(x.ficaram[0].motivo).toMatch(/recebimento registrado/); expect(x.ficaram[1].motivo).toMatch(/espera o pagamento/);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM recebimentos WHERE pedido_id=?").bind(rec.id).first()).n).toBe(1);
+    await env.DB.prepare("UPDATE recebimentos SET desfeito_em='2026-12-28' WHERE pedido_id=?").bind(rec.id).run();
+    await env.DB.prepare("UPDATE pedidos SET situacao='expirado' WHERE id=?").bind(esp.id).run();
+    expect((await apagarPedidosTeste(env, [rec.id, esp.id], "dono")).apagados).toEqual([rec.id, esp.id]);
+  });
   it("pedido de teste que segura estoque: a reserva é solta uma vez só, sem mexer no estoque", async () => {
     const r = await criarPedidoTeste(env, "dono");
     const it = await env.DB.prepare("SELECT produto_id FROM pedido_itens WHERE pedido_id=?").bind(r.id).first();

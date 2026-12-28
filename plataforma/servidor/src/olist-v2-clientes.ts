@@ -196,6 +196,14 @@ export function marketplace(canal: unknown): string {
   return M.find(([r]) => r.test(c))?.[1] ?? "";
 }
 
+/** Marketplace da venda pelo canal. Sem canal (itens ainda não lidos, ou cancelada antes da leitura), usa o formato do nº no e-commerce:
+ *  Mercado Livre = 16 dígitos começando em 2000; Amazon = 3-7-7 dígitos; Shopee = data (aammdd) + 8 letras ou números. */
+export function marketplaceDaVenda(canal: unknown, ecommerce: unknown): string {
+  if (String(canal ?? "").trim()) return marketplace(canal);
+  const n = String(ecommerce ?? "").trim().replace(/^#/, "").toUpperCase();
+  return /^2000\d{12}$/.test(n) ? "Mercado Livre" : /^\d{3}-\d{7}-\d{7}$/.test(n) ? "Amazon" : /^2\d(0[1-9]|1[0-2])([0-2]\d|3[01])(?=.*[A-Z])[0-9A-Z]{8}$/.test(n) ? "Shopee" : "";
+}
+
 /** Números de 3 a 8 dígitos das observações do pedido no Olist (ex.: "Pedido do site #123456"), para juntar com o pedido do site. */
 export function numerosObs(p: Raw): string | null {
   const t = [p?.obs, p?.obs_interna, p?.observacoes, p?.observacoes_internas].filter((x) => typeof x === "string").join(" ");

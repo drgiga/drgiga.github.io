@@ -51,12 +51,16 @@ export async function apagarPedidosTeste(env: Env, ids: unknown, por: string) {
   if (L.length > 40) throw new ErroUsuario("No máximo 40 pedidos de cada vez.");
   const apagados: string[] = [], ficaram: { id: string; numero: number | null; motivo: string }[] = [];
   for (const id of L) {
-    const p = await env.DB.prepare(`SELECT p.numero, p.teste, p.reserva_ativa, p.controla_estoque, p.pagamento_status, p.olist_pedido_id,
+    const p = await env.DB.prepare(`SELECT p.numero, p.teste, p.reserva_ativa, p.controla_estoque, p.pagamento_status, p.situacao, p.olist_pedido_id,
+      EXISTS (SELECT 1 FROM recebimentos r WHERE r.pedido_id=p.id AND r.desfeito_em IS NULL) AS recebido,
       EXISTS (SELECT 1 FROM pedido_eventos e WHERE e.pedido_id=p.id AND e.para='separando') AS baixou,
       EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviando','incerto'))) AS no_olist,
       EXISTS (SELECT 1 FROM clube_pedidos k WHERE k.pedido_id=p.id AND k.usou>0 AND k.resolvido=0) AS credito
       FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
     const motivo = !p ? "já não existe" : !p.teste ? "não está marcado como teste" : p.pagamento_status === "pago" ? "foi pago; depende do estorno, apague um por um"
+      // o aviso de um Pix ou cartão pago logo depois não acharia mais o pedido, e o dinheiro entraria sem registro
+      : p.situacao === "aguardando_pagamento" ? "ainda espera o pagamento; cancele antes ou espere vencer"
+      : p.recebido ? "tem recebimento registrado; desfaça antes no Financeiro"
       : p.olist_pedido_id || p.no_olist ? "já foi para o Olist; cancele lá antes" : p.controla_estoque && p.baixou ? "já deu baixa no estoque; acerte o estoque e apague um por um"
       : p.credito ? "usou crédito do clube; cancele antes, para o crédito voltar" : "";
     if (motivo) { ficaram.push({ id, numero: p?.numero ?? null, motivo }); continue; }
