@@ -23,6 +23,9 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
       if (/\/api\/pagamento\/empresas$/.test(u)) return r.fulfill({ json: empresas, headers: cors });
       if (/\/api\/funil$/.test(u)) { s.funil++; return r.fulfill({ json: { ok: true }, headers: cors }); }
+      if (/\/api\/pedido$/.test(u) && s.jaPago) { s.anterior = JSON.parse(r.request().postData()).anterior; return r.fulfill({ json: { id: "DG1999", jaPago: true, totalCents: 4990 }, headers: cors }); }
+      if (/\/api\/pedido$/.test(u) && s.paga) return r.fulfill({ json: { id: "DG2001", numero: 2001, situacao: "aguardando_pagamento", checkoutUrl: "http://localhost:8098/?volta=1#pagamento-ok-DG2001", acompanharUrl: "https://drgiga.github.io/acompanhar/?c=cccccccccccccccccccccccc", totalCents: 31990 }, headers: cors });
+      if (/\/api\/pedido\/DG2001/.test(u)) return r.fulfill({ json: { id: "DG2001", situacao: "pago", pagamento: "pago", totalCents: 31990 }, headers: cors });
       if (/\/api\/pedido$/.test(u)) return r.fulfill({ status: 503, json: { erro: "O pagamento online está fora do ar agora. Mande o pedido pelo WhatsApp." }, headers: cors });
       if (/workers\.dev/.test(u)) return r.fulfill({ json: { ativo: false }, headers: cors });
       return r.abort();
@@ -63,6 +66,35 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     const href = await zap.first().getAttribute("href");
     ok(/wa\.me|whatsapp/.test(href ?? "") && !(await zap.first().getAttribute("target")), "WhatsApp da falha: leva o pedido, mesma aba");
     if (FOTO) { await zap.last().scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.screenshot({ path: `${FOTO}/falha.png` }); }
+  });
+  await caso("Pago: WhatsApp com o pedido montado", { pix: "infinitepay", cartao: "infinitepay", aviso: true }, "cartao", async ({ p, D, s }) => {
+    s.paga = true;
+    await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().click();
+    await p.waitForURL(/pagamento-ok-DG2001/); await p.waitForTimeout(4000);
+    const M = p.locator('[role=dialog][aria-label="Pagamento"]');
+    ok(/Pagamento confirmado/i.test(await M.innerText()), "volta paga: Pagamento confirmado");
+    const a = M.locator("a", { hasText: /Falar com a loja sobre o pedido/i });
+    const href = await a.getAttribute("href"), txt = new URL(href).searchParams.get("text") || "";
+    console.log("--- mensagem ---\n" + txt + "\n---");
+    if (FOTO) fs.writeFileSync(`${FOTO}/mensagem-pago.txt`, txt);
+    ok(/^✅ \*JÁ PAGO\* · pedido DG2001 no site/.test(txt), "WhatsApp pago: começa com JÁ PAGO (sem a forma: na InfinitePay o cliente pode trocar) e o número do pedido");
+    ok(/Chocolate/.test(txt) && /Retirada/i.test(txt) && /Maria Silva/.test(txt) && /R\$/.test(txt), "WhatsApp pago: leva produtos, sabor, retirada, cliente e valores");
+    ok(/^\*Pedido DG2001\*/m.test(txt) && !/Pedido #/.test(txt) && /^\*Pagamento:\* Pago no site$/m.test(txt), "WhatsApp pago: número do servidor e pagamento 'pago no site'");
+    ok(!(await a.getAttribute("target")), "WhatsApp pago: mesma aba");
+    if (FOTO) await p.screenshot({ path: `${FOTO}/pago-real.png` });
+  });
+  await caso("Já pago com outro carrinho: a mensagem é a do pedido pago", { pix: "infinitepay", cartao: "infinitepay", aviso: true }, "cartao", async ({ p, D, s }) => {
+    // pedido A pago no cartão, cliente voltou sem ver a confirmação e montou outro carrinho
+    const msgA = "*Pedido #555* - Dr. Giga Suplementos\nMaria Silva\n\n*1x* Creatina A\n*R$ 49,90*\n\n*Pagamento:* Pagar online\n\n*TOTAL: R$ 49,90*";
+    await p.evaluate((m) => localStorage.setItem("drgiga-pagamento", JSON.stringify({ id: "DG1999", c: "c".repeat(24), forma: "pix", totalCents: 4990, waUrl: "https://wa.me/5581982160571?text=" + encodeURIComponent(m), em: Date.now(), itens: [{ productId: 1, flavor: "", qty: 1 }] })), msgA);
+    s.jaPago = true;
+    await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().click(); await p.waitForTimeout(1500);
+    ok(s.anterior?.id === "DG1999", "já pago: o servidor recebeu o pedido anterior");
+    const M = p.locator('[role=dialog][aria-label="Pagamento"]');
+    const a = M.locator("a", { hasText: /Falar com a loja sobre o pedido/i });
+    const txt = new URL(await a.getAttribute("href")).searchParams.get("text") || "";
+    ok(/^✅ \*JÁ PAGO\* · pedido DG1999 no site/.test(txt), "já pago: JÁ PAGO sem a forma (o guardado era Pix, mas na InfinitePay pode ter virado cartão)");
+    ok(/Creatina A/.test(txt) && /R\$ 49,90/.test(txt) && !/Whey 2W/.test(txt), "já pago: produtos e total do pedido pago, não do carrinho novo");
   });
   await caso("Cartão Asaas", { pix: "infinitepay", cartao: "asaas", aviso: true }, "cartao", async ({ aviso }) => {
     ok(/página segura do Asaas e depois volta/i.test(await aviso.first().innerText()), "cartão no Asaas: aviso com o nome Asaas");
