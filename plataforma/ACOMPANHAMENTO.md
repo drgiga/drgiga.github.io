@@ -4,6 +4,9 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Copiar a mensagem pronta no CRM (28/12, pedido do Fernando)
+Botão "Copiar" ao lado de "WhatsApp", na mensagem pronta do CRM e em Mandar promoção. Depois de copiar, o painel pergunta "Você enviou?": só o "Enviei" entra no histórico e conta no descanso. Copia o texto que está na tela, com a mudança que a pessoa fez. Sem ajuste: é um botão a mais. Teste: "copiar", em `testes/crm.test.ts`.
+
 ## Menu lateral recolhível no computador (28/12, pedido do Fernando)
 Botão "Recolher menu" no topo do menu lateral: ficam só os ícones e os números; o nome aparece ao passar o mouse ou com o Tab. Cada computador lembra a escolha (`menu-recolhido` no navegador). No celular nada muda. O controle é o próprio botão. Teste: "no computador", em `testes/crm.test.ts`.
 
@@ -40,6 +43,13 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
 - Falta: Fernando testar no iPhone (aviso do lembrete, telas).
+
+## Bipe no leitor de código de barras (28/12, pedido do Fernando)
+Volta: bcb2ad5e. Só o painel; a loja não muda. Teste: `testes/painel-leitor.test.ts`.
+- Um bipe agudo quando o leitor acha o produto; dois graves quando o código não está cadastrado ou se repete em vários itens. Vale em busca, entrada, ficha e venda no balcão (câmera ou leitor USB; no USB, código repetido ou fora do cadastro não põe mais a primeira sugestão na venda).
+- **Controle:** botão "Bipe" em cima da câmera (branco = ligado). Nasce ligado e a escolha fica guardada em cada aparelho.
+- iPhone: o áudio é preparado no toque que abre o leitor e volta se o aparelho pausar. No modo silencioso o iPhone cala o bipe. Falta ouvir no iPhone do Fernando (os testes são só Chromium).
+
 
 ## Clientes: venda no cadastro certo, Só marketplace e Só Byopure (28/12, pedidos do Fernando)
 Volta: b5b4007f. Migrações 0055 e 0056. Só leitura do Olist. Testes: `testes/olist-vinculos.test.ts`, `testes/recompra.test.ts`.

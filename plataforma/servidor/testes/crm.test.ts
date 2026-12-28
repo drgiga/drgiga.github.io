@@ -236,6 +236,16 @@ describe.skipIf(!pronto)("no painel", () => {
     await p.click("[data-crmed]"); await p.fill("#crmMt", "Texto & meu"); expect(await p.getAttribute("#layer [data-crmat]", "href")).toContain(encodeURIComponent("Texto & meu"));
     await abrir(); await crm(); await p.click('[data-crmsel="101"]'); expect(await p.textContent(".crmtx")).not.toContain("Dono");
   });
+  it("copiar a mensagem: só o Enviei vira registro, com o motivo da fila; Ainda não volta; vale o texto mudado", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [] }); await ctx.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+    const copiado = async () => { await p.waitForSelector(".crmcop"); return p.evaluate(() => (window as any).__cop); };
+    await abrir(); await p.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { (window as any).__cop = t; } } }); });
+    const msgs = async () => (await listarCrm(env)).itens.filter((x: any) => x.tipo === "msg"), antes = (await msgs()).length;
+    await crm(); await p.click('[data-crmsel="101"]'); await p.click("#layer [data-crmed]"); await p.fill("#crmMt", "Texto meu"); await p.click("#layer [data-crmcop]"); expect(await copiado()).toBe("Texto meu");
+    expect(await p.textContent(".crmcop")).toContain("Você enviou?"); expect(await p.$("#layer [data-crmat]")).toBeNull(); await gravou(); expect((await msgs()).length).toBe(antes);
+    await p.click("[data-crmcopnao]"); expect(await p.textContent("#layer .crmtx")).toContain("Texto meu"); await p.click("#layer [data-crmcop]"); await copiado(); await p.click("[data-crmcopok]"); await gravou();
+    const m = await msgs(); expect(m.length).toBe(antes + 1); expect(m.find((x: any) => x.cliente === "101")).toMatchObject({ texto: "Produto acabando" }); expect(await p.$("#layer .sheet")).toBeNull(); expect(erros).toEqual([]);
+  });
   it("negociação: pessoa nova, muda de etapa, motivo, e some da fila quando fecha", async () => {
     await abrir(); await crm("neg"); await p.click("[data-negnova]"); await p.click("[data-negok]"); expect(await p.$("#ngQ.err")).toBeTruthy();
     await p.fill("#ngQ", "Pessoa Nova"); await p.fill("#ngF", "81 97777-1234"); await p.fill("#ngT", "Whey <b>isolado</b>"); await p.fill("#ngV", "189,90"); await p.click("[data-negok]"); await gravou();
