@@ -101,15 +101,16 @@ export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
 // Empresa que recebe cada forma de pagamento online (Fernando 28/12: Pix e cartão pela InfinitePay por enquanto; Asaas e
 // Mercado Pago ficam prontos como opção no painel). Fica no KV (ajuste do servidor). `aviso`: a loja avisa, antes do botão,
-// que o cliente vai pagar na página da empresa e depois volta (Fernando 28/12; sem a chave = ligado).
+// que o cliente vai pagar na página da empresa e depois volta (Fernando 28/12; sem a chave = ligado). `zap`: botão menor
+// "Prefiro finalizar pelo WhatsApp" embaixo do Pagar, para a loja cobrar por lá (Fernando 28/12 15h34; sem a chave = ligado).
 export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas", "mercadopago"] as const;
 export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
 export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
-export async function empresasPagamento(env: Env): Promise<{ pix: EmpresaPagamento; cartao: EmpresaPagamento; aviso: boolean }> {
+export async function empresasPagamento(env: Env): Promise<{ pix: EmpresaPagamento; cartao: EmpresaPagamento; aviso: boolean; zap: boolean }> {
   let v: Raw = null;
   try { v = JSON.parse((await env.KV.get("ajuste:empresasPagamento")) ?? "null"); } catch { /* padrão */ }
   const ok = (x: unknown): x is EmpresaPagamento => (EMPRESAS_PAGAMENTO as readonly string[]).includes(String(x));
-  return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao, aviso: v?.aviso !== false };
+  return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao, aviso: v?.aviso !== false, zap: v?.zap !== false };
 }
 /** Empresas prontas para pedido de cliente: InfinitePay com a chave; Asaas só na conta real (ASAAS_ENV=producao). */
 export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO, mercadopago: !!env.MERCADOPAGO_ACCESS_TOKEN && !!env.MERCADOPAGO_PUBLIC_KEY });

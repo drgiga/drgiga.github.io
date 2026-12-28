@@ -1314,7 +1314,7 @@ export function CartSheet({
               }`
             : payment === "dinheiro"
               ? "Dinheiro"
-              : "Pagar online",
+              : "Cartão de crédito (a loja manda o link de pagamento)", // cartão online fechado pelo WhatsApp (28/12)
       paymentNote:
         payment === "dinheiro"
           ? changeFor.trim() && inputToCents(changeFor)
@@ -1416,7 +1416,7 @@ export function CartSheet({
           delivery === "entrega"
             ? { cep: cep.trim(), street: street.trim(), number: addressNumber.trim(), complement: complement.trim(), neighborhood: neighborhood.trim(), city: city.trim(), state: stateUf.trim().toUpperCase(), reference: reference.trim() }
             : null,
-        paymentMethod: payment,
+        paymentMethod: payment === "online" ? "cartao" : payment, // cartão online fechado pelo WhatsApp (28/12): entra como cartão, com o total do cartão
         installments: payment === "cartao" ? chosenInstallments : 1,
         couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
         // o cupom aplicado mesmo quando o "leve mais" venceu: a venda continua contando para o parceiro (só o painel usa)
@@ -1462,12 +1462,14 @@ export function CartSheet({
   // 28/12 (Fernando): aviso antes do botão quando o pagamento é na página da empresa; e o funil conta quem chegou aqui
   const [empresas, setEmpresas] = useState<EmpresasPagamento | null>(null);
   const [payFalhou, setPayFalhou] = useState(false);
+  const [empresasRespondeu, setEmpresasRespondeu] = useState(false); // o botão do WhatsApp espera a resposta (ou a falha) para não piscar
   useEffect(() => {
     if (!PAG_ONLINE || step !== "pagamento") return;
     let vivo = true;
     void empresasPagamento().then((e) => {
       if (!vivo) return;
       setEmpresas(e);
+      setEmpresasRespondeu(true);
       // 28/12 (Fernando: "demora muito para ir para a tela do pagamento"): já abre a conexão com a página da empresa enquanto
       // o cliente confere o pedido; ao tocar em pagar, ela carrega mais rápido
       const destino = [e?.pix, e?.cartao].includes("infinitepay") ? "https://checkout.infinitepay.io" : [e?.pix, e?.cartao].includes("asaas") ? "https://www.asaas.com" : "";
@@ -1549,6 +1551,14 @@ export function CartSheet({
       {orderWhatsappUrl && payFalhou && (
         <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-whatsapp-falha className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
           Enviar o pedido pelo WhatsApp
+        </a>
+      )}
+      {/* Fernando 28/12 15h34: o Pagar continua o principal; embaixo, um botão menor para quem prefere fechar com a loja.
+          Vai como pedido comum de WhatsApp (sem pagamento aberto, não aparece como pago); a loja manda a cobrança por lá. */}
+      {orderWhatsappUrl && !payFalhou && empresasRespondeu && empresas?.zap !== false && (
+        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-finalizar-whatsapp aria-disabled={payBusy || undefined} className={`mt-0.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border-2 border-[#1fa855] bg-white text-[14px] font-bold text-[#128c4b] ${payBusy ? "pointer-events-none opacity-50" : ""}`}>
+          <MessageCircle size={17} aria-hidden />
+          Prefiro finalizar pelo WhatsApp
         </a>
       )}
     </div>
