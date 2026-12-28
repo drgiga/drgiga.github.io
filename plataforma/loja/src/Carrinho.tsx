@@ -1512,11 +1512,11 @@ export function CartSheet({
   const [payFalhou, setPayFalhou] = useState(false);
   useEffect(() => {
     if (!PAG_ONLINE || step !== "pagamento") return;
-    avisarChegadaPagamento();
     let vivo = true;
     void empresasPagamento().then((e) => { if (vivo) setEmpresas(e); });
     return () => { vivo = false; };
   }, [step]);
+  useEffect(() => { if (step === "pagamento" && payOnline) avisarChegadaPagamento(); }, [step, payOnline]); // só com Pix ou cartão escolhido
   const empresaFora = payOnline && empresas?.aviso !== false ? NOME_EMPRESA[(payment === "pix" ? empresas?.pix : empresas?.cartao) ?? ""] : undefined;
   const emailOnlineObr = payOnline && emailCfg.requiredOnline;
   const startOnlinePayment = async () => {
