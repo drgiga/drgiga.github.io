@@ -38,6 +38,30 @@ const confere = (ok, nome) => { console.log(ok ? "ok   " : "FALHA", nome); if (!
       await f.getByText("Trocas e devoluções").click(); confere(await f.getByText("Linha de trocas").isVisible(), `${n}: trocas abre ao tocar`); await c.close(); }
     { const { p, c } = await abre(opt, (k) => (k.rodape = { visivel: false })); await p.locator("[data-comprar]").first().waitFor({ state: "attached" });
       confere((await p.locator("footer").count()) === 0, `${n}: rodapé desligado no painel some`); await c.close(); }
+    // Endereço direto da política: o texto é um só, o do rodapé.
+    const H = "#politica-de-privacidade", politica = "Linha da política\n".repeat(80) + "Última linha", jan = (p) => p.getByRole("dialog", { name: "Política de privacidade" });
+    const link = (p) => p.evaluate((h) => { const a = document.createElement("a"); a.href = "/" + h; document.body.append(a); a.click(); a.remove(); }, H);
+    { const { p, c, erros } = await abre(opt, (k) => (k.rodape = { visivel: false, privacidade: politica }), "categoria/proteinas/" + H);
+      await jan(p).waitFor(); confere(true, `${n}: o endereço abre a política com o rodapé desligado`);
+      await jan(p).getByText("Última linha").scrollIntoViewIfNeeded(); const x = jan(p).getByRole("button", { name: "Fechar", exact: true });
+      const cx = await x.boundingBox(); confere(cx && cx.y >= 0 && cx.y < p.viewportSize().height, `${n}: texto longo rola e o X fica à vista`);
+      await x.click(); confere((await jan(p).count()) === 0 && !p.url().includes("#") && p.url().includes("/categoria/proteinas/"), `${n}: fechar volta à mesma página, sem o # no endereço`);
+      const antes = await p.evaluate(() => scrollY + location.pathname); await link(p); await jan(p).waitFor();
+      confere(p.url().includes("/categoria/proteinas/"), `${n}: link dentro da loja abre por cima, sem sair da página`);
+      await p.keyboard.press("Escape"); await p.waitForTimeout(400); confere((await jan(p).count()) === 0, `${n}: Esc fecha`);
+      await link(p); await jan(p).waitFor(); await p.goBack(); await p.waitForTimeout(500);
+      confere((await jan(p).count()) === 0 && (await p.evaluate(() => scrollY + location.pathname)) === antes, `${n}: Voltar fecha só a política e fica na categoria`);
+      await p.evaluate((h) => { location.hash = h; }, H); await jan(p).waitFor(); await p.goBack(); await p.waitForTimeout(500);
+      confere((await jan(p).count()) === 0 && p.url().endsWith("/categoria/proteinas/") && !erros.length, `${n}: aberta pelo endereço, Voltar também fecha, sem erro ${erros[0] ?? ""}`); await c.close(); }
+    { const { p, c, erros } = await abre(opt, (k) => (k.rodape = { privacidade: politica }), `produto/${pasta}/`);
+      await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click();
+      const D = p.locator("[role=dialog]").first(); await D.getByRole("button", { name: /finalizar compra/i }).last().click();
+      const nome = p.locator("#co-name"); await nome.fill("Cliente Teste");
+      for (const [como, fecha] of [["Voltar", () => p.goBack()], ["Esc", () => p.keyboard.press("Escape")], ["X", () => jan(p).getByRole("button", { name: "Fechar", exact: true }).click()]]) {
+        await link(p); await jan(p).waitFor(); await fecha(); await p.waitForTimeout(500);
+        confere((await jan(p).count()) === 0 && (await nome.isVisible()) && (await nome.inputValue()) === "Cliente Teste", `${n}: por cima do carrinho, ${como} fecha só a política e a etapa do pedido fica`); }
+      await p.goBack(); await p.waitForTimeout(500); confere((await nome.count()) === 0 && (await p.getByRole("button", { name: /finalizar compra/i }).last().isVisible()) && !erros.length, `${n}: o Voltar seguinte desce uma etapa do pedido, como antes`); await c.close(); }
+    { const { p, c } = await abre(opt, null, H); await p.locator("footer").waitFor(); await p.waitForTimeout(500); confere((await jan(p).count()) === 0, `${n}: sem texto, o endereço não abre nada`); await c.close(); }
     for (const ligado of [true, false]) {
       const { p, c, erros } = await abre(opt, (k) => (k.pagamento.cupomNoCarrinho = ligado), `produto/${pasta}/`);
       await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click();

@@ -1,6 +1,7 @@
 // Rodapé da loja: quem somos, onde estamos, horário, contato e regras. Só mostra o que está preenchido em config.rodape e config.loja.
-import { ChevronDown, Clock, MapPin } from "lucide-react";
-import { type Settings, whatsappLinkProps } from "./comum";
+import { useEffect, useState } from "react";
+import { ChevronDown, Clock, MapPin, X } from "lucide-react";
+import { type Settings, sheetHistory, SheetShell, useBackLayer, whatsappLinkProps } from "./comum";
 import { logoDrGiga, WhatsAppGlyph } from "./navegacao";
 
 export type FooterConfig = {
@@ -105,5 +106,72 @@ export function Rodape({ settings }: { settings: Settings }) {
         </p>
       </div>
     </footer>
+  );
+}
+
+// Endereço direto da política: vale em qualquer página da loja, também com o rodapé desligado.
+// O texto mora só em config.rodape.privacidade; sem texto, nada abre.
+export const POLITICA_HASH = "#politica-de-privacidade";
+
+export function PoliticaPrivacidade({ settings }: { settings: Settings }) {
+  const texto = ((settings as Settings & { footer?: FooterConfig | null }).footer?.privacidade ?? "").trim();
+  const [aberta, setAberta] = useState(() => window.location.hash === POLITICA_HASH);
+  useEffect(() => {
+    const onHash = (e: Event) => {
+      if (window.location.hash !== POLITICA_HASH || !texto) return;
+      sheetHistory.handled = e; // não é troca de página: a rota da loja ignora
+      setAberta(true);
+    };
+    // Link tocado dentro da loja abre por cima: a página e o pedido atrás ficam onde estavam.
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const a = (e.target as Element | null)?.closest?.("a");
+      if (!a || a.hash !== POLITICA_HASH || a.origin !== window.location.origin || !texto) return;
+      e.preventDefault();
+      setAberta(true);
+    };
+    window.addEventListener("hashchange", onHash);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [texto]);
+  return aberta && texto ? <PoliticaAberta texto={texto} onClose={() => setAberta(false)} /> : null;
+}
+
+function PoliticaAberta({ texto, onClose }: { texto: string; onClose: () => void }) {
+  // Tira o # antes de entrar no histórico: ao fechar, sobra o endereço da página de trás.
+  useEffect(() => {
+    if (window.location.hash === POLITICA_HASH)
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  }, []);
+  // Voltar do celular fecha só a política.
+  useBackLayer(() => {
+    onClose();
+    return false;
+  });
+  useEffect(() => {
+    // Esc fecha só a política, não o que estiver embaixo.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <div className="relative z-[90]">
+      <SheetShell label="Política de privacidade" onClose={onClose} sheetStyle={{}}>
+        <div className="flex items-center justify-between gap-3 border-b border-black/10 px-5 py-3">
+          <h2 className="font-display text-[18px] font-extrabold">Política de privacidade</h2>
+          <button type="button" aria-label="Fechar" onClick={onClose} className="grid h-11 w-11 place-items-center rounded-full bg-black/5">
+            <X size={20} aria-hidden />
+          </button>
+        </div>
+        <p className="min-h-0 overflow-y-auto overscroll-contain whitespace-pre-line px-5 py-4 text-[14.5px] leading-relaxed">{texto}</p>
+      </SheetShell>
+    </div>
   );
 }
