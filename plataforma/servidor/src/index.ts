@@ -578,6 +578,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   // Empresa que recebe o Pix e o cartão (26/12): Fernando escolhe no painel
   if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: empresasProntas(env) });
   if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
+    soDono(a, "muda a empresa que recebe o pagamento");
     const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
     for (const k of ["pix", "cartao"] as const) {
       if (b[k] === undefined) continue;
@@ -674,8 +675,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     const l = (Array.isArray(b.categorias) ? b.categorias : []).map((x: unknown) => String(x).slice(0, 60)).filter(Boolean).slice(0, 50);
     await Est.put(env, "olist2:fora", JSON.stringify(l)); return json({ fora: l });
   }
-  if (rota("POST", "/api/admin/olist2/auto")(c)) { const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
-  if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
+  if (rota("POST", "/api/admin/olist2/auto")(c)) { soDono(a, "liga ou desliga o seguir sozinho"); const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
+  if (rota("GET", "/api/admin/olist/conectar")(c)) { soDono(a, "conecta o Olist"); return json({ url: await linkConectar(env) }); }
   if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
   if (rota("POST", "/api/admin/estoque")(c)) {
     // estoque copiado do site: mudar aqui seria apagado na próxima cópia e não chegaria ao site; melhor avisar do que fingir

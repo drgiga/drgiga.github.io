@@ -42,7 +42,7 @@ const aparelhos = async (env: Env) => (await env.DB.prepare(`${DISPOSITIVOS} ORD
 export async function situacaoAvisos(env: Env, sessao: string | null = null) {
   const [tipos, l, chave] = await Promise.all([tiposAviso(env), aparelhos(env), chaveAvisos(env)]);
   // o aparelho se reconhece pelo fim do endereço; o endereço inteiro não sai do servidor
-  return { chave: chave.publica, tipos, aparelhos: l.map((a) => ({ id: a.id, fim: String(a.endereco).slice(-24), nome: a.nome, dono: a.dono, desde: a.criado_em, ultimo: a.ultimo_em, erro: a.erro, fora: !a.dentro, religar: a.sessao !== sessao })) };
+  return { chave: chave.publica, tipos, aparelhos: l.map((a) => ({ id: a.id, fim: String(a.endereco).slice(-24), nome: a.nome, dono: a.dono, de: a.admin_id, desde: a.criado_em, ultimo: a.ultimo_em, erro: a.erro, fora: !a.dentro, religar: a.sessao !== sessao })) };
 }
 
 export async function ligarAparelho(env: Env, b: Raw, admin: Admin, sessao: string | null = null) {
@@ -78,9 +78,10 @@ async function entregar(env: Env, l: Raw[], conteudo: Raw, topico?: string, fora
   return { faltam: l.filter((_, i) => res[i] !== "ok" && res[i] !== "sumiu").map((a) => a.id as number), res };
 }
 
-/** Lembrete do CRM: vai para todos os aparelhos com aviso. false = havia aparelho e não chegou a nenhum. */
-export async function entregarATodos(env: Env, conteudo: Raw, fora: Raw) {
-  const l = await aparelhos(env);
+/** Lembrete do CRM: vai para os aparelhos de quem criou; se a pessoa saiu da equipe, para todos. false = havia aparelho e não chegou a nenhum. */
+export async function entregarAPessoa(env: Env, email: string, conteudo: Raw, fora: Raw) {
+  const quem = await env.DB.prepare("SELECT id FROM admins WHERE email=? AND ativo=1").bind(email).first<{ id: number }>();
+  const l = (await aparelhos(env)).filter((a) => !quem || a.admin_id === quem.id);
   return !l.length || (await entregar(env, l, conteudo, undefined, fora)).faltam.length < l.length;
 }
 

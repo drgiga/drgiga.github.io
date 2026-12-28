@@ -149,7 +149,7 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     expect(L).toContain("Tambem Direto"); expect(await p.locator('[data-recok="144"]').getAttribute("href")).toContain("/5581988880144?");
     // a mesma regra vale para "Mandar promoção"
     const n = await p.evaluate(() => { const S = (window as any).__painel.S; return S.cl.find((c: any) => c.id == 140).soMkt; }); expect(n).toBe("Mercado Livre");
-    await p.click('[data-clmodo=""]'); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]').catch(() => {});
+    await p.click('.clmh [data-crmtab=""]'); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]').catch(() => {});
     const t = await p.locator(".sheet").innerText(); expect(t).toContain("marketplace");
   });
   it("textos com {cupom} fora do lugar, configuração que falhou, celular 11 91xxx e pedido ainda não lido", async () => {

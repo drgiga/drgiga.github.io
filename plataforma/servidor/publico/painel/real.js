@@ -1276,15 +1276,16 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let pedindoPor = false;
   // Histórico do CRM (28/12): anotações, lembretes e mensagens. fotoCrm = o que o servidor já tem; o resto ainda precisa ir.
   // O que ainda não foi fica guardado no aparelho (uma chave por pessoa): entrada vencida, queda da internet ou página fechada não perdem nada.
-  const CAMPOS_CRM = { txt: "texto", quando: "quando", avisar: "avisar", feito: "feito" };
+  const CAMPOS_CRM = { txt: "texto", quando: "quando", avisar: "avisar", feito: "feito", etapa: "etapa", etapaEm: "etapaEm", valor: "valor", motivo: "motivo" };
   let fotoCrm = new Map(), crmLido = false, crmIndo = null, crmVoltou = false, crmMudarGuardado = [], crmUmPorVez = false, crmEm = 0;
   const crmMortos = new Set(), crmRecusa = new Map(); // apagados nesta abertura; e o que o servidor recusou, para não travar o resto
-  const crmLinha = (r) => ({ id: r.id, tipo: r.tipo, cl: r.cliente, fone: r.fone || "", nome: r.nome, txt: r.texto, quando: r.quando || "", avisar: r.avisar_em || "", feito: r.feito_em || "", em: r.criado_em, ...(r.por ? { por: r.por } : {}) });
+  const crmLinha = (r) => ({ id: r.id, tipo: r.tipo, cl: r.cliente, fone: r.fone || "", nome: r.nome, txt: r.texto, quando: r.quando || "", avisar: r.avisar_em || "", feito: r.feito_em || "", em: r.criado_em, ...(r.tipo === "neg" ? { etapa: r.etapa, etapaEm: r.etapa_em, valor: r.valor, motivo: r.motivo || "" } : {}), ...(r.por ? { por: r.por } : {}) });
   const crmDif = (r) => { const v = JSON.parse(fotoCrm.get(r.id)); return Object.fromEntries(Object.keys(CAMPOS_CRM).filter((k) => r[k] !== v[k]).map((k) => [k, r[k]])); };
-  const crmFalta = () => {
+  const crmResumo = (r) => JSON.stringify(Object.keys(CAMPOS_CRM).map((k) => r[k] ?? null));
+  const crmFalta = (recusados) => {
     const itens = [], mudar = [];
     for (const r of S.crm || []) {
-      const j = JSON.stringify(r), f = fotoCrm.get(r.id); if (f === j || crmRecusa.get(r.id) === j) continue;
+      const j = JSON.stringify(r), f = fotoCrm.get(r.id); if (f === j || !recusados && crmRecusa.get(r.id) === crmResumo(r)) continue;
       if (f === undefined) { itens.push(r); continue; }
       const d = crmDif(r); if (Object.keys(d).length) mudar.push({ id: r.id, d }); // só os campos mexidos: o outro aparelho pode ter mudado o resto
     }
@@ -1293,13 +1294,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const crmPendente = () => { const f = crmFalta(); return f.itens.length + f.mudar.length + f.apagar.length > 0; };
   const chaveCrm = () => "rl-crm:" + (S.eu?.id ?? "");
   function guardarCrm() {
-    const f = crmFalta(), mudar = [...crmMudarGuardado, ...f.mudar];
-    try { if (f.itens.length || mudar.length || f.apagar.length) localStorage.setItem(chaveCrm(), JSON.stringify({ ...f, mudar })); else localStorage.removeItem(chaveCrm()); } catch {}
+    const f = crmFalta(true), mudar = [...crmMudarGuardado, ...f.mudar]; // o recusado também fica no aparelho, marcado para não ser mandado de novo
+    try { if (f.itens.length || mudar.length || f.apagar.length) localStorage.setItem(chaveCrm(), JSON.stringify({ ...f, mudar, recusados: [...crmRecusa] })); else localStorage.removeItem(chaveCrm()); } catch {}
   }
   function voltarCrm() {
     if (crmVoltou) return; crmVoltou = true;
     let g; try { g = JSON.parse(localStorage.getItem(chaveCrm()) || "null"); } catch {}
     if (!g) return;
+    (g.recusados || []).forEach(([id, x]) => crmRecusa.set(id, x));
     const tem = new Set((S.crm || []).map((r) => r.id));
     S.crm = [...(g.itens || []).filter((r) => r?.id && !tem.has(r.id)), ...(S.crm || [])]; crmMudarGuardado = g.mudar || []; S.crmApagar = [...(S.crmApagar || []), ...(g.apagar || [])];
     window.__painel.crmMexeu();
@@ -1331,8 +1333,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (crmIndo) return crmIndo.catch(() => {}).then(gravarCrm);
     const f = crmFalta(), corpo = { itens: [], mudar: [], apagar: [] }, feito = []; let peso = 0;
     const cabe = (onde, o, ok, recusa) => { const n = new TextEncoder().encode(JSON.stringify(o)).length; if (feito.length && (crmUmPorVez || feito.length >= 100 || peso + n > 40_000)) return; peso += n; corpo[onde].push(o); feito.push({ ok, recusa }); };
-    for (const x of f.itens) { const j = JSON.stringify(x); cabe("itens", { id: x.id, tipo: x.tipo, cliente: String(x.cl), fone: x.fone, nome: x.nome, texto: x.txt, quando: x.quando, avisar: x.avisar, feito: x.feito, em: x.em }, () => fotoCrm.set(x.id, j), () => { crmRecusa.set(x.id, j); return x.nome; }); }
-    for (const { id, d } of f.mudar) { const x = S.crm.find((r) => r.id === id), j = JSON.stringify(x); cabe("mudar", { id, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [CAMPOS_CRM[k], v])) }, () => { if (fotoCrm.has(id)) fotoCrm.set(id, JSON.stringify({ ...JSON.parse(fotoCrm.get(id)), ...d })); }, () => { crmRecusa.set(id, j); return x.nome; }); }
+    for (const x of f.itens) { const j = JSON.stringify(x); cabe("itens", { id: x.id, tipo: x.tipo, cliente: String(x.cl), fone: x.fone, nome: x.nome, texto: x.txt, quando: x.quando, avisar: x.avisar, feito: x.feito, em: x.em, ...(x.tipo === "neg" ? { etapa: x.etapa, etapaEm: x.etapaEm, valor: x.valor, motivo: x.motivo } : {}) }, () => fotoCrm.set(x.id, j), () => { crmRecusa.set(x.id, crmResumo(x)); return x.nome; }); }
+    for (const { id, d } of f.mudar) { const x = S.crm.find((r) => r.id === id), j = crmResumo(x); cabe("mudar", { id, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [CAMPOS_CRM[k], v])) }, () => { if (fotoCrm.has(id)) fotoCrm.set(id, JSON.stringify({ ...JSON.parse(fotoCrm.get(id)), ...d })); }, () => { crmRecusa.set(id, j); return x.nome; }); }
     const tira = (id) => { crmMortos.add(id); fotoCrm.delete(id); S.crmApagar = (S.crmApagar || []).filter((x) => x !== id); };
     for (const id of f.apagar) cabe("apagar", id, () => tira(id), () => { tira(id); return ""; });
     if (!feito.length) { crmUmPorVez = false; return Promise.resolve(); }
@@ -1348,7 +1350,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   async function relerCrm(ja) {
     if (!crmLido || ja !== true && (document.visibilityState !== "visible" || Date.now() - crmEm < 60_000)) return;
     crmEm = Date.now();
-    try { if ((await carregarCrm()) && !document.querySelector("#layer .sheet") && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") && /^#(clientes|inicio)?$/.test(location.hash)) render(); } catch (e) { if (e.status === 401) location.reload(); }
+    const livre = () => !document.querySelector("#layer .sheet") && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+    try { if ((await carregarCrm()) && livre() && /^#(crm|clientes|inicio)?$/.test(location.hash)) render(); } catch (e) { if (e.status === 401 && livre()) location.reload(); } // escrevendo: não recarrega por cima; ao salvar, fica guardado e o painel pede a entrada
   }
   document.addEventListener("visibilitychange", relerCrm); setInterval(relerCrm, 120_000);
   async function carregarClientes() {
@@ -1371,7 +1374,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const novoId = new Map(r.itens.filter((c) => c.idOlist).map((c) => [c.idOlist, c.id]));
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
     S.clSync = { quando: quando(r.agora), n: S.cl.length, fonte: r.fonte || "Pedidos" }; // com o token do Olist: clientes e compras do Olist + pedidos do site
-    await crm;
+    await crm; gravarCrm().catch(() => {}); // o que ficou guardado da outra vez vai agora, sem esperar um toque
     S.carr = []; // carrinhos abandonados de exemplo: o site ainda não manda carrinho ao painel
     if (estado.rcTaxa) S.rcTaxa = estado.rcTaxa;
     if (estado.fnContas) S.fnContas = estado.fnContas;

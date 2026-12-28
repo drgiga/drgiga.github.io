@@ -102,7 +102,7 @@ describe("parceiros", () => {
     await situacao(antigo, "entregue");
     // leve mais venceu: o pedido vem sem cupom com desconto, mas conta para o parceiro, já com 6%
     await pedir({ couponCode: "", discountCents: 0, subtotalCents: 22077, pixDiscountCents: 1104, totalCents: 21973 });
-    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
+    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="crm"]:visible'); await p.click('[data-go="parceiros"]:visible');
     await p.waitForSelector("[data-rpver]"); await expect.poll(() => p.textContent(".pxbig")).toContain("6,72");
     expect(await parceiro()).toMatchObject({ saldo: 672, aLiberar: Math.round(20973 * 0.06) });
     expect(await p.textContent(".pxhero")).toContain("Crédito na loja, não é dinheiro"); await foto("2-parceiros");
@@ -267,7 +267,7 @@ describe("parceiros", () => {
     const ped = await pedir({ couponCode: cod, typedCoupon: cod, items: [{ productId: b.id, flavor: null, qty: 1, unitCents: 10000, name: b.n, sku: b.sku }], subtotalCents: 10000, discountCents: 2000, pixDiscountCents: 400, totalCents: 7600 }); await situacao(ped, "entregue");
     const doLink = async () => (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === cod);
     expect(await doLink()).toMatchObject({ tipo: "cli", pct: 0, vendido: 7600, saldo: 0, aLiberar: 0, liberado: 0 });
-    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
+    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="crm"]:visible'); await p.click('[data-go="parceiros"]:visible');
     const id = (await doLink()).id; await expect.poll(() => p.textContent(`[data-rpver="${id}"]`)).toContain("76,00"); expect(await topo()).toBe(antes); expect(await p.locator("[data-rpcli]").count()).toBe(0); await foto("c3-lista");
     // mudar o desconto dos clientes não mexe no dos nutricionistas
     await p.click(`[data-rpver="${id}"]`); await p.click("[data-rpedit]"); await p.fill("#rpD", "18"); await p.click(`[data-rpok="${id}"]`); await p.waitForSelector("[data-rpzap]");

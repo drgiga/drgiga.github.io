@@ -1,4 +1,4 @@
-// CRM, parte 1 (28/12, Fernando): histórico, anotações, lembretes e o descanso entre mensagens. Clientes inventados.
+// CRM (28/12, Fernando): histórico, lembretes, fila única, descanso entre mensagens, negociações e resultado. Clientes inventados.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { createRequire } from "node:module";
 import { readFileSync, existsSync } from "node:fs";
@@ -54,6 +54,7 @@ beforeEach(async () => { cai = false; segura = null; status = 0; await p?.evalua
 afterAll(async () => { await nav?.close(); await fim?.(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const lemb = (o: any = {}) => ({ id: "lembrete-1", tipo: "lembrete", cliente: "101", fone: "80000101", nome: "Maria da Silva", texto: "Ver se o whey chegou", quando: iso(0), avisar: new Date(Date.now() - 60e3).toISOString(), em: new Date().toISOString(), ...o });
+const hojeLocal = () => { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10); };
 const banco = async (id = "lembrete-1") => env.DB.prepare("SELECT * FROM crm_registros WHERE id=?").bind(id).first();
 
 describe("servidor", () => {
@@ -67,6 +68,12 @@ describe("servidor", () => {
     for (const o of [{ tipo: "x" }, { texto: "" }, { texto: "a".repeat(501) }, { quando: "31/12" }, { quando: "2026-99-99" }, { id: "a'b" }, { avisar: "amanhã" }]) expect((await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "lembrete-2" }), lemb(o)] })).s, JSON.stringify(o)).toBe(400);
     expect((await listarCrm(env)).itens).toHaveLength(0);
   });
+  it("negociação: confere etapa e valor; mudar a etapa não mexe em outro tipo de registro", async () => {
+    const n = lemb({ id: "negocio-1", tipo: "neg", quando: "", avisar: "", etapa: "preco", etapaEm: iso(1), valor: 12990 });
+    for (const x of [{ etapa: "outra" }, { valor: -1 }, { valor: 1.5 }, { valor: "9" }]) expect((await api("PUT", "/api/admin/crm", { itens: [{ ...n, ...x }] })).s).toBe(400);
+    expect((await api("PUT", "/api/admin/crm", { itens: [n, lemb()] })).s).toBe(200); await api("PUT", "/api/admin/crm", { mudar: [{ id: "negocio-1", etapa: "nao", motivo: "Preço" }, { id: "lembrete-1", etapa: "fechou" }] });
+    expect(await banco("negocio-1")).toMatchObject({ etapa: "nao", motivo: "Preço", valor: 12990, texto: "Ver se o whey chegou" }); expect((await banco())!.etapa).toBeNull();
+  });
   it("registro não fica com hora do futuro", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb({ em: "2099-01-01T00:00:00Z" })] }); expect(Date.parse((await banco()).criado_em)).toBeLessThanOrEqual(Date.now());
   });
@@ -77,7 +84,7 @@ describe("servidor", () => {
 
 describe("aviso do lembrete", () => {
   let mandou: any[] = [], resp = "ok";
-  beforeEach(async () => { mandou = []; resp = "ok"; vi.spyOn(push, "mandarAviso").mockImplementation(async (_e: any, _a: any, c: any) => { mandou.push(c); return resp as any; });
+  beforeEach(async () => { mandou = []; resp = "ok"; vi.spyOn(push, "mandarAviso").mockImplementation(async (_e: any, a: any, c: any) => { mandou.push({ ...c, para: a.endereco }); return resp as any; });
     await env.DB.prepare("INSERT INTO avisos_aparelhos (admin_id, endereco, p256dh, auth, nome, criado_em) VALUES (1,'https://web.push.apple.com/a','x','y','iPhone',?)").bind(iso(0)).run(); });
   it("na hora, uma vez só, com o primeiro nome", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb(), lemb({ id: "lembrete-2", avisar: new Date(Date.now() + 36e5).toISOString() }), lemb({ id: "lembrete-3", avisar: "" }), lemb({ id: "lembrete-4", feito: new Date().toISOString() })] });
@@ -87,6 +94,13 @@ describe("aviso do lembrete", () => {
   it("vários na mesma hora viram um aviso", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb(), lemb({ id: "lembrete-2", nome: "João Lima" })] }); await avisarLembretes(env);
     expect(mandou).toHaveLength(1); expect(mandou[0]).toMatchObject({ titulo: "2 lembretes para agora", url: "/painel/?lembrete=hoje" }); expect(mandou[0].texto).toContain("João");
+  });
+  it("cada pessoa recebe só os seus; de quem saiu da equipe, todos recebem", async () => {
+    await env.DB.batch([env.DB.prepare("INSERT INTO admins (id, email, nome, senha_hash, papel, ativo, criado_em) VALUES (9,'ana@exemplo.com','Ana','x','completo',1,'2026-01-01')"), env.DB.prepare("INSERT INTO avisos_aparelhos (admin_id, endereco, p256dh, auth, nome, criado_em) VALUES (9,'https://web.push.apple.com/ana','x','y','iPhone',?)").bind(iso(0))]);
+    await api("PUT", "/api/admin/crm", { itens: [lemb(), lemb({ id: "lembrete-2", nome: "João Lima" })] }); await env.DB.prepare("UPDATE crm_registros SET por='ana@exemplo.com' WHERE id='lembrete-2'").run(); await avisarLembretes(env);
+    expect(mandou.map((m) => [m.para.split("/").pop(), m.titulo]).sort()).toEqual([["a", "Lembrete: Maria"], ["ana", "Lembrete: João"]]);
+    mandou = []; await env.DB.batch([env.DB.prepare("UPDATE admins SET ativo=0 WHERE id=9"), env.DB.prepare("DELETE FROM avisos_aparelhos WHERE admin_id=9"), env.DB.prepare("UPDATE crm_registros SET avisado_em=NULL, tentativas=0 WHERE id='lembrete-2'")]); await avisarLembretes(env);
+    expect(mandou.map((m) => m.para.split("/").pop())).toEqual(["a"]); await env.DB.prepare("DELETE FROM admins WHERE id=9").run();
   });
   it("falhou: tenta de novo com espera e desiste depois de cinco", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb()] }); resp = "erro 500"; const t = Date.now();
@@ -108,43 +122,45 @@ const abrir = async (c = "") => { await p.goto(BASE + "/painel/" + c); await p.w
 const clientes = async () => { await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = P.S.clQ = ""; P.go("clientes"); }); await p.waitForSelector(".pxhero"); };
 const ficha = async (nome: string) => { await p.evaluate(() => (window as any).__painel.closeSheet()); await clientes(); await p.fill("#clQ", nome); await p.click(".rclist .rco"); await p.waitForSelector(".crmtb"); };
 const gravou = async () => { await p.waitForTimeout(700); await p.evaluate(() => (window as any).__painelReal.espera()); };
-const hoje = () => p.$$eval(".crmh .rcr", (l: any[]) => l.map((x) => x.querySelector("b").textContent + ": " + x.querySelector("small").textContent));
+const crm = async (aba = "") => { await p.evaluate((a: string) => { const P = (window as any).__painel; P.closeSheet(); P.S.crmAba = a; P.S.crmSel = null; P.S.crmQ = ""; P.go("crm"); }, aba); await p.waitForSelector(".crmtabs"); };
+const fila = async () => { await crm(); return p.$$eval(".crmh .rcr", (l: any[]) => l.map((x) => x.querySelector("b").textContent + ": " + x.querySelector("small").textContent)); };
+const chamar = async (nome: string) => { await crm(); const [n] = await Promise.all([ctx.waitForEvent("page"), p.click(`.crmh .rcr:has-text("${nome}") [data-crmat]`)]); const u = n.url(); await n.close(); await p.waitForTimeout(400); return u; };
 const fechar = () => p.click("#layer [data-close]");
 
 describe.skipIf(!pronto)("no painel", () => {
   it("anotação e lembrete ficam depois de recarregar; Para hoje mostra cada cliente uma vez, com o lembrete na frente", async () => {
-    await abrir(); await clientes(); expect((await hoje()).map((x: string) => x.split(":")[0]).sort()).toEqual(["Acaba Logo", "Outra Pessoa"]);
+    await abrir(); expect((await fila()).map((x: string) => x.split(":")[0]).sort()).toEqual(["Acaba Logo", "Outra Pessoa"]);
     await ficha("Acaba Logo"); await p.click("[data-crmnota]"); await p.click("[data-crmnotaok]"); expect(await p.$("#crmT.err")).toBeTruthy();
     await p.fill("#crmT", "Só gosta de <b>chocolate</b>"); await p.click("[data-crmnotaok]");
     await p.click("[data-crmlemb]"); await p.fill("#crmT", "Ver se chegou"); await p.click('.crmq .chip:has-text("Hoje")');
     await p.fill("#crmH", "00:00"); await p.click("[data-crmlembok]"); expect(await p.$("#crmH.err")).toBeTruthy(); // hora que já passou
     await p.click("label.sw:has(#crmA)"); await p.click("[data-crmlembok]"); await gravou();
-    await abrir(); await clientes(); const L = await hoje(); expect(L[0]).toBe("Acaba Logo: Ver se chegou"); expect(L).toHaveLength(2);
+    await abrir(); const L = await fila(); expect(L[0]).toBe("Acaba Logo: Ver se chegou"); expect(L).toHaveLength(2);
     await ficha("Acaba Logo"); const t = await p.textContent(".crmtl"); expect(t).toContain("Só gosta de <b>chocolate</b>"); expect(t).toContain("Lembrar hoje"); expect(t).toContain("Comprou R$ 90,00");
-    await p.click(".crme.lb .crmcx"); await p.click("[data-crmfeito]"); await gravou(); await clientes(); expect((await hoje())[0]).not.toContain("Ver se chegou");
+    await p.click(".crme.lb .crmcx"); await p.click("[data-crmfeito]"); await gravou(); expect((await fila())[0]).not.toContain("Ver se chegou");
     await ficha("Acaba Logo"); expect(await p.textContent(".crmtl")).toContain("Lembrete feito");
     await p.click('.crmcx:has-text("Anotação")'); await p.click("[data-crmapaga]"); await p.click("[data-crmsim]"); await gravou(); expect((await listarCrm(env)).itens.map((x: any) => x.tipo)).toEqual(["lembrete"]);
   });
   it("mensagem mandada fica gravada (sumia ao recarregar) e o cliente descansa em todas as ferramentas", async () => {
-    await abrir(); await clientes(); const [n] = await Promise.all([ctx.waitForEvent("page"), p.click('.crmh .rcr:has-text("Acaba Logo") [data-recok]')]); await n.close(); await gravou();
+    await abrir(); await chamar("Acaba Logo"); await gravou();
     expect((await listarCrm(env)).itens).toMatchObject([{ tipo: "msg", texto: "Produto acabando", cliente: "101" }]);
-    await abrir(); await clientes(); expect((await hoje()).join()).not.toContain("Acaba Logo");
+    await abrir(); expect((await fila()).join()).not.toContain("Acaba Logo");
     await ficha("Acaba Logo"); expect(await p.textContent(".crmtl")).toContain("Você chamou no WhatsApp"); await fechar();
-    await clientes(); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); expect(await p.textContent(".sheet")).toContain("1 foi chamado nos últimos 7 dias");
+    await crm(); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); expect(await p.textContent(".sheet")).toContain("1 foi chamado nos últimos 7 dias");
     await p.click("[data-cpgo]"); const total = await p.textContent(".sheet h2"); expect(total).toBe("Enviando 1 de 3");
     const [m] = await Promise.all([ctx.waitForEvent("page"), p.click("[data-cpsent]")]); await m.close(); await gravou();
     expect((await listarCrm(env)).itens.filter((x: any) => x.texto === "Promoção")).toHaveLength(1);
   });
   it("promoção mandada por outra ferramenta tira da recompra; conversa na ficha não", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "promocao-1", tipo: "msg", texto: "Promoção", cliente: "101" }), lemb({ id: "conversa-1", tipo: "conversa", texto: "Conversa", cliente: "102", fone: "80000102" })] });
-    await abrir(); await clientes(); expect((await hoje()).map((x: string) => x.split(":")[0])).toEqual(["Outra Pessoa"]);
+    await abrir(); expect((await fila()).map((x: string) => x.split(":")[0])).toEqual(["Outra Pessoa"]);
   });
   it("Voltar para a lista desfaz o descanso daquele aviso", async () => {
-    await abrir(); await clientes(); const [n] = await Promise.all([ctx.waitForEvent("page"), p.click('.crmh .rcr:has-text("Acaba Logo") [data-recok]')]); await n.close(); await p.waitForTimeout(500);
-    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "rec"; P.S.recAba = "cham"; P.go("clientes"); }); await p.click("[data-recv]"); await p.click("[data-recvolta]"); await gravou(); await clientes(); expect((await hoje()).join()).toContain("Acaba Logo");
+    await abrir(); await chamar("Acaba Logo"); await p.waitForTimeout(500);
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.crmAba = "rec"; P.S.recAba = "cham"; P.go("crm"); }); await p.click("[data-recv]"); await p.click("[data-recvolta]"); await gravou(); expect((await fila()).join()).toContain("Acaba Logo");
   });
   it("a ficha mudou de número: acha pelo celular", async () => {
-    await api("PUT", "/api/admin/crm", { itens: [lemb({ cliente: "999999" })] }); await abrir(); await clientes(); expect((await hoje())[0]).toBe("Acaba Logo: Ver se o whey chegou");
+    await api("PUT", "/api/admin/crm", { itens: [lemb({ cliente: "999999" })] }); await abrir(); expect((await fila())[0]).toBe("Acaba Logo: Ver se o whey chegou");
   });
   it("sem internet não perde: guarda na tela e manda depois", async () => {
     await abrir(); await ficha("Sem Nada"); cai = true; await p.click("[data-crmnota]"); await p.fill("#crmT", "Anotado sem internet"); await p.click("[data-crmnotaok]"); await p.waitForTimeout(900); expect((await listarCrm(env)).itens).toHaveLength(0);
@@ -162,7 +178,13 @@ describe.skipIf(!pronto)("no painel", () => {
   });
   it("entrada vencida ao salvar: a anotação fica guardada e é salva na volta", async () => {
     await abrir(); await ficha("Sem Nada"); status = 401; await p.click("[data-crmnota]"); await p.fill("#crmT", "Antes de vencer"); await Promise.all([p.waitForNavigation(), p.click("[data-crmnotaok]")]); expect(await textos()).toEqual([]);
-    status = 0; await abrir(); await p.click("#main"); await gravou(); expect(await textos()).toEqual(["Antes de vencer"]); expect(await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("rl-crm")))).toEqual([]);
+    status = 0; await abrir(); await gravou(); expect(await textos()).toEqual(["Antes de vencer"]); // vai sozinha, sem tocar em nada
+    expect(await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("rl-crm")))).toEqual([]);
+  });
+  it("entrada vencida na releitura: quem está escrevendo não perde o texto", async () => {
+    await abrir(); await ficha("Sem Nada"); await p.click("[data-crmnota]"); await p.fill("#crmT", "Escrevendo agora"); status = 401; await p.evaluate(() => { (window as any).__mesma = 1; return (window as any).__painelReal.relerCrm(true); });
+    await p.waitForTimeout(400); expect(await p.inputValue("#crmT")).toBe("Escrevendo agora"); expect(await p.evaluate(() => (window as any).__mesma)).toBe(1); status = 0;
+    await p.click("[data-crmnotaok]"); await gravou(); expect(await textos()).toEqual(["Escrevendo agora"]); await fechar(); status = 401; await Promise.all([p.waitForNavigation(), p.evaluate(() => { (window as any).__painelReal.relerCrm(true); })]);
   });
   it("queda da internet no meio do dia não trava as anotações", async () => {
     await abrir(); await ficha("Sem Nada"); cai = true; await p.evaluate(() => (window as any).__painelReal.relerCrm(true)); await p.click("[data-crmnota]"); expect(await p.$("#crmT")).toBeTruthy(); await p.fill("#crmT", "Segue anotando"); await p.click("[data-crmnotaok]"); await p.waitForTimeout(600);
@@ -176,11 +198,13 @@ describe.skipIf(!pronto)("no painel", () => {
     await abrir(); await p.evaluate(() => { const S = (window as any).__painel.S, n = (id: string, txt: string, nome: string) => ({ id, tipo: "nota", cl: "103", fone: "", nome, txt, quando: "", avisar: "", feito: "", em: new Date().toISOString() });
       S.crm = [n("nota-boa-1", "Boa 1", ""), n("nota-ruim", "x".repeat(501), "Ruim"), n("nota-boa-2", "Boa 2", "Fulano"), ...S.crm]; });
     await p.click("#main"); await gravou(); expect(await textos()).toEqual(["Boa 1", "Boa 2"]); await p.waitForTimeout(500); await anota("Sem Nada", "Depois"); await gravou(); expect(await textos()).toEqual(["Boa 1", "Boa 2", "Depois"]);
+    let puts = 0; const conta = (q: any) => { if (q.method() === "PUT" && q.url().endsWith("/admin/crm")) puts++; }; p.on("request", conta); await abrir(); await p.click("#main"); await gravou(); p.off("request", conta); // recarregou: o recusado continua na tela e não é mandado de novo
+    expect(await p.evaluate(() => (window as any).__painel.S.crm.some((r: any) => r.id === "nota-ruim"))).toBe(true); expect(puts).toBe(0);
   });
   it("Voltar para a lista não apaga chamadas antigas", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "chamada-velha", tipo: "msg", texto: "Produto acabando", em: new Date(Date.now() - 200 * 864e5).toISOString() })] });
-    await abrir(); await clientes(); const [n] = await Promise.all([ctx.waitForEvent("page"), p.click('.crmh .rcr:has-text("Acaba Logo") [data-recok]')]); await n.close(); await p.waitForTimeout(500); expect(await textos()).toHaveLength(2);
-    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "rec"; P.S.recAba = "cham"; P.go("clientes"); }); await p.click("[data-recv]"); await p.click("[data-recvolta]"); await gravou(); expect((await listarCrm(env)).itens.map((x: any) => x.id)).toEqual(["chamada-velha"]);
+    await abrir(); await chamar("Acaba Logo"); await p.waitForTimeout(500); expect(await textos()).toHaveLength(2);
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.crmAba = "rec"; P.S.recAba = "cham"; P.go("crm"); }); await p.click("[data-recv]"); await p.click("[data-recvolta]"); await gravou(); expect((await listarCrm(env)).itens.map((x: any) => x.id)).toEqual(["chamada-velha"]);
   });
   it("dois aparelhos: mudar o texto num não desfaz o que o outro marcou, nem traz de volta o apagado", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb(), lemb({ id: "lembrete-2", texto: "Segundo" })] }); await abrir(); await clientes();
@@ -193,13 +217,68 @@ describe.skipIf(!pronto)("no painel", () => {
     await abrir(); await p.evaluate(() => { const S = (window as any).__painel.S; S.crm = Array.from({ length: 150 }, (_, i) => ({ id: "longa-nota-" + i, tipo: "nota", cl: "103", fone: "", nome: "Sem Nada", txt: "ã".repeat(500), quando: "", avisar: "", feito: "", em: new Date().toISOString() })); });
     await p.click("#main"); await gravou(); expect(await textos()).toHaveLength(150);
   });
+  const neg = (o: any = {}) => lemb({ id: "negocio-1", tipo: "neg", cliente: "103", fone: "80000103", nome: "Sem Nada", texto: "Quer creatina", quando: "", avisar: "", etapa: "perg", etapaEm: new Date().toISOString(), valor: 9990, ...o });
+  const ha = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
+  it("fila única: um motivo por cliente, aniversário, quem sumiu com limite por dia, e Agora não", async () => {
+    await cliente(105, "Sumiu Um", [[150, "ATL17"], [200, "ATL17"]]); await cliente(106, "Sumiu Dois", [[160, "ATL17"], [210, "ATL17"], [260, "ATL17"]]);
+    await env.DB.prepare("UPDATE olist_contatos SET nascimento=? WHERE olist_id=103").bind("1990" + hojeLocal().slice(4)).run();
+    await api("PUT", "/api/admin/crm", { itens: [neg({ cliente: "104", nome: "Comprou Ontem", fone: "80000104", etapaEm: ha(3), em: new Date().toISOString() })] });
+    await abrir(); const L = await fila(); expect(L.map((x: string) => x.split(":")[0])).toEqual(["Comprou Ontem", "Acaba Logo", "Outra Pessoa", "Sem Nada", "Sumiu Dois", "Sumiu Um"]); expect(L[0]).toContain("parado há 3 dias"); expect(L[3]).toContain("Faz aniversário hoje");
+    const u = decodeURIComponent(await p.getAttribute('.crmh .rcr:has-text("Sumiu Dois") [data-crmat]', "href")); expect(u).toContain("Aqui é Dono, da "); expect(u).toContain("responda SAIR");
+    await p.click("[data-crmcfg]"); await p.selectOption("#crmCq", "5"); await p.click("label.sw:has(#crmCa)"); await p.selectOption("#recDs", "10"); await p.click("[data-crmcfgok]"); await gravou();
+    await p.click('[data-crmsel="106"]'); await p.click("[data-crmpula]"); await gravou(); await abrir(); expect((await fila()).map((x: string) => x.split(":")[0])).toEqual(["Comprou Ontem", "Acaba Logo", "Outra Pessoa", "Sumiu Um"]);
+    await p.evaluate(() => (document.querySelector("[data-crmcfg]") as any).click()); await p.click("#layer [data-reccfg]"); await p.click("[data-reccfgok]"); await gravou(); await abrir(); await p.evaluate(() => (window as any).__painel.go("crm")); await p.click("[data-crmcfg]"); // salvar o aviso de recompra não desfaz os ajustes do CRM
+    expect([await p.inputValue("#crmCq"), await p.inputValue("#recDs"), await p.isChecked("#crmCa")]).toEqual(["5", "10", false]);
+    await env.DB.batch([env.DB.prepare("DELETE FROM olist_contatos WHERE olist_id>104"), env.DB.prepare("DELETE FROM olist_pedidos WHERE cliente_codigo IN ('c105','c106')"), env.DB.prepare("UPDATE olist_contatos SET nascimento=NULL")]);
+  });
+  it("dizer quem está falando: desliga no aparelho; mudar o texto vale para o link", async () => {
+    await abrir(); await crm(); await p.click('[data-crmsel="101"]'); expect(await p.textContent(".crmtx")).toContain("Aqui é Dono"); await p.click(".crmsou"); expect(await p.textContent(".crmtx")).not.toContain("Dono");
+    await p.click("[data-crmed]"); await p.fill("#crmMt", "Texto & meu"); expect(await p.getAttribute("#layer [data-crmat]", "href")).toContain(encodeURIComponent("Texto & meu"));
+    await abrir(); await crm(); await p.click('[data-crmsel="101"]'); expect(await p.textContent(".crmtx")).not.toContain("Dono");
+  });
+  it("negociação: pessoa nova, muda de etapa, motivo, e some da fila quando fecha", async () => {
+    await abrir(); await crm("neg"); await p.click("[data-negnova]"); await p.click("[data-negok]"); expect(await p.$("#ngQ.err")).toBeTruthy();
+    await p.fill("#ngQ", "Pessoa Nova"); await p.fill("#ngF", "81 97777-1234"); await p.fill("#ngT", "Whey <b>isolado</b>"); await p.fill("#ngV", "189,90"); await p.click("[data-negok]"); await gravou();
+    expect((await listarCrm(env)).itens).toMatchObject([{ tipo: "neg", nome: "Pessoa Nova", texto: "Whey <b>isolado</b>", valor: 18990, etapa: "perg", fone: "77771234" }]);
+    await abrir(); await crm("neg"); expect(await p.textContent(".negc")).toContain("R$ 189,90"); expect(await p.getAttribute(".negc [data-crmat]", "href")).toContain("5581977771234");
+    await p.click(".negf [data-neg]"); await p.click('[data-nget="nao"]'); await p.click("[data-negok]"); expect(await p.$("#ngT")).toBeTruthy(); await p.click('[data-ngmot="Preço"]'); await p.click("[data-negok]"); await gravou();
+    expect((await listarCrm(env)).itens).toMatchObject([{ etapa: "nao", motivo: "Preço" }]); await crm("res"); expect(await p.textContent(".crmmt")).toContain("Preço");
+  });
+  it("nome de quem já é cliente: a negociação entra na ficha dele; na recompra ele espera", async () => {
+    await abrir(); await crm("neg"); await p.click("[data-negnova]"); await p.fill("#ngQ", "acaba"); await p.click("[data-ngcl]"); await p.fill("#ngT", "Quer dois"); await p.click("[data-negok]"); await gravou();
+    expect((await listarCrm(env)).itens).toMatchObject([{ cliente: "101", valor: null }]); expect((await fila()).join()).not.toContain("Acaba Logo"); await ficha("Acaba Logo"); expect(await p.textContent(".crmtl")).toContain("Quer dois");
+  });
+  it("comprou depois de perguntar: fecha sozinho com o valor da compra", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [neg({ cliente: "104", nome: "Comprou Ontem", fone: "80000104", em: ha(4), etapaEm: ha(4) })] }); await abrir(); expect((await fila()).join()).not.toContain("Comprou Ontem");
+    await crm("neg"); await p.click('[data-negver="fechou"]').catch(() => {}); if (iso(1).slice(0, 7) === iso(0).slice(0, 7)) { const t = await p.textContent(".negc"); expect(t).toContain("R$ 90,00"); expect(t).toContain("Comprou depois de perguntar"); }
+  });
+  it("resultado: conta a compra uma vez, para a última mensagem, até 7 dias depois", async () => {
+    const m = (id: string, c: string, txt: string, d: number) => lemb({ id, tipo: "msg", cliente: c, fone: "", texto: txt, em: ha(d) });
+    await api("PUT", "/api/admin/crm", { itens: [m("msg-antes1", "104", "Promoção", 6), m("msg-antes2", "104", "Aniversário", 3), m("msg-outro1", "101", "Promoção", 5)] });
+    await abrir(); await crm("res"); const t = await p.textContent(".pxhero"); expect(t).toContain("R$ 90,00"); expect(t).toContain("1 cliente voltou"); expect(t).toContain("de 2 chamados"); expect(t).toContain("50%");
+    const L = await p.$$eval(".crmrg > div:first-child .crmrs", (l: any[]) => l.map((x) => x.textContent)); expect(L).toEqual(["AniversárioChamados1Voltaram1Em vendasR$ 90,00", "PromoçãoChamados2Voltaram0Em vendasR$ 0,00"]);
+  });
+  it("no computador: abre no CRM, atende sem janela, busca, próximo da fila e arrasta a negociação", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [lemb(), neg()] }); await p.setViewportSize({ width: 1440, height: 900 });
+    try {
+      await abrir(); await p.waitForSelector(".crm3 .crmct .clhd"); expect(await p.textContent(".crmct .clhd b")).toBe("Acaba Logo"); expect(await p.textContent("#side .on")).toContain("CRM");
+      await p.click(".crmbt [data-crmnota]"); await p.fill("#crmT", "Pelo computador"); await p.click("[data-crmnotaok]"); expect(await p.$("#layer .sheet")).toBeNull(); expect(await p.textContent(".crmct .crmtl")).toContain("Pelo computador");
+      const [n] = await Promise.all([ctx.waitForEvent("page"), p.click(".crmct [data-crmat]")]); await n.close(); await p.waitForTimeout(400); expect(await p.textContent(".crmct .crmtl")).toContain("chamou no WhatsApp"); await p.click(".crmct [data-crmfeito]"); expect(await p.textContent(".crmct .crmmot")).toContain("Produto acabando"); // o mesmo cliente segue com o próximo motivo
+      const [m] = await Promise.all([ctx.waitForEvent("page"), p.click(".crmct [data-crmat]")]); await m.close(); await p.waitForTimeout(400); expect(await p.textContent(".crmok")).toContain("Ficou no histórico"); await p.click("[data-crmprox]");
+      await p.fill("#crmBq", "sem"); await p.click('#crmFila [data-crmsel="103"]'); expect(await p.textContent(".crmct .clhd b")).toBe("Sem Nada"); expect(await p.textContent(".crmct .crmtl")).toContain("Quer creatina");
+      await p.click('[data-crmtab="neg"]'); await p.dragAndDrop(".negc", '[data-negcol="pagar"]'); await gravou(); expect((await listarCrm(env)).itens.find((x: any) => x.tipo === "neg").etapa).toBe("pagar");
+      await p.dragAndDrop(".negc", '[data-negcol="nao"]'); await p.click('[data-negnao$="|Preço"]'); await gravou(); expect((await listarCrm(env)).itens.find((x: any) => x.tipo === "neg")).toMatchObject({ etapa: "nao", motivo: "Preço" });
+      await p.click("[data-crmcfg]"); await p.click("label.sw:has(#crmCp)"); await p.click("[data-crmcfgok]"); await abrir(); expect(await p.textContent("#side .on")).toContain("Início");
+    } finally { await p.setViewportSize({ width: 390, height: 844 }); }
+  });
   it("tocar no aviso do celular abre o lembrete", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb()] }); await abrir("?lembrete=lembrete-1"); await p.waitForSelector("[data-crmfeito]"); expect(await p.textContent(".sheet")).toContain("Ver se o whey chegou");
   });
   it("nada passa da largura do celular e nenhum erro na página", async () => {
-    await api("PUT", "/api/admin/crm", { itens: [lemb({ texto: "palavraenorme".repeat(20) })] }); await abrir(); await clientes();
+    await api("PUT", "/api/admin/crm", { itens: [lemb({ texto: "palavraenorme".repeat(20) })] }); await abrir(); await crm();
     const passa = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("#main *, #layer *")].filter((e: any) => !e.closest("svg,.tabs,.chips")).map((e) => e.getBoundingClientRect().right)));
-    expect(await passa()).toBeLessThanOrEqual(391); await p.click("[data-crmver]"); expect(await passa()).toBeLessThanOrEqual(391); await p.click("#layer [data-clv]"); expect(await passa()).toBeLessThanOrEqual(391);
+    expect(await passa()).toBeLessThanOrEqual(391); await p.click("[data-crmsel]"); expect(await passa()).toBeLessThanOrEqual(391); await p.click("#layer [data-clv]"); expect(await passa()).toBeLessThanOrEqual(391);
+    for (const a of ["neg", "res", "rec", "prox"]) { await crm(a); expect(await passa()).toBeLessThanOrEqual(391); }
     expect(erros).toEqual([]);
   });
 });

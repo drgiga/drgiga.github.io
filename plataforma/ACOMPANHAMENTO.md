@@ -4,6 +4,17 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## CRM no menu: Atender, Negociações e Resultado (28/12, partes 2 e 3)
+Volta: 91684dc6 (as tabelas novas podem ficar). Usa as migrações 0053 e 0054. Testes: `testes/crm.test.ts`. Imagens em /mnt/project-files/crm-completo/. **Ainda não publicado: o Fernando vê na loja de teste antes.**
+- **CRM é item próprio do menu** e o lugar do trabalho do dia. Clientes fica para cadastro e consulta; a ficha é a mesma. No celular, "CRM" ocupa o lugar de "Clientes" na barra e os quatro ficam nos blocos de cima. No computador o painel abre no CRM.
+- **Atender:** uma fila só, com o motivo escrito: lembrete, negociação sem resposta, produto acabando, aniversário, para trazer de volta. Ferramenta nova entra em `crmFila()` como motivo, nunca como outra lista. Quem está negociando não recebe mensagem de venda. "Faça agora", "Para hoje" e "Mandar promoção" saíram de Clientes.
+- **Mensagem pronta** com "Dizer quem está falando" (nome de quem entrou), que cada pessoa liga ou desliga no aparelho.
+- **Negociações:** Perguntou, Passei o preço, Vai pagar, Fechou, Não fechou e o motivo. Arrasta no computador, botão no celular. Aceita quem ainda não é cliente (nome e WhatsApp); quando comprar, junta com a ficha pelo celular. Comprou em outro dia, ou no site depois da pergunta: fecha sozinho com o valor da compra. No mesmo dia na loja, só mostra a compra e a pessoa decide (o Olist não diz a hora). Não cria pedido nem mexe no estoque.
+- **Resultado:** compras até 7 dias depois de uma mensagem de venda, contadas uma vez, para a última mensagem. Fora marketplace.
+- Conversas (WhatsApp e Instagram dentro do painel): só o lugar reservado, escrito "depois". Extensão do Chrome: só estudo.
+- Conferência do supervisor: criar a senha pelo convite vale só com o convite de pé, num lote só; conexão do Olist, seguir sozinho e empresa que recebe o pagamento são só do dono; lembrete toca só nos aparelhos de quem criou (de quem saiu da equipe, em todos); entrada vencida não recarrega por cima de quem escreve; o que ficou guardado vai sozinho ao abrir; registro recusado continua no aparelho.
+- A loja de teste ganhou clientes, lembretes e negociações inventados (`crmDeExemplo`).
+
 ## Equipe e login (28/12, pedido do Fernando: "é bom cada um ter seu login")
 Migração 0054 (`convites`). Testes: `testes/equipe.test.ts`. Servidor em `src/equipe.ts`, tela em `publico/painel/equipe.js`.
 - O dono convida (nome e e-mail) e o painel cria um link de 24 horas, de um uso só. A pessoa cria a própria senha em `/convite`. Nenhuma senha passa pelo dono, pelo chat ou por mensagem.
@@ -21,7 +32,7 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - Nada se perde (28/12, conferência do supervisor): o que não foi salvo fica no aparelho (`localStorage`, `rl-crm:<pessoa>`) até o servidor confirmar; só é apagado o que a pessoa apagou; de um registro já salvo vão só os campos mexidos; um registro recusado não prende os outros; pacotes de até 40 KB. O painel relê ao voltar para a tela e a cada 2 minutos.
 - O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
-- Falta: Fernando testar no iPhone (aviso do lembrete, telas). Próximas: versão de PC com login para cada pessoa, Negociações, Resultado.
+- Falta: Fernando testar no iPhone (aviso do lembrete, telas).
 
 ## Abertura do painel mais rápida (28/12, correção interna, visual igual)
 Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
@@ -240,7 +251,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 
 ## Controles do painel (regra 1b do CLAUDE.md)
 - **Equipe** (28/12): Configurar > Equipe e login. Convidar pessoa, criar link novo, tirar o acesso. Só o dono vê.
-- **CRM** (28/12): Clientes > Produto acabando > botão de ajuste > "Descanso entre mensagens de venda" (0 a 30 dias; começa em 7). Mandar promoção > "Pular quem já recebeu mensagem". Lembrete: avisar ou não no celular, dia e hora, em cada um.
+- **CRM** (28/12): Configurar > CRM, ou o botão de ajuste no CRM: descanso entre mensagens de venda (0 a 30 dias; começa em 7), dias até a negociação parada entrar na fila (2), aniversários, trazer de volta e quantos por dia (10), abrir o painel no CRM neste computador, e os textos prontos. Mandar promoção > "Pular quem já recebeu mensagem". Lembrete: avisar ou não no celular, dia e hora, em cada um.
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).

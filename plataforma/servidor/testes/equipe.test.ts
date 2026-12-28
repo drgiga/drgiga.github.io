@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { linhasDaCopia } from "../src/copia";
+import { aceitarConvite } from "../src/equipe";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", SENHA = "Senha-da-ana-2026", pronto = existsSync(resolve(PUB, "painel/index.html"));
@@ -48,6 +49,17 @@ describe("servidor", () => {
     expect((await pede("POST", "/api/convite", { convite: a.token, senha: SENHA })).s).toBe(410);
     await env.DB.prepare("UPDATE convites SET expira_em='2020-01-01T00:00:00.000Z'").run(); expect((await pede("POST", "/api/convite", { convite: b, senha: SENHA })).s).toBe(410);
     for (let i = 0; i < 3; i++) await pede("POST", "/api/convite", { convite: "inventado" }); expect((await pede("POST", "/api/convite", { convite: "inventado" })).s).toBe(429);
+  });
+  it("tirar o acesso no meio da criação da senha: a pessoa não volta", async () => {
+    const c = await convida(), id = (await equipe())[1].id; let vez = 0;
+    const DB = new Proxy(env.DB, { get: (o: any, k) => (k === "batch" ? async (l: any) => { if (!vez++) await pede("POST", "/api/admin/equipe/tirar", { id }, dono); return o.batch(l); } : typeof o[k] === "function" ? o[k].bind(o) : o[k]) });
+    await expect(aceitarConvite({ ...env, DB }, { convite: c.token, senha: SENHA }, "10.9.9.9")).rejects.toThrow("não vale mais"); expect(vez).toBe(1);
+    expect(await env.DB.prepare("SELECT ativo, senha_hash FROM admins WHERE id=?").bind(id).first()).toEqual({ ativo: 0, senha_hash: "sem acesso" }); expect((await entrar("ana@exemplo.com", SENHA)).s).toBe(401);
+  });
+  it("conta do Olist e empresa que recebe o pagamento: só o dono muda", async () => {
+    const c = await convida(); await pede("POST", "/api/convite", { convite: c.token, senha: SENHA }); const ana = (await entrar("ana@exemplo.com", SENHA)).ck;
+    for (const [m, u, b] of [["GET", "olist/conectar"], ["POST", "olist2/auto", { ligado: true }], ["PUT", "ajustes/empresas-pagamento", { pix: "asaas" }]] as any) expect((await pede(m, "/api/admin/" + u, b, ana)).s, u).toBe(403);
+    expect((await pede("GET", "/api/admin/ajustes/empresas-pagamento", undefined, ana)).s).toBe(200); expect((await pede("POST", "/api/admin/olist2/auto", { ligado: false }, dono)).s).toBe(200); expect((await pede("PUT", "/api/admin/ajustes/empresas-pagamento", {}, dono)).s).toBe(200);
   });
   it("de outro site não cria senha", async () => { const c = await convida(); expect((await pede("POST", "/api/convite", { convite: c.token, senha: SENHA }, "", { Origin: "https://outro.site" })).s).toBe(403); });
   it("só o dono mexe na equipe; a pessoa convidada não vira dono nem muda o dono", async () => {

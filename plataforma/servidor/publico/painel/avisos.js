@@ -18,7 +18,7 @@
     if (pronto && navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   };
 
-  S.avAparelhos = () => (sit ? sit.aparelhos.length : null); // lembrete do CRM: avisa se nenhum celular está ligado
+  S.avAparelhos = () => (sit ? sit.aparelhos.filter((a) => a.de === S.eu?.id).length : null); // lembrete do CRM vai só para os aparelhos de quem criou
 
   // ---------- este aparelho ----------
   const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);

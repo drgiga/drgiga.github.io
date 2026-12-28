@@ -6,7 +6,7 @@ import { bloqueado, emailOk, falhou, hashSenha, validarSenhaNova, type Admin } f
 
 const HORAS = 24, MAX = 20;
 
-export const soDono = (a: Admin) => { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe na equipe.", 403); };
+export const soDono = (a: Admin, o = "mexe na equipe") => { if (a.papel && a.papel !== "dono") throw new ErroUsuario(`Só o dono ${o}.`, 403); };
 
 export async function listarEquipe(env: Env) {
   const r = await env.DB.prepare(`SELECT a.id, a.nome, a.email, a.papel, a.ativo, a.senha_hash='convite' AS nova, c.expira_em AS convite, (SELECT MAX(s.criado_em) FROM sessoes s WHERE s.admin_id=a.id) AS entrou
@@ -72,13 +72,15 @@ export async function aceitarConvite(env: Env, b: Raw, ip: string) {
   if (senha === undefined) return { nome: c.nome, email: c.email }; // a página mostra para quem é antes de pedir a senha
   validarSenhaNova(senha);
   const nova = await hashSenha(senha);
-  // uma vez só: quem apagar o convite primeiro é quem troca a senha
-  if (!(await env.DB.prepare("DELETE FROM convites WHERE token_hash=? AND expira_em>?").bind(h, agora()).run()).meta.changes) throw new ErroUsuario(INVALIDO, 410);
-  await env.DB.batch([
-    env.DB.prepare("UPDATE admins SET senha_hash=?, ativo=1 WHERE id=?").bind(nova, c.id),
-    ...["sessoes", "avisos_aparelhos"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE admin_id=?`).bind(c.id)),
-    env.DB.prepare("DELETE FROM tentativas_login WHERE chave IN (?,?)").bind(`email:${c.email}`, chave),
+  // tudo num lote só e só com o convite ainda de pé: usado duas vezes ou acesso tirado no meio do caminho, nada muda
+  const t = agora(), vale = "EXISTS (SELECT 1 FROM convites WHERE admin_id=? AND token_hash=? AND expira_em>?)", v = [c.id, h, t];
+  const r = await env.DB.batch([
+    env.DB.prepare(`UPDATE admins SET senha_hash=?, ativo=1 WHERE id=? AND ${vale}`).bind(nova, c.id, ...v),
+    ...["sessoes", "avisos_aparelhos"].map((x) => env.DB.prepare(`DELETE FROM ${x} WHERE admin_id=? AND ${vale}`).bind(c.id, ...v)),
+    env.DB.prepare(`DELETE FROM tentativas_login WHERE chave IN (?,?) AND ${vale}`).bind(`email:${c.email}`, chave, ...v),
+    env.DB.prepare("DELETE FROM convites WHERE admin_id=? AND token_hash=?").bind(c.id, h),
   ]);
+  if (!r[0].meta.changes) throw new ErroUsuario(INVALIDO, 410);
   await auditar(env, c.email, "equipe", String(c.id), "criar senha", null, null);
   return { ok: true, email: c.email };
 }
