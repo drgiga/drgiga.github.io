@@ -18,7 +18,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "./util";
 import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, hashSessao, adminDaSessao, cookieSessao, type Admin } from "./auth";
-import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
+import { listarRecebimentos, registrarRecebimento, marcarDevolvido, cobrarDeNovo, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
@@ -135,8 +135,24 @@ async function pedidosCompletos(env: Env) {
   for (const p of site as Raw[]) if (canc.has(p.id)) p.canc = canc.get(p.id);
   const envios = await enviosDosPedidos(env); // pedido do site -> Olist (28/12)
   for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
+  // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
+  const h = await historicoDosPedidos(env);
+  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, atencao: x.atencao }); }
   const situacoes = ligado ? Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s])) : SITUACOES;
   return { itens: site, olist: await vendasOlist(env, site), situacoes, agora: agora() };
+}
+/** O que o histórico conta sobre cada pedido da lista: a última mudança de situação, o pagamento e a devolução. */
+async function historicoDosPedidos(env: Env) {
+  const ev = (await env.DB.prepare(`SELECT pedido_id, de, para, nota, em FROM pedido_eventos WHERE pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300)
+    AND (de IS NOT para OR nota LIKE '%estornado%' OR nota LIKE 'Contestação%' OR nota LIKE 'Dinheiro devolvido%' OR nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%') ORDER BY id`).all<Raw>()).results;
+  const m = new Map<string, Raw>();
+  for (const e of ev) {
+    const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
+    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota }; if (e.para === "pago") x.pago_em = e.em; }
+    else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
+    else { x.devolvido_em = e.em; delete x.atencao; }
+  }
+  return m;
 }
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
 async function vendaDosPedidos(env: Env) {
@@ -430,6 +446,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/juntos")(c)) return json(await juntosDoPainel(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
   if (rota("POST", "/api/admin/recebimentos")(c)) return json(await registrarRecebimento(env, await lerJson(req), por));
+  const mdv = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/(devolvido|cobrar-de-novo)$/);
+  if (mdv && req.method === "POST") return json(await (mdv[2] === "devolvido" ? marcarDevolvido : cobrarDeNovo)(env, mdv[1], por));
   const mrd = url.pathname.match(/^\/api\/admin\/recebimentos\/(\d+)\/desfazer$/);
   if (mrd && req.method === "POST") return json(await desfazerRecebimento(env, Number(mrd[1]), por));
   const mvc = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/vencimento$/);
@@ -589,7 +607,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mpe && mpe[2] && req.method === "POST") {
     const b = await lerJson(req);
     if (b.para === "cancelado") await barrarSoAqui(env, () => vendaDosPedidos(env), mpe[1]);
-    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota });
+    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
   }

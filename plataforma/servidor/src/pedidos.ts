@@ -262,7 +262,7 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const devolucao = extra.devolucao === true && para === "cancelado" && EM_ANDAMENTO.includes(de);
   if (!sistema && !devolucao && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
   if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
-  if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Faça o estorno no Asaas antes de cancelar (o estorno pelo painel entra junto com o pagamento online).", 409);
+  if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Devolva o dinheiro ao cliente e marque \"Devolvi o dinheiro\" no pedido antes de cancelar.", 409);
   const t = agora();
   const st: D1PreparedStatement[] = [];
   const baixou = EM_ANDAMENTO.includes(de);

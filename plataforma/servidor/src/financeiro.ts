@@ -44,6 +44,42 @@ export async function desfazerRecebimento(env: Env, rid: number, por: string) {
   return { ok: true };
 }
 
+/** Dinheiro devolvido ao cliente (28/12): só anota, não devolve nada na empresa de pagamento. Os recebimentos do pedido saem do Financeiro
+ *  e o pedido pode ser cancelado. Quem avisa a devolução sozinha é a empresa (InfinitePay, Asaas, Mercado Pago); aqui é para o resto. */
+export async function marcarDevolvido(env: Env, id: string, por: string) {
+  const p = await env.DB.prepare("SELECT situacao, pagamento_status FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  if (p.pagamento_status === "estornado") return { ok: true, igual: true };
+  if (p.pagamento_status !== "pago") throw new ErroUsuario("Este pedido não está pago.", 409);
+  const t = agora();
+  const r = await env.DB.batch([
+    env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado', atualizado_em=? WHERE id=? AND pagamento_status='pago'").bind(t, id),
+    env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT id, situacao, situacao, 'Dinheiro devolvido ao cliente (marcado no painel)', ?, ? FROM pedidos WHERE id=? AND changes()=1").bind(por, t, id),
+    env.DB.prepare("UPDATE recebimentos SET desfeito_em=?, desfeito_por=? WHERE pedido_id=? AND desfeito_em IS NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=? AND pagamento_status='estornado' AND atualizado_em=?)").bind(t, por, id, id, t),
+  ]);
+  if (!r[0].meta.changes) throw new ErroUsuario("O pagamento deste pedido acabou de mudar. Atualize a tela e confira.", 409);
+  await auditar(env, por, "pedido", id, "dinheiro devolvido", { pagamento: "pago" }, { pagamento: "estornado", recebimentosDesfeitos: r[2].meta.changes });
+  return { ok: true };
+}
+
+/** O dinheiro voltou para o cliente, mas ele ainda quer o pedido: volta a constar como a receber. */
+export async function cobrarDeNovo(env: Env, id: string, por: string) {
+  const p = await env.DB.prepare("SELECT situacao, pagamento_status FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  if (CANCELADOS.includes(p.situacao)) throw new ErroUsuario("Este pedido está cancelado.", 409);
+  if (p.pagamento_status === "pendente") return { ok: true, igual: true };
+  if (p.pagamento_status !== "estornado") throw new ErroUsuario("O pagamento deste pedido não foi devolvido.", 409);
+  const t = agora();
+  const r = await env.DB.batch([
+    env.DB.prepare("UPDATE pedidos SET pagamento_status='pendente', atualizado_em=? WHERE id=? AND pagamento_status='estornado'").bind(t, id),
+    env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT id, situacao, situacao, 'Vai ser cobrado de novo', ?, ? FROM pedidos WHERE id=? AND changes()=1").bind(por, t, id),
+  ]);
+  if (!r[0].meta.changes) throw new ErroUsuario("O pagamento deste pedido acabou de mudar. Atualize a tela e confira.", 409);
+  await recalcularPagamento(env, id); // pagou outra vez e o recebimento já estava lançado
+  await auditar(env, por, "pedido", id, "cobrar de novo", { pagamento: "estornado" }, { pagamento: "pendente" });
+  return { ok: true };
+}
+
 export async function combinarVencimento(env: Env, pedidoId: string, vence: unknown, por: string) {
   const v = vence == null || vence === "" ? null : String(vence);
   if (v !== null && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ErroUsuario("Data inválida.");
@@ -107,14 +143,14 @@ async function clientesDasCompras(env: Env) {
 }
 
 // preferências do painel: só estas chaves, até 200 KB cada
-const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra"];
+const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra", "pedConf"];
 export async function lerEstado(env: Env) {
   const rows = (await env.DB.prepare("SELECT chave, valor FROM painel_estado").all<{ chave: string; valor: string }>()).results;
   return Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)]));
 }
 /** Muda só os itens informados de uma anotação do painel ({ item: valor }, null apaga). O resto fica como está,
  *  então pedido antigo que o painel não carregou, ou outro aparelho aberto, não perde nada (24/12). */
-const POR_ITEM = ["clExtra", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra"];
+const POR_ITEM = ["clExtra", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra", "pedConf"];
 export async function mudarEstado(env: Env, chave: string, itens: unknown, por: string) {
   if (!POR_ITEM.includes(chave)) throw new ErroUsuario("Ajuste desconhecido.", 404);
   if (!itens || typeof itens !== "object" || Array.isArray(itens)) throw new ErroUsuario("Dados inválidos.");
