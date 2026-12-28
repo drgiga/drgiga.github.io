@@ -86,7 +86,7 @@ export async function sair(env: Env, req: Request) {
 }
 
 /**
- * "Esqueci a senha" do dono: sem e-mail configurado, a prova é o código de instalação (SETUP_TOKEN, só o dono sabe;
+ * "Esqueci a senha" do dono com o código de instalação: é a reserva do link por e-mail (senha-email.ts) e o único caminho enquanto o e-mail não está ligado. A prova é o código de instalação (SETUP_TOKEN, só o dono sabe;
  * pode ser trocado no GitHub > Secrets e a subida automática grava o novo). Troca a senha, derruba todas as sessões e não mexe em nenhum outro dado.
  */
 export async function redefinirSenhaDono(env: Env, setupToken: string, email: string, senha: string, ip: string) {

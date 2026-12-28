@@ -128,7 +128,7 @@ export async function limitesPedido(env: Env): Promise<LimitesPedido> {
   return out;
 }
 /** Conta mais um pedido desta rede na hora atual e devolve quantos já foram. */
-async function contarPorRede(env: Env, tipo: string, ip: string) {
+export async function contarPorRede(env: Env, tipo: string, ip: string) {
   const rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; // IPv6: a casa inteira conta como um
   return (await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas")
     .bind(`rl:${tipo}:${rede}:${agora().slice(0, 13)}`).first<{ falhas: number }>())?.falhas ?? 0;
