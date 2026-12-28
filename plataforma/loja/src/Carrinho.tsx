@@ -1465,7 +1465,14 @@ export function CartSheet({
   useEffect(() => {
     if (!PAG_ONLINE || step !== "pagamento") return;
     let vivo = true;
-    void empresasPagamento().then((e) => { if (vivo) setEmpresas(e); });
+    void empresasPagamento().then((e) => {
+      if (!vivo) return;
+      setEmpresas(e);
+      // 28/12 (Fernando: "demora muito para ir para a tela do pagamento"): já abre a conexão com a página da empresa enquanto
+      // o cliente confere o pedido; ao tocar em pagar, ela carrega mais rápido
+      const destino = [e?.pix, e?.cartao].includes("infinitepay") ? "https://checkout.infinitepay.io" : [e?.pix, e?.cartao].includes("asaas") ? "https://www.asaas.com" : "";
+      if (destino && !document.querySelector(`link[rel=preconnect][href="${destino}"]`)) { const l = document.createElement("link"); l.rel = "preconnect"; l.href = destino; document.head.appendChild(l); }
+    });
     return () => { vivo = false; };
   }, [step]);
   useEffect(() => { if (step === "pagamento" && payOnline) avisarChegadaPagamento(); }, [step, payOnline]); // só com Pix ou cartão escolhido

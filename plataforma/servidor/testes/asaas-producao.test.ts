@@ -10,7 +10,7 @@ import { importar } from "../src/catalogo";
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 const chamadas: { url: string; chave: string; body: any }[] = [];
-let pagoValor = 0, resposta = "", asaasFora: false | number = false;
+let recusarCliente = false, pagoValor = 0, resposta = "", asaasFora: false | number = false;
 const asaasPagos = new Map<string, string>(); // página de cobrança (checkout) -> status do pagamento no Asaas
 const cancelados: string[] = [];
 beforeAll(async () => {
@@ -29,6 +29,7 @@ beforeAll(async () => {
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "ilegivel") return new Response("<html>ok</html>");
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "parcial") return new Response(JSON.stringify({ success: true, paid: true, amount: 100, paid_amount: 100, capture_method: "pix" }));
     if (u === "https://api.checkout.infinitepay.io/payment_check") return new Response(JSON.stringify({ success: true, paid: pagoValor > 0, amount: pagoValor, paid_amount: pagoValor, capture_method: "pix" }));
+    if (u === "https://api.checkout.infinitepay.io/links" && recusarCliente && JSON.parse(init.body).customer) { chamadas.push({ url: u, chave: init.headers["X-Api-Key"], body: JSON.parse(init.body) }); return new Response(JSON.stringify({ message: "invalid phone" }), { status: 422 }); }
     if (u === "https://api.checkout.infinitepay.io/links") { chamadas.push({ url: u, chave: init.headers["X-Api-Key"], body: JSON.parse(init.body) }); return new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/drgiga/p" })); }
     throw new Error("rede inesperada: " + u);
   });
@@ -53,6 +54,26 @@ describe("Asaas conta real", () => {
     expect(L.url).toBe("https://api.checkout.infinitepay.io/links");
     expect(L.body.order_nsu).toBe(o.id);
     expect(L.body.items[0].price).toBe(o.totalCents + o.pixDiscountCents);
+  });
+  it("InfinitePay: nome, e-mail e WhatsApp vão preenchidos (28/12); dado inválido fica de fora", async () => {
+    await req("/api/pedido", { name: "Maria Silva", phone: "(81) 91234-0099", email: "maria@exemplo.com", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)!.body.customer).toEqual({ name: "Maria Silva", email: "maria@exemplo.com", phone_number: "+5581912340099" });
+    await req("/api/pedido", { name: "Jo", phone: "81912340098", email: "sem-arroba", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)!.body.customer).toEqual({ name: "Jo", phone_number: "+5581912340098" });
+  });
+  it("InfinitePay recusa o cliente: tenta uma vez sem ele e o link abre", async () => {
+    recusarCliente = true;
+    try {
+      const antes = chamadas.length;
+      const r = await req("/api/pedido", { name: "Maria", phone: "81912340097", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+      const o: any = await r.json();
+      expect(r.status, JSON.stringify(o)).toBe(200);
+      expect(o.checkoutUrl).toBe("https://checkout.infinitepay.io/drgiga/p");
+      const ls = chamadas.slice(antes);
+      expect(ls.length).toBe(2);
+      expect(ls[0].body.customer).toBeTruthy();
+      expect(ls[1].body.customer).toBeUndefined();
+    } finally { recusarCliente = false; }
   });
   it("página de teste com ASAAS_ENV=producao: conta REAL (compra pequena e estorno), volta para a página de teste; no sandbox, sandbox", async () => {
     const r = await req("/api/pedido/teste", { name: "Teste", phone: "81912340003", delivery: "retirada", paymentMethod: "cartao", items: [{ productId: prod().id, qty: 1 }] });
