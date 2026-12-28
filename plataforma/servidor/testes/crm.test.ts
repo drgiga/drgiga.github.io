@@ -246,6 +246,13 @@ describe.skipIf(!pronto)("no painel", () => {
     await p.click("[data-crmcopnao]"); expect(await p.textContent("#layer .crmtx")).toContain("Texto meu"); await p.click("#layer [data-crmcop]"); await copiado(); await p.click("[data-crmcopok]"); await gravou();
     const m = await msgs(); expect(m.length).toBe(antes + 1); expect(m.find((x: any) => x.cliente === "101")).toMatchObject({ texto: "Produto acabando" }); expect(await p.$("#layer .sheet")).toBeNull(); expect(erros).toEqual([]);
   });
+  it("promoção copiada: dois toques no Enviei contam uma vez e não pulam o próximo", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [] }); await abrir(); await p.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } }); });
+    await crm(); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); await p.click("[data-cpgo]"); const nome = () => p.textContent("#layer .clhd b"), a = await nome(), tit = await p.textContent(".sheet h2"), n = +tit.split(" de ")[1]; expect(tit).toBe(`Enviando 1 de ${n}`);
+    await p.click("[data-cpcop]"); await p.waitForSelector(".crmcop"); await p.evaluate(() => { const b = document.querySelector(".crmcop [data-cpsent]") as any; b.click(); b.click(); (document.querySelector("[data-cpskip]") as any).click(); });
+    await p.waitForTimeout(500); expect(await p.textContent(".sheet h2")).toBe(`Enviando 2 de ${n}`); expect(await nome()).not.toBe(a); expect(await p.isVisible("[data-cpcop]")).toBe(true);
+    await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.texto === "Promoção")).toHaveLength(1); await fechar(); expect(erros).toEqual([]);
+  });
   it("negociação: pessoa nova, muda de etapa, motivo, e some da fila quando fecha", async () => {
     await abrir(); await crm("neg"); await p.click("[data-negnova]"); await p.click("[data-negok]"); expect(await p.$("#ngQ.err")).toBeTruthy();
     await p.fill("#ngQ", "Pessoa Nova"); await p.fill("#ngF", "81 97777-1234"); await p.fill("#ngT", "Whey <b>isolado</b>"); await p.fill("#ngV", "189,90"); await p.click("[data-negok]"); await gravou();

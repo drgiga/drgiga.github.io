@@ -47,6 +47,14 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
 - Falta: Fernando testar no iPhone (aviso do lembrete, telas).
 
+## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
+Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
+- **Aba "Testes"** em Pedidos (só existe quando há pedido de teste) e o botão "Excluir" na barra de selecionados. Antes de excluir, uma janela separa o que sai do que fica.
+- **Só sai pedido marcado como teste.** `POST /api/admin/pedidos/apagar-testes` confere cada um no servidor (até 40 por chamada) e devolve o motivo de quem ficou: sem a marca, pago (estorno, um por um em "Pedido de teste"), ainda esperando pagamento, com recebimento registrado, já no Olist, com baixa de estoque feita, ou com crédito do clube em aberto. Quem segura estoque é cancelado antes, para soltar a reserva.
+- **Teste antigo sem a marca:** aparece à parte, com "É teste" (pergunta antes, um por um). **Pedido de cliente:** não é excluído; o botão leva ao cancelamento.
+- O texto da janela de cancelar agora diz a verdade sobre o estoque: a reserva é solta, mas o que já foi separado precisa de entrada no Olist.
+
+
 ## Bipe no leitor de código de barras (28/12, pedido do Fernando)
 Volta: bcb2ad5e. Só o painel; a loja não muda. Teste: `testes/painel-leitor.test.ts`.
 - Um bipe agudo quando o leitor acha o produto; dois graves quando o código não está cadastrado ou se repete em vários itens. Vale em busca, entrada, ficha e venda no balcão (câmera ou leitor USB; no USB, código repetido ou fora do cadastro não põe mais a primeira sugestão na venda).
