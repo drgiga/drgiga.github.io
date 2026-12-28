@@ -1556,10 +1556,10 @@ ${pg ? `<p style="margin:12px 0 0">${cli ? "Mande o mesmo link para todos." : `V
 <p class="tiny">Quem recebe o link pode repassar. Se ele se espalhar, toque em Desligar link e crie outro.</p>
 ${vendas((v) => item(`#${v.numero} · ${esc(v.cliente || "Cliente")}`, dia(v.em), `<b class="num">${reais(v.base)}</b>`))}</div>`, pe);
       else P.sheet("Parceiro", `<div class="sbody">${pagina}
-<div class="rl-pn"><div><b>${reais(p.saldo)}</b><small>${ehPix(p) ? "comissão a pagar" : "crédito disponível"}</small></div><div><b>${reais(p.aLiberar)}</b><small>a liberar na entrega</small></div><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${reais(p.usado)}</b><small>${ehPix(p) ? "já pago" : "crédito já usado"}</small></div></div>${ehPix(p) ? quadroPix : quadro}
+<div class="rl-pn"><div><b>${reais(p.saldo)}</b><small>${ehPix(p) ? "comissão a pagar" : "crédito disponível"}</small></div><div><b>${reais(p.aLiberar)}</b><small>a liberar na entrega</small></div><div><b>${reais(p.vendido)}</b><small>vendido em produtos</small></div><div><b>${reais(p.usado)}</b><small>${ehPix(p) ? "já pago" : "crédito já usado"}</small></div></div>${ehPix(p) ? quadroPix : cp?.pagina?.marca ? quadro.replace("produtos da loja", `produtos da linha ${esc(cp.pagina.marca)}`) : quadro}
 ${blocoAcesso(p)}
 <div class="rows">${item("Desconto do cliente", esc(txtCupom(cp)))}${item(`O parceiro ganha ${pct(p.pct)}`, `${ehPix(p) ? "de comissão em Pix" : "em crédito na loja"}, sobre os produtos${Array.isArray(cp?.skus) ? " do cupom" : ""} pagos, sem frete`)}</div>
-${vendas((v) => item(`#${v.numero} · ${esc(v.cliente || "Cliente")}`, `${dia(v.em)} · ${reais(v.base)} · ${pct(v.pct)} · ${v.liberado ? "liberado" : "libera na entrega"}`, `<b class="num">${reais(v.credito)}</b>`))}
+${vendas((v) => item(`#${v.numero} · ${esc(v.cliente || "Cliente")}`, `${dia(v.em)} · ${reais(v.base)} · ${v.proprio ? "compra do parceiro" : `${pct(v.pct)} · ${v.liberado ? "liberado" : "libera na entrega"}`}${v.devolvido ? ` · devolveu ${reais(v.devolvido)}` : ""}`, `<b class="num">${reais(v.credito)}</b><button class="btn s" data-rpvd="${p.id}/${v.id}" aria-label="Ajustar venda ${v.numero}">Ajustar</button>`))}
 ${p.usos.length ? `<b class="rl-pt">${ehPix(p) ? "Pagamentos" : "Crédito usado"}</b><div class="rows">${p.usos.map((u) => item(reais(u.valor) + (u.desfeito ? " (desfeito)" : ""), `${u.forma === "pix" ? "Pix" : "Crédito na loja"} · ${dia(u.em)}${u.nota ? " · " + esc(u.nota) : ""}`, u.desfeito ? "" : `<button class="btn s" data-rpdesf="${p.id}/${u.id}">Desfazer</button>`)).join("")}</div>` : ""}</div>`, pe);
       if (pg || soCupom) verNoAr();
     }
@@ -1887,11 +1887,28 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         await API(`/api/admin/parceiros/${v}/usos`, { method: "POST", body: JSON.stringify({ valor, nota: document.getElementById("rpO").value }) });
         await carregarParceiros(); ficha(v); toast(x ? "Pagamento registrado." : "Crédito usado registrado.");
       },
+      // devolução e compra própria (28/12): muda só a conta do parceiro
+      rpvd: (k) => {
+        const [id, ped] = k.split("/"), p = achar(id), v = p.vendas.find((x) => x.id === ped), g = ehPix(p) ? "a comissão" : "o crédito";
+        P.sheet("Ajustar venda", `<div class="sbody"><p class="sub">Venda #${v.numero} · ${esc(v.cliente || "Cliente")}. Produtos do cupom pagos: <b>${reais(v.pago)}</b>.</p>
+<label class="f">Quanto foi devolvido em produtos (R$)<input class="in" id="rpDv" inputmode="decimal" value="${v.devolvido ? (v.devolvido / 100).toFixed(2).replace(".", ",") : ""}" placeholder="0,00"></label>
+<button class="btn s" data-rpvdt="${v.pago}">Devolveu tudo</button>
+<p class="tiny">Use o valor que o cliente pagou pelos produtos devolvidos, sem o frete. Para desfazer, deixe em branco.</p>
+<label style="display:flex;gap:10px;align-items:center;min-height:48px;font-weight:600"><input type="checkbox" id="rpPr" ${v.proprio ? "checked" : ""} style="width:22px;height:22px">Compra do próprio parceiro, não gera ${ehPix(p) ? "comissão" : "crédito"}</label>
+<p class="tiny">Isto muda só ${g} de ${esc(p.nome.split(/\s+/)[0])}. O dinheiro do cliente e o estoque você acerta no pedido.</p></div>`, `<button class="btn s" data-rpver="${p.id}">Voltar</button><span style="flex:1"></span><button class="btn p" data-rpvdok="${k}">Salvar</button>`);
+      },
+      rpvdt: (v) => { document.getElementById("rpDv").value = (v / 100).toFixed(2).replace(".", ","); },
+      rpvdok: async (k) => {
+        const [id, ped] = k.split("/"), t = document.getElementById("rpDv").value.trim(), devolvido = t ? Math.round(window.__qa.num(t) * 100) : 0;
+        if (!(devolvido >= 0)) return toast("Digite o valor devolvido.");
+        await API(`/api/admin/parceiros/${id}/vendas/${ped}`, { method: "POST", body: JSON.stringify({ devolvido, proprio: document.getElementById("rpPr").checked }) });
+        await carregarParceiros(); ficha(id); toast("Venda ajustada.");
+      },
       rpdesf: async (v) => { if (!confirm("Desfazer esse registro? O valor volta para o saldo do parceiro.")) return; const [id, u] = v.split("/"); await API(`/api/admin/parceiros/${id}/usos/${u}/desfazer`, { method: "POST", body: "{}" }); await carregarParceiros(); ficha(id); },
       rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(cupomDe(p.cupom)?.pagina ? `Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.` : `Excluir ${p.nome}? O cupom ${p.cupom} continua na loja. Para tirar também, use Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); toast("Parceiro excluído."); },
     };
     document.addEventListener("click", async (ev) => {
-      const b = ev.target.closest?.("[data-rpac],[data-rpchave],[data-rplig],[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");
+      const b = ev.target.closest?.("[data-rpac],[data-rpchave],[data-rplig],[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc],[data-rpvd],[data-rpvdt],[data-rpvdok]");
       if (!b) {
         // ao voltar para a aba, busca de novo: a situação dos pedidos pode ter mudado o crédito
         if (ev.target.closest?.('[data-go="parceiros"],[data-tab="parceiros"]')) lista = null;

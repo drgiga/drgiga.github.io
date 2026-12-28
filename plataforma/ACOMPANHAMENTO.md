@@ -115,6 +115,11 @@ A 1ª versão (7dc3ddc4) entrou na oficial mas não foi para a loja: o Fernando 
 - Código: `loja/src/Marcas.tsx`; padrão em `shim/local-api.ts` (`MARCAS_PADRAO`). Testes: `loja/testes/marcas.cjs`, `servidor/testes/marcas.test.ts`. Para voltar atrás: 88d9fe15.
 - Marca nova no cadastro ganha página própria e entra no sitemap só na próxima publicação da loja. Até lá o endereço abre pelo 404.html, sem o cliente perceber.
 
+## Regras da parceria e ajuste de venda do parceiro (28/12)
+- Painel do parceiro: botão "Regras da parceria" (só nutricionista com crédito), fechado por padrão; textos em `publico/parceiro/app.js`. O crédito vale só na linha do cupom.
+- Clientes > Parceiros > ficha > Vendas > Ajustar: valor devolvido depois da entrega e compra do próprio parceiro. Muda só o crédito; pedido, estoque e estorno não.
+- Compra com o mesmo WhatsApp do nutricionista não gera crédito, para pedidos de 28/12 em diante. Migração 0060 (tabela `parceiro_ajustes`).
+
 ## Lista de produtos do cupom do parceiro (24/12)
 Clientes > Parceiros (padrão, parceiro e clientes antigos): busca por nome ou SKU e, em cada produto, o preço sem cupom, no cartão e no Pix ou dinheiro (1 unidade, sem frete).
 Só a tela do painel (`real.js`); cupom, cálculo da loja e banco não mudam. O teste em `parceiros.test.ts` compara cada preço da tela com `src/preco.ts`. Sem migração. Voltar atrás: `git revert`.

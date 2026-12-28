@@ -19,7 +19,7 @@ import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "
 import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, hashSessao, adminDaSessao, cookieSessao, type Admin } from "./auth";
 import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
-import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
+import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso, ajustarVenda } from "./parceiros";
 import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
@@ -447,6 +447,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   const mpa = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)\/acesso$/);
   if (mpa && req.method === "POST") return json(await mudarAcesso(env, Number(mpa[1]), String((await lerJson(req)).acao ?? ""), por, url.origin));
+  const mpv = url.pathname.match(/^\/api\/admin\/parceiros\/(\d+)\/vendas\/([\w-]{1,60})$/);
+  if (mpv && req.method === "POST") return json(await ajustarVenda(env, Number(mpv[1]), mpv[2], await lerJson(req), por));
   const mpad = url.pathname.match(/^\/api\/admin\/parceiros\/padrao\/([a-z]+)$/);
   if (mpad && req.method === "PUT") return json(await salvarPadrao(env, mpad[1], await lerJson(req), por));
   if (rota("POST", "/api/admin/parceiros/foto")(c)) return json({ foto: await guardarFoto(env, (await lerJson(req, 450_000)).foto, "parceiros/", 300_000) });

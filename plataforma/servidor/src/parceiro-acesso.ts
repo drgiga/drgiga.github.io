@@ -111,11 +111,12 @@ export async function contaDoParceiro(env: Env, req: Request, token: unknown) {
   const meses: Record<string, Raw> = {};
   const vendas = p.vendas.map((v) => {
     const dia = diaLocal(v.em), m = (meses[dia.slice(0, 7)] ??= { mes: dia.slice(0, 7), vendas: 0, compras: 0, credito: 0 });
-    m.vendas++; m.compras += v.base; m.credito += v.credito;
-    return { dia, compra: v.base, credito: v.credito, liberado: v.liberado };
+    if (v.base > 0) m.vendas++; m.compras += v.base; m.credito += v.credito;
+    return { dia, compra: v.base, credito: v.credito, liberado: v.liberado, ...(v.devolvido ? { devolvido: v.devolvido } : {}), ...(v.proprio ? { proprio: true } : {}) };
   });
   return {
     nome: p.nome, primeiro: primeiro(p.nome), tipo: p.tipo, recebe: p.recebe, foto: fotoDe(env, c), loja,
+    linha: p.recebe === "pix" ? "" : String(c?.pagina?.marca ?? ""), // onde o crédito vale (Fernando, 28/12: só na linha do parceiro)
     pct: p.pct, saldo: p.saldo, aLiberar: p.aLiberar, usado: p.usado,
     meses: Object.values(meses).sort((x, y) => (x.mes < y.mes ? -1 : 1)), vendas: vendas.slice(0, 500),
     usos: p.usos.filter((u) => !u.desfeito).map((u) => ({ dia: diaLocal(u.em), valor: u.valor, forma: u.forma })),

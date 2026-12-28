@@ -63,7 +63,7 @@ describe("painel do parceiro", () => {
     const { j, t } = await conta(tk(A.link), e.ck);
     for (const s of [...SEGREDOS, "81911112222"]) expect(t, s).not.toContain(s);
     // campos permitidos, um por um: campo novo precisa passar por aqui
-    expect(Object.keys(j).sort()).toEqual(["aLiberar", "foto", "indicar", "loja", "meses", "nome", "pct", "primeiro", "produtos", "recebe", "saldo", "tipo", "usado", "usos", "vendas"]);
+    expect(Object.keys(j).sort()).toEqual(["aLiberar", "foto", "indicar", "linha", "loja", "meses", "nome", "pct", "primeiro", "produtos", "recebe", "saldo", "tipo", "usado", "usos", "vendas"]);
     for (const v of j.vendas) expect(Object.keys(v).sort()).toEqual(["compra", "credito", "dia", "liberado"]);
     for (const u of j.usos) expect(Object.keys(u).sort()).toEqual(["dia", "forma", "valor"]);
     for (const p of j.produtos) expect(Object.keys(p).sort()).toEqual(["foto", "nome", "preco"]);
@@ -117,6 +117,42 @@ describe("painel do parceiro", () => {
     await env.DB.prepare("UPDATE config SET valor=? WHERE chave='cupons'").bind(JSON.stringify(c)).run();
   });
 
+  it("devolução depois da entrega desconta o crédito; compra do próprio parceiro não gera; saldo pode ficar devendo", async () => {
+    const lista = async (id = 1) => ((await (await worker.fetch(new Request(BASE + "/api/admin/parceiros", { headers: { Cookie: admin } }), env)).json()) as any).itens.find((x: any) => x.id === id);
+    const ajustar = async (ped: string, b: any, ck = admin, id = 1) => (await req(`/api/admin/parceiros/${id}/vendas/${ped}`, b, ck)).status;
+    const c = (x: number) => Math.round(x * 0.08), antes = await lista(), e = await entrar(tk(A.link), A.pin);
+    expect(await ajustar("DG7001", { devolvido: 100 }, "")).toBe(401); expect(await ajustar("DG7001", { devolvido: 100 }, e.ck)).toBe(401); // só o dono
+    for (const x of [-1, 243121, 1.5, "abc"]) expect(await ajustar("DG7001", { devolvido: x })).toBe(400);
+    expect(await ajustar("DG7001", { proprio: "sim" })).toBe(400);
+    expect(await ajustar("DG7006", { devolvido: 1 })).toBe(404); expect(await ajustar("DG7004", { devolvido: 1 })).toBe(404); // venda de outro parceiro e cancelada
+    // parte: sai só o crédito do que voltou
+    expect(await ajustar("DG7001", { devolvido: 43120 })).toBe(200);
+    expect(await lista()).toMatchObject({ vendido: antes.vendido - 43120, saldo: c(200000) + c(41230) - 5990, usado: 5990, aLiberar: c(11391) });
+    let j = (await conta(tk(A.link), e.ck)).j; expect(j.vendas.find((v: any) => v.devolvido)).toMatchObject({ compra: 200000, devolvido: 43120, credito: 16000, liberado: true });
+    expect(j.meses.reduce((a: number, m: any) => a + m.credito, 0)).toBe(j.saldo + j.usado + j.aLiberar);
+    // tudo, com o crédito já usado: fica devendo e não dá para usar mais
+    expect(await ajustar("DG7001", { devolvido: 243120 })).toBe(200); expect(await ajustar("DG7002", { devolvido: 41230 })).toBe(200);
+    expect((await lista()).saldo).toBe(-5990); expect((await req("/api/admin/parceiros/1/usos", { valor: 1 }, admin)).status).toBe(409);
+    j = (await conta(tk(A.link), e.ck)).j; expect(j.saldo).toBe(-5990); expect(j.meses.reduce((a: number, m: any) => a + m.vendas, 0)).toBe(1);
+    // desfazer volta ao que era
+    expect(await ajustar("DG7001", { devolvido: 0 })).toBe(200); expect(await ajustar("DG7002", { devolvido: 0 })).toBe(200);
+    expect(await lista()).toMatchObject({ saldo: antes.saldo, vendido: antes.vendido });
+    // marcada à mão, e desmarcada
+    expect(await ajustar("DG7001", { proprio: true })).toBe(200); expect((await lista()).saldo).toBe(c(41230) - 5990); expect((await lista()).vendido).toBe(antes.vendido);
+    expect(await ajustar("DG7001", { proprio: false })).toBe(200); expect((await lista()).saldo).toBe(antes.saldo);
+    // mesmo WhatsApp do parceiro: sozinho, com ou sem o 55, só em nutricionista e só de 28/12 em diante; o dono pode dizer que não é
+    const tel = (t: string) => env.DB.prepare("UPDATE clientes SET telefone=? WHERE id=1").bind(t).run(), em = async (d: string) => env.DB.prepare("UPDATE pedidos SET criado_em=? WHERE id='DG7003'").bind(d).run();
+    const quando = (await env.DB.prepare("SELECT criado_em FROM pedidos WHERE id='DG7003'").first()).criado_em, v3 = async () => (await lista()).vendas.find((x: any) => x.id === "DG7003");
+    await em("2027-01-05T12:00:00.000Z"); expect(await v3()).toMatchObject({ proprio: false, credito: c(11391) });
+    for (const t of ["81911112222", "5581911112222"]) { await tel(t); expect(await v3()).toMatchObject({ proprio: true, credito: 0 }); }
+    expect((await conta(tk(A.link), e.ck)).t).not.toContain("81911112222");
+    await em("2026-12-27T12:00:00.000Z"); expect((await v3()).proprio).toBe(false); await em("2027-01-05T12:00:00.000Z");
+    await env.DB.prepare("UPDATE parceiros SET tipo='acad' WHERE id=1").run(); expect((await v3()).proprio).toBe(false); await env.DB.prepare("UPDATE parceiros SET tipo='nutri' WHERE id=1").run();
+    expect(await ajustar("DG7003", { devolvido: 391 })).toBe(200); expect((await env.DB.prepare("SELECT proprio FROM parceiro_ajustes WHERE pedido_id='DG7003'").first()).proprio).toBeNull(); // salvar a devolução não congela a decisão do telefone
+    expect(await ajustar("DG7003", { devolvido: 0, proprio: false })).toBe(200); expect(await v3()).toMatchObject({ proprio: false, credito: c(11391) });
+    await tel("81977776666"); await em(quando); await env.DB.prepare("DELETE FROM parceiro_ajustes").run(); expect((await lista()).saldo).toBe(antes.saldo);
+  });
+
   it.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("no navegador: dono cria e manda; parceiro entra, navega e vê os números; nada vaza na tela", async () => {
     const FOTOS = process.env.FOTOS, erros: string[] = [];
     const abrir = async (w: number, h: number, ck: string) => {
@@ -158,9 +194,20 @@ describe("painel do parceiro", () => {
     for (const s of SEGREDOS) expect(await p.content()).not.toContain(s);
     // recarregar continua dentro; bloquear tira
     await p.reload(); await p.waitForSelector(".hero"); await acesso(1, "bloquear"); await p.reload(); await p.waitForSelector("text=Este acesso não está funcionando"); await acesso(1, "liberar");
+    // regras: fechadas atrás de um botão; abrem, rolam e fecham
+    await p.reload(); await p.waitForSelector(".tc"); await p.keyboard.type(pin); await p.waitForSelector(".hero"); expect(await p.locator(".rg").count()).toBe(0);
+    await p.locator(".main [data-regras]").scrollIntoViewIfNeeded(); await foto(p, "r1-botao"); await p.click(".main [data-regras]"); await p.waitForSelector("dialog[open]"); await foto(p, "r2-regras");
+    expect(await p.textContent(".rg")).toContain("Você ganha 8% do valor pago nos produtos da linha Byopure"); expect(await p.textContent(".rg")).toContain("16,00 de crédito");
+    await p.click(".rg summary >> nth=0"); await p.click(".rg summary >> nth=2"); await foto(p, "r3-devolucao"); for (const n of [1, 3, 4, 5, 6]) await p.click(`.rg summary >> nth=${n}`);
+    await semSobra(); await p.locator(".rg li").last().scrollIntoViewIfNeeded(); expect(await p.locator(".rg li").last().isVisible()).toBe(true); await p.click("[data-fechar]"); await p.waitForSelector(".rg", { state: "detached" });
+    // dono registra a devolução na ficha; o parceiro vê o desconto
+    await d.locator('[data-rpvd="1/DG7001"]').scrollIntoViewIfNeeded(); await foto(d, "r4-ficha"); await d.click('[data-rpvd="1/DG7001"]'); await d.click("[data-rpvdt]"); expect(await d.inputValue("#rpDv")).toBe("2431,20");
+    await d.fill("#rpDv", "431,20"); await foto(d, "r5-ajustar"); await d.click("[data-rpvdok]"); await d.waitForSelector("text=devolveu"); await d.click('[data-rpvd="1/DG7003"]'); await d.check("#rpPr"); await d.click("[data-rpvdok]"); await d.waitForSelector("text=compra do parceiro");
+    await p.reload(); await p.waitForSelector(".hero"); await p.click('.nav [data-aba="vendas"]'); await p.waitForSelector("text=431,20 devolvidos"); await p.waitForSelector("text=Não gera crédito"); await semSobra(); await foto(p, "r6-vendas", true);
+    await env.DB.prepare("DELETE FROM parceiro_ajustes").run();
     // computador
     const c = await abrir(1440, 940, ""); await c.goto(link); await c.waitForSelector(".tc"); await c.keyboard.type(pin); await c.waitForSelector(".side"); expect(await c.locator(".ch").isVisible()).toBe(true); await foto(c, "c1-inicio", true);
-    await c.click('.side [data-aba="vendas"]'); await foto(c, "c2-vendas", true); await c.click('.side [data-aba="indicar"]'); await foto(c, "c3-indicar", true);
+    await c.click(".side [data-regras]"); await c.waitForSelector("dialog[open]"); await foto(c, "r7-pc"); await c.keyboard.press("Escape"); await c.waitForSelector(".rg", { state: "detached" }); await c.click('.side [data-aba="vendas"]'); await foto(c, "c2-vendas", true); await c.click('.side [data-aba="indicar"]'); await foto(c, "c3-indicar", true);
     // sem vendas
     await env.DB.batch([env.DB.prepare("UPDATE pedidos SET cupom=NULL, cupom_digitado=NULL"), env.DB.prepare("DELETE FROM parceiro_usos")]);
     const v = await abrir(390, 844, ""); await v.goto(link); await v.waitForSelector(".tc"); await v.keyboard.type(pin); await v.waitForSelector("text=Sua primeira venda começa aqui"); await foto(v, "p5-vazio", true);

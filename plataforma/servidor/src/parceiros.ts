@@ -13,6 +13,9 @@ export const CLIENTES = "cli";
 /** Quem indica a loja: comissão em Pix e um padrão só para os três (Fernando, 22/12). */
 export const INDICAM = ["infl", "acad", "pers"];
 const LIBERADO = ["entregue", "retirado"];
+/** Compra do próprio nutricionista não gera crédito (regra da parceria, 28/12). Vale para pedidos desta data em diante; os de antes não mudam sozinhos. */
+const PROPRIO_DESDE = "2026-12-28T00:00:00.000Z";
+const semPais = (t: unknown) => { const d = soDigitos(t); return d.length >= 12 && d.startsWith("55") ? d.slice(2) : d; };
 const NAO_CONTA = ["cancelado", "expirado", "aguardando_pagamento"];
 
 const validarPct = (v: unknown) => {
@@ -50,22 +53,26 @@ export function taxaEm(taxas: { pct: number; desde: string }[], data: string) {
 
 export async function listarParceiros(env: Env, so?: number) {
   const f = so ? "WHERE id=?" : "", fp = so ? "WHERE parceiro_id=?" : "", arg = so ? [so] : [];
-  const [ps, ts, us, vs, cs] = await Promise.all([
+  const [ps, ts, us, vs, cs, as] = await Promise.all([
     env.DB.prepare(`SELECT * FROM parceiros ${f} ORDER BY nome`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_taxas ${fp} ORDER BY desde`).bind(...arg).all<Raw>(),
     env.DB.prepare(`SELECT * FROM parceiro_usos ${fp} ORDER BY id DESC`).bind(...arg).all<Raw>(),
-    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.base_cupom, p.criado_em, COALESCE(p.nome_pedido, c.nome) AS cliente
+    env.DB.prepare(`SELECT r.id AS parceiro_id, p.id, p.numero, p.situacao, p.subtotal, p.desconto, p.desconto_pix, p.base_cupom, p.criado_em, COALESCE(p.nome_pedido, c.nome) AS cliente, c.telefone AS tel
       FROM parceiros r JOIN pedidos p ON (p.cupom=r.cupom OR p.cupom_digitado=r.cupom) LEFT JOIN clientes c ON c.id=p.cliente_id
       WHERE p.teste=0 AND p.situacao NOT IN (${NAO_CONTA.map(() => "?").join(",")}) ${so ? "AND r.id=?" : ""} ORDER BY p.numero DESC`).bind(...NAO_CONTA, ...arg).all<Raw>(),
     env.DB.prepare("SELECT r.id FROM parceiros r WHERE EXISTS (SELECT 1 FROM pedidos p WHERE p.cupom=r.cupom) OR EXISTS (SELECT 1 FROM pedidos p WHERE p.cupom_digitado=r.cupom)").all<{ id: number }>(),
+    env.DB.prepare(`SELECT parceiro_id, pedido_id, devolvido, proprio FROM parceiro_ajustes ${fp}`).bind(...arg).all<Raw>(),
   ]);
+  const ajustes = new Map(as.results.map((a) => [`${a.parceiro_id}/${a.pedido_id}`, a]));
   const comPedido = new Set(cs.results.map((x) => x.id)); // até pedido cancelado: ele pode voltar
   return ps.results.map((p) => {
     const taxas = ts.results.filter((t) => t.parceiro_id === p.id) as any[];
     const vendas = vs.results.filter((v) => v.parceiro_id === p.id && v.base_cupom !== 0).map((v) => {
       // pedido anterior à lista de produtos no cupom (base_cupom nulo): conta o pedido inteiro, como antes
-      const base = v.base_cupom ?? Math.max(0, v.subtotal - v.desconto - v.desconto_pix), pct = taxaEm(taxas, v.criado_em);
-      return { id: v.id, numero: v.numero, situacao: v.situacao, cliente: v.cliente, em: v.criado_em, base, pct, credito: Math.round((base * pct) / 100), liberado: LIBERADO.includes(v.situacao) };
+      const pago = v.base_cupom ?? Math.max(0, v.subtotal - v.desconto - v.desconto_pix), pct = taxaEm(taxas, v.criado_em), aj = ajustes.get(`${p.id}/${v.id}`);
+      const devolvido = Math.min(pago, aj?.devolvido ?? 0), base = pago - devolvido;
+      const mesmoTel = p.tipo === "nutri" && !!p.telefone && v.criado_em >= PROPRIO_DESDE && semPais(p.telefone) === semPais(v.tel), proprio = aj?.proprio == null ? mesmoTel : !!aj.proprio;
+      return { id: v.id, numero: v.numero, situacao: v.situacao, cliente: v.cliente, em: v.criado_em, pago, devolvido, proprio, base, pct, credito: proprio ? 0 : Math.round((base * pct) / 100), liberado: LIBERADO.includes(v.situacao) };
     });
     const usos = us.results.filter((u) => u.parceiro_id === p.id).map((u) => ({ id: u.id, valor: u.valor, forma: u.forma ?? "credito", nota: u.nota, por: u.por, em: u.em, desfeito: !!u.desfeito_em }));
     const soma = (l: number[]) => l.reduce((a, x) => a + x, 0);
@@ -195,6 +202,21 @@ export async function usarCredito(env: Env, id: number, b: Raw, por: string) {
     .bind(id, valor, String(b.nota ?? "").trim().slice(0, 120) || null, por, agora(), pix ? "pix" : "credito", id, p.usado).run();
   if (!r.meta.changes) throw new ErroUsuario("O saldo mudou agora há pouco. Confira o saldo e tente de novo.", 409);
   await auditar(env, por, "parceiro", String(id), pix ? "comissão paga em Pix" : "crédito usado", { saldo: p.saldo }, { valor, saldo: p.saldo - valor });
+  return { ok: true };
+}
+
+/** Devolução ou compra própria em uma venda: muda só a conta do parceiro. Pedido, estoque e dinheiro do cliente são resolvidos fora daqui. */
+export async function ajustarVenda(env: Env, id: number, pedido: string, b: Raw, por: string) {
+  const [p] = await listarParceiros(env, id), v = p?.vendas.find((x) => x.id === pedido);
+  if (!p || !v) throw new ErroUsuario("Venda não encontrada.", 404);
+  if (p.tipo === CLIENTES) throw new ErroUsuario("Esse link não gera crédito, então não há o que ajustar.", 400);
+  const devolvido = b.devolvido === undefined ? v.devolvido : Number(b.devolvido);
+  if (!Number.isInteger(devolvido) || devolvido < 0 || devolvido > v.pago) throw new ErroUsuario(`O valor devolvido vai de zero até R$ ${(v.pago / 100).toFixed(2).replace(".", ",")}.`, 400, "devolvido");
+  if (b.proprio !== undefined && typeof b.proprio !== "boolean") throw new ErroUsuario("Diga se a compra é do próprio parceiro.", 400, "proprio");
+  const proprio = b.proprio === undefined || b.proprio === v.proprio ? null : Number(b.proprio); // null: fica como estava
+  await env.DB.prepare(`INSERT INTO parceiro_ajustes (parceiro_id, pedido_id, devolvido, proprio, por, em) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(parceiro_id, pedido_id) DO UPDATE SET devolvido=excluded.devolvido, proprio=COALESCE(excluded.proprio, proprio), por=excluded.por, em=excluded.em`).bind(id, pedido, devolvido, proprio, por, agora()).run();
+  await auditar(env, por, "parceiro", String(id), "ajustar venda", { pedido, devolvido: v.devolvido, proprio: v.proprio }, { devolvido, proprio: b.proprio ?? v.proprio });
   return { ok: true };
 }
 
