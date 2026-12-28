@@ -4,6 +4,12 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Bipe no leitor de código de barras (28/12, pedido do Fernando)
+Volta: bcb2ad5e. Só o painel; a loja não muda. Teste: `testes/painel-leitor.test.ts`.
+- Um bipe agudo quando o leitor acha o produto; dois graves quando o código não está cadastrado ou se repete em vários itens. Vale em busca, entrada, ficha e venda no balcão.
+- **Controle:** botão "Bipe" em cima da câmera (branco = ligado). Nasce ligado e a escolha fica guardada em cada aparelho.
+- iPhone: o áudio é preparado no toque que abre o leitor e volta se o aparelho pausar. No modo silencioso o iPhone cala o bipe. Falta ouvir no iPhone do Fernando (os testes são só Chromium).
+
 ## Clientes: venda no cadastro certo, Só marketplace e Só Byopure (28/12, pedidos do Fernando)
 Volta: b5b4007f. Migrações 0055 e 0056. Só leitura do Olist. Testes: `testes/olist-vinculos.test.ts`, `testes/recompra.test.ts`.
 - **Problema medido:** 410 pessoas em "Nunca compraram", e 308 delas têm venda com o nome delas. A venda do balcão vem da API antiga do Olist só com o nome (3.403 de 7.632 sem CPF, código ou telefone), e venda sem esses dados não entrava em ninguém. Isso também diminuía compras, total gasto e saúde dos outros clientes.
