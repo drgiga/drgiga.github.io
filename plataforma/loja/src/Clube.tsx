@@ -47,21 +47,22 @@ const CSS_BANNER = `
 .bcl-t{padding:22px 0 22px 20px;width:60%}.bcl-t h2{font-size:26px;line-height:1.02;font-weight:900;font-stretch:88%;letter-spacing:-.01em;margin:0;text-wrap:balance;overflow-wrap:break-word}.bcl-t p{font-size:15px;line-height:1.35;margin:9px 0 15px;font-weight:600}
 .bcl-b{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:99px;background:#fff;color:#111;font-weight:900;font-size:14.5px;white-space:nowrap}
 .bcl-c{position:absolute;right:-14px;top:50%;width:44%;transform:translateY(-50%) rotate(7deg);background:#fff;color:#111;border-radius:16px;padding:14px 14px 15px;box-shadow:0 14px 30px rgba(0,0,0,.4)}
-.bcl-c small{display:block;font-size:12.5px;font-weight:700;color:#5f5b54}.bcl-c b{display:block;font-size:35px;font-weight:900;line-height:1.05;font-stretch:88%;margin:1px 0 9px;white-space:nowrap}.bcl-c b.l{font-size:25px;line-height:1.45}
+.bcl-c small{display:block;font-size:12.5px;font-weight:700;color:#5f5b54}.bcl-c b{display:block;font-size:35px;font-weight:900;line-height:1.05;font-stretch:88%;margin:1px 0 9px;white-space:nowrap}.bcl-c b.l{font-size:25px;line-height:1.45}.bcl-c b.c{font-size:29px;line-height:1.25}
 .bcl-c i{display:block;height:9px;border-radius:9px;background:#00a651;margin-bottom:7px}.bcl-c span{font-size:12.5px;font-weight:800}
 @container (min-width:700px){.bcl-t{padding:40px 0 40px 48px;width:56%}.bcl-t h2{font-size:46px}.bcl-t p{font-size:19px;margin:12px 0 22px}.bcl-b{min-height:52px;padding:0 28px;font-size:17px}
-.bcl-c{width:290px;right:9%;padding:24px 26px 26px;border-radius:22px}.bcl-c b{font-size:66px;margin:2px 0 14px}.bcl-c b.l{font-size:46px}.bcl-c small,.bcl-c span{font-size:17px}.bcl-c i{height:14px;margin-bottom:10px}}
+.bcl-c{width:290px;right:9%;padding:24px 26px 26px;border-radius:22px}.bcl-c b{font-size:66px;margin:2px 0 14px}.bcl-c b.l{font-size:46px}.bcl-c b.c{font-size:58px}.bcl-c small,.bcl-c span{font-size:17px}.bcl-c i{height:14px;margin-bottom:10px}}
 @media(prefers-reduced-motion:reduce){.bcl{transition:none}}
 `;
 /** Convite na página inicial. Some para quem já participa ou já se cadastrou neste aparelho; liga, desliga e muda a frase no painel. */
 export function BannerClube() {
   const { regras: r, conta, pediu } = useClube();
   if (!r?.banner?.ativo || conta || pediu || tokenClube()) return null;
-  const v = r.valor % 100 ? brl(r.valor) : `R$ ${num(r.valor / 100)}`;
+  const numeros = r.banner.numeros; // sem números, o convite fala só do benefício (Fernando, 28/12); a conta fica no cadastro e nas regras
+  const v = !numeros ? "Crédito" : r.valor % 100 ? brl(r.valor) : `R$ ${num(r.valor / 100)}`;
   return (
     <button type="button" className="bcl mt-10" onClick={() => abrirClube()}><style>{CSS_BANNER}</style>
       <div className="bcl-t"><h2>{r.banner.titulo}</h2><p>Entre no {r.nome}.<br />É grátis.</p><span className="bcl-b">Quero participar</span></div>
-      <div className="bcl-c" aria-hidden><small>{num(r.meta)} pontos</small><b className={v.length > 5 ? "l" : ""}>{v}</b><i /><span>de crédito na loja</span></div>
+      <div className="bcl-c" aria-hidden><small>{numeros ? `${num(r.meta)} pontos` : "Junte pontos"}</small><b className={!numeros ? "c" : v.length > 5 ? "l" : ""}>{v}</b><i /><span>{numeros ? "de crédito na loja" : "para usar na loja"}</span></div>
     </button>
   );
 }

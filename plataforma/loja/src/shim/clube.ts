@@ -7,7 +7,7 @@ export type RegrasClube = {
   ativo: true; nome: string; meta: number; valor: number; validade: number; maxPct: number; carencia: number;
   extras: { entrada: number; aniversario: number; indicacao: number; indicacaoMin: number; indicacaoMes: number } | null;
   dobro: { skus: string[]; dias: number[] };
-  banner?: { ativo: boolean; titulo: string }; politica?: string;
+  banner?: { ativo: boolean; titulo: string; numeros?: boolean }; politica?: string;
 };
 export type ContaClube = {
   nome: string; final: string; estado: string; codigo: string; aniversario: boolean; saldo: number; credito: number; aCaminho: number; falta: number;
