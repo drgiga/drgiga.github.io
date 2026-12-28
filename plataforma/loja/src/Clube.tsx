@@ -296,3 +296,13 @@ export function UsarCredito({ r, usa, onChange, pontos, centavos, saldo, motivo 
 export function RendePontos({ pontos, carencia, retirada }: { pontos: number; carencia: number; retirada: boolean }) {
   return <div className="clb-re"><ClubeCss /><span className="clb-ic"><Star size={21} aria-hidden /></span><div><b style={{ fontSize: 17 }}>Esta compra rende {num(pontos)} pontos</b><p style={{ fontSize: 14, color: "#cfcac0", marginTop: 3 }}>Liberam {carencia} dias depois da {retirada ? "retirada" : "entrega"}.</p></div></div>;
 }
+/** Linha do carrinho, logo antes de "Finalizar compra": quanto a compra devolve (ideia do Fernando, vista na Growth em 28/12). Tocar abre as regras. */
+export function RendeCarrinho({ r, pontos }: { r: RegrasClube; pontos: number }) {
+  return (
+    <button type="button" onClick={() => abrirClube(true, true)} style={{ display: "flex", width: "100%", minHeight: 44, alignItems: "center", justifyContent: "center", gap: 9, marginBottom: 6, textAlign: "left", lineHeight: 1.3 }}>
+      <span aria-hidden style={{ width: 26, height: 26, flex: "none", borderRadius: "50%", background: "#d90429", color: "#fff", display: "grid", placeItems: "center" }}><Star size={14} fill="currentColor" /></span>
+      <span><span style={{ display: "block", fontSize: 14 }}>Ganhe até <b>{brl(Math.floor((pontos * r.valor) / r.meta))}</b> de volta nesta compra</span>
+        <span style={{ display: "block", fontSize: 12, color: "#5f5b54" }}>{num(pontos)} {pontos === 1 ? "ponto" : "pontos"} no {r.nome}. A cada {num(r.meta)}, {brl(r.valor)}</span></span>
+    </button>
+  );
+}
