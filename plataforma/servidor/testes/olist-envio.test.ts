@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
-import { enfileirarPedido, enviarPedidosOlist, seguradosPorItem, resolverEnvio, andarEnvio, cadastrosDoPedido, montarPedidoOlist, mudarPedidosOlist, cfgPedidosOlist } from "../src/olist-envio";
+import { enfileirarPedido, enviarPedidosOlist, seguradosPorItem, resolverEnvio, andarEnvio, cadastrosDoPedido, mudarPedidosOlist, cfgPedidosOlist } from "../src/olist-envio";
 import { vendasOlist } from "../src/index";
 
 const TOTAL = Number(process.env.ENVIO_TOTAL ?? 40); // 23/12: rodado com 500; 28/12: com 60; na bateria de sempre, 40
@@ -189,9 +189,10 @@ describe("pedido do site -> Olist", () => {
     for (const x of [a, b]) { expect(await resolverEnvio(env, x, "ja_lancado")).toBe(true); await enviarPedidosOlist(env); expect((await envio(x)).estado).toBe("conferido"); }
     const c = await pedido(); await andarEnvio(env, await envio(c)); const o = erp.find((p) => p.ecommerce?.numeroPedidoEcommerce === c); await cancela(c); o.situacao = 2; expect((await mandar(c)).estado).toBe("conferido"); // já cancelada lá
   });
-  it("frete a confirmar para e pergunta (a coluna vem com a impressão detalhada)", async () => {
-    const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(await pedido({ semFila: true })).first();
-    await expect(montarPedidoOlist(env, { ...p, frete_a_confirmar: 1 }, p.id)).rejects.toMatchObject({ duvida: "frete" }); expect((await montarPedidoOlist(env, { ...p, frete_a_confirmar: 1, frete_ok: 1 }, p.id)).itens.length).toBe(1);
+  it("frete a confirmar para e pergunta; a loja manda enviar sem ele; troco vai na observação", async () => {
+    const id = await pedido(), np = posts; await env.DB.prepare("UPDATE pedidos SET frete_a_confirmar=1, pagamento_forma='dinheiro', troco_para=20000 WHERE id=?").bind(id).run();
+    expect(await mandar(id)).toMatchObject({ estado: "parado", duvida: "frete" }); expect(posts).toBe(np);
+    expect(await resolverEnvio(env, id, "sem_frete")).toBe(true); const e = await mandar(id); expect(e.estado).toBe("conferido"); expect(corpoDe(e).observacoes).toMatch(/Troco para R\$\s?200,00.*Frete a confirmar/);
   });
   it("cancelamento enxerga a venda que saiu daqui antes de ela chegar na cópia", async () => {
     const id = await pedido(); await mandar(id); const e = await envio(id), m = new Map<string, any>();

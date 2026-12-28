@@ -118,10 +118,12 @@ async function categoriasDeProduto(env: Env) {
 
 /** Pedidos para o painel (os 300 mais recentes) já com itens, endereço e prazo da reserva: uma chamada só. */
 async function pedidosCompletos(env: Env) {
+  const lista = (extras: string) => env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
+      FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>();
   const [ps, its] = await Promise.all([
-    env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
-      FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
+    // a migração 0065 pode subir depois do código: sem as colunas dela, a lista abre do mesmo jeito
+    lista("p.troco_para, p.frete_a_confirmar, ").catch((e: unknown) => { if (!/no such column/i.test(String(e))) throw e; return lista(""); }),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
   ]);
@@ -282,7 +284,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
         const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
         if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
         else checkoutUrl = empresa === "infinitepay"
-          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
+          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
           : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
       } catch (e) {
         await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
@@ -323,7 +325,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
       // no sandbox, só o cartão vai pelo Asaas de testes, como antes.
       else if (empresa === "asaas" && env.ASAAS_ENV === "producao") checkoutUrl = await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, false, base, true);
       else checkoutUrl = inp.paymentMethod === "pix" || cartaoIp
-        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
+        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
         : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: "cartao", nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, true, base);
     } catch (e) {
       await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Teste: não abriu o pagamento" });

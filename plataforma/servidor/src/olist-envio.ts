@@ -246,7 +246,7 @@ export async function montarPedidoOlist(env: Env, p: Raw, ref: string): Promise<
     ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: p.frete / 100,
     pagamento: { ...pag, parcelas: [{ dias: 0, data, valor: p.total / 100, ...pag }] },
     ...(p.entrega === "entrega" ? { enderecoEntrega: { endereco: e.street ?? "", enderecoNro: e.number ?? "", complemento: e.complement ?? "", bairro: e.neighborhood ?? "", municipio: e.city ?? "", uf: e.state ?? "", cep: soDigitos(e.cep), nomeDestinatario: p.nome ?? "", fone: p.telefone ?? "" } } : {}),
-    observacoes: [`Pedido do site ${ref}`, p.ref_site ? `WhatsApp nº ${p.ref_site}` : "", p.entrega === "entrega" ? "" : "Retirada na loja", p.pagamento_forma === "cartao" && p.parcelas > 1 ? `Cartão em ${p.parcelas}x` : "", p.cupom ? `Cupom ${p.cupom}` : "", p.observacao ?? ""].filter(Boolean).join(" | ").slice(0, 500),
+    observacoes: [`Pedido do site ${ref}`, p.ref_site ? `WhatsApp nº ${p.ref_site}` : "", p.entrega === "entrega" ? "" : "Retirada na loja", p.pagamento_forma === "cartao" && p.parcelas > 1 ? `Cartão em ${p.parcelas}x` : "", p.cupom ? `Cupom ${p.cupom}` : "", p.pagamento_forma === "dinheiro" && p.troco_para > 0 ? `Troco para ${(p.troco_para / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` : "", p.frete_a_confirmar ? "Frete a confirmar" : "", p.observacao ?? ""].filter(Boolean).join(" | ").slice(0, 500),
   };
 }
 

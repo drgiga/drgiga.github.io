@@ -329,6 +329,9 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
   const valores = { subtotal: inteiro(b.subtotalCents), desconto: inteiro(b.discountCents), pix: inteiro(b.pixDiscountCents), frete: inteiro(b.shippingFeeCents), total: inteiro(b.totalCents), clube: inteiro(b.clube?.credito ?? 0) };
   const forma = ["pix", "cartao", "dinheiro"].includes(b.paymentMethod) ? b.paymentMethod : "pix";
   const entrega = b.delivery === "entrega" ? "entrega" : "retirada";
+  // só para mostrar e imprimir: valor estranho vira "não informado", nunca recusa o pedido
+  const tr = Number(b.changeForCents ?? 0), troco = forma === "dinheiro" && "changeForCents" in b && Number.isInteger(tr) && tr >= 0 && tr <= 100_000_000 ? tr : null;
+  const freteAConfirmar = entrega === "entrega" && b.freightToConfirm === true && valores.frete === 0;
   const registrado = async () => {
     const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>();
     return ja && { ok: true, id: ja.id, numero: ja.numero, repetido: true };
@@ -369,6 +372,9 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
         env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, "novo", "Pedido do site pelo WhatsApp (nº " + ref + ")", "cliente", t),
         ...(valores.clube > 0 ? [env.DB.prepare("UPDATE pedidos SET credito_clube=? WHERE id=?").bind(valores.clube, id)] : []),
       ]);
+      // fora do lote: se a migração 0065 ainda não entrou no banco, o pedido fica gravado do mesmo jeito, só sem estes dois dados
+      if (troco !== null || freteAConfirmar) await env.DB.prepare("UPDATE pedidos SET troco_para=?, frete_a_confirmar=? WHERE id=?").bind(troco, freteAConfirmar ? 1 : 0, id).run()
+        .catch((e: unknown) => console.log("troco e frete do pedido", id, String(e).slice(0, 200)));
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
       return { ok: true, id, numero: num };
