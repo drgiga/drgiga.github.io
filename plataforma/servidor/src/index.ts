@@ -8,6 +8,7 @@ import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, ma
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { PAGINA_INSTALAR } from "./instalar";
+import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, soDono, tirarAcesso } from "./equipe";
 import { limparRegistrosAntigos } from "./retencao";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
 import { codigoDoDrive } from "./copia-drive";
@@ -171,6 +172,11 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
 async function publicas(c: Ctx): Promise<Response | null> {
   const { env, req, url } = c;
   if (rota("GET", "/instalar")(c)) return new Response(PAGINA_INSTALAR, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("GET", "/convite")(c)) return new Response(PAGINA_CONVITE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("POST", "/api/convite")(c)) {
+    if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
+    return json(await aceitarConvite(env, await lerJson(req, 2_000), c.ip), 200, { "Cache-Control": "no-store" });
+  }
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
@@ -353,6 +359,14 @@ async function painel(c: Ctx): Promise<Response | null> {
   const por = a.email;
   if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
   if (rota("GET", "/api/admin/eu")(c)) return json(a);
+  // Equipe (28/12): só o dono vê, convida e tira
+  if (url.pathname.startsWith("/api/admin/equipe")) {
+    soDono(a);
+    if (rota("GET", "/api/admin/equipe")(c)) return json(await listarEquipe(env));
+    if (rota("POST", "/api/admin/equipe")(c)) return json(await convidar(env, await lerJson(req), por, url.origin));
+    if (rota("POST", "/api/admin/equipe/link")(c)) return json(await linkNovo(env, (await lerJson(req)).id, por, url.origin));
+    if (rota("POST", "/api/admin/equipe/tirar")(c)) return json(await tirarAcesso(env, (await lerJson(req)).id, por));
+  }
   if (rota("POST", "/api/admin/importar")(c)) {
     // só na instalação, com o painel vazio: depois disso quem manda no catálogo é o painel, e importar apagaria o que só existe aqui
     if (await env.DB.prepare("SELECT 1 FROM produtos LIMIT 1").first()) throw new ErroUsuario("O catálogo já está no painel. A importação é só para a primeira vez.", 409);

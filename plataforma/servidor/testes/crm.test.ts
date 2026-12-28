@@ -56,7 +56,7 @@ describe("servidor", () => {
   it("só com login; grava, muda sem duplicar e apaga", async () => {
     expect((await api("GET", "/api/admin/crm", undefined, "")).s).toBe(401); expect((await api("PUT", "/api/admin/crm", { itens: [lemb()] }, "")).s).toBe(401);
     for (const texto of ["Ver se o whey chegou", "Outro texto"]) expect((await api("PUT", "/api/admin/crm", { itens: [lemb({ texto })] })).s).toBe(200);
-    const L = (await listarCrm(env)).itens; expect(L).toHaveLength(1); expect(L[0]).toMatchObject({ texto: "Outro texto", por: "dono@exemplo.com" });
+    const L = (await listarCrm(env)).itens; expect(L).toHaveLength(1); expect(L[0]).toMatchObject({ texto: "Outro texto", por: null }); expect((await banco()).por).toBe("dono@exemplo.com"); // nome só aparece quando mais de uma pessoa usa
     await api("PUT", "/api/admin/crm", { apagar: ["lembrete-1"] }); expect((await listarCrm(env)).itens).toHaveLength(0);
   });
   it("recusa dado errado e não grava nada do pacote", async () => {
