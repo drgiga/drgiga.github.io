@@ -8,7 +8,7 @@ let ehPrevia: boolean | null = null; // o endereço muda ao navegar: vale o da c
 export const previaJanela = () => (ehPrevia ??= typeof location !== "undefined" && PREVIA.test(location.search ?? ""));
 
 export function janelaDaConfig(c: Raw, hoje: string) {
-  const j = c.janelaDesconto, ligada = j?.ativo === true;
+  const j = c.janelaDesconto, politica = !!String(c.rodape?.privacidade ?? "").trim(), ligada = j?.ativo === true && politica; // o texto mora no rodapé; sem ele, não pede o WhatsApp de ninguém
   if (!ligada && !previaJanela()) return null;
   const vale = (x: Raw) => x && x.ativo !== false && (x.tipo === "percent" || x.tipo === "fixed") && !Array.isArray(x.skus) && !(x.validade && hoje > x.validade);
   const cupons = (c.cupons ?? []) as Raw[], codigo = String(j?.cupom ?? "").toUpperCase();
@@ -30,7 +30,7 @@ export function janelaDaConfig(c: Raw, hoje: string) {
     photo: "/" + String(j?.foto || "banners/janela-desconto.webp"),
     askEmail: email,
     consent: `Quero receber ofertas da ${c.loja?.nome || "loja"} por WhatsApp${email ? " e e-mail" : ""}. Posso sair quando quiser.`, // igual a textoAceite (servidor/src/janela.ts)
-    policy: String(j?.politica ?? ""),
+    policy: politica,
     facts: [
       ...(pix > 0 && cp.somaComPix !== false ? [`Soma com os ${br(pix)}% do Pix.`] : []),
       ...(cp.min ? [`Para compras a partir de ${reais(cp.min)}.`] : []),

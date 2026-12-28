@@ -733,6 +733,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     { const j = c.janelaDesconto || {}, prim = (c.cupons || []).find((x) => x.primeira && x.ativo !== false); // sem a chave = desligada, com o cupom de primeira compra da loja
       S.janela = { ...JANELA_PADRAO, cupom: prim?.codigo || "", ...j, ativo: j.ativo === true, foto: j.foto || "" }; }
     S.busca = { necessidades: c.busca?.necessidades !== false }; // sem a chave = ligada
+    S.polTxt = CFG.rodape?.privacidade || ""; // o texto do ar, enquanto o editor da loja não abriu
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
@@ -813,13 +814,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       out.temas = S.temas;
     }
     if (mudou("junto")) out.compreJunto = { ativo: !!S.junto.ativo, vendas: !!S.junto.vendas, titulos: { ...S.junto.titulos }, kits: S.junto.kits.map((k) => ({ skus: [...k.skus], ativo: !!k.ativo })) };
+    if (S.janela.ativo && (mudou("janela") || S.polTxt) && !String((S.lj ? S.lj.rod.rodape.priv : S.polTxt) || "").trim()) erro("Para mostrar a janela de desconto, escreva a política de privacidade em Loja > Rodapé."); // também se apagar o texto com ela ligada
     if (mudou("janela")) {
       const j = S.janela, cp = S.cupons.find((x) => x.c === j.cupom);
-      if (j.politica && !/^https:\/\/\S+\.\S+/.test(j.politica)) erro("Janela de desconto: o endereço da política de privacidade precisa começar com https://.");
-      if (j.ativo && !j.politica) erro("Para mostrar a janela de desconto, coloque o endereço da política de privacidade.");
       if (j.ativo && !j.frase) erro("Janela de desconto: escreva a frase.");
       if (j.ativo && (!cp || !cp.on)) erro("Janela de desconto: escolha um cupom ligado.");
-      out.janelaDesconto = { ativo: !!j.ativo, segundos: +j.segundos, voltaDias: +j.voltaDias, cupom: j.cupom, frase: j.frase, letreiro: j.letreiro, email: j.email !== false, politica: j.politica, ...(j.foto ? { foto: j.foto } : {}) };
+      out.janelaDesconto = { ativo: !!j.ativo, segundos: +j.segundos, voltaDias: +j.voltaDias, cupom: j.cupom, frase: j.frase, letreiro: j.letreiro, email: j.email !== false, ...(j.foto ? { foto: j.foto } : {}) };
     }
     if (mudou("busca")) out.busca = { necessidades: !!S.busca.necessidades };
     montarLoja(out, naoVao, erro);
@@ -899,7 +899,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       else if (k === "janelaDesconto") {
         olho(P, a.ativo === true, d.ativo, "A janela de desconto");
         const y = { ...JANELA_PADRAO, cupom: "", ...a };
-        campos(P, y, d, [["segundos", "Tempo navegando", (v) => v + " segundos"], ["voltaDias", "Quem fechou vê de novo", (v) => `depois de ${v} dias`], ["cupom", "Cupom da janela"], ["frase", "Frase da janela"], ["letreiro", "Frase do letreiro com a janela ligada"], ["email", "Pedir o e-mail", sn], ["politica", "Política de privacidade"]]);
+        campos(P, y, d, [["segundos", "Tempo navegando", (v) => v + " segundos"], ["voltaDias", "Quem fechou vê de novo", (v) => `depois de ${v} dias`], ["cupom", "Cupom da janela"], ["frase", "Frase da janela"], ["letreiro", "Frase do letreiro com a janela ligada"], ["email", "Pedir o e-mail", sn]]);
         if ((a.foto || "") !== (d.foto || "")) P.txt("Foto nova na janela");
       }
       else if (k === "rodape") {

@@ -171,20 +171,19 @@ export function validarCompreJunto(j: Raw) {
 export const validarBusca = (b: Raw) => ({ necessidades: b?.necessidades !== false });
 // Botão flutuante do WhatsApp na loja (28/12): sem a chave = escondido
 export const validarBotaoWhatsapp = (b: Raw) => ({ visivel: b?.visivel === true });
-/** Janela de desconto (28/12): sem a chave = desligada. Só liga com a política de privacidade publicada e um cupom que vale na loja. */
-export function validarJanelaDesconto(j: Raw, cupons: Raw[]) {
+/** Janela de desconto (28/12): sem a chave = desligada. Só liga com a política de privacidade escrita (config.rodape) e um cupom que vale na loja. */
+export function validarJanelaDesconto(j: Raw, cupons: Raw[], politica: boolean) {
   if (!j || typeof j !== "object" || Array.isArray(j)) throw new ErroUsuario("Janela de desconto: dados inválidos.");
-  const ativo = j.ativo === true, cupom = String(j.cupom ?? "").trim().toUpperCase(), politica = String(j.politica ?? "").trim(), frase = String(j.frase ?? "").trim(), letreiro = String(j.letreiro ?? "").trim();
+  const ativo = j.ativo === true, cupom = String(j.cupom ?? "").trim().toUpperCase(), frase = String(j.frase ?? "").trim(), letreiro = String(j.letreiro ?? "").trim();
   const c = (Array.isArray(cupons) ? cupons : []).find((x) => String(x.codigo).toUpperCase() === cupom);
   if (!int(j.segundos) || j.segundos < 5 || j.segundos > 600) throw new ErroUsuario("Janela de desconto: o tempo navegando vai de 5 a 600 segundos.", 400, "segundos");
   if (!int(j.voltaDias) || j.voltaDias < 1 || j.voltaDias > 365) throw new ErroUsuario("Janela de desconto: para ver de novo, de 1 a 365 dias.", 400, "voltaDias");
   texto(frase, 60, "Janela de desconto"); texto(letreiro, 80, "Janela de desconto");
-  if (politica && !/^https:\/\/[^\s"'<>]{4,300}$/.test(politica)) throw new ErroUsuario("Endereço da política de privacidade: comece com https://.", 400, "politica");
   if (j.foto && !/^(c|banners)\/[\w-]+\.(webp|jpg|png)$/.test(String(j.foto))) throw new ErroUsuario("Janela de desconto: escolha a foto de novo.", 400, "foto");
-  if (ativo && !politica) throw new ErroUsuario("Para mostrar a janela de desconto, coloque o endereço da política de privacidade.", 400, "politica");
+  if (ativo && !politica) throw new ErroUsuario("Para mostrar a janela de desconto, escreva a política de privacidade em Loja > Rodapé.", 400, "politica");
   if (ativo && !frase) throw new ErroUsuario("Janela de desconto: escreva a frase.", 400, "frase");
   if (ativo && (!c || c.ativo === false || !["percent", "fixed"].includes(c.tipo) || c.selo || Array.isArray(c.skus))) throw new ErroUsuario("Janela de desconto: escolha um cupom ligado, que valha para a loja toda.", 400, "cupom");
-  return { ativo, segundos: j.segundos, voltaDias: j.voltaDias, cupom, frase, letreiro, email: j.email !== false, politica, ...(j.foto ? { foto: String(j.foto) } : {}) };
+  return { ativo, segundos: j.segundos, voltaDias: j.voltaDias, cupom, frase, letreiro, email: j.email !== false, ...(j.foto ? { foto: String(j.foto) } : {}) };
 }
 const cnpjValido = (v: string) => {
   const d = v.replace(/\D/g, "");

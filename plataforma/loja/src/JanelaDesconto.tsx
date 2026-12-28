@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, X } from "lucide-react";
 import { brl, formatPhoneBR, PARTNER, readDeviceOrders, sheetHistory, useBackLayer, type Settings } from "./comum";
 import { GOALS } from "./navegacao";
+import { POLITICA_HASH } from "./Rodape";
 import { CUPOM_JANELA_KEY, chamarJanela, previaJanela } from "./shim/janela";
 
 const VISTA_KEY = "drgiga-janela", TEMPO_KEY = "drgiga-janela-tempo", FITA_KEY = "drgiga-janela-fita";
@@ -187,7 +188,7 @@ function Janela({ c, goals, onFechar, onPegou, onObjetivo }: { c: Config; goals:
             {erro?.campo === "objetivo" && <p className="jd-e" role="alert">{erro.txt}</p>}
             <label className="jd-k"><input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} /><span>{c.consent}</span></label>
             <button type="submit" className="jd-b" disabled={enviando}>{enviando ? "Liberando..." : "Liberar meu cupom"}</button>
-            <p className="jd-t">O cupom é seu mesmo sem marcar a opção acima.{c.policy && <><br /><a href={c.policy} target="_blank" rel="noopener">Política de privacidade</a></>}</p>
+            <p className="jd-t">O cupom é seu mesmo sem marcar a opção acima.{c.policy && <><br /><a href={"/" + POLITICA_HASH}>Política de privacidade</a></>}</p>
           </form>
         ) : (
           <div className="jd-c">
