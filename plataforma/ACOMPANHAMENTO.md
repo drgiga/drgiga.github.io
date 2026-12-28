@@ -4,6 +4,9 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Subida do servidor: testes em 4 partes ao mesmo tempo (28/12, interno)
+- A subida do 8d442cdb foi cortada no limite de 20 minutos, no meio dos testes, e não publicou nada. Agora os testes rodam em 4 máquinas (`--shard`) e a subida só começa se as 4 passarem. Mudança só em `plataforma/servidor/conferir/` não sobe mais o servidor. Volta: 8d442cdb.
+
 ## Janela de desconto por objetivo (28/12, imagens aprovadas pelo Fernando: "Aprovar e construir"; DESLIGADA)
 - Na loja (`loja/src/JanelaDesconto.tsx`, `shim/janela.ts`): depois de 30 s navegando, objetivo > WhatsApp (e e-mail, se quiser) > cupom > página do objetivo. O cupom fica guardado (`drgiga-janela-cupom`) e o carrinho aplica sozinho; cupom digitado ou de parceiro vale antes dele.
 - Não aparece: desligada, com cupom desligado ou vencido, para quem já comprou ou já pegou no aparelho, com item no carrinho, em visita de parceiro, nem com outra janela aberta. Quem fechou vê de novo em 30 dias.
