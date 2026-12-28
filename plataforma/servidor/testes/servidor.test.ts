@@ -165,7 +165,7 @@ describe("funil do pagamento online (28/12)", () => {
   it("conta quem chegou ao pagamento (só etapa conhecida), quem abriu e quem pagou; teste fica fora", async () => {
     const antes = (await chamar("GET", "/api/admin/funil-pagamento")).corpo;
     const enviar = (etapa: string) => worker.fetch(new Request("https://srv/api/funil", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io" }, body: JSON.stringify({ etapa }) }), env);
-    await enviar("pagamento"); await enviar("pagamento"); await enviar("outra");
+    await enviar("pagamento"); await enviar("pagamento"); await enviar("outra"); await enviar("whatsapp");
     const o = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81933339999", online: true, paymentMethod: "cartao" }));
     expect(o.status, JSON.stringify(o.corpo)).toBe(200);
     await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(o.corpo.id).run();
@@ -174,12 +174,13 @@ describe("funil do pagamento online (28/12)", () => {
       expect(f[k].chegaram - antes[k].chegaram).toBe(2);
       expect(f[k].abriram - antes[k].abriram).toBe(1);
       expect(f[k].pagaram - antes[k].pagaram).toBe(1);
+      expect(f[k].whatsapp - antes[k].whatsapp).toBe(1); // "Prefiro finalizar pelo WhatsApp" conta à parte
     }
     expect((await worker.fetch(new Request("https://srv/api/admin/funil-pagamento"), env)).status).toBe(401);
-    // no máximo 20 por hora por rede
+    // no máximo 20 por hora por rede (as duas contagens juntas)
     for (let i = 0; i < 25; i++) await enviar("pagamento");
     const g = (await chamar("GET", "/api/admin/funil-pagamento")).corpo;
-    expect(g.semana.chegaram - antes.semana.chegaram).toBe(20);
+    expect(g.semana.chegaram - antes.semana.chegaram + g.semana.whatsapp - antes.semana.whatsapp).toBe(20);
     await env.DB.prepare("UPDATE pedidos SET pagamento_status='pendente' WHERE id=?").bind(o.corpo.id).run();
   });
 });

@@ -22,7 +22,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
       const u = r.request().url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
       if (/\/api\/pagamento\/empresas$/.test(u)) return r.fulfill({ json: empresas, headers: cors });
-      if (/\/api\/funil$/.test(u)) { s.funil++; return r.fulfill({ json: { ok: true }, headers: cors }); }
+      if (/\/api\/funil$/.test(u)) { if (/whatsapp/.test(r.request().postData() ?? "")) s.zap = (s.zap ?? 0) + 1; else s.funil++; return r.fulfill({ json: { ok: true }, headers: cors }); }
       if (/\/api\/pedido$/.test(u) && s.jaPago) { s.anterior = JSON.parse(r.request().postData()).anterior; return r.fulfill({ json: { id: "DG1999", jaPago: true, totalCents: 4990 }, headers: cors }); }
       if (/\/api\/pedido$/.test(u) && s.paga) return r.fulfill({ json: { id: "DG2001", numero: 2001, situacao: "aguardando_pagamento", checkoutUrl: "http://localhost:8098/?volta=1#pagamento-ok-DG2001", acompanharUrl: "https://drgiga.github.io/acompanhar/?c=cccccccccccccccccccccccc", totalCents: 31990 }, headers: cors });
       if (/\/api\/pedido\/DG2001/.test(u)) return r.fulfill({ json: { id: "DG2001", situacao: "pago", pagamento: "pago", totalCents: 31990 }, headers: cors });
@@ -82,6 +82,8 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok((await zap.count()) >= 1 && /Cartão de crédito \(a loja manda o link de pagamento\)/.test(hc), "cartão: o botão continua e a mensagem pede o link da loja");
     if (FOTO) { await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.screenshot({ path: `${FOTO}/finalizar-whatsapp-cartao.png` }); }
     ok(!s.pedidoOnline, "nenhuma cobrança online aberta só por mostrar o botão");
+    await zap.last().click().catch(() => {}); await p.waitForTimeout(800);
+    ok(s.zap === 1 && s.funil === 1 && !s.pedidoOnline, "tocou no WhatsApp: conta à parte no funil (não como chegou e não pagou), sem cobrança online");
   });
   await caso("Finalizar pelo WhatsApp desligado no painel", { pix: "infinitepay", cartao: "infinitepay", aviso: true, zap: false }, "pix", async ({ D }) => {
     ok((await D.locator("[data-finalizar-whatsapp]:visible").count()) === 0, "painel desligou: sem o botão do WhatsApp antes de pagar");
