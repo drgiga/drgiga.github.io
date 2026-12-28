@@ -13,7 +13,7 @@
   const pedir = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } });
   // Abertura (28/12): os dados da tela são pedidos todos juntos, e não um depois do outro. Cada resposta vale só para a abertura, pelo número
   // de vezes indicado; quando a capa sai, o que sobrou é descartado e tudo volta a ser lido na hora.
-  const adiantado = new Map([["eu", 1], ["estado", 2], ["produtos?completo=1", 1], ["pedidos?completo=1", 1], ["recebimentos", 1], ["loja/manutencao", 1], ["config", 1],
+  const adiantado = new Map([["eu", 1], ["estado", 2], ["produtos?completo=1", 1], ["pedidos?completo=1", 1], ["recebimentos", 1], ["crm", 1], ["loja/manutencao", 1], ["config", 1],
     ["ajustes/reserva", 1], ["integracoes", 1], ["olist2", 1], ["ajustes/limites-pedido", 1], ["ajustes/empresas-pagamento", 1]]
     .map(([c, vezes]) => { const r = pedir("/api/admin/" + c); r.catch(() => {}); return ["/api/admin/" + c, { r, vezes }]; }));
   const buscar = (caminho, opc) => {
@@ -190,7 +190,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
   function temAlteracao() {
     if ([...document.querySelectorAll("#rl-login input")].some((i) => i.value)) return true;
     return (S.pend.length > 0 && !guardarRascunho()) || !!document.querySelector("#layer [role=dialog], #rl-ol2-jan") || Object.keys(pend).length > 0 || publicando
-      || !!S.nf?.cur || Object.keys(S.share?.sel || {}).length > 0; // nota aberta na entrada e lista montada em Compartilhar também se perdem
+      || (crmLido && (crmFalta().itens.length || crmFalta().apagar.length) > 0) || !!S.nf?.cur || Object.keys(S.share?.sel || {}).length > 0; // nota aberta na entrada e lista montada em Compartilhar também se perdem
   }
   function atualizarPainel() {
     if (temAlteracao() && !confirm("Tem uma janela aberta ou mudança não publicada. Atualizar mesmo assim? O que não foi publicado se perde.")) return;
@@ -1256,6 +1256,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
       ped: c.pedidos.length, dias: ult ? dias(ult.em) : null, tot: c.pedidos.reduce((a, p) => a + p.total, 0),
       compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em), em: String(p.em || "").slice(0, 10), m: p.mkt || "" }))),
+      peds: c.pedidos.filter((p) => p.em).map((p) => ({ em: p.em, tot: p.total, m: p.mkt || "", site: /^DG/.test(String(p.id)), it: p.itens.map((i) => (i.q > 1 ? i.q + "x " : "") + i.nome) })), // histórico da ficha (28/12)
       soMkt: c.pedidos.length && c.pedidos.every((p) => p.mkt) ? ult.mkt : "",
       lendo: c.pedidos.some((p) => p.lendo) && c.pedidos.every((p) => p.mkt || p.lendo), // canal ainda não lido no Olist: espera para saber se é marketplace
       site: c.site, idO: c.idOlist, optout: false, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
@@ -1273,7 +1274,32 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const fotoClientes = () => JSON.stringify(Object.fromEntries((S.cl || []).filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   let pedindoPor = false;
+  // Histórico do CRM (28/12): anotações, lembretes e mensagens. fotoCrm = o que o servidor já tem; o resto ainda precisa ir.
+  let fotoCrm = new Map(), crmLido = false, crmIndo = null;
+  const crmLinha = (r) => ({ id: r.id, tipo: r.tipo, cl: r.cliente, fone: r.fone || "", nome: r.nome, txt: r.texto, quando: r.quando || "", avisar: r.avisar_em || "", feito: r.feito_em || "", em: r.criado_em });
+  const crmFalta = () => {
+    const L = S.crm || [], tem = new Set(L.map((r) => r.id));
+    return { itens: L.filter((r) => fotoCrm.get(r.id) !== JSON.stringify(r)), apagar: [...fotoCrm.keys()].filter((id) => !tem.has(id)) };
+  };
+  async function carregarCrm() {
+    const eraLido = crmLido, antes = eraLido ? crmFalta() : { itens: S.crm || [], apagar: [] };
+    let r; try { r = await API("/api/admin/crm"); } catch (e) { if (e.status === 401) throw e; S.crmFalhou = true; return; } // sem ler, não grava por cima: a tela avisa
+    const L = r.itens.map(crmLinha), meus = new Set([...antes.itens.map((x) => x.id), ...antes.apagar]);
+    fotoCrm = new Map(L.map((x) => [x.id, JSON.stringify(x)]));
+    S.crm = [...antes.itens, ...L.filter((x) => !meus.has(x.id))]; crmLido = true; S.crmFalhou = false; window.__painel.crmMexeu();
+  }
+  /** Vai na hora do toque e com keepalive: o WhatsApp abre por cima e o celular pode congelar o painel. Um envio por vez. */
+  function gravarCrm() {
+    if (!logado || !crmLido) return Promise.resolve();
+    if (crmIndo) return crmIndo.catch(() => {}).then(gravarCrm);
+    const f = crmFalta(); if (!f.itens.length && !f.apagar.length) return Promise.resolve();
+    const itens = f.itens.slice(0, 100), apagar = f.apagar.slice(0, 100), foto = itens.map((x) => [x.id, JSON.stringify(x)]);
+    crmIndo = API("/api/admin/crm", { method: "PUT", keepalive: true, body: JSON.stringify({ apagar, itens: itens.map((x) => ({ id: x.id, tipo: x.tipo, cliente: String(x.cl), fone: x.fone, nome: x.nome, texto: x.txt, quando: x.quando, avisar: x.avisar, feito: x.feito, em: x.em })) }) })
+      .then(() => { for (const [k, v] of foto) fotoCrm.set(k, v); for (const id of apagar) fotoCrm.delete(id); }).finally(() => { crmIndo = null; });
+    return crmIndo.then(gravarCrm);
+  }
   async function carregarClientes() {
+    const crm = carregarCrm(); crm.catch(() => {});
     estado = await API("/api/admin/estado");
     // porções das embalagens: chegam por fora, sem segurar a lista de clientes. Sem elas, a duração é estimada pelo nome.
     if (!S.recPor && !pedindoPor) {
@@ -1292,6 +1318,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const novoId = new Map(r.itens.filter((c) => c.idOlist).map((c) => [c.idOlist, c.id]));
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
     S.clSync = { quando: quando(r.agora), n: S.cl.length, fonte: r.fonte || "Pedidos" }; // com o token do Olist: clientes e compras do Olist + pedidos do site
+    await crm;
     S.carr = []; // carrinhos abandonados de exemplo: o site ainda não manda carrinho ao painel
     if (estado.rcTaxa) S.rcTaxa = estado.rcTaxa;
     if (estado.fnContas) S.fnContas = estado.fnContas;
@@ -1308,6 +1335,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       try {
         await passo(gravarEstoqueDaTela);
         await passo(gravarCodigosDaTela);
+        await passo(gravarCrm);
         await passo(gravarFichas);
         await passo(gravarNotas);
         if (fotoItens) for (const [chave, f] of Object.entries(POR_ITEM)) await passo(async () => {
@@ -1387,7 +1415,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("click", agendar);
   document.addEventListener("change", agendar);
   document.addEventListener("input", (e) => { if (e.target.closest?.("[data-pnota]")) { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 1200); } });
-  window.__painelReal = { conferirMudancas, carregar, espera: () => gravando };
+  window.__painelReal = { conferirMudancas, carregar, gravarCrm: () => gravarCrm().catch(() => {}), // o que falhar vai de novo na próxima conferência
+     espera: () => gravando };
 
   // ===== O que ainda não é de verdade fica escondido (22/12, Fernando: "conserte tudo"). As telas fora do menu estão em NAO_PRONTAS, na prévia =====
   {
@@ -1945,7 +1974,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.crm = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);

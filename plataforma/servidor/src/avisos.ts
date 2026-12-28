@@ -69,13 +69,19 @@ export const esquecerAparelhosDoDono = (env: Env, email: string) =>
 
 /** A entrada no painel vence em 7 dias: até entrar de novo, o aparelho ainda é avisado, mas sem nome nem valor.
  *  Manda para os aparelhos e devolve os que ainda precisam de nova tentativa. */
-async function entregar(env: Env, l: Raw[], conteudo: Raw, topico?: string) {
-  const res = await Promise.all(l.map((a) => mandarAviso(env, a as any, a.dentro ? conteudo : { ...conteudo, titulo: "Pedido novo na loja", texto: "Entre no painel para ver." }, topico)));
+async function entregar(env: Env, l: Raw[], conteudo: Raw, topico?: string, fora: Raw = { titulo: "Pedido novo na loja", texto: "Entre no painel para ver." }) {
+  const res = await Promise.all(l.map((a) => mandarAviso(env, a as any, a.dentro ? conteudo : { ...conteudo, ...fora }, topico)));
   const st = l.map((a, i) => res[i] === "sumiu" ? env.DB.prepare("DELETE FROM avisos_aparelhos WHERE id=?").bind(a.id)
     : res[i] === "ok" ? env.DB.prepare("UPDATE avisos_aparelhos SET ultimo_em=?, erro=NULL WHERE id=?").bind(agora(), a.id)
       : env.DB.prepare("UPDATE avisos_aparelhos SET erro=? WHERE id=?").bind(res[i], a.id));
   if (st.length) await env.DB.batch(st);
   return { faltam: l.filter((_, i) => res[i] !== "ok" && res[i] !== "sumiu").map((a) => a.id as number), res };
+}
+
+/** Lembrete do CRM: vai para todos os aparelhos com aviso. false = havia aparelho e não chegou a nenhum. */
+export async function entregarATodos(env: Env, conteudo: Raw, fora: Raw) {
+  const l = await aparelhos(env);
+  return !l.length || (await entregar(env, l, conteudo, undefined, fora)).faltam.length < l.length;
 }
 
 export async function avisoDeTeste(env: Env, b: Raw) {

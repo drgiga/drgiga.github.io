@@ -4,6 +4,16 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## CRM, parte 1: o dia a dia (28/12, imagens aprovadas pelo Fernando)
+Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Testes: `testes/crm.test.ts`.
+- **Uma regra só para toda ferramenta que fala com cliente:** (1) toda mensagem vira registro na ficha; (2) cada cliente aparece uma vez em "Para hoje"; (3) descanso de 7 dias entre mensagens de venda, ajustável; aviso de pedido e conversa não contam; (4) comprou, sai da lista daquele produto; (5) pediu para parar, para em tudo. Ferramenta nova usa `crmMsg` e `crmDescansa` no painel, ou grava em `crm_registros` pelo servidor.
+- "Para hoje" na entrada de Clientes: lembretes na frente, depois produto acabando (que saiu de "Faça agora"). Ficha com Histórico, Produtos e Dados, e os botões WhatsApp, Anotar e Lembrar.
+- Lembrete avisa no celular pelo mesmo sino dos pedidos (`avisarLembretes`, a cada minuto; tenta 5 vezes). Só com o primeiro nome; com a entrada vencida, vai sem nome nem texto.
+- Defeito corrigido: a "Última mensagem enviada" e os envios de promoção sumiam ao recarregar. Agora ficam no servidor. Sem internet, ficam na tela e vão depois.
+- O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
+- Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
+- Falta: Fernando testar no iPhone (aviso do lembrete, telas). Próximas: versão de PC com login para cada pessoa, Negociações, Resultado.
+
 ## Abertura do painel mais rápida (28/12, correção interna, visual igual)
 Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
 - O Fernando notou a demora. Não eram as fotos novas (mesmo tempo antes e depois delas): os dados eram pedidos um depois do outro, e a página (680 KB) era baixada inteira a cada abertura.
@@ -220,6 +230,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **CRM** (28/12): Clientes > Produto acabando > botão de ajuste > "Descanso entre mensagens de venda" (0 a 30 dias; começa em 7). Mandar promoção > "Pular quem já recebeu mensagem". Lembrete: avisar ou não no celular, dia e hora, em cada um.
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).
