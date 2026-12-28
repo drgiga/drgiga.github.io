@@ -142,6 +142,9 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
     // Estoque do Olist pelo token (API v2): botão abre a conferência
     API("/api/admin/olist2").then((o) => {
       if (!o?.token) return;
+      // "Vender no balcão" (28/12): com o Olist ligado, abre o PDV dele. A venda e a baixa do estoque ficam só lá.
+      S.pdvLink = "https://erp.olist.com/pdv";
+      if (!document.querySelector("#layer .sheet") && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) window.__painel.render();
       const b = document.createElement("button"); b.id = "rl-ol2"; b.textContent = "Estoque do Olist";
       f.querySelector("#rl-sair").before(b);
       b.onclick = () => olist2Abrir();

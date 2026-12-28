@@ -102,6 +102,9 @@ describe("categoria do produto na publicação (Fernando 24/12)", () => {
 });
 
 describe.skipIf(!pronto)("telas do painel real", () => {
+  it("sem Olist ligado não há botão de vender no balcão (a venda daqui ainda não registra pedido)", async () => {
+    await ir("inicio"); expect(await p.locator(".vbal").count()).toBe(0);
+  });
   it("nenhuma tela mostra exemplo, 'versão final' ou botão que não faz nada", async () => {
     for (const t of ["inicio", "pedidos", "receber", "relatorios", "clientes", "produtos", "vendas", "compartilhar", "estoque", "pedido", "pagamento", "loja", "entrega", "acesso", "mais"]) {
       await ir(t);
