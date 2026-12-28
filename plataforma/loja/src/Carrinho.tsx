@@ -8,7 +8,7 @@ import {
   ArrowRight, Banknote, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, CreditCard, MapPin, MessageCircle, Package, Plus,
   QrCode, Share2, ShoppingCart, Store, TicketPercent, Trash2, TriangleAlert, Truck, X, ShieldCheck, Lock,
 } from "lucide-react";
-import { QueroParticipar, RendePontos, UsarCredito } from "./Clube";
+import { QueroParticipar, RendeCarrinho, RendePontos, UsarCredito } from "./Clube";
 import { amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
@@ -834,9 +834,12 @@ export function CartSheet({
   // Quanto o Pix/dinheiro economiza em relação ao cartão (igual ao desconto do Pix, menos quando o cupom fica de fora).
   const pixSavesCents = Math.max(0, cardPayableCents - clubeCents - pixFinalCents);
   const finalPayableCents = hasCashDiscount(payment) ? pixFinalCents : cardPayableCents - clubeCents;
-  const pontosPedido = clube && !appliedCoupon
-    ? pontosDaCompra(clube, finalPayableCents, items.map((i) => ({ skus: [i.product.sku, ...i.product.variants.map((v) => (v as { sku?: string }).sku)], total: linePrice(i.product, i.line.flavor) * i.line.qty })))
+  const pontosDe = (pagoCents: number) => clube && !appliedCoupon
+    ? pontosDaCompra(clube, pagoCents, items.map((i) => ({ skus: [i.product.sku, ...i.product.variants.map((v) => (v as { sku?: string }).sku)], total: linePrice(i.product, i.line.flavor) * i.line.qty })))
     : 0;
+  const pontosPedido = pontosDe(finalPayableCents);
+  // No carrinho a forma de pagamento ainda não foi escolhida: mostra o que rende na mais barata, para não prometer a mais.
+  const pontosCarrinho = pontosDe(Math.min(pixFinalCents, cardPayableCents));
   const noClube = !!contaClube || clubePediu || (querClube && isValidCpf(cpf));
   const maxInstallments = settings.paymentConditions.visible
     ? settings.paymentConditions.maxInstallments
@@ -3155,7 +3158,7 @@ export function CartSheet({
 
               <div className="lg:hidden">{summary}</div>
 
-              {clube && noClube && pontosPedido > 0 && <RendePontos pontos={pontosPedido} carencia={clube.carencia} retirada={delivery === "retirada"} />}
+              {clube && noClube && pontosPedido > 0 && <RendePontos r={clube} pontos={pontosPedido} retirada={delivery === "retirada"} />}
 
               {orderWhatsappUrl && payOnline ? payButton() : orderWhatsappUrl ? (
                 // Link de verdade, com a mensagem do pedido já na
@@ -3369,6 +3372,7 @@ export function CartSheet({
                 <span className="font-display text-[20px] font-black text-[#128c4b]">{brl(pixFinalCents)}</span>
               </div>
             )}
+            {clube && clube.carrinho !== false && pontosCarrinho > 0 && <RendeCarrinho r={clube} pontos={pontosCarrinho} />}
             {continueButton}
             <button
               type="button"

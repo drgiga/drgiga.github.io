@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clube: banner no fim da página, sem números e sem estrela (28/12, clube continua DESLIGADO)
+Volta: 246948af. Sem migração. Nada muda para o cliente enquanto o clube estiver desligado.
+- **Banner:** vai para o fim da página inicial, na mesma fila e com o mesmo desenho dos banners de parceria (`loja/src/Parceria.tsx`, item "clube"). Fica fora do meio porque o Fernando achou perto demais de outros banners.
+- **Sem números** por padrão. Painel: Clientes > Clube > Banner e carrinho (mostrar o banner, mostrar os números, frase, mostrar a linha do carrinho). Chaves novas nas regras: `banner.numeros` (padrão não) e `carrinho` (padrão sim).
+- **Carrinho:** "Ganhe até R$ X em pontos nesta compra", calculado pelo preço no Pix (o menor), sem frete; some com cupom. **Pagamento:** "Esta compra rende N pontos, que valem R$ X", com a mesma conta. As duas dizem que o crédito sai a cada meta cheia (200 pontos), para não prometer mais do que dá para usar.
+- **Regra do Fernando:** nunca usar estrela vermelha. O símbolo do clube é uma carteira.
+
 ## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; DESLIGADO até o e-mail da loja funcionar)
 Volta: b23f53a7. Sem migração. Teste: `testes/senha-email.test.ts`.
 - Em "Esqueci minha senha", a pessoa digita o e-mail, recebe um link e cria a senha nova. Vale 30 minutos e uma vez só; os aparelhos dela saem do painel. O código de instalação continua como reserva, num link logo abaixo.

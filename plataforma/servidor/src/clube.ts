@@ -14,14 +14,15 @@ export interface Regras {
   meta: number; valor: number; validade: number; maxPct: number; carencia: number;
   extras: { entrada: number; aniversario: number; indicacao: number; indicacaoMin: number; indicacaoMes: number; teto: number };
   dobro: { skus: string[]; dias: number[] }; // dias: 0 = domingo
-  banner: { ativo: boolean; titulo: string }; // convite na página inicial, para quem ainda não participa
+  banner: { ativo: boolean; titulo: string; numeros: boolean }; // convite na página inicial, para quem ainda não participa; numeros = mostra "200 pontos, R$ 6"
+  carrinho: boolean; // linha "Ganhe até R$ X de volta" antes de finalizar a compra
   politica: string; // endereço da política de privacidade: sem ele o clube não abre ao público
   previa?: string; // segredo do link que mostra o clube em teste como um cliente novo veria
 }
 export const PADRAO: Regras = {
   modo: "desligado", nome: "Clube de pontos", meta: 200, valor: 600, validade: 90, maxPct: 20, carencia: 7,
   extras: { entrada: 100, aniversario: 100, indicacao: 200, indicacaoMin: 10_000, indicacaoMes: 3, teto: 20_000 },
-  dobro: { skus: [], dias: [] }, banner: { ativo: true, titulo: "Suas compras viram crédito" }, politica: "",
+  dobro: { skus: [], dias: [] }, banner: { ativo: true, titulo: "Suas compras viram crédito", numeros: false }, carrinho: true, politica: "",
 };
 const DIA = 864e5;
 const FINAIS = "('entregue','retirado')", CANCELADOS = "('cancelado','expirado')";
@@ -48,7 +49,7 @@ export function validarRegras(b: Raw): Regras {
   if (titulo.length < 3 || titulo.length > 50) throw new ErroUsuario("Frase do banner: de 3 a 50 letras.");
   if (politica && !/^https:\/\/[^\s"'<>]{4,300}$/.test(politica)) throw new ErroUsuario("Endereço da política de privacidade: comece com https://.");
   const r: Regras = {
-    banner: { ativo: b.banner?.ativo !== false, titulo }, politica,
+    banner: { ativo: b.banner?.ativo !== false, titulo, numeros: b.banner?.numeros === true }, carrinho: b.carrinho !== false, politica,
     modo: b.modo, nome, meta: n(b.meta, 10, 10_000, "Meta de pontos"), valor: n(b.valor, 100, 100_000, "Valor do crédito (centavos)"),
     validade: n(b.validade, 7, 730, "Validade em dias"), maxPct: n(b.maxPct, 1, 100, "Limite de uso por pedido (%)"), carencia: n(b.carencia, 0, 60, "Dias para liberar"),
     extras: { entrada: n(e.entrada, 0, 5000, "Pontos de entrada"), aniversario: n(e.aniversario, 0, 5000, "Pontos de aniversário"), indicacao: n(e.indicacao, 0, 5000, "Pontos por indicação"),

@@ -1,7 +1,7 @@
 // O que fica em volta da página: faixa do frete, letreiro, menu lateral, barra de baixo do celular e o lembrete do carrinho.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BicepsFlexed, ChevronDown, Dumbbell, Flame, Heart, Home, LayoutGrid, MapPin, MessageCircle, Package, Pill, Star, Tag, TicketPercent, Trophy, Truck, X,
+  BicepsFlexed, ChevronDown, Dumbbell, Flame, Heart, Home, LayoutGrid, MapPin, MessageCircle, Wallet, Package, Pill, Tag, TicketPercent, Trophy, Truck, X,
   Zap,
 } from "lucide-react";
 import { abrirClube } from "./shim/clube";
@@ -796,7 +796,7 @@ export function CategoryDrawer({
                   className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2 text-left active:bg-[var(--space-surface-alt)]"
                 >
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black text-white">
-                    <Star size={20} aria-hidden />
+                    <Wallet size={20} aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-bold leading-tight">{contaClube ? "Meus pontos" : clube.nome}</span>
