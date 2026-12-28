@@ -13,7 +13,7 @@ Volta: c2066c39. Sem migração. Lista que ele aprovou em 27/12 ("Pode"). Teste:
   Internet lenta simulada (1,6 Mb/s, celular lento): de 13,5 s para 2,8 s. As cópias estão na lista LEVE do index.html; ao trocar o banner no painel, a linha perde o uso e pode sair.
   O painel passa a gravar o banner de celular com 1280 px, para o próximo já nascer leve (o iPhone não grava WebP).
 - **Busca por necessidade:** lista NEEDS em search.ts, por categoria e nome. Só entra quando a busca comum não acha nada exato (910 palavras do catálogo comparadas: nenhuma mudou).
-  De fora de propósito: doença e remédio (diabetes, pressão, ansiedade, depressão). O texto só diz o assunto, sem prometer efeito.
+  Doença, remédio, gravidez ou criança na frase desligam a necessidade (NEED_STOP), mesmo junto de outra palavra; "dor" só vale para junta e músculo. O texto só diz o assunto, sem prometer efeito.
 
 ## Fotos dos produtos pelo painel (27/12, pedido do Fernando)
 - Gerenciar > Produtos > tocar no produto > Fotos: adicionar (câmera ou galeria, várias de uma vez), trocar, apagar, capa, ordem segurando e arrastando, e de qual sabor é cada foto. Até 10 por produto. A loja só muda no Publicar, e o resumo mostra em vermelho as fotos que saem.

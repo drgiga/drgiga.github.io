@@ -442,10 +442,29 @@ const NEEDS: { label: string; frases: string[]; produtos: (string | RegExp)[] }[
 // Só enchem a frase: "remédio para insônia", "algo bom para dormir melhor".
 const NEED_FILLER = new Set(["remedio", "suplemento", "produto", "algo", "bom", "boa", "melhor", "melhorar", "dor", "dore", "mal", "muito", "muita", "falta", "ajuda", "ajudar", "nao", "consigo", "ter", "mais", "minha", "meu", "tomar", "queda", "preso", "ganhar", "perder", "ficar", "aumentar"]);
 
+// Doença, remédio, gravidez ou criança na frase desligam a necessidade: "pressão alta e cansaço" não pode mostrar cafeína.
+// Aí o cliente vê o convite para falar com a loja. Começo de palavra, sem acento.
+const NEED_STOP = new RegExp(
+  "\\b(" +
+    "pressao|hipertens|hipotens|tensao|diabet|glicemi|glicose|insulin|colesterol|triglicer|ansie|ansio|depress|depriv|panico|bipolar|esquizo|tdah|autis|epilep|convuls|" +
+    "gravid|gestant|gestac|amament|lactant|lactac|bebe|crianca|infantil|filh|adolescent|menor de|idos|" +
+    "corac|cardi|infart|arritm|avc|derrame|trombo|varize|circulac|sangu|anemi|hemorrag|cancer|tumor|quimio|radioter|" +
+    "rim|rins|rena[li]|figad|hepat|esteatos|pedra|vesicul|tireoid|tiroid|hormonio|ovario|menopaus|menstru|colica|endometri|prostat|impoten|eret|" +
+    "gastrit|ulcer|reflux|azia|diarr|vomit|nause|enjo|constipac|hemorroid|crohn|colite|celiac|" +
+    "artrit|artros|reumat|gota|fibromialg|osteopor|hernia|bursit|tendinit|lesao|lesoe|fratur|cirurg|operad|operac|inflam|infec|febre|gripe|covid|virus|asma|bronqu|alerg|" +
+    "alzheimer|parkinson|demenc|enxaquec|tontur|labirint|doenc|sindrom|cronic|tratament|tratar|curar|medic|antidepress|anticoagul|antibiot|rivotril|ozempic|mounjaro|wegovy|viagra|bariatric|anorex|bulimi|hiv|aids|alcool|ressaca|droga" +
+    ")",
+);
+// "Dor" só vale para junta e músculo: "dor de barriga" e "dor no estômago" não são emagrecer nem digestão.
+const PAIN_OK = ["articulações", "recuperação muscular"];
+
 function findNeed(terms: QueryTerm[]) {
+  // Uma letra errada só em palavra comprida ("insonea"); em curta, "tensão" virava "tendão".
   const same = (typed: string, word: string) =>
-    typed === word || (typed.length >= 4 && word.startsWith(typed)) || (typed.length >= 6 && editDistance(typed, word, 1) <= 1);
+    typed === word || (typed.length >= 4 && word.startsWith(typed)) || (typed.length >= 7 && word.length >= 7 && editDistance(typed, word, 1) <= 1);
+  const pain = terms.some((t) => t.raw === "dor" || t.raw === "dore" || t.raw === "dolorido" || t.raw === "dolorida");
   for (const need of NEEDS) {
+    if (pain && !PAIN_OK.includes(need.label)) continue;
     for (const frase of need.frases) {
       const words = frase.split(" ").map(singular);
       if (!words.every((w) => terms.some((t) => same(t.raw, w)))) continue;
@@ -521,6 +540,8 @@ export function searchCatalog<T extends SearchableProduct>(
 
   scored.sort((a, b) => b.score - a.score || a.order - b.order);
   const results = scored.map(({ product, score, exact }) => ({ product, score, exact }));
+  // Doença na frase também não aceita produto por letra parecida ("tensão alta" achava testosterona) nem "Você quis dizer".
+  if (needs && !results[0]?.exact && NEED_STOP.test(normalizedQuery)) return { results: [], suggestion: null, approximate: false };
   const byNeed = !needs || results[0]?.exact ? null : searchByNeed(index, terms);
   if (byNeed) return byNeed;
   return {

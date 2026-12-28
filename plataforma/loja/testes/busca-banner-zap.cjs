@@ -43,6 +43,11 @@ const confere = (ok, nome) => { console.log(ok ? "ok   " : "FALHA", nome); if (!
       confere(espera.test((await op.first().innerText().catch(() => "")) || ""), `busca "${q}" mostra produtos`);
       if (FOTOS) await p.screenshot({ path: `${FOTOS}/busca-${q.split(" ").pop()}.png` });
     }
+    // doença, gravidez e dor que não é de junta ou músculo: nunca mostram produto
+    for (const q of ["pressão alta e cansaço", "grávida cansada", "diabetes dieta", "dor de barriga", "ansiedade e insônia", "tensão alta", "insônia e depressão", "criança cansada", "dor no estômago", "remédio para o coração e cansaço"]) {
+      await campo.fill(q); await p.waitForTimeout(250);
+      confere(!(await lista.getByRole("option").count()), `busca "${q}" não mostra produto`);
+    }
     await campo.fill("creatina"); const op = lista.getByRole("option").first(); await op.waitFor();
     const txt = (await op.innerText()).replace(/\u00a0/g, " "), nome = (await op.getAttribute("aria-label")).replace("Abrir ", "");
     const cents = Number(txt.match(/R\$ ([\d.]+,\d\d)/)[1].replace(/\D/g, ""));
