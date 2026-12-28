@@ -269,6 +269,15 @@ export function CampaignCarousel({
     else setCycle((current) => current + 1);
   };
 
+  // Internet lenta (28/12): as imagens dos outros banners só começam a baixar depois que a do primeiro chegou
+  // (ou em 6 s, ou quando o cliente passa para o lado), para não disputar a conexão com ela.
+  const [firstReady, setFirstReady] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setFirstReady(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const loadOthers = firstReady || pos !== 0 || dragging;
+
   const slides =
     count > 1 ? [...banners, banners[0] as CampaignBanner] : banners;
 
@@ -344,6 +353,7 @@ export function CampaignCarousel({
             banner.showText && !EMBEDDED_TEXT_ARTS.includes(banner.imageArt);
           const isClone = index === count;
           const isActive = index === logical;
+          const load = index === 0 || loadOthers;
           return (
             <button
               key={`${banner.id}-${index}`}
@@ -363,7 +373,7 @@ export function CampaignCarousel({
               }}
               className="relative h-full w-full shrink-0 overflow-hidden bg-black text-left text-white"
             >
-              {art ? (
+              {art && load ? (
                 <>
                   {/* A arte preenche o card inteiro. Nas da Byopure,
                       a versão celular (mais alta) entra no telefone e
@@ -377,6 +387,9 @@ export function CampaignCarousel({
                       src={art.desktop}
                       alt=""
                       draggable={false}
+                      fetchPriority={index === 0 ? "high" : "auto"}
+                      onLoad={index === 0 ? () => setFirstReady(true) : undefined}
+                      onError={index === 0 ? () => setFirstReady(true) : undefined}
                       className={`absolute inset-0 h-full w-full object-cover ${
                         showOverlay ? "object-[72%_center]" : "object-center"
                       }`}

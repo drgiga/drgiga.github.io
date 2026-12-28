@@ -631,7 +631,18 @@ describe.skipIf(!pronto)("painel real", () => {
       expect(alertas.at(-1)).toContain("Compre junto"); expect(alertas.at(-1)).toContain("Kit da casa");
       expect(PUTS[nAntes + 4].config.compreJunto).toEqual({ ativo: true, vendas: true, titulos: { treino: "Kit da casa", definicao: "", saude: "" }, kits: [{ skus, ativo: true }] });
       expect({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, compreJunto: 0 } }).toEqual({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, compreJunto: 0 } }); // o resto igual
-      PUTS.splice(nAntes, 5);
+      // 2j) Busca por necessidade (28/12): Loja > Topo da loja; liga sem a chave no site; publica só ela
+      await p.waitForTimeout(500);
+      await p.evaluate(() => { const { S, V, go } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "topo"; (window as any).__painel.render(); });
+      await p.locator('[data-sw="buscanec"]').first().waitFor({ state: "attached" });
+      expect(await p.locator('[data-sw="buscanec"]').first().isChecked()).toBe(true);
+      await p.locator('[data-sw="buscanec"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 6);
+      expect(alertas.at(-1)).toContain("Busca por necessidade: desligado");
+      expect(PUTS[nAntes + 5].config.busca).toEqual({ necessidades: false });
+      expect({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, busca: 0 } }).toEqual({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, busca: 0 } }); // o resto igual
+      PUTS.splice(nAntes, 6);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);

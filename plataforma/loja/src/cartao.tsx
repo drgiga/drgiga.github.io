@@ -420,6 +420,7 @@ export function ProductCard({
           <button
             type="button"
             onClick={onOpen}
+            data-comprar
             aria-label={
               outOfStock
                 ? `Ver ${product.name} (esgotado)`

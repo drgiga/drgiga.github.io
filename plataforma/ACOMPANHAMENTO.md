@@ -4,6 +4,17 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Defeitos da loja, banner leve e busca por necessidade (28/12, visto e publicado com o ok do Fernando: "Publicar os cinco")
+Volta: c2066c39. Sem migração. Lista que ele aprovou em 27/12 ("Pode"). Teste: `loja/testes/busca-banner-zap.cjs`.
+- **Botão do WhatsApp:** some enquanto houver um COMPRAR embaixo dele e volta sozinho. Botão de compra novo na vitrine precisa do atributo `data-comprar`.
+- **Lista da busca:** mostra o preço no Pix, escrito "no Pix", igual ao cartão e à página do produto.
+- **Letreiro:** "Feliz Natal" sai da loja depois de 25/12 e "Feliz Ano Novo" depois de 10/1 (`saudacaoVencida` em temas.ts). A frase continua no painel.
+- **Banner do topo:** cópia menor da mesma arte (celular 634 KB -> 134 KB, PC 388 KB -> 144 KB), pedida pelo index.html junto com o catálogo; os outros banners só baixam depois dela.
+  Internet lenta simulada (1,6 Mb/s, celular lento): de 13,5 s para 2,8 s. As cópias estão na lista LEVE do index.html; ao trocar o banner no painel, a linha perde o uso e pode sair.
+  O painel passa a gravar o banner de celular com 1280 px, para o próximo já nascer leve (o iPhone não grava WebP).
+- **Busca por necessidade:** lista NEEDS em search.ts, por categoria e nome. Só entra quando a busca comum não acha nada exato (910 palavras do catálogo comparadas: nenhuma mudou).
+  Doença, remédio, gravidez ou criança na frase desligam a necessidade (NEED_STOP), mesmo junto de outra palavra; "dor" só vale para junta e músculo. O texto só diz o assunto, sem prometer efeito.
+
 ## Fotos dos produtos pelo painel (27/12, pedido do Fernando)
 - Gerenciar > Produtos > tocar no produto > Fotos: adicionar (câmera ou galeria, várias de uma vez), trocar, apagar, capa, ordem segurando e arrastando, e de qual sabor é cada foto. Até 10 por produto. A loja só muda no Publicar, e o resumo mostra em vermelho as fotos que saem.
 - A primeira foto é a capa (`img` = `g[0]`). Em 7 produtos a página abria em outra foto que não a capa: eles só mudam se o Fernando mexer nas fotos deles.
@@ -201,6 +212,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).
 - **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); cada enfeite com seu botão. Carnaval e São João, um ligado por vez; Ver na loja.
