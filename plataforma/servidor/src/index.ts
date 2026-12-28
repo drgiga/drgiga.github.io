@@ -192,7 +192,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso }, 200, { "Cache-Control": "public, max-age=60" }); }
   if (rota("POST", "/api/funil")(c)) {
     const b = await lerJson(req).catch(() => ({}));
-    if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env).catch((e) => console.log("funil", e));
+    if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env, c.ip).catch((e) => console.log("funil", e));
     return json({ ok: true });
   }
   if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));

@@ -173,6 +173,10 @@ describe("funil do pagamento online (28/12)", () => {
       expect(f[k].pagaram - antes[k].pagaram).toBe(1);
     }
     expect((await worker.fetch(new Request("https://srv/api/admin/funil-pagamento"), env)).status).toBe(401);
+    // no máximo 20 por hora por rede
+    for (let i = 0; i < 25; i++) await enviar("pagamento");
+    const g = (await chamar("GET", "/api/admin/funil-pagamento")).corpo;
+    expect(g.semana.chegaram - antes.semana.chegaram).toBe(20);
     await env.DB.prepare("UPDATE pedidos SET pagamento_status='pendente' WHERE id=?").bind(o.corpo.id).run();
   });
 });
