@@ -4,6 +4,12 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Publicar: campo de texto não aceita mudança que sumiria (28/12, correção interna, visual igual)
+- Defeito reproduzido: enquanto publicava, o toque era recusado com aviso, mas campo de texto e lista ainda aceitavam. Ao reler a loja, o painel trocava o que foi digitado pelo valor do site, sem avisar.
+- Agora a tela inteira fica parada (`inert`) até a releitura terminar, com o mesmo aviso de antes ("Aguarde: publicando no site..."). Vale também para salvar, ligar, desligar e excluir parceiro, que releem a loja.
+- Tocar em Publicar fecha o campo aberto antes: o que estava sendo digitado aparece no resumo e vai junto.
+- Só `publico/painel/real.js`; sem migração. Testes: painel-publicar-celular.test.ts. Volta: b4a57579.
+
 ## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
 Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
 - **Aba "Testes"** em Pedidos (só existe quando há pedido de teste) e o botão "Excluir" na barra de selecionados. Antes de excluir, uma janela separa o que sai do que fica.

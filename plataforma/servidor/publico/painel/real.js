@@ -814,7 +814,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   let publicando = false;
   // enquanto publica, não deixa mexer (o que mudasse agora seria trocado pelo que acabou de ir para o site)
-  document.addEventListener("click", (ev) => { if (publicando && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
+  // Toque era recusado, mas campo de texto e lista ainda aceitavam: o que se digitava sumia sem aviso quando a loja era relida (28/12).
+  // inert = nada dentro recebe foco, letra nem toque; não muda a aparência. O toque cai fora dele e mostra o aviso abaixo.
+  let travas = 0;
+  const travar = (n) => { travas += n; for (const id of ["main", "layer"]) document.getElementById(id).inert = travas > 0; };
+  const comTrava = async (f) => { travar(1); try { return await f(); } finally { travar(-1); } };
+  document.addEventListener("click", (ev) => { if (travas && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
   // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa com o estado, rascunho no aparelho, resumo e aviso de "já está no ar" =====
   const PN = window.__painel;
   const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", busca: "Busca", botaoWhatsapp: "Botão do WhatsApp", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
@@ -1057,6 +1062,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (b.id !== "pubDis") { if (!confirm("Descartar todas as mudanças que você ainda não publicou?")) return; PN.closeSheet(); }
       aplicarConfig(CFG); S.pend = []; limparRascunho(); await carregar().catch(() => {}); render(); toast("Alterações descartadas"); return;
     }
+    // no iPhone, tocar no botão não tira o cursor do campo: fecha o campo antes, para o que foi digitado entrar nesta publicação
+    if (b.id === "pubGo") { document.activeElement?.blur?.(); if (b.disabled) return; }
     const x = preparar(); if (!x) return;
     const { config, produtos, naoVao } = x;
     if (!Object.keys(config).length && !produtos.length) {
@@ -1065,7 +1072,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     }
     if (b.id === "pubGo") return telaResumo(resumir(config, produtos), naoVao);
     if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
-    PN.closeSheet(); publicando = true; const bt = document.getElementById("pubGo"); bt.disabled = true; bt.textContent = "Publicando..."; desenharBarra();
+    PN.closeSheet(); publicando = true; travar(1); const bt = document.getElementById("pubGo"); bt.disabled = true; bt.textContent = "Publicando..."; desenharBarra();
     try {
       await enviarArtes(config); await enviarFotos(produtos);
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
@@ -1078,7 +1085,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (e.status === 401) return location.reload();
       // sem status = a internet caiu no meio: pode ter publicado ou não. A mudança continua aqui; tocar de novo não publica duas vezes
       alert(e.status ? "Não publicou: " + e.message : "A internet falhou e não sei se publicou. Sua mudança está guardada: toque em Publicar de novo.");
-    } finally { publicando = false; render(); }
+    } finally { publicando = false; travar(-1); render(); }
   }, true);
 
   // ===== Editor da loja (22/12): banners, faixa de benefícios, parcerias e objetivos vêm do site e publicam =====
@@ -1874,8 +1881,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         return;
       } finally { salvando = false; document.body.classList.remove("rl-salva"); if (bt.isConnected) bt.textContent = "Salvar"; }
       esquecer(chave); closeSheet(true);
-      if (r.publicado) await carregarConfig().catch(() => {});
-      await carregarParceiros(); render(); ficha(id || r.id); toast(r.publicado ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
+      await comTrava(async () => { if (r.publicado) await carregarConfig().catch(() => {}); await carregarParceiros(); }); render(); ficha(id || r.id); toast(r.publicado ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
     }
     const AC = {
       rppad: (v) => formPadrao(v), rppadok: (v) => salvarPadraoTipo(v),
@@ -1884,8 +1890,11 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes.");
         const comPg = !!cupomDe(achar(id).cupom)?.pagina, oq = comPg ? "Link" : "Cupom";
         if (on === "0" && !confirm(!comPg ? "Desligar o cupom? Quem digitar no site fica sem o desconto. Dá para ligar de novo quando quiser." : "Desligar o link? Quem abrir vai ver a loja com o preço normal, sem o desconto. Dá para ligar de novo quando quiser.")) return;
-        await API(`/api/admin/parceiros/${id}/link`, { method: "POST", body: JSON.stringify({ ligar: on === "1" }) });
-        await carregarConfig(); await carregarParceiros(); render(); ficha(id); toast(on === "1" ? oq + " ligado. Volta a funcionar em até 10 minutos." : oq + " desligado. O desconto para em até 10 minutos.");
+        await comTrava(async () => {
+          await API(`/api/admin/parceiros/${id}/link`, { method: "POST", body: JSON.stringify({ ligar: on === "1" }) });
+          await carregarConfig(); await carregarParceiros();
+        });
+        render(); ficha(id); toast(on === "1" ? oq + " ligado. Volta a funcionar em até 10 minutos." : oq + " desligado. O desconto para em até 10 minutos.");
       },
       rprec: () => { lista = null; falha = ""; render(); },
       rpcanc: () => { esquecer(document.getElementById("rpForm").dataset.chave); closeSheet(true); if (location.hash === "#parceiros") render(); },
@@ -1918,7 +1927,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         await carregarParceiros(); ficha(v); toast(x ? "Pagamento registrado." : "Crédito usado registrado.");
       },
       rpdesf: async (v) => { if (!confirm("Desfazer esse registro? O valor volta para o saldo do parceiro.")) return; const [id, u] = v.split("/"); await API(`/api/admin/parceiros/${id}/usos/${u}/desfazer`, { method: "POST", body: "{}" }); await carregarParceiros(); ficha(id); },
-      rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(cupomDe(p.cupom)?.pagina ? `Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.` : `Excluir ${p.nome}? O cupom ${p.cupom} continua na loja. Para tirar também, use Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); toast("Parceiro excluído."); },
+      rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(cupomDe(p.cupom)?.pagina ? `Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.` : `Excluir ${p.nome}? O cupom ${p.cupom} continua na loja. Para tirar também, use Cupons.`)) return; await comTrava(async () => { await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); }); toast("Parceiro excluído."); },
     };
     document.addEventListener("click", async (ev) => {
       const b = ev.target.closest?.("[data-rpac],[data-rpchave],[data-rplig],[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");

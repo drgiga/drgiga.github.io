@@ -640,7 +640,8 @@ describe.skipIf(!pronto)("painel real", () => {
       await p.evaluate(() => (window as any).__painel.go("mais", "junto")); await p.locator('[data-juaba="kits"]').waitFor();
       expect(await p.locator('[data-sw="junto"]').isChecked()).toBe(true);
       expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
-      await p.locator('[data-juaba="vendas"]').click(); expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(false); await p.locator('[data-sw="juv"]').evaluate((e: any) => e.click());
+      await p.locator('[data-juaba="vendas"]').click(); expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(false); await p.evaluate(() => (document.querySelector('[data-sw="juv"]') as any).click()); // acha e toca de uma vez: a tela pode se redesenhar entre um e outro
+      expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(true);
       await p.locator('[data-juaba="kits"]').click(); await p.locator('[data-jupick="0"]').click();
       const ck = p.locator("#jul [data-jupk]"), skus = [await ck.nth(0).getAttribute("data-jupk"), await ck.nth(1).getAttribute("data-jupk")];
       await ck.nth(0).check(); await p.locator("[data-juok]").click();
