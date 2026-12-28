@@ -33,6 +33,7 @@ import {
 import {
   PartnerBanners,
 } from "./Parceria";
+import { Rodape } from "./Rodape";
 
 // Arte final dos quatro banners de categoria que o Fernando fez
 // no GPT e mandou no chat numa imagem só (15/12/2026), recortada
@@ -1026,8 +1027,10 @@ export function CatalogView({
     );
   }
 
+  const footerOn = !searching && !!(settings as Settings & { footer?: { ativo?: boolean } | null }).footer?.ativo;
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-44 pt-4">
+    <>
+    <main className={`mx-auto max-w-5xl px-4 pt-4 ${footerOn ? "pb-14" : "pb-44"}`}>
       {/* Título da página inicial só para leitor de tela e Google (auditoria 21/12): a vitrine não tinha h1. Não aparece na tela. */}
       {isHome && <h1 className="sr-only">{(settings as Settings & { storeName?: string }).storeName || "Loja"}</h1>}
       {!currentGoal && settings.bannerText.trim() && (
@@ -1636,6 +1639,8 @@ export function CatalogView({
         />
       )}
     </main>
+    {footerOn && <Rodape settings={settings} />}
+    </>
   );
 }
 

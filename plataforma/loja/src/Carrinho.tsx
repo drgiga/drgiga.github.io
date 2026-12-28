@@ -533,6 +533,7 @@ export function CartSheet({
     });
   }, [step, name, phone, email, delivery, cep, street, addressNumber, complement, neighborhood, city, stateUf, reference, notes]);
   const [couponInput, setCouponInput] = useState("");
+  const [cartCouponOpen, setCartCouponOpen] = useState(false);
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponMessage, setCouponMessage] = useState<{ kind: "ok" | "erro"; text: string } | null>(
     null,
@@ -1771,6 +1772,62 @@ export function CartSheet({
           {couponMessage.text}
         </p>
       )}
+    </div>
+  );
+
+  // Cupom já no carrinho: uma linha discreta que abre o campo. Mesmo cupom e mesma conta do pagamento.
+  const couponInCart = (settings as Settings & { couponInCart?: boolean }).couponInCart === true;
+  const applyTyped = () => {
+    const code = couponInput.trim();
+    if (code) applyCoupon.mutate(code, { onSuccess: (d) => d.valid && couponPop() });
+  };
+  const cartCouponNote = !appliedCoupon
+    ? couponMessage?.kind === "erro" ? couponMessage.text : ""
+    : couponMinMissing > 0
+      ? `Faltam ${brl(couponMinMissing)} em produtos para usar este cupom.`
+      : couponLoses
+        ? "Não soma com o desconto que você já tem, que é maior."
+        : !couponHasItems
+          ? "Não vale para os produtos deste pedido."
+          : "";
+  const cartCoupon = couponInCart && (
+    <div className="mb-2 text-[13px]">
+      {appliedCoupon ? (
+        <div className="flex min-h-9 items-center justify-between gap-3 font-semibold text-[#128c4b]">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <TicketPercent size={16} className="shrink-0" aria-hidden />
+            <span className="truncate">Cupom {appliedCoupon.code}</span>
+            <button type="button" onClick={removeCoupon} aria-label={`Remover cupom ${appliedCoupon.code}`} className="min-h-9 px-1.5 font-medium text-[var(--dim)] underline underline-offset-2">
+              tirar
+            </button>
+          </span>
+          {discountCents > 0 && <span className="shrink-0">-{brl(discountCents)}</span>}
+        </div>
+      ) : cartCouponOpen ? (
+        <div className="flex gap-2">
+          <input
+            id="coupon-pedido"
+            aria-label="Código do cupom"
+            autoFocus
+            value={couponInput}
+            onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyTyped(); } }}
+            placeholder="Digite o cupom"
+            autoCapitalize="characters"
+            autoComplete="off"
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] px-3 text-base font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case focus:border-black"
+          />
+          <button type="button" disabled={!couponInput.trim() || applyCoupon.isPending} onClick={applyTyped} className="min-h-11 shrink-0 rounded-xl bg-black px-4 font-bold text-white disabled:opacity-50">
+            {applyCoupon.isPending ? "Conferindo…" : "Aplicar"}
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setCartCouponOpen(true)} className="flex min-h-9 items-center gap-1.5 font-semibold">
+          <TicketPercent size={16} className="text-[var(--accent)]" aria-hidden />
+          <span className="underline underline-offset-4">Tem cupom?</span>
+        </button>
+      )}
+      {cartCouponNote && <p role="alert" className="mt-1 text-[12.5px] font-semibold text-[var(--accent)]">{cartCouponNote}</p>}
     </div>
   );
 
@@ -3331,7 +3388,8 @@ export function CartSheet({
                 <span>-{brl(qtyShownCents)}</span>
               </div>
             )}
-            {appliedCoupon && discountCents > 0 && (
+            {cartCoupon}
+            {!couponInCart && appliedCoupon && discountCents > 0 && (
               <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px] font-semibold text-[#128c4b]">
                 <span>{PARTNER && appliedCoupon.code === PARTNER.code ? `Cupom na linha ${PARTNER.brand}` : `Cupom ${appliedCoupon.code}`}</span>
                 <span>-{brl(discountCents)}</span>

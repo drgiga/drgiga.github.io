@@ -187,6 +187,9 @@ function toSettings(c: Raw) {
     // Conferir o estoque antes do envio (painel: Configurar > Pedido e checkout; sem a chave = ligado).
     stockCheck: c.pagamento?.conferirEstoque !== false,
     cartReminder: c.carrinhoEspera ?? null,
+    // Rodapé (config.rodape) e campo de cupom no carrinho (config.pagamento.cupomNoCarrinho): sem a chave = desligados.
+    footer: c.rodape ?? null,
+    couponInCart: c.pagamento?.cupomNoCarrinho === true,
     whatsappNumber: loja.whatsappNumero ?? "",
     asaasPaymentLink: loja.asaasLinkPagamento ?? "",
     publicStoreUrl: loja.urlPublicaLoja ?? "",
