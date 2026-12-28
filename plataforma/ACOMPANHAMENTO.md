@@ -4,6 +4,15 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Tela de Clientes nova (28/12, desenho aprovado pelo Fernando: "Pode construir")
+Volta: dc6aa2cc. Só painel (`painel.tpl.html`), sem servidor nem migração; a loja não muda. Teste: `servidor/testes/clientes-dia.test.ts`.
+- **Entrada:** busca em cima; uma linha com clientes, compras em 90 dias e a última atualização; "Produto acabando" e "Mandar promoção"; "Compraram por último" (5); "Por jeito de comprar" e "Listas" em linhas com a contagem (duas colunas no computador). "Carrinhos abandonados" só aparece quando existe algum.
+- **Linha do cliente** (`clLinha`): nome em cima, selo e última compra embaixo, WhatsApp com 44 px.
+- **Filtro:** o essencial primeiro; o resto em "Mais filtros", que fica aberto quando há algo escolhido ali.
+- **Saíram da entrada:** "Faça agora", "Saúde da base", "voltam a comprar" e "por cliente". Os mesmos clientes continuam em "Produto acabando", "Em risco", "Novos" e "Aniversariantes".
+- **Sem ajuste novo em Configurar:** é organização de tela. O que aparece em cada cliente continua no olho ao lado da busca.
+- **Para juntar com o CRM:** os estilos `clgt`, `clgrid`, `clacts`, `clsmart`, `clbar` e `clleg` ficaram porque o CRM (branch ar0m8f) ainda usa. A ficha do cliente não mudou aqui: vale a do CRM.
+
 ## Clientes: correções do teste geral (28/12)
 Pedido do Fernando: testar Clientes como no dia a dia. Só painel (`painel.tpl.html` e `real.js`), sem servidor nem migração. Teste: `servidor/testes/clientes-dia.test.ts`.
 - Busca: acha por telefone colado de qualquer jeito (com 55, sem o 9, sem traço) e por CPF (`clBusca`). Sem resultado dentro de um grupo, oferece procurar em todos. A lupa do topo olha a base inteira e abre a ficha.

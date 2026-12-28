@@ -156,7 +156,7 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     await p.keyboard.press("Escape"); await p.evaluate(() => { const P = (window as any).__painel; P.closeSheet?.(); P.S.clModo = ""; P.S.clQ = ""; P.go("clientes"); });
     const x = await p.evaluate(() => { const S = (window as any).__painel.S, a = S.cl.find((c: any) => c.id == 142); return { ped: a.ped, tot: a.tot, dias: a.dias, mk: S.clMkt.length, total: S.cl.length }; });
     expect(x).toMatchObject({ ped: 1, tot: 9000, mk: 1 });
-    expect([49, 50]).toContain(x.dias); expect(await p.locator(".pxbig").innerText()).toContain(String(x.total)); expect(await p.locator('[data-clmodo="mkt"] em').innerText()).toBe("1");
+    expect([49, 50]).toContain(x.dias); expect(await p.locator(".cnres").innerText()).toContain(String(x.total)); expect(await p.locator('[data-clmodo="mkt"] em').innerText()).toBe("1");
     if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO, fullPage: true });
     await p.click('[data-clmodo="mkt"]'); expect(await p.locator(".rclist").innerText()).toContain("So Mercado"); expect(await p.locator("[data-clcamp]").count()).toBe(0);
     await p.click('[data-clmodo=""]'); await p.fill("#clQ", "So Mercado"); await p.click('[data-clv="140"]'); await p.waitForSelector(".sheet"); expect(await p.locator(".sheet").innerText()).toContain("Mercado Livre");
@@ -176,8 +176,8 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     for (let i = 0; i < 2; i++) for (const q of sql) await env.DB.prepare(q).run(); // rodar de novo não muda nada
     const e = (await lerEstado(env)) as any; expect(e.clListasAntes0056).toEqual(antes); expect(e.clListas).toEqual([{ id: "lbyo", nome: "Só Byopure", cor: "az", tipo: "auto", ids: [], F: { soMarca: "Byopure" } }, antes[1]]);
     await abrir(); await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.S.clF = {}; P.go("clientes"); });
-    expect(await p.locator(".clgrid").innerText()).not.toContain("Academias e times");
-    if (process.env.FOTO) await p.locator(".clgrid").screenshot({ path: process.env.FOTO + ".grupos.png" });
+    expect(await p.locator(".cnseg").innerText()).not.toContain("Academias e times");
+    if (process.env.FOTO) await p.locator(".cnseg").screenshot({ path: process.env.FOTO + ".grupos.png" });
     await p.click('[data-clmodo="l:lbyo"]'); const t = await p.locator(".rclist").innerText();
     expect(t).toContain("So Byo"); expect(t).toContain("Byo No Direto"); for (const n of ["Byo E Outra", "Byo E Misterio", "Byo E Antigo", "Byo Lendo", "Termogenico X"]) expect(t).not.toContain(n);
     expect(await p.locator("main, body").first().innerText()).toContain("Mais 2 clientes compraram Byopure");
