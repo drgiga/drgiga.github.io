@@ -572,6 +572,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (extras) novos.push(["subcategoriasExtrasPorSku", extras]);
     if (!novos.length && !prods.length) return json({ publicado: false, muda: false });
     const antes = await Promise.all(novos.map(([k]) => configChave(env, k)));
+    const kl = novos.findIndex(([k]) => k === "loja"); // é para onde vão os pedidos e o Pix combinado
+    if (kl >= 0 && (antes[kl] as Raw)?.whatsappNumero !== (novos[kl][1] as Raw).whatsappNumero) soDono(a, "muda o WhatsApp da loja");
     // painel aberto em dois aparelhos (22/12): a tela manda a lista inteira de cupons. cuponsVistos = a lista que ela conhecia;
     // cupom criado ou mudado em outro lugar nesse meio tempo não é apagado.
     const kc = novos.findIndex(([k]) => k === "cupons");

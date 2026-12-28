@@ -27,11 +27,11 @@ v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_byt
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
 va = __import__("hashlib").sha256(pathlib.Path("publico/painel/avisos.js").read_bytes()).hexdigest()[:8]
-ve = __import__("hashlib").sha256(pathlib.Path("publico/painel/equipe.js").read_bytes()).hexdigest()[:8]
+vq = __import__("hashlib").sha256(pathlib.Path("publico/painel/equipe.js").read_bytes()).hexdigest()[:8]
 vs = __import__("hashlib").sha256(pathlib.Path("publico/painel/assistente.js").read_bytes()).hexdigest()[:8]
 vo = __import__("hashlib").sha256(pathlib.Path("publico/painel/cancelar.js").read_bytes()).hexdigest()[:8]
 ve = __import__("hashlib").sha256(pathlib.Path("publico/painel/envio.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={ve}"></script>\n<script src="/painel/cancelar.js?v={vo}"></script>\n<script src="/painel/envio.js?v={ve}"></script>\n</body>')
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={vq}"></script>\n<script src="/painel/cancelar.js?v={vo}"></script>\n<script src="/painel/envio.js?v={ve}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
 # Nada de exemplo no painel real (25/12): sem o aviso de prévia, e com uma capa até o real.js trazer os dados da loja (ele tira a capa).
 import re

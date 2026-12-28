@@ -7,7 +7,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Equipe e login: cada pessoa com a sua entrada (28/12, Fernando: "Quero poder compartilhar o painel para login")
 Volta: reverter o commit (a tabela nova pode ficar). Separado do CRM, que continua esperando o ok dele. Painel e servidor; a loja pública não muda. Migração 0054 (só cria a tabela `convites`). Testes: `testes/equipe.test.ts`. Servidor em `src/equipe.ts`, tela em `publico/painel/equipe.js`.
 - Configurar > Equipe e login: o dono convida (nome e e-mail) e manda o link pelo WhatsApp ou copia. O link vale 24 horas e uma vez só. A pessoa cria a própria senha em `/convite`; nenhuma senha passa pelo dono nem por mensagem.
-- Papel `completo`: o painel inteiro. Só do dono: equipe, cópia de segurança, tirar o site do ar, regras do clube, chaves, Claude no Olist, ligação e automáticos do Olist, empresa que recebe o pagamento online e o atalho da loja de teste. Função nova que seja só do dono usa `soDono`.
+- Papel `completo`: o painel inteiro. Só do dono: equipe, WhatsApp da loja (para onde vão os pedidos), cópia de segurança, tirar o site do ar, regras do clube, chaves, Claude no Olist, ligação e automáticos do Olist, empresa que recebe o pagamento online e o atalho da loja de teste. Função nova que seja só do dono usa `soDono`.
 - Tirar o acesso vale na hora, em todos os aparelhos, e o nome fica no histórico. O dono não perde o acesso por aqui.
 - A saudação do Início e as iniciais do topo usam o nome de quem entrou.
 - Senha esquecida de quem foi convidado: o dono cria um link novo (ou "Esqueci minha senha", quando o e-mail da loja estiver ligado).

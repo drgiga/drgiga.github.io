@@ -22,7 +22,7 @@
       : !L ? P.card("", '<div class="cb"><p class="sub" style="margin:0">Carregando a equipe...</p></div>')
         : P.card("", `<div class="rows">${L.map(linha).join("")}</div>`) + `<p style="margin:0 0 16px"><button class="btn p" data-eqnova>${I("plus", "s")}Convidar pessoa</button></p>`
         + P.card("Como a pessoa entra", '<div class="cb"><p class="sub" style="margin:0;line-height:1.6">Você digita o nome e o e-mail e o painel cria um link, que vale 24 horas e uma vez só. A pessoa abre o link e cria a própria senha. Você não vê a senha dela, e ela não vê a sua.</p></div>')
-        + '<p class="tiny">Acesso completo é o painel inteiro, com preços, estoque, vendas e clientes. Só o dono mexe na equipe, na cópia de segurança, em tirar o site do ar, nas regras do clube, nas chaves, na ligação com o Olist e na empresa que recebe o pagamento online.</p>');
+        + '<p class="tiny">Acesso completo é o painel inteiro, com preços, estoque, vendas e clientes. Só o dono muda o WhatsApp da loja e mexe na equipe, na cópia de segurança, em tirar o site do ar, nas regras do clube, nas chaves, na ligação com o Olist e na empresa que recebe o pagamento online.</p>');
   };
   async function carregar() { lendo = true; erro = ""; try { L = (await API()).pessoas; } catch (e) { if (e.status === 401) return location.reload(); erro = e.message; } finally { lendo = false; } if (location.hash.includes("acesso")) render(); }
 

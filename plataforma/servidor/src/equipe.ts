@@ -99,7 +99,7 @@ button,.b{display:block;box-sizing:border-box;text-align:center;text-decoration:
 <script>
 const $=(i)=>document.getElementById(i),convite=location.hash.slice(1),erro=(t)=>{$("msg").textContent=t;$("msg").hidden=!t};
 const manda=async(b)=>{let r,j;try{r=await fetch("/api/convite",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({convite,...b})});j=await r.json()}catch{throw new Error("Sem conexão com o servidor. Tente de novo.")}if(!r.ok)throw new Error(j.erro||"Não deu certo. Tente de novo.");return j};
-manda({}).then((j)=>{$("sub").textContent="Oi, "+j.nome.split(" ")[0]+"! Seu e-mail para entrar é "+j.email+". Agora escolha uma senha só sua.";$("email").value=j.email;$("f").hidden=false}).catch((e)=>{$("sub").textContent="";erro(e.message)});
+manda({}).then((j)=>{$("sub").textContent="Oi, "+j.nome.split(" ")[0]+"! Seu e-mail para entrar é "+j.email+". Ele não muda por aqui: se estiver errado, peça outro convite. Agora escolha uma senha só sua.";$("email").value=j.email;$("f").hidden=false}).catch((e)=>{$("sub").textContent="";erro(e.message)});
 $("ver").onchange=()=>{$("s1").type=$("s2").type=$("ver").checked?"text":"password"};
 $("f").onsubmit=async(e)=>{e.preventDefault();erro("");if($("s1").value!==$("s2").value)return erro("As duas senhas não são iguais.");$("bt").disabled=true;
  try{await manda({senha:$("s1").value});$("f").hidden=true;$("tit").textContent="Senha criada";$("sub").textContent="Entre no painel com o seu e-mail e a senha nova.";$("ir").hidden=false;history.replaceState(null,"","/convite")}catch(x){erro(x.message)}$("bt").disabled=false};

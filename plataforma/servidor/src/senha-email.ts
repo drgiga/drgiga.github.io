@@ -51,9 +51,10 @@ export async function senhaNovaPeloLink(env: Env, b: Raw, ip: string) {
   const nova = await hashSenha(b.senha);
   // num lote só, e só se a senha ainda for a de quando o link foi conferido: dois usos ao mesmo tempo, só o primeiro vale
   const trocou = "EXISTS (SELECT 1 FROM admins WHERE id=? AND senha_hash=?)";
+  const temConvites = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='convites'").first(); // código no ar antes da migração 0054: trocar a senha continua funcionando
   const r = await env.DB.batch([
     env.DB.prepare("UPDATE admins SET senha_hash=? WHERE id=? AND ativo=1 AND senha_hash=?").bind(nova, id, a.senha_hash),
-    ...["sessoes", "avisos_aparelhos"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE admin_id=? AND ${trocou}`).bind(id, id, nova)),
+    ...["sessoes", "avisos_aparelhos", ...(temConvites ? ["convites"] : [])].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE admin_id=? AND ${trocou}`).bind(id, id, nova)),
     env.DB.prepare(`DELETE FROM tentativas_login WHERE chave IN (?,?) AND ${trocou}`).bind(`email:${a.email}`, `ip:${ip}`, id, nova), // libera também o bloqueio do aparelho
   ]);
   if (!r[0].meta.changes) throw new ErroUsuario(INVALIDO, 410);
