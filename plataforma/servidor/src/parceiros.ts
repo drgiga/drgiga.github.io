@@ -15,7 +15,8 @@ export const INDICAM = ["infl", "acad", "pers"];
 const LIBERADO = ["entregue", "retirado"];
 /** Compra do próprio nutricionista não gera crédito (regra da parceria, 28/12). Vale para pedidos desta data em diante; os de antes não mudam sozinhos. */
 const PROPRIO_DESDE = "2026-12-28T00:00:00.000Z";
-const semPais = (t: unknown) => { const d = soDigitos(t); return d.length >= 12 && d.startsWith("55") ? d.slice(2) : d; };
+/** DDD + 8 últimos números: o mesmo celular com ou sem o 55 e com ou sem o 9 da frente. */
+const semPais = (t: unknown) => { const d = soDigitos(t), n = d.length >= 12 && d.startsWith("55") ? d.slice(2) : d; return n.length === 11 && n[2] === "9" ? n.slice(0, 2) + n.slice(3) : n; };
 const NAO_CONTA = ["cancelado", "expirado", "aguardando_pagamento"];
 
 const validarPct = (v: unknown) => {

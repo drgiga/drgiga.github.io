@@ -140,11 +140,11 @@ describe("painel do parceiro", () => {
     // marcada à mão, e desmarcada
     expect(await ajustar("DG7001", { proprio: true })).toBe(200); expect((await lista()).saldo).toBe(c(41230) - 5990); expect((await lista()).vendido).toBe(antes.vendido);
     expect(await ajustar("DG7001", { proprio: false })).toBe(200); expect((await lista()).saldo).toBe(antes.saldo);
-    // mesmo WhatsApp do parceiro: sozinho, com ou sem o 55, só em nutricionista e só de 28/12 em diante; o dono pode dizer que não é
+    // mesmo WhatsApp do parceiro: sozinho, com ou sem o 55 e o 9, só em nutricionista e só de 28/12 em diante; o dono pode dizer que não é
     const tel = (t: string) => env.DB.prepare("UPDATE clientes SET telefone=? WHERE id=1").bind(t).run(), em = async (d: string) => env.DB.prepare("UPDATE pedidos SET criado_em=? WHERE id='DG7003'").bind(d).run();
     const quando = (await env.DB.prepare("SELECT criado_em FROM pedidos WHERE id='DG7003'").first()).criado_em, v3 = async () => (await lista()).vendas.find((x: any) => x.id === "DG7003");
     await em("2027-01-05T12:00:00.000Z"); expect(await v3()).toMatchObject({ proprio: false, credito: c(11391) });
-    for (const t of ["81911112222", "5581911112222"]) { await tel(t); expect(await v3()).toMatchObject({ proprio: true, credito: 0 }); }
+    for (const t of ["8111112222", "558111112222", "81911112222", "5581911112222"]) { await tel(t); expect(await v3()).toMatchObject({ proprio: true, credito: 0 }); }
     expect((await conta(tk(A.link), e.ck)).t).not.toContain("81911112222");
     await em("2026-12-27T12:00:00.000Z"); expect((await v3()).proprio).toBe(false); await em("2027-01-05T12:00:00.000Z");
     await env.DB.prepare("UPDATE parceiros SET tipo='acad' WHERE id=1").run(); expect((await v3()).proprio).toBe(false); await env.DB.prepare("UPDATE parceiros SET tipo='nutri' WHERE id=1").run();
