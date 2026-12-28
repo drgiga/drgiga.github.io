@@ -15,6 +15,9 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Não provado ainda, só o teste real mostra: se o Olist guarda o nº de ligação sem o id do e-commerce (há reserva pela observação), se a venda "em aberto" baixa o estoque, se gera a conta a receber e se `/contatos` aceita o filtro por e-mail.
 - Testes: `olist-envio.test.ts`, `pedidos-olist-painel.test.ts`. Migração 0063. Volta: f47aa9aa.
 
+## Financeiro > Registrar pagamento: pedido mais novo em cima (28/12, pedido do Fernando)
+- "Receber de quem?" agora vai do pedido mais novo para o mais antigo. Antes vinham primeiro os vencidos e o Pix atrasado, que continuam com a etiqueta na linha. "Contas em aberto" não mudou: atrasadas em cima. Teste: `testes/painel-checkup.test.ts`. Volta: dda5a343.
+
 ## Subida do servidor: testes em 4 partes ao mesmo tempo (28/12, interno)
 - A subida do 8d442cdb foi cortada no limite de 20 minutos, no meio dos testes, e não publicou nada. Agora os testes rodam em 4 máquinas (`--shard`) e a subida só começa se as 4 passarem. Mudança só em `plataforma/servidor/conferir/` não sobe mais o servidor. Volta: 8d442cdb.
 
