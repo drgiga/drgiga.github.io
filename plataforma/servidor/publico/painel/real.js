@@ -410,6 +410,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const base = { k, id: p.id, sku: p.sku, cat: p.cat, sub: p.semCat ? "" : p.sub, ex: p.extras || [], marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.vh = p.variacoes.filter((v) => !v.ativo).map((v) => v.rotulo); base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
     else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
+    // custo do Olist (28/12). Sempre preenchido, nem que seja com null: vazio, a prévia punha um custo de exemplo
+    base.custo = p.custo?.custo ?? null; base.cmed = p.custo?.medio ?? null;
+    if (base.v) { base.vc = p.variacoes.map((v) => v.custo?.custo ?? null); const c = base.vc.filter((x) => x != null); if (c.length) { base.custo = Math.max(...c); base.cmed = null; } }
     // fotos: a primeira é a capa (nos 7 produtos em que a página abria em outra foto, a capa vem para a frente na tela)
     base.fg = [...new Set([p.img, ...(p.fotos || []), ...p.variacoes.map((v) => v.img)].filter(Boolean))];
     base.fs = Object.fromEntries(p.variacoes.filter((v) => v.img).map((v) => [v.rotulo, v.img]));
@@ -2126,6 +2129,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     logado = true;
     S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; S.clEst = "abrindo"; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.eu = eu; window.__painel.euSou(eu.nome || eu.email);
+    S.verCusto = eu.verCusto === true; // o servidor só manda o custo a quem pode ver
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);

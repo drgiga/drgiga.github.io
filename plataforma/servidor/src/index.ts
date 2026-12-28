@@ -8,7 +8,8 @@ import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, ma
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { paginaInstalar } from "./instalar";
-import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, soDono, tirarAcesso } from "./equipe";
+import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, mudarVerCusto, soDono, tirarAcesso } from "./equipe";
+import { custosDoPainel, devolverCusto, estadoSemCusto, podeVerCusto } from "./custos";
 import { limparRegistrosAntigos } from "./retencao";
 import { marketplaceDaVenda } from "./olist-v2-clientes";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
@@ -87,8 +88,8 @@ function recusarConflito(r: { conflitos?: string[] }) {
 }
 
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
-async function produtosCompletos(env: Env) {
-  const [cod, ps, vs, cs, gs, fora, extras] = await Promise.all([
+async function produtosCompletos(env: Env, verCusto = false) {
+  const [cod, ps, vs, cs, gs, fora, extras, custos] = await Promise.all([
     codigosDoPainel(env),
     env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean, json_extract(extra,'$.img') AS img FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
@@ -96,18 +97,20 @@ async function produtosCompletos(env: Env) {
     env.DB.prepare("SELECT p.id, MAX(o.grade_tipo) AS g FROM produtos p JOIN olist_itens o ON o.codigo=p.sku WHERE o.grade_tipo IS NOT NULL GROUP BY p.id").all<Raw>(),
     Est.get(env, "olist2:fora"),
     configChave(env, "subcategoriasExtrasPorSku"),
+    verCusto ? custosDoPainel(env) : null, // quem não pode ver nem recebe o número
   ]);
   const grade = new Map(gs.results.map((x) => [x.id, x.g as string]));
   const pai: Record<string, string> = {};
   for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
   const porProduto: Record<number, Raw[]> = {};
-  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean), ...(v.img ? { img: v.img } : {}) });
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean), ...(v.img ? { img: v.img } : {}), ...(custos ? { custo: custos.de(v.produto_id, v.rotulo, v.sku) } : {}) });
   const itens = ps.results.map((p) => {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
     return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, extras: Array.isArray(extras?.[p.sku]) ? extras[p.sku] : [], cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
       estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, fotos: Array.isArray(x.g) ? x.g : [], destaque: !!x.mv, semCat: !!x.pc, descricao: !!x.d, variacoes: porProduto[p.id] ?? [],
-      tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null };
+      tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null,
+      ...(custos ? { custo: custos.de(p.id) } : {}) };
   });
   return { itens, categorias: cs.results, estoqueFora: JSON.parse(fora ?? "[]") };
 }
@@ -426,13 +429,14 @@ async function painel(c: Ctx): Promise<Response | null> {
   const a = c.admin!;
   const por = a.email;
   if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
-  if (rota("GET", "/api/admin/eu")(c)) return json(a);
+  if (rota("GET", "/api/admin/eu")(c)) return json({ ...a, verCusto: await podeVerCusto(env, a) });
   // Equipe (28/12): só o dono vê, convida e tira
   if (url.pathname.startsWith("/api/admin/equipe")) {
     soDono(a);
     if (rota("GET", "/api/admin/equipe")(c)) return json(await listarEquipe(env));
     if (rota("POST", "/api/admin/equipe")(c)) return json(await convidar(env, await lerJson(req), por, url.origin));
     if (rota("POST", "/api/admin/equipe/link")(c)) return json(await linkNovo(env, (await lerJson(req)).id, por, url.origin));
+    if (rota("POST", "/api/admin/equipe/custo")(c)) { const b = await lerJson(req); return json(await mudarVerCusto(env, b.id, b.ver === true, por)); }
     if (rota("POST", "/api/admin/equipe/tirar")(c)) return json(await tirarAcesso(env, (await lerJson(req)).id, por));
   }
   if (rota("POST", "/api/admin/importar")(c)) {
@@ -470,13 +474,17 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mrd && req.method === "POST") return json(await desfazerRecebimento(env, Number(mrd[1]), por));
   const mvc = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/vencimento$/);
   if (mvc && req.method === "POST") return json(await combinarVencimento(env, mvc[1], (await lerJson(req)).vence, por));
-  if (rota("GET", "/api/admin/estado")(c)) return json(await lerEstado(env));
+  if (rota("GET", "/api/admin/estado")(c)) { const e = await lerEstado(env); return json(e.nfNotas && !(await podeVerCusto(env, a)) ? estadoSemCusto(e) : e); }
   const mes = url.pathname.match(/^\/api\/admin\/estado\/(\w+)$/);
-  if (mes && req.method === "PATCH") return json(await mudarEstado(env, mes[1], (await lerJson(req, 210_000)).itens, por));
-  if (mes && req.method === "PUT") return json(await gravarEstado(env, mes[1], (await lerJson(req, 210_000)).valor, por));
+  if (mes && ["PATCH", "PUT"].includes(req.method)) {
+    const b = await lerJson(req, 210_000), k = req.method === "PATCH" ? "itens" : "valor";
+    // quem não vê o custo recebeu as notas sem ele: ao gravar, o custo guardado continua lá
+    if (mes[1] === "nfNotas" && b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && !(await podeVerCusto(env, a))) b[k] = devolverCusto(b[k], (await lerEstado(env)).nfNotas ?? {});
+    return json(await (req.method === "PATCH" ? mudarEstado : gravarEstado)(env, mes[1], b[k], por));
+  }
   if (rota("GET", "/api/admin/produtos")(c)) {
     const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
-    if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env));
+    if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env, await podeVerCusto(env, a)));
     const rows = (await env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo FROM produtos WHERE nome LIKE ?1 OR sku LIKE ?1 ORDER BY ordem LIMIT 500").bind(q).all()).results;
     return json({ itens: rows });
   }
