@@ -126,7 +126,8 @@ export async function combinarVencimento(env: Env, pedidoId: string, vence: unkn
 /** Clientes a partir dos pedidos (cancelados e expirados não contam como compra). */
 export async function clientesCompletos(env: Env) {
   const { juntarContatosJanela } = await import("./janela"); // quem pediu o cupom na janela da loja (28/12)
-  return juntarContatosJanela(env, await clientesDasCompras(env));
+  const { juntarPromoClube } = await import("./clube"); // quem entrou no clube sem aceitar promoções fica fora delas (28/12)
+  return juntarPromoClube(env, await juntarContatosJanela(env, await clientesDasCompras(env)));
 }
 async function clientesDasCompras(env: Env) {
   const [cs, ps, its] = await Promise.all([

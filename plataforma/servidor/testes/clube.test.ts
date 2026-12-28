@@ -6,7 +6,7 @@ import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { mudarSituacao, criarPedido } from "../src/pedidos";
-import { PADRAO, apurarClube, cadastrarClube, contaClube, creditoPara, mudarMembro, novoMembro, painelClube, pontosEmDobro, regrasPublicas, sairClube, saldoDe, salvarRegras, validarRegras, aniversarioClube, vistoClube } from "../src/clube";
+import { PADRAO, apurarClube, cadastrarClube, contaClube, creditoPara, juntarPromoClube, mudarMembro, novoMembro, painelClube, pontosEmDobro, regrasPublicas, sairClube, saldoDe, salvarRegras, validarRegras, aniversarioClube, vistoClube } from "../src/clube";
 
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const prod = dados.produtos.find((p: any) => p.at !== false && !p.v?.length && p.st > 5 && p.pr > 5000 && !p.pp);
@@ -221,6 +221,19 @@ describe("ligado", () => {
     const d = await pedir(T, { cpf: c2 }); expect((await doPedido(d)).aviso).toMatch(/CPF do pedido é diferente/);
     await sairClube(env, m.token); expect(await membro(T)).toMatchObject({ estado: "saiu", email: null, nascimento: null, promo_em: null }); await cad({}); expect(await membro(T)).toMatchObject({ estado: "pendente", entrada_extra: 0 });
     let st = 200; for (let i = 0; i < 11; i++) st = (await cad({}, "mesmo"))[0]; expect(st).toBe(429);
+  });
+  it("a resposta da caixinha de promoções vai para a ficha; quem não passou pela página fica como está", async () => {
+    const it = (telefone: string | null, cpf: string | null = null) => ({ telefone, cpf }) as any, c1 = cpfs(), c2 = cpfs(), c3 = cpfs(), base = { nome: "Ana Sá", nascimento: "10/05/1990", regras: true };
+    await cadastrarClube(env, { ...base, telefone: "81955550001", cpf: c1 }, "pr1"); await cadastrarClube(env, { ...base, telefone: "81955550002", cpf: c2, promo: true }, "pr2");
+    await env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, aceite_em, criado_em) VALUES ('Zé','81955550003',?,'tkp','COD77','x','x')").bind(c3).run(); // entrou no fim do pedido: não viu a caixinha
+    const l = [it("5581955550001"), it("81955550002"), it("81955550003"), it("11955550001"), it("55550001"), it(null, c1), it(null)];
+    await juntarPromoClube(env, { itens: l }); expect(l.map((x) => x.clube?.promo)).toEqual([false, true, undefined, undefined, false, false, undefined]);
+    await sairClube(env, (await membro("81955550002")).token); const s = it("81955550002"); await juntarPromoClube(env, { itens: [s] }); expect(s.clube.promo).toBe(false);
+    // repetiu o cadastro antes de comprar: a data é a da última resposta, não a do aceite das regras; sair do clube não muda essa data
+    const velho = "2026-01-10T12:00:00.000Z", ler = async () => { const x = it("81955550001"); await juntarPromoClube(env, { itens: [x] }); return x.clube; };
+    await env.DB.prepare("UPDATE clube_membros SET aceite_em=?, promo_dito_em=? WHERE cpf=?").bind(velho, velho, c1).run(); expect(await ler()).toEqual({ promo: false, em: velho });
+    await cadastrarClube(env, { ...base, telefone: "81955550001", cpf: c1 }, "pr3"); const nova = await ler(); expect(nova.promo).toBe(false); expect(nova.em > velho).toBe(true); expect((await membro("81955550001")).aceite_em).toBe(velho);
+    await sairClube(env, (await membro("81955550001")).token); expect(await ler()).toEqual(nova);
   });
   it("CPF de outra pessoa: venda do balcão só conta se o celular bater ou a loja conferir", async () => {
     const c = cpfs(), T = "81966661111"; await cadastrarClube(env, { nome: "Leo", telefone: T, cpf: c, nascimento: "10/05/1990", regras: true }, "leo"); const m = await membro(T), hoje = dias(0).slice(0, 10);
