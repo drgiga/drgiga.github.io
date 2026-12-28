@@ -39,7 +39,7 @@ export const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Am
 
 const MESMO_PONTO = 5; // tantas ruas no mesmo ponto = a base só sabia o meio do bairro
 /** O que a base de CEP do site sabe de um CEP: rua e ponto no mapa. Nada sai para outro serviço. */
-export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; lat: number | null; lng: number | null; aproximada: boolean } | null> {
+export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; bairro: string; cidade: string; lat: number | null; lng: number | null; aproximada: boolean } | null> {
   const nome = `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
   const cache = await env.KV.get(`cep:${nome}`, "json") as Raw;
   let d = cache;
@@ -57,10 +57,11 @@ export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; 
   }
   const row = d?.r?.[cep.slice(2)];
   if (!row) return null;
-  if (typeof row[3] !== "number") return { rua: row[0] ?? "", lat: null, lng: null, aproximada: true };
+  const nomes = { rua: row[0] ?? "", bairro: d!.b?.[row[1]] ?? "", cidade: d!.m?.[row[2]] ?? "" };
+  if (typeof row[3] !== "number") return { ...nomes, lat: null, lng: null, aproximada: true };
   let iguais = 0;
   for (const x of Object.values(d!.r) as any[]) if (x[3] === row[3] && x[4] === row[4]) iguais++;
-  return { rua: row[0] ?? "", lat: row[3] / 1e4, lng: row[4] / 1e4, aproximada: iguais >= MESMO_PONTO };
+  return { ...nomes, lat: row[3] / 1e4, lng: row[4] / 1e4, aproximada: iguais >= MESMO_PONTO };
 }
 
 export function contexto(env: Env): Contexto {

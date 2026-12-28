@@ -122,6 +122,9 @@ describe("acompanhamento de entrega", () => {
     expect(await linkMapa(env, cand)).toBe("https://www.google.com/maps/search/?api=1&query=-8.1984,-34.9327");
     expect(await linkMapa(env, { ...cand, street: "R. Cassilandia" })).toContain("query=-8.1984,-34.9327"); // escrita de outro jeito, é a mesma
     expect(await linkMapa(env, { ...cand, neighborhood: "Várzea", city: "Recife", cep: "50740370" })).toContain("query=-8.0442,-34.9496");
+    // CEP da rua de mesmo nome na outra cidade (engano do cliente): o texto manda, e o CEP errado nem vai junto
+    const trocado = decodeURIComponent((await linkMapa(env, { ...cand, city: "Jaboatão", cep: "50740-370" }))!); expect(trocado).toBe("https://www.google.com/maps/search/?api=1&query=Rua Cassilândia, 120, Candeias, Jaboatão - PE");
+    expect(await linkMapa(env, { ...cand, city: "Jaboatão" })).toContain("query=-8.1984,-34.9327"); expect(await linkMapa(env, { ...cand, city: "Recife" })).toContain("query=-8.1984,-34.9327"); // cidade abreviada, ou trocada com o bairro certo
     // CEP de outra rua, CEP fora da base e endereço sem CEP: procura pelo que está escrito, inteiro
     for (const a of [{ ...cand, street: "Rua Inventada" }, { ...cand, cep: "01001000" }, { ...cand, cep: "" }]) expect(decodeURIComponent((await linkMapa(env, a))!)).toContain(`?api=1&query=${a.street}, 120, Candeias, Jaboatão dos Guararapes - PE`);
     // a base só sabe o meio do bairro: procura o endereço escrito a partir dali, sem fingir que é o ponto da rua
