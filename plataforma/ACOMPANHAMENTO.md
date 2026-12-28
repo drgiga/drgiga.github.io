@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clube: banner no fim da página, sem números e sem estrela (28/12, clube continua DESLIGADO)
+Volta: 91684dc6. Sem migração. Nada muda para o cliente enquanto o clube estiver desligado.
+- **Banner:** vai para o fim da página inicial, na mesma fila e com o mesmo desenho dos banners de parceria (`loja/src/Parceria.tsx`, item "clube"). Fica fora do meio porque o Fernando achou perto demais de outros banners.
+- **Sem números** por padrão. Painel: Clientes > Clube > Banner e carrinho (mostrar o banner, mostrar os números, frase, mostrar a linha do carrinho). Chaves novas nas regras: `banner.numeros` (padrão não) e `carrinho` (padrão sim).
+- **Carrinho:** "Ganhe até R$ X de volta nesta compra", calculado pelo preço no Pix (o menor), sem frete; some com cupom. **Pagamento:** "Esta compra rende N pontos, que valem R$ X", com a mesma conta.
+- **Regra do Fernando:** nunca usar estrela vermelha. O símbolo do clube é uma carteira.
+
 ## Abertura do painel mais rápida (28/12, correção interna, visual igual)
 Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
 - O Fernando notou a demora. Não eram as fotos novas (mesmo tempo antes e depois delas): os dados eram pedidos um depois do outro, e a página (680 KB) era baixada inteira a cada abertura.

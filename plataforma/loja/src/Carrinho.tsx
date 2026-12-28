@@ -3353,7 +3353,7 @@ export function CartSheet({
                 <span className="font-display text-[20px] font-black text-[#128c4b]">{brl(pixFinalCents)}</span>
               </div>
             )}
-            {clube && pontosCarrinho > 0 && <RendeCarrinho r={clube} pontos={pontosCarrinho} />}
+            {clube && clube.carrinho !== false && pontosCarrinho > 0 && <RendeCarrinho r={clube} pontos={pontosCarrinho} />}
             {continueButton}
             <button
               type="button"

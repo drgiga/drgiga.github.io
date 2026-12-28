@@ -154,11 +154,6 @@ function ComboThumbs({ items, size }: { items: Product[]; size: number }) {
   );
 }
 
-/** A seção de combos vai aparecer? (mesma consulta e mesma regra dela) */
-export function useTemCombos(products: Product[], settings: Settings) {
-  const { data } = useQuery({ queryKey: ["combos"], queryFn: () => (api as any).listCombos({}) as Promise<CombosData>, staleTime: 60_000 });
-  return useMemo(() => resolveCombos(data, products, settings).length > 0, [data, products, settings]);
-}
 export function CombosSection({
   products,
   settings,
