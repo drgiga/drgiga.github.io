@@ -509,7 +509,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     return {
       ol: true, id: o.olist_id, n: String(o.numero ?? o.olist_id), or: o.origem === "PDV" ? "PDV" : "Olist", mkt: o.mkt || "", cli: o.nome || "Consumidor final", tel: o.telefone || "—",
       quando: comHora ? quando(new Date(em).toISOString()) : new Date(em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
-      tot: Number(o.total || 0), pag: o.forma || "", ent: o.origem === "PDV" ? "Balcão" : "Olist", sit: o.situacao || "", st: olSt(o.situacao),
+      tot: Number(o.total || 0), pag: o.forma || "", ent: o.origem === "PDV" ? "Balcão" : "Olist", sit: o.situacao || "", st: olSt(o.situacao, o.mkt),
       dias: diasDe(em, agoraMs), min, _em: em, itens: (o.itens || []).map((i) => [i.nome || i.sku || "Item", Number(i.q || 0), Number(i.v || 0)]),
       // para Início e Relatórios
       _forma: /pix/i.test(o.forma || "") ? "pix" : /cart|cr[ée]d|d[ée]b/i.test(o.forma || "") ? "cartao" : /dinheiro/i.test(o.forma || "") ? "dinheiro" : "", _retira: o.origem === "PDV", _bairro: "",

@@ -1333,7 +1333,7 @@ S.share.kits=S.share.kits.map(k=>({nome:k.nome,itens:k.itens.map(i=>({p:S.produt
 /* Vendas do Olist e do PDV na tela Pedidos (23/12, imagem aprovada por Fernando): só para ver; a situação acompanha o Olist */
 S.pedOl=[
  {ol:true,id:9001,n:'7831',or:'PDV',cli:'Consumidor final',tel:'—',quando:'Hoje, 12:10',tot:8990,pag:'Dinheiro',ent:'Balcão',sit:'Entregue',st:3,dias:0,min:610,_em:0,itens:[['Zig Fit Dois Queijos',2,4495]]},
- {ol:true,id:9002,n:'7829',or:'Olist',cli:'Carlos A.',tel:'(81) 9****-3301',quando:'Ontem, 16:40',tot:21990,pag:'Pix',ent:'Olist',sit:'Aprovado',st:1,dias:1,min:1800,_em:0,itens:[['Whey 2W Byopure · Chocolate',1,21990]]}];
+ {ol:true,id:9002,n:'7829',or:'Olist',cli:'Carlos A.',tel:'(81) 9****-3301',quando:'Ontem, 16:40',tot:21990,pag:'Pix',ent:'Olist',sit:'Aprovado',st:3,dias:1,min:1800,_em:0,itens:[['Whey 2W Byopure · Chocolate',1,21990]]}];
 const OR_L={Site:'Site',Olist:'Olist',PDV:'PDV (balcão)'},OR_C={Site:'s',Olist:'o',PDV:'p'};
 const orB=o=>`<span class="orb ${OR_C[o]||'o'}">${OR_L[o]||esc(o)}</span>`;
 const orOf=p=>p.mkt?'mkt':p.ol?p.or:'Site';
@@ -1344,7 +1344,8 @@ const rorRow=(lt)=>S.relReal?`<div class="orx${lt?' lt':''}" role="group" aria-l
 // marketplace fica fora de "Todas": não é venda da loja (Fernando, 28/12); só entra no botão próprio
 const rorOk=p=>{const o=S.ror||'todas';return o=='todas'?!p.mkt:orOf(p)==o};
 const rorCard=()=>S.relReal?card('De onde veio cada venda',`<div class="ornt">${orB('Site')} pedidos feitos na loja online. Se você lançar no Olist depois, continua contando uma vez só, como Site.<br>${orB('PDV').replace('PDV (balcão)','Presencial')} vendas do PDV do Olist, no balcão.<br><span class="orb o">Digitadas no Olist</span> pedidos lançados à mão no Olist que não vieram do site nem do PDV (ex.: WhatsApp, telefone).<br>${(S.pedOl||[]).some(p=>p.mkt)?'<span class="orb m">Marketplace</span> Mercado Livre, Shopee e parecidos. Não entram em "Todas": veja no botão Marketplace.<br>':''}<small>Olist e PDV entram dos últimos 60 dias. Os números de cima mudam conforme o botão escolhido.</small></div>`):'';
-const olSt=t=>{t=String(t||'').toLowerCase();return/cancel/.test(t)?5:/n[ãa]o entregue/.test(t)?2:/entregue/.test(t)?3:/enviado|tr[âa]nsito/.test(t)?8:/pronto/.test(t)?2:/aprovad|prepar|faturad|separa/.test(t)?1:0};
+// Venda aprovada (ou faturada) no Olist já saiu da loja: fica em Concluídos, não em Separando (Fernando, 28/12). No marketplace, aprovada ainda falta enviar.
+const olSt=(t,mkt)=>{t=String(t||'').toLowerCase();return/cancel/.test(t)?5:/n[ãa]o entregue/.test(t)?2:/entregue/.test(t)?3:/enviado|tr[âa]nsito/.test(t)?8:/pronto/.test(t)?2:/prepar|separa/.test(t)?1:/aprovad|faturad/.test(t)?mkt?1:3:0};
 const pedKey=p=>p._em||(Date.now()-((p.min!=null?p.min:(p.dias||0)*1440))*60000);
 /* Venda de marketplace (Mercado Livre e outros) não é pedido da loja (Fernando, 28/12): fora da lista e das contagens; só aparece no botão Marketplace */
 function pedBase(o){const tO=S.pedOl||[],ol=tO.filter(p=>!p.mkt);o=o||S.oor||'todas';return o=='mkt'?tO.filter(p=>p.mkt):o=='Site'?S.pedidos:o=='Olist'||o=='PDV'?ol.filter(p=>p.or==o):ol.length?pedJunta(S.pedidos,ol):S.pedidos}

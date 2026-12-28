@@ -4,6 +4,10 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Pedidos: venda aprovada no Olist sai de "Separando" (28/12, pedido do Fernando)
+- O painel tratava "Aprovado" do Olist como "Separando". Na loja, a venda do balcão e a digitada no Olist param em "Aprovado", então a aba só crescia. Agora "Aprovado" e "Faturado" ficam em Concluídos (a etiqueta continua com o nome do Olist). "Preparando envio" segue em Separando.
+- Marketplace não mudou: aprovada ainda falta enviar. Pedido do site também não: segue a situação que a loja marca no painel. Nada é gravado, só muda a aba. Regra em `olSt` (painel.tpl.html). Teste: `painel-real.test.ts`. Volta: 3eeafe1d.
+
 ## Pedido do site no Olist, com o cliente novo resolvido (28/12, DESLIGADO)
 - Antes, a fila `src/olist-envio.ts` existia, mas nada a chamava. Agora o servidor põe nela, a cada minuto, o pedido pago pelo site ou que a loja passou para Separando, feito depois de ligar.
 - Para funcionar: `PEDIDOS_OLIST="ligado"` no `wrangler.toml` (só com o ok do Fernando) E o botão em Configurar > Pedidos do site no Olist (desligado, em teste, ligado). Não usa `OLIST_ESCRITA`: estoque e promoção seguem à parte.
