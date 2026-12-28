@@ -51,7 +51,7 @@ export function Rodape({ settings }: { settings: Settings }) {
             {f.sobre && <p className="mt-3 max-w-xs text-[13.5px] leading-relaxed text-white/75">{f.sobre}</p>}
             <div className="mt-4 flex flex-wrap gap-2">
               {zap && (
-                <a href={`https://wa.me/${zap}`} {...whatsappLinkProps} className={botao}>
+                <a href={`https://wa.me/${zap}`} {...whatsappLinkProps()} className={botao}>
                   <WhatsAppGlyph className="h-[18px] w-[18px] text-[#25d366]" /> {zapTexto}
                 </a>
               )}
