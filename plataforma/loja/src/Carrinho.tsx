@@ -57,6 +57,10 @@ type SavedCustomer = {
   reference: string;
   payment: PaymentMethod;
 };
+// Endereço completo na entrega (Fernando 28/12): traço ou ponto não vale como rua, bairro ou número; "S/N" vale.
+const temNome = (v: string) => /\p{L}|\d/u.test(v) && v.trim().length > 1;
+const semNumero = (v: string) => /^\s*(s\s*[/.]?\s*n\b|sem n)/i.test(v);
+
 const SAVED_CUSTOMER_KEY = "drgiga-cliente";
 
 function readSavedCustomer(): SavedCustomer | null {
@@ -1095,27 +1099,33 @@ export function CartSheet({
         message: "Coloque o CEP com 8 números pra gente localizar seu endereço.",
       };
     }
-    if (!street.trim()) {
+    if (!temNome(street)) {
       return { step: "entrega", fieldId: "co-street", message: "Falta a rua do endereço de entrega." };
     }
-    if (!addressNumber.trim()) {
-      return { step: "entrega", fieldId: "co-number", message: "Falta o número do endereço." };
+    if (!/\d/.test(addressNumber) && !semNumero(addressNumber)) {
+      return { step: "entrega", fieldId: "co-number", message: "Falta o número do endereço. Se não tiver, toque em Sem número." };
     }
-    if (!neighborhood.trim()) {
+    if (!/[\p{L}\d]/u.test(complement)) {
+      return { step: "entrega", fieldId: "co-complement", message: "É casa ou apartamento? Toque em uma das opções." };
+    }
+    if (/^\s*ap(to?|artamento)?[\s.:]*$/i.test(complement)) {
+      return { step: "entrega", fieldId: "co-complement", message: "Falta o número do apartamento e o bloco, se tiver." };
+    }
+    if (!temNome(neighborhood)) {
       return {
         step: "entrega",
         fieldId: "co-neighborhood",
         message: "Falta o bairro do endereço de entrega.",
       };
     }
-    if (!city.trim()) {
+    if (!temNome(city)) {
       return {
         step: "entrega",
         fieldId: "co-city",
         message: "Falta a cidade do endereço de entrega.",
       };
     }
-    if (stateUf.trim().length !== 2) {
+    if (!/^[a-z]{2}$/i.test(stateUf.trim())) {
       return { step: "entrega", fieldId: "co-state", message: "Falta a UF do endereço de entrega." };
     }
     return null;
@@ -2835,8 +2845,8 @@ export function CartSheet({
                           <Check size={13} className="mt-0.5 shrink-0" aria-hidden />
                           <span>
                             {cepFoundSummary ? `${cepFoundSummary}. ` : "Endereço encontrado. "}
-                            Só falta o número{street ? "" : " e a rua"} — e o complemento, se
-                            tiver. Se algo estiver diferente, é só corrigir aqui embaixo.
+                            Só falta o número{street ? "" : " e a rua"} e dizer se é casa ou
+                            apartamento. Se algo estiver diferente, é só corrigir aqui embaixo.
                           </span>
                         </span>
                       )}
@@ -2872,19 +2882,42 @@ export function CartSheet({
                         placeholder="Ex.: 1234"
                         className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setAddressNumber(semNumero(addressNumber) ? "" : "S/N")}
+                        aria-pressed={semNumero(addressNumber)}
+                        className={`mt-2 min-h-[44px] w-full rounded-xl border-2 px-1 text-[13px] font-bold ${semNumero(addressNumber) ? "border-black bg-black text-white" : "border-[var(--border)]"}`}
+                      >
+                        Sem número
+                      </button>
                     </div>
                     <div>
-                      <label htmlFor="co-complement" className="text-sm font-semibold">
-                        Complemento <span className="font-normal text-[var(--dim)]">(opcional)</span>
-                      </label>
+                      <label htmlFor="co-complement" className="text-base font-bold">Casa ou apartamento?</label>
                       <input
                         {...FIELDS.placeOrder.complement}
                         id="co-complement"
                         value={complement}
                         onChange={(e) => setComplement(e.target.value)}
-                        placeholder="Apto, bloco, casa…"
+                        placeholder="Ex.: Apto 301, bloco B"
                         className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
                       />
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        {([["Casa", /^\s*casa\b/i], ["Apartamento", /^\s*ap/i]] as const).map(([nome, bate]) => (
+                          <button
+                            key={nome}
+                            type="button"
+                            aria-pressed={bate.test(complement)}
+                            onClick={() => {
+                              if (bate.test(complement)) return;
+                              setComplement(nome === "Casa" ? "Casa" : "Apto ");
+                              if (nome === "Apartamento") document.getElementById("co-complement")?.focus();
+                            }}
+                            className={`min-h-[44px] rounded-xl border-2 px-1 text-[13px] font-bold ${bate.test(complement) ? "border-black bg-black text-white" : "border-[var(--border)]"}`}
+                          >
+                            {nome}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                   <div>

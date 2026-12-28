@@ -59,7 +59,7 @@ const comSabor = bons.find((p) => (p.v ?? []).length > 1 && p.v.some((v) => v.st
       if (retirada) { const b1 = D.locator("button:visible", { hasText: /Retirada/ }).first(); if (await b1.count()) await b1.click(); }
       else {
         const cep = D.locator("input[name=cep]"); await cep.pressSequentially("54430050"); await p.waitForTimeout(1500);
-        for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Candeias"], ["addressNumber", "100"]]) { const i = D.locator(`input[name=${n}]`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v); }
+        for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Candeias"], ["addressNumber", "100"], ["complement", "Casa"]]) { const i = D.locator(`input[name=${n}]`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v); }
       }
       await p.waitForTimeout(300); await seguir();
       await D.locator("label:visible,button:visible", { hasText: FORMAS[forma] }).first().click(); await p.waitForTimeout(300);

@@ -64,6 +64,7 @@ jobs:
           ROOT=$PWD/amostra node $T/aviso-pagina-empresa.cjs || { echo "::error::o aviso antes do botão de pagar falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/carrinho-apos-envio.cjs amostra || { echo "::error::pedido enviado voltou no carrinho em aparelho lento: a loja NÃO foi publicada"; exit 1; }
           node $T/avisos-de-valor.cjs amostra || { echo "::error::a tela mostra um valor diferente do pedido: a loja NÃO foi publicada"; exit 1; }
+          node $T/endereco-completo.cjs amostra || { echo "::error::a entrega aceitou endereço incompleto: a loja NÃO foi publicada"; exit 1; }
           node $T/endereco-categoria.cjs amostra || { echo "::error::endereço da categoria falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/marcas.cjs amostra || { echo "::error::a busca por marcas falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/compre-junto.cjs amostra || { echo "::error::o Compre junto falhou: a loja NÃO foi publicada"; exit 1; }

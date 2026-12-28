@@ -37,7 +37,7 @@ const compra = (itens, entrega, pag, extra = {}) => async (t) => {
   if (entrega === "retirada") await t.toca(t.D.locator("button:visible", { hasText: /Retirada/ }).first());
   else {
     const cep = t.D.locator("input[name=cep]"); await cep.fill(""); await cep.pressSequentially(entrega); await t.espera(2500);
-    for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Bairro Teste"], ["city", "Cidade Teste"], ["state", "PE"], ["addressNumber", "100"]]) { const i = t.D.locator(`input[name=${n}]:visible`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v); }
+    for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Bairro Teste"], ["city", "Cidade Teste"], ["state", "PE"], ["addressNumber", "100"], ["complement", "Casa"]]) { const i = t.D.locator(`input[name=${n}]:visible`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v); }
   }
   await t.espera(500); await t.passo("entrega"); await seguir();
   if (extra.cupom) {

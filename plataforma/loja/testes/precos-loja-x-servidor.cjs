@@ -72,7 +72,7 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
       } else {
         await dlg.locator("button:visible", { hasText: /^\s*Entrega/ }).first().click().catch(() => {});
         const cep = dlg.locator("input[name=cep]"); await cep.fill(""); await cep.pressSequentially(cen.entrega); await p.waitForTimeout(1800);
-        for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Candeias"], ["addressNumber", "100"]]) {
+        for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Candeias"], ["addressNumber", "100"], ["complement", "Casa"]]) {
           const i = dlg.locator(`input[name=${n}]`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v);
         }
       }
