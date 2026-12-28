@@ -38,17 +38,25 @@ export async function situacaoCancelar(env: Env) {
   return { existe: true, ...(await cfgCancelar(env)), itens };
 }
 
+const RECEBIDO = "(SELECT COALESCE(SUM(r.valor),0) FROM recebimentos r WHERE r.pedido_id=p.id AND r.desfeito_em IS NULL)";
 const vale = (cfg: Cfg, venda: Raw | null | undefined) => cfg.modo === "ligado" || (cfg.modo === "teste" && !!venda && eTeste(venda.nome));
 /** O que vai acontecer com cada pedido, para o dono conferir antes. `vendas` = venda do Olist ligada a cada pedido (index.ts). */
 export async function preverCancelar(env: Env, ids: string[], vendas: Map<string, Raw>) {
   const cfg = await cfgCancelar(env), L = [...new Set(ids)].filter((i) => /^DG\d+$/.test(i)).slice(0, 50);
   if (!L.length) throw new ErroUsuario("Escolha os pedidos.");
-  const ps = (await env.DB.prepare(`SELECT p.id, p.numero, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id IN (${L.map(() => "?").join(",")}) ORDER BY p.numero DESC`).bind(...L).all<Raw>()).results;
+  const ps = (await env.DB.prepare(`SELECT p.id, p.numero, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, ${RECEBIDO} AS recebido FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id WHERE p.id IN (${L.map(() => "?").join(",")}) ORDER BY p.numero DESC`).bind(...L).all<Raw>()).results;
   return { modo: cfg.modo, itens: ps.map((p) => {
     const v = vendas.get(p.id);
-    return { id: p.id, numero: p.numero, nome: p.nome, fora: FORA.includes(p.situacao), auto: vale(cfg, v),
+    return { id: p.id, numero: p.numero, nome: p.nome, fora: FORA.includes(p.situacao), recebido: p.recebido, auto: vale(cfg, v),
       olist: v ? { id: v.olist_id, numero: v.numero, nome: v.nome, valor: v.valor, data: v.data, cancelada: /^cancel/i.test(String(v.situacao ?? "")) } : null };
   }) };
+}
+
+/** O cancelamento comum (rota /situacao) não pode cancelar só aqui um pedido que tem venda no Olist: a tela pode estar velha ou sem o cancelar.js. */
+export async function barrarSoAqui(env: Env, vendas: () => Promise<Map<string, Raw>>, id: string) {
+  const cfg = await cfgCancelar(env); if (cfg.modo === "desligado") return;
+  const v = (await vendas()).get(id);
+  if (v && vale(cfg, v) && !/^cancel/i.test(String(v.situacao ?? ""))) throw new ErroUsuario(`Este pedido tem a venda ${v.numero} no Olist. Atualize a tela e cancele de novo, para cancelar nos dois lugares.`, 409);
 }
 
 /** Cancela o pedido aqui e põe a venda do Olist na fila. Tudo é conferido de novo: a tela pode estar velha. */
@@ -56,8 +64,9 @@ export async function cancelarPedido(env: Env, id: string, b: Raw, venda: Raw | 
   const cfg = await cfgCancelar(env);
   if (!vale(cfg, venda)) throw new ErroUsuario("O cancelamento no Olist não vale para este pedido. Atualize a tela.", 409);
   if ((venda?.olist_id ?? null) !== (b.olistId ?? null)) throw new ErroUsuario("A venda do Olist ligada a este pedido mudou. Atualize a tela e confira.", 409);
-  const p = await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  const p = await env.DB.prepare(`SELECT p.situacao, ${RECEBIDO} AS recebido FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  if (p.recebido > 0) throw new ErroUsuario("Este pedido tem recebimento registrado. Devolva o dinheiro e desfaça o recebimento no Financeiro antes de cancelar.", 409);
   const fora = FORA.includes(p.situacao);
   if (fora && typeof b.voltou !== "boolean") throw new ErroUsuario("Diga se o produto já voltou para a loja.", 400, "voltou");
   const espera = fora && !b.voltou, t = agora();
@@ -80,7 +89,7 @@ export async function cancelarPedido(env: Env, id: string, b: Raw, venda: Raw | 
 export async function resolverCancelar(env: Env, id: string, acao: unknown, por: string) {
   const t = agora(), Q: Record<string, D1PreparedStatement> = {
     voltou: env.DB.prepare("UPDATE olist_cancelamentos SET estado='fila', proxima_em=?1 WHERE pedido_id=?2 AND estado='espera'").bind(t, id),
-    tentar: env.DB.prepare("UPDATE olist_cancelamentos SET estado='fila', proxima_em=?1, tentativas=0, erro=NULL WHERE pedido_id=?2 AND estado='parado' AND mexeu=0").bind(t, id),
+    tentar: env.DB.prepare("UPDATE olist_cancelamentos SET estado='fila', proxima_em=?1, tentativas=0, erros=0, erro=NULL WHERE pedido_id=?2 AND estado='parado' AND mexeu=0").bind(t, id),
     resolvido: env.DB.prepare("UPDATE olist_cancelamentos SET estado='feito', terminado_em=?1, erro=NULL WHERE pedido_id=?2 AND estado IN ('parado','espera')").bind(t, id),
   };
   const q = Q[String(acao)]; if (!q) throw new ErroUsuario("Ação desconhecida.");
@@ -130,12 +139,14 @@ async function andar(env: Env, c: Raw, cfg: Cfg) {
   }
   // conferindo | conferindo2 | estornando (o servidor caiu no meio do estorno)
   const antes: Record<string, [number, number]> = JSON.parse(c.antes), falta: string[] = [];
-  for (const [k, [s, q]] of Object.entries(antes)) { const n = await saldo(env, k); if (n < s + q) falta.push(`${s} antes, ${n} agora, esperado ${s + q}`); }
+  // só vale o número exato: venda ou entrada de mercadoria no meio da conferência não pode virar prova nem levar a devolver duas vezes
+  let parado = true;
+  for (const [k, [s, q]] of Object.entries(antes)) { const n = await saldo(env, k); if (n !== s) parado = false; if (n !== s + q) falta.push(`${s} antes, ${n} agora, esperado ${s + q}`); }
   const depois = c.estado !== "conferindo";
   if (!falta.length) return fim(null, depois ? "pedir" : "sozinho");
   if (c.tentativas + 1 < VEZES) return grava(env, id, { estado: depois ? "conferindo2" : "conferindo", tentativas: c.tentativas + 1, proxima_em: daqui(60) });
-  if (!depois && cfg.volta !== "sozinho") return grava(env, id, { estado: "estornar", tentativas: 0, proxima_em: agora() });
-  throw new Parar(`A venda foi cancelada, mas o estoque não subiu como esperado (${falta.join("; ")}). Confira no Olist.`);
+  if (!depois && parado && cfg.volta !== "sozinho") return grava(env, id, { estado: "estornar", tentativas: 0, proxima_em: agora() });
+  throw new Parar(`A venda foi cancelada, mas o estoque não ficou como esperado (${falta.join("; ")}). Pode ter havido outra venda ou entrada na mesma hora. Confira no Olist.`);
 }
 
 /** A cada minuto. Pega a vez no banco: duas execuções juntas não mexem na mesma venda. */
@@ -148,11 +159,11 @@ export async function andarCancelamentos(env: Env, max = 3) {
     if (!c) break;
     const vez = await env.DB.prepare("UPDATE olist_cancelamentos SET proxima_em=? WHERE pedido_id=? AND estado=? AND proxima_em=?").bind(daqui(TRAVA), c.pedido_id, c.estado, c.proxima_em).run();
     if (!vez.meta.changes) continue;
-    try { await andar(env, c, cfg); }
+    try { await andar(env, c, cfg); if (c.erros) await grava(env, c.pedido_id, { erros: 0 }); }
     catch (e: any) {
-      const msg = String(e?.message ?? e).slice(0, 300), n = Number(c.tentativas) + 1;
+      const msg = String(e?.message ?? e).slice(0, 300), n = Number(c.erros) + 1;
       if (e instanceof Parar || n >= MAX_ERROS) await grava(env, c.pedido_id, { estado: "parado", erro: e instanceof Parar ? msg : "O Olist não respondeu. Confira a venda lá. " + msg });
-      else await grava(env, c.pedido_id, { tentativas: n, proxima_em: daqui(60 * n), erro: msg });
+      else await grava(env, c.pedido_id, { erros: n, proxima_em: daqui(60 * n), erro: msg });
     }
   }
   return { andou };

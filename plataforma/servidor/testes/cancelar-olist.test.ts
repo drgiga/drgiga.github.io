@@ -100,9 +100,42 @@ describe("cancelar também no Olist", () => {
     for (const [, muda, msg] of casos) { const p = await lancado("Maria"); muda(vendas.get(p.oid)); await cancelar(p); await minuto(); expect(await linha(p.id)).toMatchObject({ estado: "parado", mexeu: 0, erro: expect.stringMatching(msg) }); }
     expect(escritas).toEqual([]);
     const j = await lancado("Maria"); vendas.get(j.oid).situacao = 2; await cancelar(j); await minuto(2); expect((await linha(j.id)).estado).toBe("feito"); expect(escritas).toEqual([]); expect(saldo["501"]).toBe(5);
-    estornoDevolve = false; const e = await lancado("Maria"); await cancelar(e); await minuto(8); expect(await linha(e.id)).toMatchObject({ estado: "parado", mexeu: 1, erro: expect.stringMatching(/não subiu/) });
+    estornoDevolve = false; const e = await lancado("Maria"); await cancelar(e); await minuto(8); expect(await linha(e.id)).toMatchObject({ estado: "parado", mexeu: 1, erro: expect.stringMatching(/não ficou como esperado/) });
     expect((await chamar("POST", `pedidos/${e.id}/cancelar-olist/resolver`, { acao: "tentar" })).s).toBe(409);
   }, 40_000);
+  it("no teste, venda ou entrada na mesma hora não vira prova nem devolve duas vezes; falha de rede não gasta conferência", async () => {
+    for (const [sozinho, mexe] of [[true, -1], [false, 2], [false, 3], [true, 1]] as [boolean, number][]) {
+      await Est.put(env, "olist:cancelar", JSON.stringify({ modo: "teste" })); olistDevolve = sozinho; saldo["501"] = 5; escritas = [];
+      const p = await lancado("TESTE Ana"); await cancelar(p); await minuto(); saldo["501"] += mexe; await minuto(5);
+      if (!sozinho && mexe === 2) continue; // entrada igual à quantidade: não dá para distinguir pelo saldo (por isso o teste é com a loja fechada)
+      expect(escritas).toEqual([`PUT /pedidos/${p.oid}/situacao`]); expect(await linha(p.id)).toMatchObject({ estado: "parado", mexeu: 1 }); expect((await cfgCancelar(env)).volta).toBeNull();
+    }
+    await Est.put(env, "olist:cancelar", JSON.stringify({ modo: "teste" })); olistDevolve = false; saldo["501"] = 5; escritas = [];
+    const p = await lancado("TESTE Ana"); await cancelar(p); await minuto(); cai = "tudo"; await minuto(4);
+    expect(await linha(p.id)).toMatchObject({ estado: "conferindo", tentativas: 0, erros: 4 });
+    cai = ""; await minuto(); expect(await linha(p.id)).toMatchObject({ estado: "conferindo", tentativas: 1, erros: 0 });
+    await minuto(5); expect(saldo["501"]).toBe(7); expect((await cfgCancelar(env)).volta).toBe("pedir");
+  }, 60_000);
+  it("tela velha: a rota comum recusa cancelar só aqui um pedido que tem venda no Olist", async () => {
+    const p = await lancado("Maria"), comum = (id: string, para = "cancelado") => chamar("POST", `pedidos/${id}/situacao`, { para });
+    expect(await comum(p.id)).toMatchObject({ s: 409, erro: expect.stringMatching(/Atualize a tela/) }); expect(await linha(p.id)).toBeNull();
+    expect((await comum(p.id, "separando")).s).toBe(200);
+    await env.DB.prepare("DELETE FROM olist_pedidos").run(); expect((await comum(p.id)).s).toBe(200); // sem venda lá, segue como sempre
+    await Est.put(env, "olist:cancelar", JSON.stringify({ modo: "teste" })); const m = await lancado("Maria"), t = await lancado("TESTE Ana");
+    expect((await comum(m.id)).s).toBe(200); expect((await comum(t.id)).s).toBe(409);
+    env.CANCELAR_OLIST = "desligado"; expect((await comum(t.id)).s).toBe(200);
+  }, 40_000);
+  it("com recebimento registrado, só cancela depois de desfazer", async () => {
+    const p = await lancado("Maria", "entregue"), r = await chamar("POST", "recebimentos", { pedidoId: p.id, valor: 1000, forma: "dinheiro" }); expect(r.s).toBe(200);
+    expect((await chamar("GET", "cancelar-olist/prever?ids=" + p.id)).itens[0].recebido).toBe(1000);
+    expect(await cancelar(p, { voltou: true })).toMatchObject({ s: 409, erro: expect.stringMatching(/recebimento/) }); expect(await linha(p.id)).toBeNull();
+    await chamar("POST", `recebimentos/${r.id}/desfazer`); expect((await cancelar(p, { voltou: true })).s).toBe(200);
+  });
+  it("pedido de teste com cancelamento em aberto não é apagado, nem sozinho", async () => {
+    const p = await lancado("TESTE Ana"); await cancelar(p); await env.DB.prepare("UPDATE pedidos SET teste=1 WHERE id=?").bind(p.id).run();
+    expect((await chamar("DELETE", "pedidos/" + p.id)).s).toBe(409); await minuto(5); expect((await linha(p.id)).estado).toBe("feito");
+    expect((await chamar("DELETE", "pedidos/" + p.id)).s).toBe(200);
+  });
   it("pedido pago não cancela antes do estorno, e nada fica na fila", async () => {
     const p = await lancado("Maria"); await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(p.id).run();
     expect((await cancelar(p)).s).toBe(409); expect(await linha(p.id)).toBeNull();
@@ -113,7 +146,8 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () =>
   it("mostra a venda do Olist antes, pergunta se voltou e resolve depois", async () => {
     const { chromium } = createRequire(import.meta.url)("playwright"), nav = await chromium.launch();
     try {
-      const a = await lancado("Maria Exemplo", "entregue"), b = await lancado("João Exemplo", "separando");
+      const a = await lancado("Maria Exemplo", "entregue"), b = await lancado("João Exemplo", "separando"), k = await lancado("Rui Exemplo", "entregue");
+      await env.DB.prepare("UPDATE olist_pedidos SET nome='Carla Outra' WHERE olist_id=?").bind(b.oid).run(); await chamar("POST", "recebimentos", { pedidoId: k.id, valor: 1000, forma: "dinheiro" });
       const p = await (await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: FOTOS ? 2 : 1 })).newPage(), erros: string[] = [];
       p.setDefaultTimeout(10000); p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => d.accept());
       await p.route("**/*", async (rt: any) => {
@@ -123,12 +157,12 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () =>
         await rt.fulfill({ status: s.status, headers: Object.fromEntries(s.headers), body: Buffer.from(await s.arrayBuffer()) });
       });
       const foto = async (k: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, k + ".png") }); } };
-      await p.goto(BASE + "/painel/#pedidos"); for (const x of [a, b]) await p.click(`.pcards [data-psel="${x.numero}"]`);
+      await p.goto(BASE + "/painel/#pedidos"); for (const x of [a, b, k]) await p.click(`.pcards [data-psel="${x.numero}"]`);
       await p.waitForTimeout(500); await p.click('[data-pb="st"]'); await p.click('[data-pbst="5"]'); await p.click("[data-pbgo]");
-      await p.waitForSelector("[data-cogo]"); const t = await p.innerText("#layer .sbody"); expect(t).toContain(`venda ${a.oid - 1000}`); expect(t).toContain("Será cancelada");
+      await p.waitForSelector("[data-cogo]"); const t = await p.innerText("#layer .sbody"); expect(t).toContain(`venda ${a.oid - 1000}`); expect(t).toContain("Será cancelada"); expect(t.match(/O nome é diferente/g)?.length).toBe(1); expect(t).toContain("Fica de fora"); expect(await p.innerText("[data-cogo]")).toBe("Cancelar 2");
       expect(await p.isDisabled("[data-cogo]")).toBe(true); expect((await env.DB.prepare("SELECT COUNT(*) n FROM olist_cancelamentos").first()).n).toBe(0);
       await p.click(`[data-cov="${a.id}|0"]`); expect(await p.isDisabled("[data-cogo]")).toBe(false); await foto("c1-conferir"); await p.click("[data-cogo]");
-      await expect.poll(async () => (await linha(a.id))?.estado).toBe("espera"); expect((await linha(b.id)).estado).toBe("fila");
+      await expect.poll(async () => (await linha(a.id))?.estado).toBe("espera"); expect((await linha(b.id)).estado).toBe("fila"); expect(await linha(k.id)).toBeNull();
       await p.waitForSelector("[data-cogo]", { state: "detached" }); await p.click(`.pcards [data-ped="${a.numero}"] .pc-c`); await p.waitForSelector(`[data-cor="${a.id}|voltou"]`); await foto("c2-pedido");
       await p.click(`[data-cor="${a.id}|voltou"]`); await expect.poll(async () => (await linha(a.id)).estado).toBe("fila");
       await p.evaluate(() => { location.hash = "#mais"; }); await p.click("div[data-coabrir]"); await p.waitForSelector("[data-como]"); await foto("c3-configurar");

@@ -31,6 +31,7 @@ export async function apagarPedidoTeste(env: Env, id: string, por: string, estor
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   if (!p.teste) throw new ErroUsuario("Só pedido de teste pode ser apagado. Marque como teste antes.", 409);
   if (p.reserva_ativa && p.controla_estoque) throw new ErroUsuario("Este pedido ainda segura estoque. Cancele antes de apagar.", 409);
+  if (await env.DB.prepare("SELECT 1 FROM olist_cancelamentos WHERE pedido_id=? AND estado<>'feito'").bind(id).first()) throw new ErroUsuario("O cancelamento deste pedido no Olist ainda não terminou. Resolva antes de apagar.", 409);
   // teste com dinheiro de verdade (26/12, Pix real): só sai depois que o dono confirma que já devolveu o valor
   if (p.pagamento_status === "pago" && !estornoConfirmado) throw new ErroUsuario("Este pedido de teste foi pago de verdade. Devolva o valor (estorno) no app da empresa de pagamento antes de apagar.", 409, "estorno");
   await env.DB.batch([

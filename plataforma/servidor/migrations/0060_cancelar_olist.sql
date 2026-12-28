@@ -9,7 +9,8 @@ CREATE TABLE olist_cancelamentos (
   estado TEXT NOT NULL,           -- espera (produto ainda não voltou) | fila | conferindo | estornar | estornando | conferindo2 | feito | parado
   antes TEXT,                     -- JSON { id do produto no Olist: [saldo antes, quantidade] }; gravado antes de mexer
   mexeu INTEGER NOT NULL DEFAULT 0, -- 1 = a venda já foi cancelada lá por aqui (não recomeçar do zero)
-  tentativas INTEGER NOT NULL DEFAULT 0,
+  tentativas INTEGER NOT NULL DEFAULT 0, -- conferências do saldo já feitas
+  erros INTEGER NOT NULL DEFAULT 0,      -- falhas seguidas de rede; não gastam as conferências
   proxima_em TEXT NOT NULL,
   erro TEXT,
   por TEXT NOT NULL, criado_em TEXT NOT NULL, terminado_em TEXT
