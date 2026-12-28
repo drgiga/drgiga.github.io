@@ -66,6 +66,13 @@ describe("servidor", () => {
     await pedir("ana@exemplo.com"); expect(saiu[0].to).toBe("ana@exemplo.com"); await usar(linkDe(saiu[0]), NOVA);
     expect([(await entrar(NOVA, "ana@exemplo.com")).status, (await entrar(ANTIGA)).status]).toEqual([200, 200]);
   });
+  it("trocar a senha pelo e-mail cancela o link de troca que o dono criou, e só o dessa pessoa; sem a tabela de convites também funciona", async () => {
+    const guarda = (id: number) => env.DB.prepare("INSERT INTO convites VALUES (?,?,'2999-01-01T00:00:00.000Z','x')").bind(id, "hash" + id).run(), ficam = async () => (await env.DB.prepare("SELECT admin_id FROM convites ORDER BY admin_id").all()).results.map((x: any) => x.admin_id);
+    await guarda(2); await guarda(3); await pedir("ana@exemplo.com"); const l = linkDe(saiu[0]);
+    await usar(l); expect(await ficam()).toEqual([2, 3]); expect((await usar(l, NOVA)).status).toBe(200); expect(await ficam()).toEqual([3]);
+    await env.DB.prepare("ALTER TABLE convites RENAME TO convites_fora").run();
+    try { saiu = []; await pedir(); expect((await usar(linkDe(saiu[0]), NOVA)).status).toBe(200); } finally { await env.DB.prepare("ALTER TABLE convites_fora RENAME TO convites").run(); await env.DB.prepare("DELETE FROM convites").run(); }
+  });
   it("responde antes de enviar, para o tempo não contar se o e-mail existe", async () => {
     let solta: any; env.EMAIL.send = () => new Promise((r) => (solta = r)); const fila: Promise<any>[] = [];
     const r = await worker.fetch(new Request(B + "/api/admin/senha-email/pedir", { method: "POST", body: JSON.stringify({ email: DONO }) }), env, { waitUntil: (p: any) => fila.push(p) } as any);

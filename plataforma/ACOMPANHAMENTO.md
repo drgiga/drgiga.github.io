@@ -4,6 +4,14 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Equipe e login: cada pessoa com a sua entrada (28/12, Fernando: "Quero poder compartilhar o painel para login")
+Volta: reverter o commit (a tabela nova pode ficar). Separado do CRM, que continua esperando o ok dele. Painel e servidor; a loja pública não muda. Migração 0054 (só cria a tabela `convites`). Testes: `testes/equipe.test.ts`. Servidor em `src/equipe.ts`, tela em `publico/painel/equipe.js`.
+- Configurar > Equipe e login: o dono convida (nome e e-mail) e manda o link pelo WhatsApp ou copia. O link vale 24 horas e uma vez só. A pessoa cria a própria senha em `/convite`; nenhuma senha passa pelo dono nem por mensagem.
+- Papel `completo`: o painel inteiro. Só do dono: equipe, WhatsApp da loja (para onde vão os pedidos), cópia de segurança, tirar o site do ar, regras do clube, chaves, Claude no Olist, ligação e automáticos do Olist, empresa que recebe o pagamento online e o atalho da loja de teste. Função nova que seja só do dono usa `soDono`.
+- Tirar o acesso vale na hora, em todos os aparelhos, e o nome fica no histórico. O dono não perde o acesso por aqui.
+- A saudação do Início e as iniciais do topo usam o nome de quem entrou.
+- Senha esquecida de quem foi convidado: o dono cria um link novo (ou "Esqueci minha senha", quando o e-mail da loja estiver ligado).
+
 ## Tela de Clientes nova (28/12, desenho aprovado pelo Fernando: "Pode construir")
 Volta: dc6aa2cc. Só painel (`painel.tpl.html`), sem servidor nem migração; a loja não muda. Teste: `servidor/testes/clientes-dia.test.ts`.
 - **Entrada:** busca em cima; uma linha com clientes, compras em 90 dias e a última atualização; "Produto acabando" e "Mandar promoção"; "Compraram por último" (5); "Por jeito de comprar" e "Listas" em linhas com a contagem (duas colunas no computador). "Carrinhos abandonados" só aparece quando existe algum.
@@ -369,6 +377,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Equipe** (28/12): Configurar > Equipe e login. Convidar pessoa, mandar o link pelo WhatsApp ou copiar, criar link novo, tirar o acesso. Só o dono vê.
 - **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, atalho para a política, tempo navegando, quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.
 - **Rodapé** (28/12): Loja > Rodapé. A política de privacidade mora só ali e abre direto em `/#politica-de-privacidade`, em qualquer página, também com o rodapé desligado; janelas e avisos apontam para esse endereço em vez de repetir o texto. O olho liga e desliga; CNPJ, razão social, Instagram, frase, trocas, privacidade, e o que mostrar (`config.rodape`).
 - **Cupom no carrinho** (28/12): Configurar > Pedido e checkout > "Tem cupom?" no carrinho (`config.pagamento.cupomNoCarrinho`; sem a chave = ligado).
