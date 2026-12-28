@@ -4,6 +4,12 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Testes separados em Pedidos e no Financeiro (28/12, pedido do Fernando)
+Volta: dda5a343. Só o painel, sem migração. Teste: `testes/painel-excluir-testes.test.ts`.
+- **Causa:** a aba "Todos" e a conta "a receber" (`aReceber`) incluíam os pedidos com a marca de teste.
+- **Agora:** pedido de teste só aparece na aba Testes (última, com atalho acima da lista) e em Financeiro > "Testes à parte". Fica fora da fila, das contagens, do Início, do sino, de "Receber de quem?" e de todos os totais. O filtro único é `naFila()`; tela nova que lista pedido de cliente deve usar ele.
+- **Marcar vários:** selecionar > Situação > "São testes meus" (ou em Excluir). Mostra a lista e só grava depois de confirmar. O painel não adivinha quem é teste. Engano: abrir o pedido > "Não é teste".
+
 ## Subida do servidor: testes em 4 partes ao mesmo tempo (28/12, interno)
 - A subida do 8d442cdb foi cortada no limite de 20 minutos, no meio dos testes, e não publicou nada. Agora os testes rodam em 4 máquinas (`--shard`) e a subida só começa se as 4 passarem. Mudança só em `plataforma/servidor/conferir/` não sobe mais o servidor. Volta: 8d442cdb.
 
