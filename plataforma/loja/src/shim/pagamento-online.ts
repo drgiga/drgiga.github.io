@@ -32,6 +32,13 @@ export function avisarChegadaPagamento() {
   try { if (sessionStorage.getItem("drgiga-funil-pag")) return; sessionStorage.setItem("drgiga-funil-pag", "1"); } catch { /* */ }
   fetch(base + "/api/funil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etapa: "pagamento" }), keepalive: true }).catch(() => {});
 }
+/** Funil (28/12, supervisor): quem toca em "Prefiro finalizar pelo WhatsApp" conta à parte (uma vez por visita), para não parecer "chegou e não pagou". */
+export function avisarFinalizarWhatsapp() {
+  const base = servidorPagamento();
+  if (!base || rota() !== "/api/pedido") return;
+  try { if (sessionStorage.getItem("drgiga-funil-zap")) return; sessionStorage.setItem("drgiga-funil-zap", "1"); } catch { /* */ }
+  fetch(base + "/api/funil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etapa: "whatsapp" }), keepalive: true }).catch(() => {});
+}
 
 export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number; itens?: { productId: number; flavor: string; qty: number }[]; mp?: DadosMp }
 

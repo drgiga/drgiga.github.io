@@ -58,7 +58,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await casa(); await p.fill("#clQ", q); expect(await nomes()).toEqual(["Natália da Silva"]);
   });
   it("busca vazia dentro de um grupo oferece procurar em todos", async () => {
-    await casa(); await p.click('.clgt[data-clmodo="nunca"]'); await p.fill("#clQ", "Carla"); expect(await nomes()).toEqual([]);
+    await casa(); await p.click('.cng [data-clmodo="nunca"]'); await p.fill("#clQ", "Carla"); expect(await nomes()).toEqual([]);
     await p.click("[data-cltodosq]"); expect(await nomes()).toEqual(["Carla Lima"]);
   });
   it("a lupa do topo acha qualquer cliente e abre a ficha", async () => {
@@ -84,13 +84,13 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await ev(() => { const P = (window as any).__painel; P.S.clF = { bairro: "CANDEIAS" }; P.S.clFx = false; P.render(); }); expect((await nomes()).length).toBe(2);
   });
   it("colar telefones marca só o número inteiro; número de fora com o mesmo final não marca ninguém", async () => {
-    await casa(); await p.click('.clgt[data-clmodo="optout"]'); await p.click('[data-clpkopen="nomsg"]'); await p.click(".clcol summary");
+    await casa(); await p.click('.cng [data-clmodo="optout"]'); await p.click('[data-clpkopen="nomsg"]'); await p.click(".clcol summary");
     await p.fill("#clpkT", "11 97777-0101"); await p.click("[data-clpkcol]"); expect(await p.locator("#clpkN").innerText()).toBe("0 marcados");
     await p.fill("#clpkT", "81 98000-0102\n0103"); await p.click("[data-clpkcol]"); expect(await p.locator("#clpkN").innerText()).toBe("2 marcados");
   });
   it("colar telefones: mesmo final com outro DDD não marca; telefone no meio do texto marca", async () => {
     const marca = async (t: string) => {
-      await casa(); await p.click('.clgt[data-clmodo="optout"]'); await p.click('[data-clpkopen="nomsg"]'); await p.click(".clcol summary");
+      await casa(); await p.click('.cng [data-clmodo="optout"]'); await p.click('[data-clpkopen="nomsg"]'); await p.click(".clcol summary");
       await p.fill("#clpkT", t); await p.click("[data-clpkcol]"); return p.locator("#clpkN").innerText();
     };
     for (const t of ["11 98000-0102", "+55 21 98000-0102", "Bruno 11 98000-0102", "5511980000102", "(021) 98000-0102"]) expect(await marca(t), t).toBe("0 marcados");
@@ -98,7 +98,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     expect(await marca("Bruno 81 98000-0102 / 81 98000-0103")).toBe("0 marcados"); // duas pessoas na mesma linha: avisa em vez de escolher
   });
   it("aniversariantes mostram o dia; quem sumiu há menos tempo vem primeiro", async () => {
-    await casa(); await p.click('.clgt[data-clmodo="aniv"]'); expect(await p.locator(".rclist").innerText()).toContain("Faz aniversário hoje");
+    await casa(); await p.click('.cng [data-clmodo="aniv"]'); expect(await p.locator(".rclist").innerText()).toContain("Faz aniversário hoje");
     await ev(() => { const P = (window as any).__painel; P.S.clModo = "sumidos"; P.render(); }); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA", "Bruno Souza", "Carla Lima"]);
   });
   it("ficha sem endereço não mostra vírgula nem barra soltas", async () => {
@@ -106,8 +106,58 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
   });
   it("voltar de um grupo devolve a tela no mesmo ponto; tocar em Clientes de novo volta ao começo", async () => {
     await casa(); const y = () => ev(() => document.querySelector("#rol")!.scrollTop || scrollY);
-    await p.locator('.clgt[data-clmodo="nunca"]').scrollIntoViewIfNeeded(); const antes = await y(); expect(antes).toBeGreaterThan(100);
-    await p.click('.clgt[data-clmodo="nunca"]'); await p.click(".clmh .back"); expect(Math.abs((await y()) - antes)).toBeLessThan(3);
-    await p.click('.clgt[data-clmodo="top"]'); await p.click('#bot [data-go="clientes"]'); expect(await p.locator(".pxhero").count()).toBe(1);
+    await p.locator('.cng [data-clmodo="nunca"]').scrollIntoViewIfNeeded(); const antes = await y(); expect(antes).toBeGreaterThan(100);
+    await p.click('.cng [data-clmodo="nunca"]'); await p.click(".clmh .back"); expect(Math.abs((await y()) - antes)).toBeLessThan(3);
+    await p.click('.cng [data-clmodo="top"]'); await p.click('#bot [data-go="clientes"]'); expect(await p.locator(".cnres").count()).toBe(1);
+  });
+  it("entrada: resumo certo, quem comprou por último primeiro, grupos e listas com a contagem", async () => {
+    await casa(); expect(await p.locator(".cnres").innerText()).toMatch(/5\s+clientes[\s\S]*2\s+compraram em 90 dias/);
+    expect(await nomes()).toEqual(["Natália da Silva", "ACADEMIA XPTO LTDA", "Bruno Souza", "Carla Lima"]);
+    expect(await p.locator(".cng [data-clmodo^='s:']").count()).toBe(7);
+    const soma = await ev(() => [...document.querySelectorAll(".cng [data-clmodo^='s:'] em")].reduce((a, x: any) => a + +x.textContent, 0)); expect(soma).toBe(4); // todos que já compraram, uma vez só
+    for (const k of ["s:fieis", "s:inativos", "nunca", "top"]) { await casa(); const b = p.locator(`.cng [data-clmodo="${k}"]`), n = +(await b.locator("em").innerText()); await b.click(); expect((await nomes()).length, k).toBe(n); }
+    await casa(); expect(await p.locator("#main").innerText()).not.toMatch(/undefined|NaN|null/);
+  });
+  it("entrada: tudo que se toca tem tamanho de dedo e nada passa da largura da tela", async () => {
+    for (const w of [320, 390, 1366]) {
+      await p.setViewportSize({ width: w, height: 844 }); await casa();
+      const r = await ev(() => ({ baixo: [...document.querySelectorAll(".cnac button,.cng button,.cnl .rco,.cnl a.btn")].filter((x) => x.getBoundingClientRect().height < 44).length, sobra: Math.max(0, document.documentElement.scrollWidth - innerWidth), fora: [...document.querySelectorAll("#main button,#main a")].filter((x) => x.getBoundingClientRect().right > innerWidth + 1).length }));
+      expect(r, String(w)).toEqual({ baixo: 0, sobra: 0, fora: 0 });
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
+  });
+  it("Produto acabando e Mandar promoção abrem; base sem compras não mostra bloco vazio; carrinhos só quando existem", async () => {
+    await casa(); await p.click(".cnac [data-recgo]"); expect(await ev(() => (window as any).__painel.S.clModo)).toBe("rec");
+    await casa(); await p.click(".cnac [data-clpromo]"); expect(await p.locator(".sheet").innerText()).toContain("Mandar promoção para quem?");
+    await casa(); expect(await p.locator('.cnac [data-clmodo="carr"]').count()).toBe(0);
+    await ev(() => { const P = (window as any).__painel; (window as any).__cl = P.S.cl; P.S.cl = P.S.cl.filter((c: any) => !c.ped); P.render(); }); expect(await p.locator(".rclist").count()).toBe(0); expect(await p.locator("#main").innerText()).not.toContain("Compraram por último");
+    await ev(() => { const P = (window as any).__painel; P.S.cl = (window as any).__cl; P.render(); });
+  });
+  it("Mais filtros: abre, continua aberto ao escolher e conta certo", async () => {
+    await casa(); await p.click("[data-clfx]"); expect(await p.locator('[data-clf="tipo"]').isVisible()).toBe(false);
+    await p.click(".cnm summary"); await p.selectOption('[data-clf="tipo"]', "Jurídica"); expect(await p.locator('[data-clf="cidade"]').isVisible()).toBe(true); expect(await p.locator(".clfxn").innerText()).toBe("1 cliente");
+    await p.click(".clfxv"); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA"]);
+  });
+  it("selo de grupo e aniversário juntos: a última compra continua à vista", async () => {
+    await p.setViewportSize({ width: 390, height: 844 }); await casa();
+    await ev(() => { const P = (window as any).__painel, c = P.S.cl.find((x: any) => x.id == 104 || x.nome.startsWith("ACADEMIA")); c.nome = "ACADEMIA XPTO LTDA"; P.render(); });
+    const r = await ev(() => { const b = [...document.querySelectorAll(".cnl small.q")][0] as any; return { t: b.innerText, corta: b.scrollWidth > b.clientWidth }; });
+    expect(r.t).toMatch(/anivers.rio/); expect(r.t).toMatch(/há 2 meses/); expect(r.corta).toBe(false);
+  });
+  it("lista grande abre de 200 em 200", async () => {
+    await casa(); await ev(() => { const P = (window as any).__painel, c = P.S.cl[0]; (window as any).__cl = P.S.cl; P.S.cl = Array.from({ length: 500 }, (_, i) => ({ ...c, id: 9000 + i })); P.S.clModo = "todos"; P.render(); });
+    const n = () => p.locator(".rclist .rcr").count(); expect(await n()).toBe(25);
+    for (const x of [225, 425, 500]) { await p.click("[data-clmais]"); expect(await n()).toBe(x); } expect(await p.locator("[data-clmais]").count()).toBe(0);
+    await ev(() => { const P = (window as any).__painel; P.S.cl = (window as any).__cl; P.S.clMais = 0; P.render(); });
+  });
+  it("internet lenta ou caída: diz que está carregando, avisa a falha e tenta de novo; nunca mostra 0 clientes", async () => {
+    const q = await p.context().newPage(); let modo = "espera", solta: any; const seg = new Promise((r) => (solta = r));
+    await q.route("**/api/admin/clientes", async (rt: any) => { if (modo === "espera") { await seg; return rt.fulfill({ status: 500, contentType: "application/json", body: '{"erro":"fora"}' }); } return rt.fallback(); });
+    await q.goto(BASE + "/painel/"); await q.waitForFunction(() => (window as any).__painel?.S.clEst === "abrindo" && !document.body.classList.contains("rl-abrindo"));
+    const t = () => q.locator("#main").innerText(); await q.evaluate(() => (window as any).__painel.go("clientes"));
+    expect(await t()).toContain("Carregando clientes..."); expect(await t()).not.toMatch(/\b0\b/);
+    await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "rec"; P.render(); }); expect(await t()).toContain("Carregando clientes...");
+    modo = "ok"; solta(); await q.click("[data-cltenta]"); await expect.poll(() => q.evaluate(() => (window as any).__painel.S.clEst)).toBe("");
+    await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.render(); }); expect(await t()).toMatch(/5\s+clientes/); await q.close();
   });
 });

@@ -11,7 +11,7 @@ const CHAVE = "copia:chave", ULTIMA = "copia:ultima", LIGADA = "copia:ligadaEm";
 const ATRASO_H = 48;
 
 // Ficam de fora: logins abertos, senhas e segredos (nada disso serve para reconstruir a loja, e vazado abriria o painel).
-const FORA = new Set(["sessoes", "tentativas_login", "parceiro_sessoes", "avisos_aparelhos"]);
+const FORA = new Set(["sessoes", "tentativas_login", "parceiro_sessoes", "avisos_aparelhos", "convites"]);
 // eventos_externos do Olist têm dado de cliente e prazo de guarda de 30 dias (retencao.ts); do Asaas é só o id do pagamento
 const SO: Record<string, string> = { estado_sync: "chave NOT LIKE '%:aviso' AND chave NOT LIKE 'copia:%' AND chave NOT IN ('avisos:chave','assistente:chave')", eventos_externos: "origem='asaas'" };
 const TROCAR: Record<string, Record<string, string>> = { admins: { senha_hash: "refazer" }, parceiro_acesso: { pin_hash: "refazer" } };

@@ -26,6 +26,8 @@
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const LOJA = "https://drgiga.github.io/";
+  const PDV_OLIST = "https://erp.olist.com/pdv";
+  try { if (localStorage.getItem("rl-pdv")) S.pdvLink = PDV_OLIST; } catch { /* sem guardar */ }
   S.real = true; // as telas da prévia usam para não mostrar exemplo nem botão que só existe na prévia
   const css = document.createElement("style");
   css.textContent = `#rl-faixa{position:sticky;top:0;z-index:9999;background:#111;color:#fff;font:12px/1.3 Inter,system-ui,sans-serif;padding:5px 10px;display:flex;gap:8px;align-items:center}
@@ -141,10 +143,17 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
     { const bt = document.createElement("button"); bt.id = "rl-teste"; bt.textContent = "Pedido de teste"; f.querySelector("#rl-sair").before(bt); bt.onclick = () => testeAbrir(); }
     // Estoque do Olist pelo token (API v2): botão abre a conferência
     API("/api/admin/olist2").then((o) => {
-      if (!o?.token) return;
       // "Vender no balcão" (28/12): com o Olist ligado, abre o PDV dele. A venda e a baixa do estoque ficam só lá.
-      S.pdvLink = "https://erp.olist.com/pdv";
-      if (!document.querySelector("#layer .sheet") && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) window.__painel.render();
+      // Fica guardado no aparelho para já aparecer na próxima abertura, sem esperar a internet nem empurrar a tela.
+      const link = o?.token ? PDV_OLIST : "";
+      try { link ? localStorage.setItem("rl-pdv", "1") : localStorage.removeItem("rl-pdv"); } catch { /* sem guardar */ }
+      if ((S.pdvLink || "") !== link) {
+        S.pdvLink = link;
+        // janela aberta ou campo em uso: espera terminar para redesenhar
+        const mostrar = () => (document.querySelector("#layer .sheet") || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") ? setTimeout(mostrar, 400) : window.__painel.render());
+        mostrar();
+      }
+      if (!o?.token) return;
       const b = document.createElement("button"); b.id = "rl-ol2"; b.textContent = "Estoque do Olist";
       f.querySelector("#rl-sair").before(b);
       b.onclick = () => olist2Abrir();
@@ -557,7 +566,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
     S.pedOl = (r.olist || []).map((o) => converterOlist(o, agoraMs));
     await carregarRecebimentos(); // o "a receber" de exemplo não vale no modo real
-    render();
+    render(); adiantarMapas();
   }
   window.__relerPedidos = carregarPedidos; // avisos.js relê quando entra pedido
   // número da prévia -> situação do servidor
@@ -566,6 +575,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (ret && (st === 3 || st === 7)) return undefined;
     return { 1: "separando", 2: ret ? "pronto_retirada" : "saiu_entrega", 6: "pronto_retirada", 3: "entregue", 4: "retirado", 5: "cancelado", 7: "postado", 8: "em_transito", 9: ret ? undefined : "nao_entregue" }[st];
   }
+  // o ponto certo da rua vem da base de CEP do servidor; enquanto não chega (ou se falhar), vale a busca pelo texto
+  const mapas = {};
+  S.buscaMapa = async (p) => {
+    const id = pedReal[p.n]; if (!id) return;
+    try { const u = (mapas[id + p.mapa] ||= await API(`/api/admin/pedidos/${id}/mapa`)).url; if (!u) return; p.mapaUrl = u; document.querySelectorAll(`[data-pmapa="${p.n}"]`).forEach((a) => { a.href = u; }); } catch { /* fica a busca pelo texto */ }
+  };
+  // quem está para sair já vem com o ponto pronto: o primeiro toque acerta mesmo com internet lenta
+  const adiantarMapas = async () => { for (const p of S.pedidos.filter((x) => x.mapa && !x.mapaUrl && [1, 2, 9].includes(x.st)).slice(0, 40)) await S.buscaMapa(p); };
   S.recarregarPedidos = async () => { await carregarPedidos().catch(() => {}); await carregar().catch(() => {}); render(); };
   async function mudarSituacao(n, st, extra = {}) {
     const p = S.pedidos.find((x) => x.n === n), para = paraServidor(p, st);
@@ -1404,6 +1421,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     // compra em marketplace não conta como compra da loja (Fernando, 28/12); quem só tem dessas vai para o grupo à parte, com elas
     const diretas = c.pedidos.filter((p) => !p.mkt), conta = diretas.length ? diretas : c.pedidos;
     const ult = conta[conta.length - 1];
+    const clubeVale = !!c.clube && !(c.janela?.aceite > c.clube.em); // caixinha de promoções do cadastro do clube; vale a resposta mais nova
     const o = {
       id: c.id, nome: c.olist?.tipo === "Jurídica" ? c.nome : semGrito(c.nome), fant: "", tipo: "Física", doc: "", ie: "", rg: "", cel: fone(c.telefone), fone: "", email: c.email || "",
       cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: semGrito(e.neighborhood), cidade: semGrito(e.city), uf: e.state || "",
@@ -1413,7 +1431,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       semItens: conta.filter((p) => !p.itens.length).length, // venda ainda sem itens lidos: não dá para dizer que marca foi
       soMkt: c.pedidos.length && c.pedidos.every((p) => p.mkt) ? ult.mkt : "",
       lendo: c.pedidos.some((p) => p.lendo) && c.pedidos.every((p) => p.mkt || p.lendo), // canal ainda não lido no Olist: espera para saber se é marketplace
-      site: c.site, idO: c.idOlist, optout: !!c.janela && !c.janela.aceite && String(c.criado_em) >= c.janela.em /* chegou pela janela da loja sem marcar a caixinha: não recebe promoção */, janela: c.janela || null, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
+      site: c.site, idO: c.idOlist, optout: clubeVale ? !c.clube.promo : !!c.janela && !c.janela.aceite && String(c.criado_em) >= c.janela.em /* chegou pela janela da loja sem marcar a caixinha: não recebe promoção */, clubeNao: clubeVale && !c.clube.promo, janela: c.janela || null, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
     };
     if (c.olist) Object.assign(o, { // ficha do Olist (22/12)
       doc: c.olist.doc || "", tipo: c.olist.tipo || "Física", fant: c.olist.fant || "", fone: c.olist.fone ? fone(c.olist.fone) : "",
@@ -1428,6 +1446,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   let pedindoPor = false;
+  // primeira carga: enquanto não chega, a tela diz que está carregando; se falhar, avisa e deixa tentar de novo
+  async function abrirClientes() {
+    try { await carregarClientes(); } catch (x) { if (S.clEst) S.clEst = "erro"; toast("Não consegui carregar os clientes: " + x.message); }
+    render();
+  }
+  document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-cltenta]") && S.clEst === "erro") { S.clEst = "abrindo"; render(); abrirClientes(); } });
   async function carregarClientes() {
     estado = await API("/api/admin/estado");
     // porções das embalagens: chegam por fora, sem segurar a lista de clientes. Sem elas, a duração é estimada pelo nome.
@@ -1443,7 +1467,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     baseCl = JSON.parse(JSON.stringify(Object.fromEntries(orig.map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))]))));
     estado.clExtra = extra || {};
     const todos = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
-    S.cl = todos.filter((c) => !c.soMkt); S.clMkt = todos.filter((c) => c.soMkt);
+    S.clEst = ""; S.cl = todos.filter((c) => !c.soMkt); S.clMkt = todos.filter((c) => c.soMkt);
     idAntigo = Object.fromEntries(r.itens.filter((c) => c.idOlist && (extra || {})[c.idOlist]).map((c) => [c.id, c.idOlist]));
     const novoId = new Map(r.itens.filter((c) => c.idOlist).map((c) => [c.idOlist, c.id]));
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
@@ -2112,7 +2136,8 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; S.clEst = "abrindo"; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.eu = eu; window.__painel.euSou(eu.nome || eu.email);
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);
@@ -2123,7 +2148,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { await carregarManutencao(); } catch {}
     try { await carregarConfig().catch((x) => { S.cfgFalhou = true; throw x; }); quem = eu.email || ""; await abrirRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
-    try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
+    await abrirClientes();
     faixa(eu, n === 0);
     window.__avisosPode = true; window.__avisosPronto?.(); // se o avisos.js ainda não chegou, ele começa sozinho quando chegar
     limparAvisos();

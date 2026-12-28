@@ -4,6 +4,24 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Equipe e login: cada pessoa com a sua entrada (28/12, Fernando: "Quero poder compartilhar o painel para login")
+Volta: reverter o commit (a tabela nova pode ficar). Separado do CRM, que continua esperando o ok dele. Painel e servidor; a loja pública não muda. Migração 0054 (só cria a tabela `convites`). Testes: `testes/equipe.test.ts`. Servidor em `src/equipe.ts`, tela em `publico/painel/equipe.js`.
+- Configurar > Equipe e login: o dono convida (nome e e-mail) e manda o link pelo WhatsApp ou copia. O link vale 24 horas e uma vez só. A pessoa cria a própria senha em `/convite`; nenhuma senha passa pelo dono nem por mensagem.
+- Papel `completo`: o painel inteiro. Só do dono: equipe, WhatsApp da loja (para onde vão os pedidos), cópia de segurança, tirar o site do ar, regras do clube, chaves, Claude no Olist, ligação e automáticos do Olist, empresa que recebe o pagamento online e o atalho da loja de teste. Função nova que seja só do dono usa `soDono`.
+- Tirar o acesso vale na hora, em todos os aparelhos, e o nome fica no histórico. O dono não perde o acesso por aqui.
+- A saudação do Início e as iniciais do topo usam o nome de quem entrou.
+- Senha esquecida de quem foi convidado: o dono cria um link novo (ou "Esqueci minha senha", quando o e-mail da loja estiver ligado).
+
+## Tela de Clientes nova (28/12, desenho aprovado pelo Fernando: "Pode construir")
+Volta: dc6aa2cc. Só painel (`painel.tpl.html`), sem servidor nem migração; a loja não muda. Teste: `servidor/testes/clientes-dia.test.ts`.
+- **Entrada:** busca em cima; uma linha com clientes, compras em 90 dias e a última atualização; "Produto acabando" e "Mandar promoção"; "Compraram por último" (5); "Por jeito de comprar" e "Listas" em linhas com a contagem (duas colunas no computador). "Carrinhos abandonados" só aparece quando existe algum.
+- **Linha do cliente** (`clLinha`): nome em cima, selo e última compra embaixo, WhatsApp com 44 px.
+- **Filtro:** o essencial primeiro; o resto em "Mais filtros", que fica aberto quando há algo escolhido ali.
+- **Internet lenta:** até a primeira resposta a tela diz "Carregando clientes..."; se falhar, avisa e deixa tentar de novo (`S.clEst`, `clEspera`). Nunca mostra 0 clientes por falta de resposta. "Ver mais" abre de 200 em 200.
+- **Saíram da entrada:** "Faça agora", "Saúde da base", "voltam a comprar" e "por cliente". Os mesmos clientes continuam em "Produto acabando", "Em risco", "Novos" e "Aniversariantes".
+- **Sem ajuste novo em Configurar:** é organização de tela. O que aparece em cada cliente continua no olho ao lado da busca.
+- **Para juntar com o CRM:** os estilos `clgt`, `clgrid`, `clacts`, `clsmart`, `clbar` e `clleg` ficaram porque o CRM (branch ar0m8f) ainda usa. A ficha do cliente não mudou aqui: vale a do CRM.
+
 ## Clientes: correções do teste geral (28/12)
 Pedido do Fernando: testar Clientes como no dia a dia. Só painel (`painel.tpl.html` e `real.js`), sem servidor nem migração. Teste: `servidor/testes/clientes-dia.test.ts`.
 - Busca: acha por telefone colado de qualquer jeito (com 55, sem o 9, sem traço) e por CPF (`clBusca`). Sem resultado dentro de um grupo, oferece procurar em todos. A lupa do topo olha a base inteira e abre a ficha.
@@ -26,6 +44,9 @@ Volta: 22a70bd4. Painel e servidor. Migração 0066 (só cria: uma tabela, uma c
 - **Falta:** o Fernando conferir no iPhone.
 - **Ajustes do Fernando (28/12, 16h10; volta 9c1814fe):** o cartão da lista não mostra mais os produtos (só dentro do pedido). "Cancelar" saiu dos três pontinhos e fica no alto do pedido, ao lado de Imprimir, com confirmação; pedido pago continua pedindo a devolução do dinheiro antes. Com o cancelamento no Olist ligado, vale também para pedido já entregue (o painel pergunta se o produto voltou).
 - **Estoque ao cancelar (regra R2, decidida por ele):** cancelar depois de separado devolve ao site o que o site baixou, uma vez só (`devolverEstoque`, src/pedidos.ts); produto que ainda está com o cliente não volta para a venda. Pedido do WhatsApp nunca mexeu no estoque do site: a janela de cancelar diz isso e lembra de cancelar a venda no Olist. Teste: `servidor.test.ts`.
+- **Com "Cancelar no Olist" ligado** (vale quando ligar), a primeira janela só avisa que o próximo passo mostra a venda e o estoque, sem pedir para cancelar lá. Limite conhecido, sem o Olist: se o saldo já era menor que o pedido na hora de separar, a devolução soma a quantidade inteira.
+- **Botão Mapa (Fernando, 28/12: endereço de Candeias abriu na Várzea):** o link levava só o texto, e há ruas de mesmo nome nos dois bairros. Agora leva o ponto da rua pela base de CEP que o site já tem (`src/mapa.ts`; vale também na página do entregador), sem mandar o endereço a serviço novo. O pino cai na rua, não na porta: o número continua escrito no pedido. CEP que não bate com a rua, ou fora da base: busca pelo texto, como antes. CEP de outra cidade e outro bairro: busca pelo texto, sem o CEP. Base só com o meio do bairro (26% dos CEPs): vai pelo CEP. Reproduzido no Google Maps em 28/12 com o pedido em que ele viu o erro: com o CEP certo, o texto ainda abria na Várzea; o ponto abre na rua certa. Falta o Fernando conferir no iPhone. Teste: `entrega.test.ts`.
+- **Colunas no computador (Fernando, 28/12, com foto: "as divisões não dá pra ver direito"):** cabeçalho colorido por etapa, coluna mais escura, cartões, busca, filtros e botões com contorno. As colunas aparecem a partir de 1100 px de janela; em meia tela ou com zoom, valem as abas das etapas. O celular ficou idêntico, pixel a pixel. Conferido simulando monitor claro, que reproduziu a foto dele. Aprovado por ele em 28/12 ("Pode publicar").
 
 ## Pedidos: venda aprovada no Olist sai de "Separando" (28/12, pedido do Fernando)
 - O painel tratava "Aprovado" do Olist como "Separando". Na loja, a venda do balcão e a digitada no Olist param em "Aprovado", então a aba só crescia. Agora "Aprovado" e "Faturado" ficam em Concluídos (a etiqueta continua com o nome do Olist). "Preparando envio" segue em Separando.
@@ -112,6 +133,13 @@ Volta: b5b4007f. Migrações 0055 e 0056. Só leitura do Olist. Testes: `testes/
 - **Só Byopure:** lista automática no lugar de "Academias e times" (0056; a relação antiga fica em `painel_estado` 'clListasAntes0056'). Usa o filtro novo "Só comprou a marca" (Clientes > Filtrar), que serve para qualquer marca, e a lista pode ser editada ou excluída. A marca é a do cadastro do site, então Crazyness e Dowmith contam como Byopure. Item sem marca identificada deixa a pessoa fora, e a tela diz quantas são.
 - **Filtros por produto, categoria e marca:** agora acham também a venda feita pelo código do sabor.
 - **Conferir de novo:** mudar `servidor/.grupos` na oficial roda "Servidor (conferir grupos de clientes)", que só registra contagens.
+
+## Clube: quem não aceitou promoções fica fora das ofertas (28/12, clube continua DESLIGADO)
+Volta: 9c1814fe. Migração 0070 (só acrescenta uma coluna). Nada muda enquanto ninguém se cadastrar pela página do clube.
+- **O que faz:** quem se cadastra pela página do clube sem marcar a caixinha de promoções nasce em "Não querem mensagem" em Clientes, e por isso fica fora do CRM, da recompra e das listas. Quem entrou no fim de um pedido não viu a caixinha e segue como qualquer cliente. Quem saiu do clube conta como não marcado.
+- **Clube e janela de desconto:** vale a resposta mais nova (`promo_dito_em`, a data do último envio da página). Sair do clube não desfaz um aceite mais novo dado na janela. Cadastro de teste não conta.
+- **A loja manda:** ligar "Aceita receber promoções" na ficha (ou marcar "não quer") vale mais que a resposta do cadastro.
+- **Onde:** `juntarPromoClube` em `servidor/src/clube.ts` (chamada em `clientesCompletos`) e `optout` em `painel/real.js`. Testes: `clube.test.ts`, `clube-painel.test.ts`.
 
 ## Clube: banner no fim da página, sem números e sem estrela (28/12, clube continua DESLIGADO)
 Volta: 246948af. Sem migração. Nada muda para o cliente enquanto o clube estiver desligado.
@@ -349,6 +377,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Equipe** (28/12): Configurar > Equipe e login. Convidar pessoa, mandar o link pelo WhatsApp ou copiar, criar link novo, tirar o acesso. Só o dono vê.
 - **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, atalho para a política, tempo navegando, quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.
 - **Rodapé** (28/12): Loja > Rodapé. A política de privacidade mora só ali e abre direto em `/#politica-de-privacidade`, em qualquer página, também com o rodapé desligado; janelas e avisos apontam para esse endereço em vez de repetir o texto. O olho liga e desliga; CNPJ, razão social, Instagram, frase, trocas, privacidade, e o que mostrar (`config.rodape`).
 - **Cupom no carrinho** (28/12): Configurar > Pedido e checkout > "Tem cupom?" no carrinho (`config.pagamento.cupomNoCarrinho`; sem a chave = ligado).

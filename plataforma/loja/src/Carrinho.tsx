@@ -19,7 +19,7 @@ import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
-import { iniciarPagamentoOnline, servidorPagamento, empresasPagamento, avisarChegadaPagamento, NOME_EMPRESA, type EmpresasPagamento } from "./shim/pagamento-online";
+import { iniciarPagamentoOnline, servidorPagamento, empresasPagamento, avisarChegadaPagamento, avisarFinalizarWhatsapp, NOME_EMPRESA, type EmpresasPagamento } from "./shim/pagamento-online";
 import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
@@ -1556,7 +1556,7 @@ export function CartSheet({
       {/* Fernando 28/12 15h34: o Pagar continua o principal; embaixo, um botão menor para quem prefere fechar com a loja.
           Vai como pedido comum de WhatsApp (sem pagamento aberto, não aparece como pago); a loja manda a cobrança por lá. */}
       {orderWhatsappUrl && !payFalhou && empresasRespondeu && empresas?.zap !== false && (
-        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-finalizar-whatsapp aria-disabled={payBusy || undefined} className={`mt-0.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border-2 border-[#1fa855] bg-white text-[14px] font-bold text-[#128c4b] ${payBusy ? "pointer-events-none opacity-50" : ""}`}>
+        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={(e) => { handleOrderLinkClick(e); if (!e.defaultPrevented) avisarFinalizarWhatsapp(); }} data-finalizar-whatsapp aria-disabled={payBusy || undefined} className={`mt-0.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border-2 border-[#1fa855] bg-white text-[14px] font-bold text-[#128c4b] ${payBusy ? "pointer-events-none opacity-50" : ""}`}>
           <MessageCircle size={17} aria-hidden />
           Prefiro finalizar pelo WhatsApp
         </a>

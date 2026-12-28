@@ -294,7 +294,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => (window as any).__painel.go("clientes", ""));
     await p.click("[data-clsync]");
     await expect.poll(() => p.textContent("body"), { timeout: 15000 }).toContain("Clientes atualizados");
-    expect(await p.textContent("[data-clsync]")).toContain("Pedidos");
+    expect(await p.getAttribute("[data-clsync]", "aria-label")).toContain("Pedidos");
     for (const t of ["inicio", "clientes", "receber", "lucro", "relatorios"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(200); }
     await p.evaluate(() => (window as any).__painel.go("clientes", "")); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-clientes.png" });
     await p.evaluate(() => { const S = (window as any).__painel.S; S.finAba = "receber"; (window as any).__painel.go("receber", ""); }); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-financeiro.png" });
