@@ -229,6 +229,11 @@ describe("ligado", () => {
     const l = [it("5581955550001"), it("81955550002"), it("81955550003"), it("11955550001"), it("55550001"), it(null, c1), it(null)];
     await juntarPromoClube(env, { itens: l }); expect(l.map((x) => x.clube?.promo)).toEqual([false, true, undefined, undefined, false, false, undefined]);
     await sairClube(env, (await membro("81955550002")).token); const s = it("81955550002"); await juntarPromoClube(env, { itens: [s] }); expect(s.clube.promo).toBe(false);
+    // repetiu o cadastro antes de comprar: a data é a da última resposta, não a do aceite das regras; sair do clube não muda essa data
+    const velho = "2026-01-10T12:00:00.000Z", ler = async () => { const x = it("81955550001"); await juntarPromoClube(env, { itens: [x] }); return x.clube; };
+    await env.DB.prepare("UPDATE clube_membros SET aceite_em=?, promo_dito_em=? WHERE cpf=?").bind(velho, velho, c1).run(); expect(await ler()).toEqual({ promo: false, em: velho });
+    await cadastrarClube(env, { ...base, telefone: "81955550001", cpf: c1 }, "pr3"); const nova = await ler(); expect(nova.promo).toBe(false); expect(nova.em > velho).toBe(true); expect((await membro("81955550001")).aceite_em).toBe(velho);
+    await sairClube(env, (await membro("81955550001")).token); expect(await ler()).toEqual(nova);
   });
   it("CPF de outra pessoa: venda do balcão só conta se o celular bater ou a loja conferir", async () => {
     const c = cpfs(), T = "81966661111"; await cadastrarClube(env, { nome: "Leo", telefone: T, cpf: c, nascimento: "10/05/1990", regras: true }, "leo"); const m = await membro(T), hoje = dias(0).slice(0, 10);

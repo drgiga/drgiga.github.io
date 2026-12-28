@@ -102,9 +102,9 @@ Volta: b5b4007f. Migrações 0055 e 0056. Só leitura do Olist. Testes: `testes/
 - **Conferir de novo:** mudar `servidor/.grupos` na oficial roda "Servidor (conferir grupos de clientes)", que só registra contagens.
 
 ## Clube: quem não aceitou promoções fica fora das ofertas (28/12, clube continua DESLIGADO)
-Volta: 9c1814fe. Sem migração. Nada muda enquanto ninguém se cadastrar pela página do clube.
+Volta: 9c1814fe. Migração 0070 (só acrescenta uma coluna). Nada muda enquanto ninguém se cadastrar pela página do clube.
 - **O que faz:** quem se cadastra pela página do clube sem marcar a caixinha de promoções nasce em "Não querem mensagem" em Clientes, e por isso fica fora do CRM, da recompra e das listas. Quem entrou no fim de um pedido não viu a caixinha e segue como qualquer cliente. Quem saiu do clube conta como não marcado.
-- **Clube e janela de desconto:** vale a resposta mais nova. Cadastro de teste não conta.
+- **Clube e janela de desconto:** vale a resposta mais nova (`promo_dito_em`, a data do último envio da página). Sair do clube não desfaz um aceite mais novo dado na janela. Cadastro de teste não conta.
 - **A loja manda:** ligar "Aceita receber promoções" na ficha (ou marcar "não quer") vale mais que a resposta do cadastro.
 - **Onde:** `juntarPromoClube` em `servidor/src/clube.ts` (chamada em `clientesCompletos`) e `optout` em `painel/real.js`. Testes: `clube.test.ts`, `clube-painel.test.ts`.
 
