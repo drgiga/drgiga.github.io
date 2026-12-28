@@ -34,6 +34,10 @@ beforeAll(async () => {
     const R = L.map((x) => [...x].map((b) => (b === "1" ? "0" : "1")).join("")), G = R.map((x) => [...x].reverse().join(""));
     const PAR = ["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLL","LGLGLG","LGLGGL","LGGLGL"];
     const bits = (c: string) => { let o = "101"; for (let i = 0; i < 6; i++) o += (PAR[+c[0]][i] === "L" ? L : G)[+c[i + 1]]; o += "01010"; for (let i = 7; i < 13; i++) o += R[+c[i]]; return o + "101"; };
+    // anota cada nota tocada e quantos áudios foram criados (28/12: bipe)
+    const som: any = (window as any).__som = { notas: [], audios: 0 };
+    const AC = window.AudioContext; (window as any).AudioContext = class extends AC { constructor() { super(); som.audios++; som.ac = this; } };
+    const st = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t?: number) { som.notas.push(Math.round(this.frequency.value)); return st.call(this, t); };
     delete (window as any).BarcodeDetector; // iPhone: sem leitor próprio, usa o do painel
     const cam: any = (window as any).__cam = { mostra: [] as { c: string; y: number }[] }; // y: centro, em fração da altura visível
     const cv = document.createElement("canvas"); cv.width = 1080; cv.height = 1920; const g = cv.getContext("2d")!;
@@ -135,6 +139,49 @@ describe.skipIf(!pronto)("leitor de código de barras", () => {
     expect(await p.textContent(".sheet")).toContain("Dê a entrada no Olist"); expect(await p.locator("#camV").count()).toBe(0);
     await p.evaluate(() => { (window as any).__painel.S.entradaBloq = ""; (window as any).__painel.closeSheet(); });
   }, 40_000);
+
+  it("bipe: um agudo quando acha, dois graves quando não acha, volta se o iPhone pausar o áudio, e dá para desligar", async () => {
+    const notas = () => p.evaluate(() => (window as any).__som.notas.splice(0));
+    await notas(); await mostrar([UPC, 0.5]); await abrirLeitor('[data-act="scanBusca"]');
+    await p.waitForSelector(".achado", { timeout: 8000 }); await p.waitForTimeout(300); expect(await notas()).toEqual([1800]);
+    await mostrar([NOVO, 0.5]); await abrirLeitor('[data-act="scanBusca"]');
+    await p.waitForSelector("[data-camcad]", { timeout: 8000 }); await p.waitForTimeout(300); expect(await notas()).toEqual([420, 420]);
+    // código repetido em dois sabores: abre os dois, com o som de "olhe a tela"
+    await mostrar([REPETIDO, 0.5]); await abrirLeitor('[data-act="scanBusca"]');
+    await p.waitForSelector(".achado", { timeout: 8000 }); await p.waitForTimeout(300); expect(await notas()).toEqual([420, 420]);
+    // entrada: um bipe por unidade; áudio pausado no meio volta sozinho
+    await mostrar([EAN, 0.5]); await abrirLeitor("[data-nfentrada]"); await p.click('[data-act="scanIn"]');
+    await p.waitForFunction(() => /1 entrada\b/.test(document.querySelector("#camList")?.textContent || ""), null, { timeout: 8000 });
+    await p.waitForTimeout(1500); expect(await notas()).toEqual([1800]);
+    await mostrar(); await p.evaluate(() => (window as any).__som.ac.suspend()); await p.waitForTimeout(1800); await mostrar([EAN, 0.5]);
+    await p.waitForFunction(() => /2 entradas/.test(document.querySelector("#camList")?.textContent || ""), null, { timeout: 8000 });
+    await p.waitForTimeout(300); expect(await notas()).toEqual([1800]); await foto("bipe");
+    expect(await p.evaluate(() => (window as any).__som.audios)).toBe(1);
+    // desligado: fica guardado no aparelho e não toca
+    await p.click("#camBip"); expect(await p.getAttribute("#camBip", "aria-pressed")).toBe("false");
+    await mostrar([UPC, 0.5]); await abrirLeitor('[data-act="scanBusca"]'); await p.waitForSelector(".achado", { timeout: 8000 });
+    await p.waitForTimeout(300); expect(await notas()).toEqual([]);
+    await mostrar(); await abrirLeitor('[data-act="scanBusca"]'); expect(await p.getAttribute("#camBip", "aria-pressed")).toBe("false");
+    await p.click("#camBip"); await p.waitForTimeout(200); expect(await notas()).toEqual([1800]);
+    await p.evaluate(() => (window as any).__painelReal.espera()); await p.evaluate(() => (window as any).__painel.closeSheet());
+  }, 60_000);
+
+  // a venda no balcão está escondida no painel real; confere na prévia, de onde ela vem
+  it("venda no balcão com leitor USB: código fora do cadastro ou repetido dá o som grave e não põe nada na venda", async () => {
+    const q = await nav.newPage();
+    await q.addInitScript(() => { const n: any[] = ((window as any).__notas = []); const st = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t?: number) { n.push(Math.round(this.frequency.value)); return st.call(this, t); }; });
+    await q.goto("file://" + resolve(__dirname, "../../painel-previa/dist/index.html"));
+    await q.evaluate(([bom, rep]: string[]) => {
+      const S = (window as any).__qa.S, [a, b] = S.produtos.filter((x: any) => x.v?.length > 1); a.ean[0] = bom; b.ean[0] = b.ean[1] = rep; S.caixa.aberto = true;
+      const x = document.createElement("button"); x.dataset.go = "pdv"; document.body.append(x); x.click(); x.remove();
+    }, [EAN, REPETIDO]);
+    for (const [c, som, itens] of [[FORA, [420, 420], 0], [REPETIDO, [420, 420], 0], [EAN, [1800], 1]] as any) {
+      await q.fill("#pdvq", c, { timeout: 5000 }); await q.press("#pdvq", "Enter"); await q.waitForTimeout(250);
+      expect(await q.evaluate(() => (window as any).__notas.splice(0)), c).toEqual(som);
+      expect(await q.evaluate(() => (window as any).__qa.S.pdv.itens.length), c).toBe(itens);
+    }
+    await q.close();
+  }, 30_000);
 
   it("ficha: não salva código errado nem de outro produto; leitor USB limpa o campo quando não acha", async () => {
     const ficha = () => p.evaluate((s: string) => { const P = (window as any).__painel; P.closeSheet(); P.S.pview = "produtos"; P.go("produtos", ""); }, S1.sku);

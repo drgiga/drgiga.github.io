@@ -3487,7 +3487,7 @@ document.addEventListener('click',e=>{
  if(a=='printQR')return toast('Na versão final, abre um cartaz com o QR para imprimir');
  if(a=='soon')return toast('Ainda não funciona: fica pronto quando o servidor estiver no ar');
 });
-document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='pdvq'){const v=e.target.value.trim();if(pdvFind(v)){pdvAddEan(v);setTimeout(()=>$('#pdvq')?.focus(),30)}else{const b=$('#pdvsug [data-padd]');if(b)b.click()}return}if(e.key=='Enter'){const t=e.target.closest?.('[data-prod],[data-ped],[data-pol],[data-ez],.r[data-go],.r[data-act]');if(t&&e.target==t)t.click()}if(e.key=='Escape'){if($('#layer .gask'))$('#layer .gask').remove();else if(guardDirty())guardAsk();else closeSheet()}});
+document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='pdvq'){const v=e.target.value.trim();if(pdvFind(v)||/^\d{8,14}$/.test(v)){pdvAddEan(v);setTimeout(()=>$('#pdvq')?.focus(),30)}else{const b=$('#pdvsug [data-padd]');if(b)b.click()}return}if(e.key=='Enter'){const t=e.target.closest?.('[data-prod],[data-ped],[data-pol],[data-ez],.r[data-go],.r[data-act]');if(t&&e.target==t)t.click()}if(e.key=='Escape'){if($('#layer .gask'))$('#layer .gask').remove();else if(guardDirty())guardAsk();else closeSheet()}});
 document.addEventListener('change',e=>{
  const t=e.target,d=t.dataset;
  if(d.setq){const[sku,i]=d.setq.split('|'),p=S.produtos.find(x=>x.sku==sku),q=/^\d{1,6}$/.test(t.value.trim())?+t.value.trim():null;if(q==null){t.value=p.v?p.v[+i][1]:p.st;return toast('Digite só números')}if(p.v)p.v[+i][1]=q;else p.st=q;S.hist.unshift({o:'Estoque '+sku+(p.v?' · '+p.v[+i][0]:'')+' = '+q,q:'agora',por:'Fernando'});const y=rolY(),inS=t.closest('.sheet'),sc=inS?.firstElementChild.scrollTop;render();rolTo(y);if(inS){(inS.querySelector('[aria-label="Ajuste rápido"]')?qeSheet:inS.querySelector('[aria-label^="Estoque por "],[aria-label="Alterar estoque"]')?flavSheet:prodSheet)(sku);$('.sheet>div').scrollTop=sc}toast('Estoque salvo: '+q);return}
@@ -3756,13 +3756,13 @@ function pdvAdd(sku,vi){const P=S.pdv.itens.find(x=>x.sku==sku&&x.vi==vi),p=S.pr
 function inCount(){const L=S._inLog||[];return L.length?`<b>${L.length} entrada${L.length>1?'s':''}</b> · último: ${esc(L[0])}`:'<span class="sub">Cada leitura soma 1 unidade no estoque do site.</span>'}
 const itNome=([p,i])=>p.n.split(' / ')[0]+(p.v&&p.v[i]?' · '+p.v[i][0]:'');
 function eanAssign(code){const[sk,i,vals]=S._eanT;const er=eanErro(code,sk,i);if(er){toast(er);return false}vals[i]=code;S._scanMode='venda';eanSheet(sk);document.querySelectorAll('[data-eani]').forEach(e=>{e.value=vals[+e.dataset.eani]||''});toast('Código lido: '+code+'. Toque em Salvar.');return true}
-function pdvAddEan(code,fromSheet){if(S._scanMode=='ean'&&fromSheet)return eanAssign(code);const L=pdvTodos(code);if(!L.length){if(fromSheet)camAchou(code,[]);else toast('Código '+code+' não encontrado');return false}
- if(L.length>1){if(fromSheet)camAchou(code,L);else toast('Código repetido em '+L.length+' itens: escolha pelo nome');return false}
+function pdvAddEan(code,fromSheet){if(S._scanMode=='ean'&&fromSheet)return eanAssign(code);const L=pdvTodos(code);if(!L.length){if(fromSheet)camAchou(code,[]);else{bipe(false);toast('Código '+code+' não encontrado')}return false}
+ if(L.length>1){if(fromSheet)camAchou(code,L);else{bipe(false);toast('Código repetido em '+L.length+' itens: escolha pelo nome')}return false}
  return pdvSoma(L[0],fromSheet)}
 function pdvSoma(f,fromSheet){
  if(S._scanMode=='in'&&fromSheet){const p=f[0];if(p.v)p.v[f[1]][1]++;else p.st++;const nm=p.n.split(' / ')[0]+(p.v?' · '+p.v[f[1]][0]:'');(S._inLog=S._inLog||[]).unshift(nm);S.hist.unshift({o:'Entrada +1 '+nm,q:'agora',por:'Fernando'});try{navigator.vibrate?.(60)}catch(e){}toast('+1 '+nm.split(' ').slice(0,3).join(' ')+(p.v?' · '+p.v[f[1]][0]:'')+' (agora '+(p.v?p.v[f[1]][1]:p.st)+')');const l=$('#camList');if(l)l.innerHTML=inCount();render();window.__painelReal?.conferirMudancas?.();return true}
  const[p,est]=pdvAdd(f[0].sku,f[1]);
- try{navigator.vibrate?.(60);const ac=new (window.AudioContext||window.webkitAudioContext)(),o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1800;g.gain.value=.08;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.09)}catch(e){}
+ try{navigator.vibrate?.(60)}catch(e){}if(!fromSheet)bipe(true);
  toast('+1 '+p.n.split(' / ')[0].split(' ').slice(0,3).join(' ')+(p.v?' · '+p.v[f[1]][0]:'')+(est>0?'':' (sem estoque no site)'));
  if(tab=='pdv')render();if(fromSheet){const l=$('#camList');if(l)l.innerHTML=pdvCount()}return true}
 const pdvCount=()=>{const n=S.pdv.itens.reduce((a,x)=>a+x.q,0);return n?`<b>${n} ite${n>1?'ns':'m'} na venda</b> · ${brl(pdvTot().total)}`:'<span class="sub">Aponte para o código de barras do produto.</span>'};
@@ -3807,11 +3807,12 @@ function acharTodos(code){const c=codN(code),R=[],ig=x=>!!x&&codN(x)===c;if(!c)r
 function eanErro(code,sku,i){code=String(code||'').trim();if(!code)return'';if(!gtinOk(code))return'Código incompleto ou digitado errado: '+code;const o=acharTodos(code).find(([p,k])=>!(p.sku==sku&&Math.max(0,k)==i));return o?'Este código já é de '+itNome(o):''}
 function acharCodigo(code){return acharTodos(code)[0]||null}
 // código repetido no Olist (ex.: o mesmo código em vários sabores): abre e destaca todos, e avisa para corrigir no Olist
+// devolve true só quando achou UM item (o bipe usa isso)
 function abrirCodigo(code){const L=acharTodos(code);if(!L.length){if($('#camList'))camAchou(code,[]);else toast('Código '+code+' não encontrado');return false}try{navigator.vibrate?.(60)}catch(e){}
- const prods=[...new Set(L.map(x=>x[0]))];if(prods.length>1){closeSheet();S.prq=code;S.pview='produtos';go('produtos','');toast(`Código repetido em ${prods.length} produtos no Olist: confira qual é`);return true}
+ const prods=[...new Set(L.map(x=>x[0]))];if(prods.length>1){closeSheet();S.prq=code;S.pview='produtos';go('produtos','');toast(`Código repetido em ${prods.length} produtos no Olist: confira qual é`);return false}
  const p=prods[0],idx=L.map(x=>x[1]).filter(i=>i>=0);closeSheet();flavSheet(p.sku);
  setTimeout(()=>{let first=null;idx.forEach(i=>{const el=document.querySelector(`[data-setq="${p.sku}|${i}"]`),row=el&&(el.closest('.st')||el.parentElement);if(row){row.classList.add('achado');first=first||row}});first?.scrollIntoView({block:'center'})},60);
- toast(idx.length>1?`Código repetido em ${idx.length} ${vP(p)} no Olist: confira qual é`:'Achado: '+p.n.split(' / ')[0].split(' ').slice(0,4).join(' ')+(idx.length?' · '+p.v[idx[0]][0]:''));return true}
+ toast(idx.length>1?`Código repetido em ${idx.length} ${vP(p)} no Olist: confira qual é`:'Achado: '+p.n.split(' / ')[0].split(' ').slice(0,4).join(' ')+(idx.length?' · '+p.v[idx[0]][0]:''));return idx.length<2}
 // Leitor do iPhone (Safari não tem BarcodeDetector): zxing-cpp em WebAssembly, servido junto com o painel.
 // Fica carregado antes de abrir a câmera (o painel pré-carrega); lê só o meio da imagem, sem pausa entre tentativas.
 function leitorPrep(){if(S._lp)return S._lp;S._lp=new Promise((ok,no)=>{if(window.ZXingWASM)return ok();const sc=document.createElement('script');sc.src='/painel/zxw.js';sc.onload=ok;sc.onerror=no;document.head.append(sc)}).then(()=>ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?'/painel/zxing_reader.wasm':pre+p},fireImmediately:true})).catch(e=>{S._lp=null;throw e});return S._lp}
@@ -3849,12 +3850,24 @@ function camCadSheet(code){sheet('Cadastrar código',`<div class="sbody"><p clas
   const er=eanErro(code,sk,+i);if(er)return toast(er);
   if(p.v){if(!Array.isArray(p.ean))p.ean=p.v.map(()=>'');p.ean[+i]=code}else p.ean=code;S.hist.unshift({o:'Código de barras '+code+' em '+itNome([p,+i]),q:'agora',por:'Fernando'});closeSheet();render();toast('Código cadastrado em '+itNome([p,+i]))};
  setTimeout(()=>q.focus(),50)}
+// Bipe do leitor (28/12, pedido do Fernando): agudo e curto quando achou o produto; dois graves quando falta escolher ou cadastrar.
+// No iPhone o som só sai depois de um toque: o áudio é preparado no toque que abre o leitor e fica um só para todas as leituras.
+// O iPhone também pausa o áudio (câmera, ligação, trocar de app): cada toque e cada bipe tentam voltar. Modo silencioso cala o bipe.
+const bipeOn=()=>{try{return localStorage.getItem('drgiga-bipe')!=='0'}catch(e){return S._bipe!==false}};
+function bipePrep(){try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return null;const ac=S._ac=S._ac||new A();if(ac.state!='running')ac.resume().catch(()=>{});return ac}catch(e){return null}}
+function bipe(ok){if(!bipeOn())return;const ac=bipePrep();if(!ac)return;const t0=performance.now();
+ const toca=()=>{if(performance.now()-t0>400)return; // liberado tarde demais: não apita fora de hora
+  for(const[f,q,d]of ok?[[1800,0,.1]]:[[420,0,.12],[420,.18,.12]]){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+q;o.type='square';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.2,t+.005);g.gain.setValueAtTime(.2,t+d-.01);g.gain.linearRampToValueAtTime(0,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}};
+ ac.state=='running'?toca():ac.resume().then(toca).catch(()=>{})}
+document.addEventListener('click',()=>{if(S._ac&&$('#camV')&&bipeOn())bipePrep()},true);
 function scanSheet(mode){S._scanMode=mode||'venda';
  if(mode=='in'&&S.entradaBloq)return entradaTrava();
+ if(bipeOn())bipePrep();
  const rod=()=>S._scanMode=='in'?inCount():S._scanMode=='busca'?'<span class="sub">Aponte para o código de barras: abre o produto na variação certa.</span>':S._scanMode=='ean'?'<span class="sub">Aponte para o código de barras deste item.</span>':pdvCount();
- sheet(mode=='in'?'Entrada de mercadoria':mode=='ean'?'Ler código do item':mode=='busca'?'Achar pelo código':'Ler código de barras',`<div class="cam"><video id="camV" playsinline muted></video><div class="aim"></div><div class="camb" id="camB"></div><div class="msg" id="camMsg">Abrindo a câmera…</div></div><div class="camlist" id="camList">${rod()}</div><div class="sbody" style="padding-top:8px"><label class="pre">${I('bar','s')}<input id="camIn" inputmode="numeric" placeholder="Ou digite o código e aperte Enter" aria-label="digitar código de barras"></label><button class="btn s" style="width:100%;margin-top:10px" data-act="scanSim">Simular leitura (só na prévia)</button>${S._scanMode=='in'&&!window.__painelReal?'<p class="tiny" style="margin:8px 0 0">Na versão final, a entrada também é lançada no Olist.</p>':''}</div>`,`<span style="flex:1"></span><button class="btn p" data-close>Pronto</button>`);
- const v=$('#camV'),vivo=()=>$('#camV')===v,lido=c=>{const l=$('#camList');if(l)l.innerHTML=rod();return S._scanMode=='busca'?abrirCodigo(c):pdvAddEan(c,1)};
- $('#camList').onclick=e=>{const a=e.target.closest('[data-camesc]'),b=e.target.closest('[data-camcad]');if(a){const[sk,i]=a.dataset.camesc.split('|');pdvSoma([S.produtos.find(p=>p.sku==sk),+i],1)}if(b)camCadSheet(b.dataset.camcad)};
+ sheet(mode=='in'?'Entrada de mercadoria':mode=='ean'?'Ler código do item':mode=='busca'?'Achar pelo código':'Ler código de barras',`<div class="cam"><video id="camV" playsinline muted></video><div class="aim"></div><div class="camb"><span id="camB" style="display:contents"></span><button id="camBip" class="${bipeOn()?'on':''}" aria-pressed="${bipeOn()}" aria-label="Bipe ao ler">Bipe</button></div><div class="msg" id="camMsg">Abrindo a câmera…</div></div><div class="camlist" id="camList">${rod()}</div><div class="sbody" style="padding-top:8px"><label class="pre">${I('bar','s')}<input id="camIn" inputmode="numeric" placeholder="Ou digite o código e aperte Enter" aria-label="digitar código de barras"></label><button class="btn s" style="width:100%;margin-top:10px" data-act="scanSim">Simular leitura (só na prévia)</button>${S._scanMode=='in'&&!window.__painelReal?'<p class="tiny" style="margin:8px 0 0">Na versão final, a entrada também é lançada no Olist.</p>':''}</div>`,`<span style="flex:1"></span><button class="btn p" data-close>Pronto</button>`);
+ const v=$('#camV'),vivo=()=>$('#camV')===v,lido=c=>{const l=$('#camList');if(l)l.innerHTML=rod();const ok=S._scanMode=='busca'?abrirCodigo(c):pdvAddEan(c,1);bipe(ok);return ok};
+ $('#camBip').onclick=e=>{const b=e.currentTarget,on=!bipeOn();S._bipe=on;try{localStorage.setItem('drgiga-bipe',on?'1':'0')}catch(x){}b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);if(on)bipe(true);toast(on?'Bipe ligado neste aparelho':'Bipe desligado neste aparelho')};
+ $('#camList').onclick=e=>{const a=e.target.closest('[data-camesc]'),b=e.target.closest('[data-camcad]');if(a){const[sk,i]=a.dataset.camesc.split('|');bipe(pdvSoma([S.produtos.find(p=>p.sku==sk),+i],1))}if(b)camCadSheet(b.dataset.camcad)};
  $('#camIn').onkeydown=e=>{if(e.key=='Enter'){const c=e.target.value.trim();if(!c)return;e.target.value='';lido(c)}};
  const msg=t=>{const m=vivo()&&$('#camMsg');if(m&&m.textContent!=t)m.textContent=t};
  if(!navigator.mediaDevices?.getUserMedia){msg('Câmera não disponível aqui. Use o campo abaixo.');return}
