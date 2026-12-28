@@ -828,9 +828,11 @@ export function CatalogView({
         ? "Catálogo"
         : (subcategoryLabel ?? currentMain?.label ?? "Catálogo");
   const sectionHint = searching
-    ? searchOutcome?.approximate
-      ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
-      : "Toque no produto para escolher o sabor e a quantidade."
+    ? searchOutcome?.need
+      ? `Produtos relacionados a ${searchOutcome.need}. Toque no produto para ver os detalhes.`
+      : searchOutcome?.approximate
+        ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
+        : "Toque no produto para escolher o sabor e a quantidade."
     : currentGoal
       ? `${currentGoal.description} Toque no produto para escolher o sabor e a quantidade.`
       : tab === "geral"
@@ -1799,6 +1801,7 @@ function FavoritesPage({
                     type="button"
                     disabled={unavailable}
                     onClick={() => addAgain(product, item.flavor, item.qty)}
+                    data-comprar
                     aria-label={
                       unavailable
                         ? `${product.name} esgotado`
