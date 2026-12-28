@@ -70,7 +70,7 @@ describe("servidor", () => {
   });
   it("negociação: confere etapa e valor; mudar a etapa não mexe em outro tipo de registro", async () => {
     const n = lemb({ id: "negocio-1", tipo: "neg", quando: "", avisar: "", etapa: "preco", etapaEm: iso(1), valor: 12990 });
-    for (const x of [{ etapa: "outra" }, { valor: -1 }, { valor: 1.5 }, { valor: "9" }]) expect((await api("PUT", "/api/admin/crm", { itens: [{ ...n, ...x }] })).s).toBe(400);
+    for (const x of [{ etapa: "Outra etapa" }, { valor: -1 }, { valor: 1.5 }, { valor: "9" }]) expect((await api("PUT", "/api/admin/crm", { itens: [{ ...n, ...x }] })).s).toBe(400);
     expect((await api("PUT", "/api/admin/crm", { itens: [n, lemb()] })).s).toBe(200); await api("PUT", "/api/admin/crm", { mudar: [{ id: "negocio-1", etapa: "nao", motivo: "Preço" }, { id: "lembrete-1", etapa: "fechou" }] });
     expect(await banco("negocio-1")).toMatchObject({ etapa: "nao", motivo: "Preço", valor: 12990, texto: "Ver se o whey chegou" }); expect((await banco())!.etapa).toBeNull();
   });
@@ -122,7 +122,7 @@ const abrir = async (c = "") => { await p.goto(BASE + "/painel/" + c); await p.w
 const clientes = async () => { await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = P.S.clQ = ""; P.go("clientes"); }); await p.waitForSelector(".pxhero"); };
 const ficha = async (nome: string) => { await p.evaluate(() => (window as any).__painel.closeSheet()); await clientes(); await p.fill("#clQ", nome); await p.click(".rclist .rco"); await p.waitForSelector(".crmtb"); };
 const gravou = async () => { await p.waitForTimeout(700); await p.evaluate(() => (window as any).__painelReal.espera()); };
-const crm = async (aba = "") => { await p.evaluate((a: string) => { const P = (window as any).__painel; P.closeSheet(); P.S.crmAba = a; P.S.crmSel = null; P.S.crmQ = ""; P.go("crm"); }, aba); await p.waitForSelector(".crmtabs"); };
+const crm = async (aba = "") => { await p.evaluate((a: string) => { const P = (window as any).__painel; P.closeSheet(); P.S.crmG = P.S.recAba = ""; P.S.crmAba = a; P.S.crmSel = null; P.S.crmQ = ""; P.go("crm"); }, aba); await p.waitForSelector(".crmtabs"); };
 const fila = async () => { await crm(); return p.$$eval(".crmh .rcr", (l: any[]) => l.map((x) => x.querySelector("b").textContent + ": " + x.querySelector("small").textContent)); };
 const chamar = async (nome: string) => { await crm(); const [n] = await Promise.all([ctx.waitForEvent("page"), p.click(`.crmh .rcr:has-text("${nome}") [data-crmat]`)]); const u = n.url(); await n.close(); await p.waitForTimeout(400); return u; };
 const fechar = () => p.click("#layer [data-close]");
@@ -279,6 +279,34 @@ describe.skipIf(!pronto)("no painel", () => {
     await p.evaluate(() => (window as any).__painel.go("clientes")); t = await p.textContent("main"); expect(t).toContain("Não consegui carregar os clientes"); expect(t).not.toContain("Carrinhos abandonados");
     falha = false; await p.click("[data-cldenovo]"); await p.waitForSelector(".pxhero"); expect(await fila()).toHaveLength(2); await p.unroute("**/api/admin/clientes");
   });
+  const cols = () => p.$$eval("[data-negver]", (l: any[]) => l.map((x) => x.textContent.trim())), gravadas = async () => (await api("GET", "/api/admin/crm")).j.etapas?.map((e: any) => e.n);
+  it("etapas: cria, renomeia, ordena, e ao apagar pergunta para onde vão os clientes", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [neg({ etapa: "preco", em: ha(5), etapaEm: ha(5) })] }); await abrir(); await crm("neg"); expect(await cols()).toEqual(["Perguntou 0", "Passei o preço 1", "Vai pagar 0", "Fechou 0", "Não fechou 0"]);
+    await p.click("main [data-etps]"); await p.click('[data-etp=""]'); await p.click("[data-etok]"); expect(await p.$("#etN.err")).toBeTruthy(); await p.fill("#etN", "vai PAGAR"); await p.click("[data-etok]"); expect(await p.$("#etN.err")).toBeTruthy();
+    await p.fill("#etN", "Mandei <b>foto</b>"); await p.fill("#etM", "Oi, {nome}! Gostou da foto?"); await p.click("[data-etok]"); await p.waitForSelector(".etl");
+    const g = await (await p.$('.etl [data-i="3"] [data-grip]')).boundingBox(), h = await (await p.$('.etl [data-i="1"] [data-grip]')).boundingBox(); // arrasta de verdade: a 4ª sobe para a 2ª
+    await p.mouse.move(g.x + 5, g.y + 5); await p.mouse.down(); await p.waitForTimeout(250); for (let y = g.y; y > h.y - 4; y -= 12) await p.mouse.move(g.x + 5, y); await p.mouse.up(); await p.waitForTimeout(500);
+    await p.click('.etl [data-etp="fechou"]'); expect(await p.$("[data-etdel]")).toBeNull(); await p.fill("#etN", "Vendido"); await p.click("[data-etok]"); await gravou();
+    await abrir(); await crm("neg"); expect(await cols()).toEqual(["Perguntou 0", "Mandei <b>foto</b> 0", "Passei o preço 1", "Vai pagar 0", "Vendido 0", "Não fechou 0"]);
+    await p.click("main [data-etps]"); await p.click('.etl [data-etp="preco"]'); await p.click("[data-etdel]"); expect(await p.textContent("#layer")).toContain("Para onde ele vai?"); await p.click('#layer .am-i:has-text("foto")'); await gravou();
+    expect(await gravadas()).toEqual(["Perguntou", "Mandei <b>foto</b>", "Vai pagar", "Vendido", "Não fechou"]); const r = (await listarCrm(env)).itens[0]; expect(r.etapa).toMatch(/^e/); expect(Date.now() - Date.parse(r.etapa_em)).toBeGreaterThan(4 * 864e5);
+    await abrir(); expect((await fila())[0]).toContain("Mandei <b>foto</b>, parado há 5 dias"); expect(decodeURIComponent((await p.getAttribute('.crmh .rcr:has-text("Sem Nada") [data-crmat]', "href"))!)).toContain("Gostou da foto?");
+    await crm("res"); expect(await p.textContent(".crmrg > div:last-child .crmtri")).toContain("Vendido0");
+  });
+  it("etapas mudadas no outro aparelho aparecem aqui; cliente em etapa apagada vai para a primeira", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [neg({ etapa: "sumiu1" })] }); await abrir(); await crm("neg"); expect((await cols())[0]).toBe("Perguntou 1");
+    await api("PATCH", "/api/admin/estado/recompra", { itens: { etapas: [{ k: "nova1", n: "Primeiro contato" }, { k: "fechou", n: "Fechou" }, { k: "nao", n: "Não fechou" }] } });
+    await p.evaluate(() => (window as any).__painelReal.relerCrm(true)); await crm("neg"); expect(await cols()).toEqual(["Primeiro contato 1", "Fechou 0", "Não fechou 0"]);
+    await p.click("main [data-etps]"); await p.click('.etl [data-etp="nova1"]'); expect(await p.$("[data-etdel]")).toBeNull(); await p.click("[data-etcan]"); await gravou(); expect(await gravadas()).toEqual(["Primeiro contato", "Fechou", "Não fechou"]); // a única aberta não apaga
+  });
+  it("botão Produto acabando: filtra a mesma fila, mostra também quem tem lembrete, e a mensagem é a da recompra", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [lemb({ cliente: "101", nome: "Acaba Logo", fone: "80000101" }), neg({ cliente: "102", nome: "Outra Pessoa", fone: "80000102" })] }); await abrir();
+    await p.evaluate(() => (window as any).__painel.go("clientes")); expect(await p.textContent("main [data-recgo]")).toContain("1 para chamar"); await p.click("main [data-recgo]"); await p.waitForSelector(".crmmt2");
+    const nomes = () => p.$$eval(".crmh .rco b", (l: any[]) => l.map((x) => x.textContent)); expect(await nomes()).toEqual(["Acaba Logo"]); expect(await p.textContent(".crmrc + p")).toContain("Mais 1 em negociação"); expect(await p.textContent('[data-crmg="rec"]')).toContain("1");
+    await p.click(".crmh [data-crmsel]"); expect(await p.textContent("#layer .crmpd")).toContain("Comprou em"); expect(decodeURIComponent((await p.getAttribute("#layer [data-crmat]", "href"))!)).toContain("acabando"); await fechar();
+    const [n] = await Promise.all([ctx.waitForEvent("page"), p.click(".crmh [data-crmat]")]); await n.close(); await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.tipo === "msg")).toMatchObject([{ texto: "Produto acabando", cliente: "101" }]);
+    await p.click('[data-recaba="cham"]'); expect(await nomes()).toEqual(["Acaba Logo"]); await p.click('[data-crmg=""]'); expect((await fila())[0]).toBe("Acaba Logo: Ver se o whey chegou");
+  });
   it("resultado: conta a compra uma vez, para a última mensagem, até 7 dias depois", async () => {
     const m = (id: string, c: string, txt: string, d: number) => lemb({ id, tipo: "msg", cliente: c, fone: "", texto: txt, em: ha(d) });
     await api("PUT", "/api/admin/crm", { itens: [m("msg-antes1", "104", "Promoção", 6), m("msg-antes2", "104", "Aniversário", 3), m("msg-outro1", "101", "Promoção", 5)] });
@@ -303,7 +331,7 @@ describe.skipIf(!pronto)("no painel", () => {
   });
   it("nada passa da largura do celular e nenhum erro na página", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb({ texto: "palavraenorme".repeat(20) })] }); await abrir(); await crm();
-    const passa = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("#main *, #layer *")].filter((e: any) => !e.closest("svg,.tabs,.chips")).map((e) => e.getBoundingClientRect().right)));
+    const passa = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("#main *, #layer *")].filter((e: any) => !e.closest("svg,.tabs,.chips,.crmmt2")).map((e) => e.getBoundingClientRect().right)));
     expect(await passa()).toBeLessThanOrEqual(391); await p.click("[data-crmsel]"); expect(await passa()).toBeLessThanOrEqual(391); await p.click("#layer [data-clv]"); expect(await passa()).toBeLessThanOrEqual(391);
     for (const a of ["neg", "res", "rec", "prox"]) { await crm(a); expect(await passa()).toBeLessThanOrEqual(391); }
     expect(erros).toEqual([]);

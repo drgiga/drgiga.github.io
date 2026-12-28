@@ -5,7 +5,7 @@ import { ErroUsuario, agora } from "./util";
 import { entregarAPessoa } from "./avisos";
 
 const TIPOS = ["nota", "lembrete", "msg", "conversa", "neg", "pular"];
-const ETAPAS = ["perg", "preco", "pagar", "fechou", "nao"]; // negociação
+// etapa da negociação: "fechou" e "nao" são fixas; as abertas são do dono (painel_estado > recompra > etapas)
 const LIMITE = 5000; // os mais novos; lembrete e negociação em aberto vêm sempre
 const ESPERAS_MIN = [0, 5, 15, 30, 60]; // aviso que não chegou a nenhum aparelho tenta de novo
 
@@ -14,7 +14,8 @@ export async function listarCrm(env: Env) {
     WHERE id IN (SELECT id FROM crm_registros ORDER BY criado_em DESC LIMIT ${LIMITE}) OR (tipo='lembrete' AND feito_em IS NULL) OR (tipo='neg' AND etapa NOT IN ('fechou','nao')) ORDER BY criado_em DESC`).all<Raw>()).results;
   // com uma pessoa só no painel, o nome em cada linha não ajuda
   const varios = (await env.DB.prepare("SELECT COUNT(DISTINCT por) AS n FROM crm_registros").first<{ n: number }>())!.n > 1;
-  return { itens: varios ? itens : itens.map((x) => ({ ...x, por: null })) };
+  const et = await env.DB.prepare("SELECT json_extract(valor, '$.etapas') AS e FROM painel_estado WHERE chave='recompra'").first<{ e: string | null }>();
+  return { itens: varios ? itens : itens.map((x) => ({ ...x, por: null })), etapas: et?.e ? JSON.parse(et.e) : null };
 }
 
 const dataHora = (v: unknown, campo: string) => {
@@ -27,7 +28,7 @@ const dataHora = (v: unknown, campo: string) => {
 const conferirTexto = (x: string) => { if (!x || x.length > 500) throw new ErroUsuario("O texto precisa ter de 1 a 500 letras."); };
 const conferirDia = (x: string) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(x) || !Number.isFinite(Date.parse(x))) throw new ErroUsuario("Escolha o dia do lembrete."); };
 
-const conferirEtapa = (x: unknown) => { if (!ETAPAS.includes(x as string)) throw new ErroUsuario("Etapa inválida."); return x as string; };
+const conferirEtapa = (x: unknown) => { if (typeof x !== "string" || !/^[a-z0-9]{2,20}$/.test(x)) throw new ErroUsuario("Etapa inválida."); return x as string; };
 const conferirValor = (x: unknown) => {
   if (x == null || x === "") return null;
   if (!Number.isInteger(x) || (x as number) < 0 || (x as number) > 100_000_000) throw new ErroUsuario("Valor inválido.");

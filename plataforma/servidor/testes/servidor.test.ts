@@ -141,15 +141,39 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
 describe("empresa do pagamento online (26/12)", () => {
   it("o painel lê e muda; empresa fora da lista é barrada; fica no histórico", async () => {
     const g = (await chamar("GET", "/api/admin/ajustes/empresas-pagamento")).corpo;
-    expect(g).toMatchObject({ pix: "infinitepay", cartao: "asaas", opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "asaas" } });
+    expect(g).toMatchObject({ pix: "infinitepay", aviso: true, opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "infinitepay" } }); // 28/12: tudo pela InfinitePay
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { cartao: "mercadopago" })).status).toBe(400);
-    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas" });
+    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas", cartao: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas", aviso: true });
+    // aviso antes do botão (28/12): o painel desliga; a loja lê sem login
+    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { aviso: false })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas", aviso: false });
+    const pub = await worker.fetch(new Request("https://srv/api/pagamento/empresas"), env);
+    expect(await pub.json()).toEqual({ pix: "asaas", cartao: "asaas", aviso: false });
+    await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { aviso: true });
     // sem a chave da InfinitePay neste teste: não deixa escolher (todo pedido daria erro)
     expect(g.prontas).toEqual({ infinitepay: false, asaas: true, mercadopago: false });
     const r = await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "infinitepay" });
     expect(r.status).toBe(400); expect(r.corpo.erro).toMatch(/InfinitePay ainda não está configurad/);
     await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" }));
     expect((await chamar("GET", "/api/admin/auditoria")).corpo.itens.some((x: any) => x.chave === "empresasPagamento")).toBe(true);
+  });
+});
+
+describe("funil do pagamento online (28/12)", () => {
+  it("conta quem chegou ao pagamento (só etapa conhecida), quem abriu e quem pagou; teste fica fora", async () => {
+    const antes = (await chamar("GET", "/api/admin/funil-pagamento")).corpo;
+    const enviar = (etapa: string) => worker.fetch(new Request("https://srv/api/funil", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io" }, body: JSON.stringify({ etapa }) }), env);
+    await enviar("pagamento"); await enviar("pagamento"); await enviar("outra");
+    const o = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81933339999", online: true, paymentMethod: "cartao" }));
+    expect(o.status, JSON.stringify(o.corpo)).toBe(200);
+    await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(o.corpo.id).run();
+    const f = (await chamar("GET", "/api/admin/funil-pagamento")).corpo;
+    for (const k of ["semana", "mes"]) {
+      expect(f[k].chegaram - antes[k].chegaram).toBe(2);
+      expect(f[k].abriram - antes[k].abriram).toBe(1);
+      expect(f[k].pagaram - antes[k].pagaram).toBe(1);
+    }
+    expect((await worker.fetch(new Request("https://srv/api/admin/funil-pagamento"), env)).status).toBe(401);
+    await env.DB.prepare("UPDATE pedidos SET pagamento_status='pendente' WHERE id=?").bind(o.corpo.id).run();
   });
 });
 
