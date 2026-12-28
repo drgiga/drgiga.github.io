@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
-import { expirarReservas } from "../src/pedidos";
+import { expirarReservas, mudarSituacao } from "../src/pedidos";
 
 const RAIZ = resolve(__dirname, "../../..");
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
@@ -106,6 +106,17 @@ describe("situação do pedido", () => {
     expect((await reservado(comSabor.id, saborOk.l)).reservado).toBe(c.reservado - 2);
     const det = await chamar("GET", `/api/admin/pedidos/${id}`);
     expect(det.corpo.eventos.map((e: any) => e.para)).toEqual(["novo", "separando", "postado"]);
+  });
+  it("cancelar depois de separado devolve o estoque uma vez só, mesmo com dois toques; com o cliente, espera", async () => {
+    const sit = (id: string, para: string) => chamar("POST", `/api/admin/pedidos/${id}/situacao`, { para });
+    const antes = await reservado(comSabor.id, saborOk.l);
+    const a = (await chamar("POST", "/api/pedido", pedidoBase({ phone: "81955558811" }))).corpo.id;
+    expect((await sit(a, "separando")).status).toBe(200); expect((await reservado(comSabor.id, saborOk.l)).estoque).toBe(antes.estoque - 2);
+    await Promise.all([sit(a, "cancelado"), sit(a, "cancelado")]); await sit(a, "cancelado");
+    expect(await reservado(comSabor.id, saborOk.l)).toEqual(antes);
+    const b = (await chamar("POST", "/api/pedido", pedidoBase({ phone: "81955558812" }))).corpo.id; await sit(b, "separando"); await sit(b, "saiu_entrega");
+    await mudarSituacao(env, b, "cancelado", "loja", { devolucao: true, foraDaLoja: true });
+    expect((await reservado(comSabor.id, saborOk.l)).estoque).toBe(antes.estoque - 2);
   });
 });
 

@@ -33,7 +33,7 @@ Avaliação de 21/12/2026 (auditoria integral, branch `claude/project-thread-9th
 | `app.css` publicado não sai do fonte (F-005) | Resolvido em 24/12, sem mudar o visual | O `preparar.sh` gera os dois |
 | Registros de avisos automáticos (webhooks) | Resolvido 21/12: o cron apaga Olist com mais de 30 dias e Asaas com mais de 1 ano (`src/retencao.ts`, aprovado pelo Fernando) | Citar os prazos na política de privacidade |
 | Estoque da loja não baixa com pedido do WhatsApp | Limite do modelo atual | Resolve quando o site chamar `/api/pedido` (reserva) |
-| Pedido cancelado depois de separado não devolve estoque | Regra R2 em aberto | Decisão do Fernando |
+| Pedido cancelado depois de separado não devolve estoque | Resolvido em 28/12: devolve (R2) | Feito |
 | Valor da parcela é só informativo (`total/n` arredondado) | Igual ao Asaas no fim | Nenhum |
 | Nome da loja fixo em `receipt.ts` ("DR. GIGA SUPLEMENTOS") | Só no recibo de impressão; contraria a regra 1c (revenda) | Trocar pelo nome da configuração quando mexer na loja de novo (muda texto público: precisa de ok) |
 | Loja usa botões em vez de links para produtos/categorias | SEO: o Google acha as páginas pelo sitemap | Melhoria futura, muda comportamento do clique (precisa de ok) |

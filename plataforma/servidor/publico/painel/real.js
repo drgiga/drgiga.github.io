@@ -486,6 +486,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     { const av = [...String(p.aviso || "").split("\n"), p.clube_aviso && "Confira o clube: " + p.clube_aviso].filter(Boolean); if (av.length) o.avisos = av; }
     if (p.situacao === "nao_entregue") { o.falhou = p.sit_nota || ""; o.falta = "A entrega não deu certo" + (p.sit_nota ? ": " + p.sit_nota : ""); }
     // para a ficha por situação (28/12): há quanto tempo está na etapa, quando pagou e quando o dinheiro voltou
+    if (p.controla_estoque === 0) o.semEst = true; // chegou pelo WhatsApp: o estoque não é mexido por este pedido
     if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); }
     if (p.pago_em) o.pagoQ = quando(p.pago_em);
     if (p.devolvido_em) o.devQ = quando(p.devolvido_em);

@@ -53,7 +53,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
 
   it("Pix na retirada: cobrar, registrar o pagamento, separar conferindo os produtos, avisar e concluir", async () => {
     const a = await enviar({ ref: "7901", delivery: "retirada", paymentMethod: "pix", ...base }); const p = await abrir();
-    const c = cartao(p, a.numero); expect(await c.innerText()).toMatch(/Maria Exemplo[\s\S]*Retirada[\s\S]*2x [\s\S]*Falta pagar · Pix/); expect(await p.innerText(".pcards")).toContain("Esperando pagamento");
+    const c = cartao(p, a.numero); expect(await c.innerText()).toMatch(/Maria Exemplo[\s\S]*Retirada[\s\S]*Falta pagar · Pix/); expect(await c.innerText()).not.toMatch(/\dx /); expect(await p.innerText(".pcards")).toContain("Esperando pagamento");
     const zap = decodeURIComponent(await c.locator("a.w").getAttribute("href")); expect(zap).toContain("wa.me/5581988881234"); expect(zap).toContain("7901"); expect(zap).toMatch(/249,80/);
     expect(await c.locator("a.w").getAttribute("target")).toBeNull(); // mesma aba
     // registra e separa em seguida, com o servidor lento: o pagamento não pode se perder no meio
@@ -78,7 +78,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     const b = await enviar({ ref: "7902", name: "João Exemplo", phone: "(81) 98888-4321", delivery: "entrega", address: endereco, paymentMethod: "dinheiro", changeForCents: 30000, ...base }); const p = await abrir();
     expect(await cartao(p, b.numero).innerText()).toContain("em dinheiro"); expect(await p.innerText(".pcards .nv-g")).toContain("Pode separar");
     await p.click(`.pcard [data-setst="${b.numero}|1"]`); await p.click(`[data-dost="${b.numero}|1"]`); await expect.poll(async () => (await sit(b.id)).situacao).toBe("separando"); await p.waitForSelector("[data-dost]", { state: "detached" });
-    await etapa(p, "1"); await p.click(`.pcard [data-setst="${b.numero}|2"]`); await p.click(`[data-dost="${b.numero}|2"]`); await expect.poll(async () => (await sit(b.id)).situacao).toBe("saiu_entrega"); await p.waitForSelector("[data-dost]", { state: "detached" });
+    await etapa(p, "1"); await cartao(p, b.numero).click({ position: { x: 60, y: 20 } }); expect(await p.locator("#layer .st-m .nv-cx").isVisible()).toBe(true); expect(await p.evaluate(() => { const c = document.querySelector("#layer .nv-cx")!.getBoundingClientRect(), r = document.querySelector("#layer .st-f")!.getBoundingClientRect(); return c.right <= innerWidth && c.bottom <= r.top; })).toBe(true); await foto(p, "d3b-separando-entrega"); await p.click("#layer [data-close]"); await p.click(`.pcard [data-setst="${b.numero}|2"]`); await p.click(`[data-dost="${b.numero}|2"]`); await expect.poll(async () => (await sit(b.id)).situacao).toBe("saiu_entrega"); await p.waitForSelector("[data-dost]", { state: "detached" });
     await etapa(p, "2"); expect(await cartao(p, b.numero).innerText()).toContain("saiu há"); await cartao(p, b.numero).click({ position: { x: 60, y: 20 } }); await foto(p, "d4-na-rua");
     const at = await p.$$eval("#layer .st-m > *", (l: any[]) => l.map((x) => [x.textContent, decodeURIComponent(x.href || "")])); expect(at.map((x: any) => x[0])).toEqual(["Avisar que saiu", "Entregador", "Mapa", "Imprimir"]);
     expect(at[1][1]).toContain("Rua Exemplo, 120"); expect(at[1][1]).toMatch(/Cobrar R\$\s249,80/); expect(at[2][1]).toContain("Rua Exemplo, 120, Candeias"); expect(at[2][1]).not.toContain("padaria");
@@ -106,9 +106,9 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     await p.click(`.pcard button[data-ped="${c.numero}"]`); await p.click(`[data-pdev="${c.numero}|cob"]`); await p.click(`[data-pdok="${c.numero}|cob"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pendente"); await p.waitForSelector(`#layer .st-f [data-rcb="${c.numero}"]`);
     await p.click(`#layer .st-f [data-rcb="${c.numero}"]`); await p.click(`[data-rcbok="${c.numero}"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pago");
     // pago: cancelar pede a devolução antes; depois de anotada, o cancelamento passa e o dinheiro sai do Financeiro
-    await p.click(`[data-pmais="${c.numero}"]`); await foto(p, "d11-mais"); await p.click(`#layer [data-setst="${c.numero}|5"]`); expect(await p.innerText("#layer")).toContain("devolva antes"); await p.click(`[data-pdev="${c.numero}|dev"]`); expect(await p.innerText("#layer")).toContain("O painel só anota"); await p.click(`[data-pdok="${c.numero}|dev"]`);
+    await p.click(`[data-pmais="${c.numero}"]`); expect(await p.innerText("#layer")).not.toContain("Cancelar pedido"); await p.click("#layer [data-ped]"); await foto(p, "d11-cancelar"); await p.click(`#layer .nv-cx[data-setst="${c.numero}|5"]`); expect(await p.innerText("#layer")).toContain("devolva antes"); await p.click(`[data-pdev="${c.numero}|dev"]`); expect(await p.innerText("#layer")).toContain("O painel só anota"); await p.click(`[data-pdok="${c.numero}|dev"]`);
     await expect.poll(async () => (await sit(c.id)).pg).toBe("estornado"); expect(await recs(c.id)).toEqual([{ valor: 24980, forma: "Pix", desf: 1 }]);
-    await p.click(`#layer .st-f [data-setst="${c.numero}|5"]`); await p.click(`[data-dost="${c.numero}|5"]`); await expect.poll(async () => (await sit(c.id)).situacao).toBe("cancelado"); await p.close(); expect(erros).toEqual([]);
+    expect(await p.locator("#layer .nv-cx").count()).toBe(0); await p.click(`#layer .st-f [data-setst="${c.numero}|5"]`); expect(await p.innerText("#layer")).toContain("não mexeu no estoque do site"); await p.click(`[data-dost="${c.numero}|5"]`); await expect.poll(async () => (await sit(c.id)).situacao).toBe("cancelado"); await p.close(); expect(erros).toEqual([]);
   }, 90_000);
 
   it("pago depois de cancelado avisa na fila; busca acha em qualquer etapa; exporta sem fórmula", async () => {
