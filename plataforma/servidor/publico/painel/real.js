@@ -487,6 +487,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (notasPed[p.numero]) o.nota = notasPed[p.numero];
     if (p.vence_em) o.vence = p.vence_em;
     if (p.canc) o.canc = p.canc; // cancelado aqui, falta resolver no Olist (cancelar.js)
+    if (p.envio) o.envio = p.envio; // envio do pedido ao Olist (envio.js)
     if (p.teste) { o.teste = true; o.cli = "TESTE · " + o.cli; } // fora de vendas e relatórios
     // para Início e Relatórios
     o._em = Date.parse(p.criado_em); o._forma = p.pagamento_forma; o._retira = p.entrega === "retirada"; o._bairro = end.neighborhood || end.bairro || "";
