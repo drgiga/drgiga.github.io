@@ -552,8 +552,25 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     depois?.();
     if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? "Situação atualizada." : `${ok} pedidos atualizados.`);
   }
+  // vários pedidos de teste de uma vez (28/12): em partes de 40; o servidor confere cada um e diz por que algum ficou
+  async function excluirTestes(L) {
+    let saiu = 0, erro = ""; const ficou = [];
+    for (let i = 0; i < L.length && !erro; i += 40) {
+      try {
+        const r = await API("/api/admin/pedidos/apagar-testes", { method: "POST", body: JSON.stringify({ ids: L.slice(i, i + 40).map((n) => pedReal[n]) }) });
+        saiu += r.apagados.length; ficou.push(...r.ficaram);
+      } catch (e) { if (e.status === 401) return location.reload(); erro = e.message; }
+    }
+    S.psel = {}; S._pbdel = null;
+    await carregarPedidos().catch(() => {});
+    await carregar().catch(() => {}); // a reserva solta muda o estoque livre
+    closeSheet(); render();
+    const feito = saiu === 1 ? "1 pedido de teste excluído." : `${saiu} pedidos de teste excluídos.`;
+    if (!ficou.length && !erro) return toast(feito);
+    alert([feito, ...ficou.map((f) => `${f.numero ? "#" + f.numero : f.id}: ${f.motivo}`), erro && `Parou antes do fim: ${erro}`].filter(Boolean).join("\n"));
+  }
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync]");
+    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync],[data-pbmark],[data-pbdelgo]");
     if (!t) return;
     const d = t.dataset;
     if (d.dost) {
@@ -584,6 +601,19 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       ev.preventDefault(); ev.stopImmediatePropagation();
       S.psel = {}; S._pbok = null;
       aplicar(L.map(([n, to]) => [n, to, {}]), () => closeSheet());
+    } else if (d.pbmark && pedReal[d.pbmark]) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      const n = +d.pbmark, p = S.pedidos.find((x) => x.n === n);
+      if (!p || !confirm(`O pedido #${n}, de ${p.cli}, foi mesmo um teste seu? Ele sai das vendas, dos relatórios e dos clientes.`)) return;
+      t.disabled = true;
+      API(`/api/admin/pedidos/${pedReal[n]}/teste`, { method: "POST", body: JSON.stringify({ teste: true }) })
+        .then(carregarPedidos).then(() => { render(); S.pbDel(); }).catch((x) => { t.disabled = false; alert(x.message); });
+    } else if (d.pbdelgo !== undefined) {
+      const L = (S._pbdel || []).filter((n) => pedReal[n]);
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      if (!L.length) return;
+      t.disabled = true; t.textContent = "Excluindo...";
+      excluirTestes(L);
     }
   }, true);
 

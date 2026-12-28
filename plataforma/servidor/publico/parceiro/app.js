@@ -14,7 +14,7 @@
   const QUEM = { nutri: "paciente", acad: "aluno", pers: "aluno", infl: "seguidor" };
   const zap = (n, t) => `https://wa.me/${n}?text=${encodeURIComponent(t)}`;
 
-  const P = { clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', bag: '<path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', check: '<path d="m5 12.5 4.500 4.500L19 7.500"/>', home: '<path d="m3 11 9-7 9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', share: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4Z"/>', copy: '<rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', back: '<path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7Z"/><path d="m12 9.500 5 5m0-5-5 5"/>' };
+  const P = { clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', bag: '<path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', check: '<path d="m5 12.5 4.500 4.500L19 7.500"/>', home: '<path d="m3 11 9-7 9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', share: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4Z"/>', copy: '<rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', colar: '<path d="M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="9" y="2.500" width="6" height="4" rx="1.200"/><path d="M12 10.500v6m-2.500-2.500 2.500 2.500 2.500-2.500"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', back: '<path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7Z"/><path d="m12 9.500 5 5m0-5-5 5"/>' };
   const I = (n, s = 22, w = 2.4) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
   const Z = (s = 24) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.100" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21l1.600-4.800A9 9 0 1 1 8 19.600Z"/><path fill="currentColor" stroke="none" d="M9.300 7.400c.5-.2.8 0 1 .4l.6 1.400c.1.300 0 .6-.7 1.300.7 1.400 1.700 2.300 3.200 2.900.6-.8.9-1 1.200-.9l1.500.8c.4.2.5.4.3 1-.4 1.200-1.500 1.700-2.700 1.500-3-.6-5.300-2.700-6-5.300-.300-1.300.4-2.700 1.600-3.100Z"/></svg>`;
   const GR = (id, a) => `<linearGradient id="${id}" ${a ? 'x1="1" x2="0"' : 'x1="0" x2="1"'}><stop offset="0" stop-color="#e4042f" stop-opacity="0"/><stop offset=".55" stop-color="#e4042f"/><stop offset="1" stop-color="#ff2f55"/></linearGradient>`;
@@ -42,7 +42,7 @@
   function telaPin() {
     app.innerHTML = `<div class="pin"><svg class="sh" aria-hidden="true" viewBox="0 0 390 380" preserveAspectRatio="none"><defs>${GR("w")}${GR("z", 1)}</defs><path fill="url(#w)" d="M225 216 390 108v78Z"/><path fill="url(#z)" d="M165 186 0 230v64Z"/></svg>
 ${logo(porta.loja)}${avatar(porta, porta.nome)}<h1 class="x">Olá, ${esc(porta.nome)}!</h1><p id="pt" role="alert"></p><div class="cs" aria-hidden="true">${"<div></div>".repeat(6)}</div>
-<div class="tc">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-n="${n}">${n}</button>`).join("")}<span></span><button data-n="0">0</button><button class="n" data-n="x" aria-label="Apagar">${I("back", 28)}</button></div>
+<div class="tc">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-n="${n}">${n}</button>`).join("")}${navigator.clipboard?.readText ? `<button class="n col" data-colar>${I("colar", 24)}Colar PIN</button>` : "<span></span>"}<button data-n="0">0</button><button class="n" data-n="x" aria-label="Apagar">${I("back", 28)}</button></div>
 ${porta.loja.whatsapp ? `<a class="esq" href="${zap(porta.loja.whatsapp, `Oi! Sou ${porta.nome}, da parceria com a loja. Esqueci o PIN do meu painel. Pode me mandar um novo?`)}">${Z(21)}Esqueci meu PIN</a>` : ""}</div>`;
     pintarPin();
   }
@@ -55,7 +55,22 @@ ${porta.loja.whatsapp ? `<a class="esq" href="${zap(porta.loja.whatsapp, `Oi! So
   async function digitar(n) {
     if (ocupado) return;
     erro = ""; pin = n === "x" ? pin.slice(0, -1) : (pin + n).slice(0, 6); pintarPin();
-    if (pin.length < 6) return;
+    if (pin.length === 6) await entrar();
+  }
+  // aceita só o PIN ou a mensagem inteira da loja; o link sai antes, porque o código dele também tem números
+  function acharPin(t) {
+    const s = String(t).replace(/https?:\/\/\S+/g, " "), m = /\bPIN\b\D{0,12}(\d{6})(?!\d)/i.exec(s);
+    if (m) return m[1];
+    const n = [...new Set((s.match(/\d+/g) || []).filter((x) => x.length === 6))]; // sem "lookbehind": iPhone antigo não abre a página com ele
+    return n.length === 1 ? n[0] : /^\s*(?:\d[\s-]*){6}$/.test(s) ? s.replace(/\D/g, "") : "";
+  }
+  async function colar(t) {
+    if (ocupado) return;
+    const p = acharPin(t);
+    if (!p) { erro = "Não achei um PIN de 6 números no que você copiou."; pin = ""; return pintarPin(); }
+    erro = ""; pin = p; await entrar();
+  }
+  async function entrar() {
     ocupado = true; pintarPin();
     try { await api("entrar", { pin }); await carregar(); }
     catch (e) { if (e.status === 404) return fechado(e.message); erro = e.message; const c = document.querySelector(".cs"); c?.classList.add("er"); setTimeout(() => c?.classList.remove("er"), 450); }
@@ -143,6 +158,10 @@ ${clica ? `<div class="res"><div><b>${r.vendas}</b><span>venda${r.vendas === 1 ?
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest("button"); if (!b) return; const d = b.dataset;
     if (d.n) return digitar(d.n);
+    if ("colar" in d) {
+      let t; try { t = await navigator.clipboard.readText(); } catch { erro = "Não consegui colar. Digite o PIN."; return pintarPin(); }
+      return colar(t);
+    }
     if ("tentar" in d) return abrir();
     if (d.aba) { if (d.aba !== "inicio") novoCredito = 0; aba = d.aba; return desenhar(true); }
     if (d.filtro) { filtro = d.filtro; return desenhar(); }
@@ -151,6 +170,7 @@ ${clica ? `<div class="res"><div><b>${r.vendas}</b><span>venda${r.vendas === 1 ?
     if ("sair" in d) { try { await api("sair"); } catch (e) { return avisar(e.message); } C = null; aba = "inicio"; mes = null; filtro = "todas"; contar = true; abrir(); }
   });
   document.addEventListener("keydown", (e) => { if (!document.querySelector(".tc") || e.metaKey || e.ctrlKey) return; if (/^\d$/.test(e.key)) digitar(e.key); else if (e.key === "Backspace") digitar("x"); });
+  document.addEventListener("paste", (e) => { if (!document.querySelector(".tc")) return; e.preventDefault(); colar(e.clipboardData?.getData("text") || ""); });
   document.addEventListener("error", (e) => { if (e.target.closest?.(".av")) e.target.replaceWith(String((C || porta)?.nome || "?")[0]); }, true);
   addEventListener("hashchange", () => location.reload());
   // voltou para a aba: números novos, sem piscar a tela
