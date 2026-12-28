@@ -13,7 +13,7 @@ beforeAll(async () => { if (pronto) nav = await chromium.launch(); });
 afterAll(async () => { await nav?.close(); });
 
 /** `segura`: rotas que só respondem quando o teste soltar. */
-async function abrir(o: { segura?: boolean; falha?: Record<string, number> } = {}) {
+async function abrir(o: { segura?: boolean; falha?: Record<string, number>; falhaUmaVez?: string } = {}) {
   const ctx = await nav.newContext({ viewport: { width: 390, height: 844 } }), p = await ctx.newPage(), pedidos: string[] = [], erros: string[] = [], perdidas: string[] = [];
   let soltar = () => {}; const espera = o.segura ? new Promise<void>((ok) => { soltar = ok; }) : Promise.resolve();
   p.on("pageerror", (e: any) => erros.push(String(e)));
@@ -22,6 +22,7 @@ async function abrir(o: { segura?: boolean; falha?: Record<string, number> } = {
     if (u.origin !== BASE) return r.abort();
     if (u.pathname.startsWith("/api/")) {
       pedidos.push(u.pathname); await espera;
+      if (o.falhaUmaVez === u.pathname && pedidos.filter((x) => x === u.pathname).length === 1) return r.abort();
       if (o.falha?.[u.pathname]) return j({ erro: "Falhou no teste." }, o.falha[u.pathname]);
     }
     if (u.pathname === "/api/admin/eu") return j({ nome: "Fernando", email: "dono@exemplo.com", papel: "dono" });
@@ -63,6 +64,17 @@ describe.skipIf(!pronto)("abertura rápida do painel", () => {
     expect(a.erros).toEqual([]); await a.ctx.close();
     const b = await abrir({ falha: { "/api/admin/produtos": 500 } }); await b.p.waitForSelector("#rl-abrindo.parou");
     expect(await b.p.innerText("#rl-abrindo")).toContain("Não consegui carregar os produtos"); await b.ctx.close();
+  }, 40_000);
+
+  it("anotações que falharam na abertura são pedidas de novo para a lista de pedidos", async () => {
+    const { p, ctx, pedidos, erros } = await abrir({ falhaUmaVez: "/api/admin/estado" }); await p.waitForSelector("#rl-faixa");
+    expect(vezes(pedidos, "estado")).toBe(3); // a que falhou, a repetida na abertura e a da lista de clientes
+    expect(erros).toEqual([]); await ctx.close();
+  }, 40_000);
+
+  it("se os pedidos não carregarem, nenhuma venda de exemplo aparece como real", async () => {
+    const { p, ctx } = await abrir({ falha: { "/api/admin/pedidos": 500 } }); await p.waitForSelector("#rl-faixa");
+    expect(await p.evaluate(() => { const { S } = (window as any).__painel; return [S.pedidos.length, S.pedOl.length]; })).toEqual([0, 0]); await ctx.close();
   }, 40_000);
 
   it("as imagens saem da página, existem todas e a página fica leve", async () => {

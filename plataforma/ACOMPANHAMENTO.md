@@ -9,6 +9,7 @@ Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/paine
 - O Fernando notou a demora. Não eram as fotos novas (mesmo tempo antes e depois delas): os dados eram pedidos um depois do outro, e a página (680 KB) era baixada inteira a cada abertura.
 - `real.js`: a lista `adiantado` pede tudo junto ao abrir. Vale só até a capa sair; depois disso toda leitura vai ao servidor. Pedido novo na abertura: pôr nessa lista.
 - `montar-painel.sh`: as imagens do `img.json` (menos a logo) viram arquivos em `publico/painel/img/`, com nome tirado do conteúdo, guardados pelo celular (`_headers`). A pasta é gerada, não vai para o repositório.
+- Leitura da abertura que falha (rede ou erro 5xx) sai da lista, e a próxima pede de novo. Se os pedidos não carregarem, as vendas de exemplo do Olist também somem da tela.
 - Celular e rede simulados: internet boa de 1,5 s para 0,9 s; fraca de 4,2 s para 2,1 s. Página de 680 KB para 255 KB. Falta medir no iPhone dele.
 
 ## Defeitos da loja, banner leve e busca por necessidade (28/12, visto e publicado com o ok do Fernando: "Publicar os cinco")

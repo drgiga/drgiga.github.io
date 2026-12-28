@@ -19,7 +19,8 @@
   const buscar = (caminho, opc) => {
     const a = opc.method ? null : adiantado.get(caminho); if (!a) return pedir(caminho, opc);
     if (!--a.vezes) adiantado.delete(caminho);
-    return a.r.then((r) => r.clone()); // cópia: quem usa a mesma resposta não mexe no objeto do outro
+    const largar = () => { if (adiantado.get(caminho) === a) adiantado.delete(caminho); }; // falhou: a próxima leitura pede de novo ao servidor
+    return a.r.then((r) => { if (r.status >= 500) largar(); return r.clone(); }, (e) => { largar(); throw e; }); // cópia: quem usa a mesma resposta não mexe no objeto do outro
   };
   const API = (caminho, opc = {}) => buscar(caminho, opc)
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
@@ -1944,7 +1945,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.recs = []; S.cl = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);
