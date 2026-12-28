@@ -54,6 +54,12 @@ describe("Asaas conta real", () => {
     expect(L.body.order_nsu).toBe(o.id);
     expect(L.body.items[0].price).toBe(o.totalCents + o.pixDiscountCents);
   });
+  it("InfinitePay: nome, e-mail e WhatsApp vão preenchidos (28/12); dado inválido fica de fora", async () => {
+    await req("/api/pedido", { name: "Maria Silva", phone: "(81) 91234-0099", email: "maria@exemplo.com", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)!.body.customer).toEqual({ name: "Maria Silva", email: "maria@exemplo.com", phone_number: "+5581912340099" });
+    await req("/api/pedido", { name: "Jo", phone: "81912340098", email: "sem-arroba", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)!.body.customer).toEqual({ name: "Jo", phone_number: "+5581912340098" });
+  });
   it("página de teste com ASAAS_ENV=producao: conta REAL (compra pequena e estorno), volta para a página de teste; no sandbox, sandbox", async () => {
     const r = await req("/api/pedido/teste", { name: "Teste", phone: "81912340003", delivery: "retirada", paymentMethod: "cartao", items: [{ productId: prod().id, qty: 1 }] });
     expect(r.status, await r.clone().text()).toBe(200);
