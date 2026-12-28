@@ -22,6 +22,12 @@ Migração 0060 (só cria uma tabela). Teste: `testes/cancelar-olist.test.ts`. C
 - **Recebimento registrado:** o pedido fica de fora até o recebimento ser desfeito no Financeiro. A tela mostra a data da venda do Olist e destaca nome diferente. Pedido de teste com cancelamento em aberto não é apagado.
 - **Limites:** só acha venda dos últimos 60 dias, ligada ao pedido pela regra da tela Pedidos (a venda aparece na tela antes de confirmar). Produto vendido como kit vai parar em "confira". O dinheiro continua sendo devolvido à mão.
 
+## Publicar: campo de texto não aceita mudança que sumiria (28/12, correção interna, visual igual)
+- Defeito reproduzido: enquanto publicava, o toque era recusado com aviso, mas campo de texto e lista ainda aceitavam. Ao reler a loja, o painel trocava o que foi digitado pelo valor do site, sem avisar.
+- Agora a tela inteira fica parada (`inert`) até a releitura terminar, com o mesmo aviso de antes ("Aguarde: publicando no site..."). Vale também para salvar, ligar, desligar e excluir parceiro, que releem a loja.
+- Tocar em Publicar fecha o campo aberto antes: o que estava sendo digitado aparece no resumo e vai junto.
+- Só `publico/painel/real.js`; sem migração. Testes: painel-publicar-celular.test.ts. Volta: b4a57579.
+
 ## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
 Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
 - **Aba "Testes"** em Pedidos (só existe quando há pedido de teste) e o botão "Excluir" na barra de selecionados. Antes de excluir, uma janela separa o que sai do que fica.
