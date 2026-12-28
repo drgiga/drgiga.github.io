@@ -148,9 +148,43 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     for (const n of ["So Mercado", "Recomprou La", "Tel Fixo", "Sem Numero"]) expect(L).not.toContain(n);
     expect(L).toContain("Tambem Direto"); expect(await p.locator('[data-recok="144"]').getAttribute("href")).toContain("/5581988880144?");
     // a mesma regra vale para "Mandar promoção"
-    const n = await p.evaluate(() => { const S = (window as any).__painel.S; return S.cl.find((c: any) => c.id == 140).soMkt; }); expect(n).toBe("Mercado Livre");
+    const n = await p.evaluate(() => { const S = (window as any).__painel.S; return [S.cl.some((c: any) => c.id == 140), S.clMkt.find((c: any) => c.id == 140).soMkt]; }); expect(n).toEqual([false, "Mercado Livre"]); // à parte: fora de grupo e total (28/12)
     await p.click('[data-clmodo=""]'); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]').catch(() => {});
     const t = await p.locator(".sheet").innerText(); expect(t).toContain("marketplace");
+  });
+  it("só marketplace: grupo à parte, fora dos totais, achável pela busca; quem também comprou direto conta só as diretas (Fernando, 28/12)", async () => {
+    await p.keyboard.press("Escape"); await p.evaluate(() => { const P = (window as any).__painel; P.closeSheet?.(); P.S.clModo = ""; P.S.clQ = ""; P.go("clientes"); });
+    const x = await p.evaluate(() => { const S = (window as any).__painel.S, a = S.cl.find((c: any) => c.id == 142); return { ped: a.ped, tot: a.tot, dias: a.dias, mk: S.clMkt.length, total: S.cl.length }; });
+    expect(x).toMatchObject({ ped: 1, tot: 9000, mk: 1 });
+    expect([49, 50]).toContain(x.dias); expect(await p.locator(".pxbig").innerText()).toContain(String(x.total)); expect(await p.locator('[data-clmodo="mkt"] em').innerText()).toBe("1");
+    if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO, fullPage: true });
+    await p.click('[data-clmodo="mkt"]'); expect(await p.locator(".rclist").innerText()).toContain("So Mercado"); expect(await p.locator("[data-clcamp]").count()).toBe(0);
+    await p.click('[data-clmodo=""]'); await p.fill("#clQ", "So Mercado"); await p.click('[data-clv="140"]'); await p.waitForSelector(".sheet"); expect(await p.locator(".sheet").innerText()).toContain("Mercado Livre");
+    await p.evaluate(() => { const P = (window as any).__painel; P.closeSheet(); P.S.clQ = ""; });
+  });
+  it("Só Byopure: entra no lugar de Academias e times; outra marca ou item sem marca fica fora (Fernando, 28/12)", async () => {
+    const sabor = "BYO04-5"; // a venda do Olist traz o código do sabor
+    await env.DB.prepare("UPDATE variacoes SET sku=? WHERE rowid=(SELECT MIN(v.rowid) FROM variacoes v JOIN produtos q ON q.id=v.produto_id WHERE q.sku='BYO04')").bind(sabor).run();
+    await cliente(160, "So Byo", [[50, sabor], [20, "BYO18"]]); await cliente(161, "Byo E Outra", [[50, sabor], [20, "ATL17"]]); await cliente(162, "Byo E Misterio", [[50, "BYO18"], [20, "XX-FORA"]]);
+    await cliente(163, "Byo No Direto", [[50, "BYO18"], [20, "ATL17"]]); await cliente(164, "Byo E Antigo", [[50, "BYO18"], [20, "YY-FORA"]]); await cliente(165, "Byo Lendo", [[50, "BYO18"], [20, "ATL17"]]);
+    await env.DB.prepare("UPDATE olist_pedidos SET canal='Mercado Livre' WHERE cliente_codigo='c163' AND data=?").bind(iso(20)).run();
+    await env.DB.prepare("UPDATE olist_pedidos SET itens=replace(itens,'\"nome\":\"YY-FORA\"','\"nome\":\"Creatina antiga / Vindix\"') WHERE cliente_codigo='c164'").run();
+    await env.DB.prepare("UPDATE olist_pedidos SET itens=NULL, itens_ok=0 WHERE cliente_codigo='c165' AND data=?").bind(iso(20)).run();
+    const antes = [{ id: "lac", nome: "Academias e times", cor: "az", tipo: "manual", ids: [101, 102], F: null }, { id: "lvip", nome: "VIP", cor: "wa", tipo: "manual", ids: [103], F: null }];
+    await env.DB.prepare("INSERT OR REPLACE INTO painel_estado (chave, valor, atualizado_em, por) VALUES ('clListas', ?, 'x', 't')").bind(JSON.stringify(antes)).run();
+    const sql = readFileSync(resolve(__dirname, "../migrations/0056_lista_so_byopure.sql"), "utf8").replace(/^--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean);
+    for (let i = 0; i < 2; i++) for (const q of sql) await env.DB.prepare(q).run(); // rodar de novo não muda nada
+    const e = (await lerEstado(env)) as any; expect(e.clListasAntes0056).toEqual(antes); expect(e.clListas).toEqual([{ id: "lbyo", nome: "Só Byopure", cor: "az", tipo: "auto", ids: [], F: { soMarca: "Byopure" } }, antes[1]]);
+    await abrir(); await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.S.clF = {}; P.go("clientes"); });
+    expect(await p.locator(".clgrid").innerText()).not.toContain("Academias e times");
+    if (process.env.FOTO) await p.locator(".clgrid").screenshot({ path: process.env.FOTO + ".grupos.png" });
+    await p.click('[data-clmodo="l:lbyo"]'); const t = await p.locator(".rclist").innerText();
+    expect(t).toContain("So Byo"); expect(t).toContain("Byo No Direto"); for (const n of ["Byo E Outra", "Byo E Misterio", "Byo E Antigo", "Byo Lendo", "Termogenico X"]) expect(t).not.toContain(n);
+    expect(await p.locator("main, body").first().innerText()).toContain("Mais 2 clientes compraram Byopure");
+    // o filtro Marca acha a venda pelo código do sabor
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "todos"; P.S.clF = { marca: "Byopure" }; P.render(); }); expect(await p.locator(".rclist").innerText()).toContain("Byo E Outra");
+    if (process.env.FOTO) { await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "l:lbyo"; P.S.clF = {}; P.render(); }); await p.screenshot({ path: process.env.FOTO + ".byo.png" }); }
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.S.clF = {}; P.render(); });
   });
   it("textos com {cupom} fora do lugar, configuração que falhou, celular 11 91xxx e pedido ainda não lido", async () => {
     await cliente(150, "Sao Paulo", [[50, "ATL17"]]); await env.DB.prepare("UPDATE olist_contatos SET celular='(11) 91234-5670' WHERE olist_id=150").run();

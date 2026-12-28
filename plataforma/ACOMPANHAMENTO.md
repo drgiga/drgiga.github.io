@@ -4,6 +4,15 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clientes: venda no cadastro certo, Só marketplace e Só Byopure (28/12, pedidos do Fernando)
+Volta: b5b4007f. Migrações 0055 e 0056. Só leitura do Olist. Testes: `testes/olist-vinculos.test.ts`, `testes/recompra.test.ts`.
+- **Problema medido:** 410 pessoas em "Nunca compraram", e 308 delas têm venda com o nome delas. A venda do balcão vem da API antiga do Olist só com o nome (3.403 de 7.632 sem CPF, código ou telefone), e venda sem esses dados não entrava em ninguém. Isso também diminuía compras, total gasto e saúde dos outros clientes.
+- **Conserto:** a API v3 diz de qual cadastro é cada venda. `src/olist-v3-vinculos.ts` percorre pedidos e cadastros, uma página por minuto, e repete depois de 20 h; grava `olist_pedido_origem.contato_id`. `clientesDoOlist` liga por ele primeiro e só depois por CPF, código, telefone e e-mail. Nunca liga por nome. "Consumidor final" não vira cliente. Cadastro que não existe mais no Olist (`sumiu_em`) sai da lista se não tiver venda.
+- **Só marketplace:** quem só comprou no Mercado Livre e afins fica em `S.clMkt`, fora de totais, grupos e mensagens, num grupo próprio, e a busca acha. Quem também comprou direto conta só pelas compras diretas.
+- **Só Byopure:** lista automática no lugar de "Academias e times" (0056; a relação antiga fica em `painel_estado` 'clListasAntes0056'). Usa o filtro novo "Só comprou a marca" (Clientes > Filtrar), que serve para qualquer marca, e a lista pode ser editada ou excluída. A marca é a do cadastro do site, então Crazyness e Dowmith contam como Byopure. Item sem marca identificada deixa a pessoa fora, e a tela diz quantas são.
+- **Filtros por produto, categoria e marca:** agora acham também a venda feita pelo código do sabor.
+- **Conferir de novo:** mudar `servidor/.grupos` na oficial roda "Servidor (conferir grupos de clientes)", que só registra contagens.
+
 ## Clube: banner no fim da página, sem números e sem estrela (28/12, clube continua DESLIGADO)
 Volta: 246948af. Sem migração. Nada muda para o cliente enquanto o clube estiver desligado.
 - **Banner:** vai para o fim da página inicial, na mesma fila e com o mesmo desenho dos banners de parceria (`loja/src/Parceria.tsx`, item "clube"). Fica fora do meio porque o Fernando achou perto demais de outros banners.
