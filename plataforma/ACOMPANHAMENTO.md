@@ -4,7 +4,7 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
-## Defeitos da loja, banner leve e busca por necessidade (28/12, ok do Fernando para fazer; publicar só depois de ele ver)
+## Defeitos da loja, banner leve e busca por necessidade (28/12, visto e publicado com o ok do Fernando: "Publicar os cinco")
 Volta: c2066c39. Sem migração. Lista que ele aprovou em 27/12 ("Pode"). Teste: `loja/testes/busca-banner-zap.cjs`.
 - **Botão do WhatsApp:** some enquanto houver um COMPRAR embaixo dele e volta sozinho. Botão de compra novo na vitrine precisa do atributo `data-comprar`.
 - **Lista da busca:** mostra o preço no Pix, escrito "no Pix", igual ao cartão e à página do produto.
