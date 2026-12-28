@@ -149,6 +149,18 @@ describe("dinheiro: regra e servidor", () => {
           expect(await notas(a.j.id)).toMatch(/ATENÇÃO/);
         }
       });
+      it("abriu o pagamento, voltou e finalizou pelo WhatsApp ou em dinheiro: o pedido novo já nasce com o aviso, e o cupom de primeira compra não dá alarme falso", async () => {
+        for (const [i, x] of [{ paymentMethod: "pix" }, { paymentMethod: "cartao" }, { direct: true }].entries()) {
+          const tel = "8194555004" + i, cupom = { couponCode: "PRIMEIRA10", discountCents: 100 }, a = await pagar(tel, "", { substitui: undefined });
+          // sem o código do pedido (outro aparelho), o pagamento aberto segue aberto e também não conta como compra
+          expect((await linha((await mandar({ ...x, ...cupom, phone: tel })).j.id)).aviso ?? "").not.toMatch(/primeira compra|abriu o pagamento/); await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE ref_site=?").bind(String(ref)).run();
+          const b = await linha((await mandar({ ...x, ...cupom, phone: tel, anterior: ant(a.j) })).j.id);
+          expect(b.aviso).toMatch(new RegExp(`Confira antes de cobrar: o cliente abriu o pagamento do pedido nº ${a.j.numero} \\(R\\$ [\\d.,]+\\) no site`)); expect(b.aviso).not.toMatch(/primeira compra/); expect(await abertos(tel)).toEqual([b.id]);
+          expect((await linha((await mandar({ ...x, ...cupom, phone: tel })).j.id)).aviso).toMatch(/primeira compra pelo site, e este WhatsApp já comprou/); // outra compra de verdade: avisa
+        }
+        const tel = "81945550049"; await mandar({ direct: true, phone: tel }); // dinheiro sem resposta, refeito pelo WhatsApp: a mesma compra
+        expect((await linha((await mandar({ paymentMethod: "pix", couponCode: "PRIMEIRA10", discountCents: 100, phone: tel, substitui: [{ ref: String(ref), phone: tel }] })).j.id)).aviso ?? "").not.toMatch(/primeira compra/);
+      });
       it("o pagamento novo não abre e o cliente faz em dinheiro: o aviso chega ao pedido em dinheiro", async () => {
         const tel = "81945550011", a = await pagar(tel, "", { substitui: undefined }); abre = false; expect((await pagar(tel, "", { substitui: undefined, anterior: ant(a.j) })).status).toBe(502); abre = true;
         const d = await mandar({ direct: true, phone: tel, anterior: ant(a.j) }); expect(await abertos(tel)).toEqual([d.j.id]); await caiu(a.j.id); expect((await linha(d.j.id)).aviso).toMatch(NAO(a.j.numero));
@@ -183,7 +195,7 @@ describe("dinheiro: regra e servidor", () => {
       it("sem pagamento: encerra o antigo e fecha a página do cartão", async () => {
         for (const [i, x] of [{ direct: true }, { paymentMethod: "pix" }].entries()) {
           const tel = "8194666000" + i, { b, ant, chk } = await abrir(tel); st = ""; const d = await mandar({ ...x, phone: tel, anterior: ant });
-          expect((await linha(b.j.id)).situacao).toBe("expirado"); expect(cancelados).toContain(chk); expect(await abertos(tel)).toEqual([d.j.id]);
+          expect((await linha(b.j.id)).situacao).toBe("expirado"); expect(cancelados).toContain(chk); expect(await abertos(tel)).toEqual([d.j.id]); expect((await linha(d.j.id)).aviso ?? "").not.toMatch(/abriu o pagamento/); // a página fechou: não há o que conferir
         }
       });
       it("o Asaas demora para fechar a página: o cliente recebe a confirmação em poucos segundos", async () => {

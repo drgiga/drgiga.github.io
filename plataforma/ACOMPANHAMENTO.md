@@ -13,6 +13,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Cartão pelo site que falhou e foi mandado pelo WhatsApp (28/12): a loja recusava o registro local (`online` não é uma forma aceita) e o carrinho não esvaziava. Corrigido em `placeOrder` do Carrinho.tsx; só acontecia com o pagamento online ligado.
 - Imagem do final da compra: aprovada pelo Fernando em 26/12 ("Pode sim"). Entra no ar junto com o pagamento online.
 - Testes: `servidor/testes/dinheiro.test.ts` (servidor, loja e painel), `fumaca-config.cjs` com os casos só dinheiro. Voltar atrás: reverter o commit.
+- 28/12: quem abre o pagamento da InfinitePay, volta e finaliza pelo WhatsApp ou em dinheiro gera um pedido que já nasce com o aviso "Confira antes de cobrar" (o link dela não fecha). Asaas e Mercado Pago são conferidos na hora, então não levam esse aviso. O aviso do cupom de primeira compra não conta mais pagamento aberto nem o pedido que está sendo refeito.
 
 ## Clube: banner no fim da página, sem números e sem estrela (28/12, clube continua DESLIGADO)
 Volta: 246948af. Sem migração. Nada muda para o cliente enquanto o clube estiver desligado.

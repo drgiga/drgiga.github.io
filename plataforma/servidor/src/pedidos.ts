@@ -317,10 +317,12 @@ export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise
 export type Troca = { antigos: { ref: string; tel: string }[]; creditos: CreditoSolto[] };
 const doSite = (env: Env, x: { ref: string; tel: string }) => env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.pagamento_status FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=? AND p.direto=1 AND p.criado_em>?")
   .bind(x.ref, x.tel, new Date(Date.now() - 2 * 3600_000).toISOString()).first<Raw>();
+const antigosDe = (lista: unknown) => (Array.isArray(lista) ? lista.slice(0, 3) : []).map((x) => ({ ref: String(x?.ref ?? "").replace(/\D/g, "").slice(0, 12), tel: soDigitos(x?.phone) }))
+  .filter((x) => x.ref && x.tel.length >= 10 && x.tel.length <= 13);
+const refsTrocadas = (lista: unknown) => antigosDe(lista).map((x) => x.ref);
 /** Antes de criar o novo: nada muda no antigo; só solta o crédito do clube, se o novo também usa. */
 export async function prepararTroca(env: Env, lista: unknown, usaCredito: boolean): Promise<Troca> {
-  const antigos = (Array.isArray(lista) ? lista.slice(0, 3) : []).map((x) => ({ ref: String(x?.ref ?? "").replace(/\D/g, "").slice(0, 12), tel: soDigitos(x?.phone) }))
-    .filter((x) => x.ref && x.tel.length >= 10 && x.tel.length <= 13);
+  const antigos = antigosDe(lista);
   const creditos: CreditoSolto[] = [];
   if (usaCredito) for (const x of antigos) {
     const p = await doSite(env, x), c = p?.situacao === "novo" ? await soltarCredito(env, p.id) : null;
@@ -397,9 +399,10 @@ type PagoLa = (id: string) => Promise<"pago" | "nao" | "erro" | "analise">;
 /** Pedido online que o aparelho deixou aberto (ou já pagou). null = não há ou não é dele. `encerrado` = já não espera pagamento. */
 async function pedidoOnlineAberto(env: Env, ant: Raw, pagoLa?: PagoLa) {
   if (typeof ant?.id !== "string" || typeof ant.c !== "string" || ant.c.length < 16) return null;
-  const p = await env.DB.prepare("SELECT id, numero, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
+  const p = await env.DB.prepare("SELECT id, numero, situacao, pagamento_status, total, acompanhar_token, asaas_checkout_id FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
   if (!p?.acompanhar_token || !iguaisSeguro(ant.c, p.acompanhar_token)) return null;
-  const x = { id: p.id as string, numero: p.numero as number, total: p.total as number, pago: p.pagamento_status === "pago", duvida: false, analise: false, encerrado: p.situacao !== "aguardando_pagamento" };
+  const x = { id: p.id as string, numero: p.numero as number, total: p.total as number, pago: p.pagamento_status === "pago", duvida: false, analise: false, encerrado: p.situacao !== "aguardando_pagamento",
+    linkAberto: !p.asaas_checkout_id && !(await Est.get(env, `mp:usou:${p.id}`)) }; // InfinitePay: a página dela não fecha e não dá para conferir antes
   if (x.pago || x.encerrado) return x;
   const la = pagoLa ? await pagoLa(p.id).catch(() => "erro" as const) : "nao";
   return { ...x, pago: la === "pago", duvida: la === "erro" || la === "analise", analise: la === "analise" };
@@ -486,8 +489,9 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
   const obs = [troco ? `Troco para ${reais(troco)}.` : troco === 0 ? "Sem troco." : "", String(b.notes ?? "").trim().slice(0, 500)].filter(Boolean).join(" ") || null;
   const avisoAnt = !ant ? "" : ant.pago ? `Este cliente já pagou o pedido nº ${ant.numero} pelo site. Confira se é a mesma compra antes de cobrar.`
     : ant.analise ? `Confira antes de cobrar: o pedido nº ${ant.numero}, da mesma compra, está com o pagamento do cartão em análise. Se for aprovado, não cobre este.`
-    : ant.duvida ? `Confira se é a mesma compra: o pedido nº ${ant.numero} estava com o pagamento aberto no site, e não deu para saber se foi pago.` : "";
-  const aviso = [avisoAnt, chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
+    : ant.duvida ? `Confira se é a mesma compra: o pedido nº ${ant.numero} estava com o pagamento aberto no site, e não deu para saber se foi pago.`
+    : ant.linkAberto ? `Confira antes de cobrar: o cliente abriu o pagamento do pedido nº ${ant.numero} (${reais(ant.total)}) no site, da mesma compra, e voltou sem confirmação. O link ainda pode ser pago; se cair, o aviso aparece aqui.` : "";
+  const aviso = [avisoAnt, chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel, { id: ant?.id, refs: refsTrocadas(b.substitui) }), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
   const troca = await prepararTroca(env, b.substitui, valores.clube > 0);
   const encerrar = ant && !ant.pago && !ant.duvida && !ant.encerrado ? ant : null;
   if (encerrar && valores.clube > 0) { const c = await soltarCredito(env, encerrar.id); if (c) troca.creditos.push(c); }
