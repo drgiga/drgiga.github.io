@@ -195,6 +195,7 @@ import {
   readDeviceOrders, readPartnerParam, savedCepShipping, type SavedCouponInfo, setPartnerConfig, type Settings, sheetHistory, startPartnerVisit,
   TAXONOMY, useBackLayer, useSavedCep, visitPrice, whatsappLinkProps, whatsappUrl,
 } from "./comum";
+import { POLITICA_HASH, PoliticaPrivacidade } from "./Rodape";
 import { CartSheet } from "./Carrinho";
 import { categoryLabelOf, productSlug, slugify } from "./cartao";
 import {
@@ -791,6 +792,8 @@ export function App() {
       // Voltar dentro do pedido aberto é do pedido (CartSheet), não
       // muda a página de trás.
       if (ev && sheetHistory.handled === ev) return;
+      // A política abre por cima da página: não é troca de rota.
+      if (window.location.hash === POLITICA_HASH) return;
       const category = parseCategoryHash();
       const slug = parseProductHash();
       const section = parseSectionHash();
@@ -1875,6 +1878,8 @@ export function App() {
           }}
         />
       )}
+
+      {settings && <PoliticaPrivacidade settings={settings} />}
 
       {!cartOpen && !drawerOpen && !searchFocused && !productPageProduct && !receivedList && (
         <ArrivedSheet
