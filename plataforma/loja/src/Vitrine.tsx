@@ -4,7 +4,6 @@ import {
   ArrowRight, Check, ChevronLeft, Clock, CreditCard, Heart, MessageCircle, Package, Plus, ShoppingCart, Store, TicketPercent, Trophy, Truck, Wallet,
   SlidersHorizontal,
 } from "lucide-react";
-import { BannerClube } from "./Clube";
 import { AllBrandsPage, BrandPage, BrandsCarousel, storefrontBrands } from "./Marcas";
 import { effectivePrice, formatKm, visibleShippingBands } from "./contas";
 import { type SearchOutcome } from "./search";
@@ -1473,8 +1472,6 @@ export function CatalogView({
           onSeeAll={() => onOpenSection("mais-vendidos")}
         />
       )}
-
-      {isHome && <BannerClube />}
 
       {isHome && showcaseBanners.length > 0 && (
         <CategoryShowcase

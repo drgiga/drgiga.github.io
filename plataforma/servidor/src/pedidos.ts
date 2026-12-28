@@ -126,7 +126,7 @@ export async function limitesPedido(env: Env): Promise<LimitesPedido> {
   return out;
 }
 /** Conta mais um pedido desta rede na hora atual e devolve quantos já foram. */
-async function contarPorRede(env: Env, tipo: string, ip: string) {
+export async function contarPorRede(env: Env, tipo: string, ip: string) {
   const rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; // IPv6: a casa inteira conta como um
   return (await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas")
     .bind(`rl:${tipo}:${rede}:${agora().slice(0, 13)}`).first<{ falhas: number }>())?.falhas ?? 0;
@@ -378,16 +378,18 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
 }
 
 // Funil do pagamento online (Fernando 28/12: medir quantos chegam ao pagamento e quantos pagam). A loja avisa uma vez por
-// visita quando o cliente chega à etapa Pagamento com o pagamento online ligado; o resto sai dos pedidos.
+// visita quando o cliente está na etapa Pagamento com Pix ou cartão escolhido (pagamento online ligado); o resto sai dos pedidos.
 const diaRecife = (ms = Date.now()) => new Date(ms - 3 * 3600_000).toISOString().slice(0, 10);
-export async function contarChegadaPagamento(env: Env) {
-  const k = `funil:pagamento:${diaRecife()}`;
-  const n = Number((await env.KV.get(k)) ?? 0) || 0;
-  await env.KV.put(k, String(n + 1), { expirationTtl: 120 * 86400 });
+// Contador no D1, somado num comando só (dois clientes juntos não se perdem; o KV tem cota pequena de gravação), e no máximo
+// 20 por hora por rede (supervisor, 28/12).
+export async function contarChegadaPagamento(env: Env, ip: string) {
+  if ((await contarPorRede(env, "funil", ip)) > 20) return;
+  await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1").bind(`funil:pagamento:${diaRecife()}`).run();
 }
 export async function funilPagamento(env: Env, dias: number) {
   const hoje = Date.now(), lista = Array.from({ length: dias }, (_, i) => diaRecife(hoje - i * 86400_000));
-  const chegaram = (await Promise.all(lista.map((d) => env.KV.get(`funil:pagamento:${d}`)))).reduce((a, v) => a + (Number(v ?? 0) || 0), 0);
+  const ch = await env.DB.prepare(`SELECT COALESCE(SUM(falhas),0) n FROM tentativas_login WHERE chave IN (${lista.map(() => "?").join(",")})`).bind(...lista.map((d) => `funil:pagamento:${d}`)).first<{ n: number }>();
+  const chegaram = Number(ch?.n ?? 0);
   const desde = new Date(Date.parse(lista[lista.length - 1] + "T03:00:00.000Z")).toISOString();
   const r = await env.DB.prepare(`SELECT COUNT(*) abriram, COUNT(DISTINCT cliente_id) clientes,
       COUNT(DISTINCT CASE WHEN pagamento_status IN ('pago','estornado') THEN id END) pagaram,
