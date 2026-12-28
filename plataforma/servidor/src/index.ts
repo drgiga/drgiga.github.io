@@ -38,6 +38,7 @@ import { medirOlist } from "./olist-v3-medir";
 import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
 import { cadastrosDoPedido, enviarPedidosOlist, enviosDosPedidos, mudarPedidosOlist, opcoesPedidosOlist, pedidosOlistExiste, resolverEnvio, situacaoPedidosOlist } from "./olist-envio";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
+import { linkMapa } from "./mapa";
 import { mesclarCupons } from "./mesclar";
 import { contarJanela, guardarContatoJanela, resultadoJanela } from "./janela";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
@@ -598,6 +599,13 @@ async function painel(c: Ctx): Promise<Response | null> {
     const sit = url.searchParams.get("situacao");
     const rows = (await env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.entrega, p.total, p.criado_em, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ${sit ? "WHERE p.situacao=?" : ""} ORDER BY p.numero DESC LIMIT 200`).bind(...(sit ? [sit] : [])).all()).results;
     return json({ itens: rows, situacoes: SITUACOES });
+  }
+  const mmp = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/mapa$/);
+  if (mmp && req.method === "GET") {
+    const p = await env.DB.prepare("SELECT endereco FROM pedidos WHERE id=?").bind(mmp[1]).first<Raw>();
+    if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+    let a: Raw = {}; try { a = JSON.parse(p.endereco || "null") || {}; } catch { /* endereço ilegível: sem mapa */ }
+    return json({ url: await linkMapa(env, a) });
   }
   const mpe = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)(\/situacao)?$/);
   if (mpe && req.method === "GET" && !mpe[2]) {

@@ -82,6 +82,9 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     await etapa(p, "2"); expect(await cartao(p, b.numero).innerText()).toContain("saiu há"); await cartao(p, b.numero).click({ position: { x: 60, y: 20 } }); await foto(p, "d4-na-rua");
     const at = await p.$$eval("#layer .st-m > *", (l: any[]) => l.map((x) => [x.textContent, decodeURIComponent(x.href || "")])); expect(at.map((x: any) => x[0])).toEqual(["Avisar que saiu", "Entregador", "Mapa", "Imprimir"]);
     expect(at[1][1]).toContain("Rua Exemplo, 120"); expect(at[1][1]).toMatch(/Cobrar R\$\s249,80/); expect(at[2][1]).toContain("Rua Exemplo, 120, Candeias"); expect(at[2][1]).not.toContain("padaria");
+    // quando a base conhece a rua, o botão passa a levar o ponto dela
+    await env.KV.put("cep:54a", JSON.stringify({ r: { "430050": ["Rua Exemplo", 0, 0, -81976, -349242] } })); await p.reload(); await etapa(p, "2"); await cartao(p, b.numero).click({ position: { x: 60, y: 20 } });
+    await expect.poll(async () => p.getAttribute("#layer [data-pmapa]", "href")).toBe("https://www.google.com/maps/search/?api=1&query=-8.1976,-34.9242"); await env.KV.delete("cep:54a");
     await p.click(`[data-pnd="${b.numero}"]`); await p.click(`[data-pndok="${b.numero}"]`); expect(await p.innerText("#pndE")).toContain("Escolha"); expect((await sit(b.id)).situacao).toBe("saiu_entrega");
     await p.click(`[data-pndm="${b.numero}|Cliente não estava"]`); await foto(p, "d5-nao-deu-certo"); await p.click(`[data-pndok="${b.numero}"]`); await expect.poll(async () => (await sit(b.id)).situacao).toBe("nao_entregue");
     await p.waitForSelector("#layer .st-h.fa"); expect(await p.innerText("#layer .st-h")).toContain("Cliente não estava"); await foto(p, "d6-resolver"); await p.click("#layer [data-close]");
