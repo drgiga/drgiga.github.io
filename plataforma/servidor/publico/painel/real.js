@@ -786,7 +786,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("click", (ev) => { if (publicando && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
   // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa com o estado, rascunho no aparelho, resumo e aviso de "já está no ar" =====
   const PN = window.__painel;
-  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", busca: "Busca", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
+  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", busca: "Busca", botaoWhatsapp: "Botão do WhatsApp", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
   const hm = (ms) => { const d = new Date(ms), h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + h; };
   const guarda = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   const le = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -847,6 +847,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           for (const [e, l] of TEMAS[x.id].ef) if ((y.efeitos?.[e] !== false) !== (x.efeitos[e] !== false)) P.txt(`${n}, ${l.toLowerCase()}: ${sn(x.efeitos[e])}`);
         }
       } else if (k === "busca") P.txt(`Busca por necessidade: ${sn(d.necessidades)}`);
+      else if (k === "botaoWhatsapp") olho(P, a.visivel === true, d.visivel, "O botão flutuante do WhatsApp");
       else if (k === "compreJunto") {
         olho(P, a.ativo !== false, d.ativo, "Compre junto na página do produto");
         if ((a.vendas === true) !== d.vendas) P.txt(`Sugerir pelo que os clientes compram juntos: ${sn(d.vendas)}`);
@@ -1108,13 +1109,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const MAPA_LJ = (lj) => {
     const sec = (t) => lj.home.find((x) => x.tipo === t);
     return JSON.stringify({ m: (sec("explorar")?.cfg.itens || []).map(({ id, t, dt, dv, sab, on, img }) => ({ id, t, dt, dv, sab, on, img })), b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }))],
+      z: lj.rod.zap.on,
       mk: sec("marcas") && [sec("marcas").on, sec("marcas").cfg],
       f: sec("beneficios") && [sec("beneficios").on, sec("beneficios").cfg.ent, sec("beneficios").cfg.pag, sec("beneficios").cfg.ret],
       p: sec("parcerias")?.cfg.itens.map(({ id, eb, tit, btn, msg, on, img }) => ({ id, eb, tit, btn, msg, on, img })),
       o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })) });
   };
   // o resto do editor, sem as partes que publicam (para saber se mudou algo que ainda não vai)
-  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; else if (s.tipo === "marcas") { s.on = 0; s.cfg = null; } return JSON.stringify(c); };
+  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; delete c.rod.zap.on; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; else if (s.tipo === "marcas") { s.on = 0; s.cfg = null; } return JSON.stringify(c); };
   let baseLj = "", baseLjResto = "";
   window.__ljReal = (lj) => {
     if (!CFG) return;
@@ -1124,6 +1126,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       sec("banners").cfg.rot = bc.rotacaoSegundos || 5;
       sec("banners").cfg.itens = bc.banners.map(lerBanner);
     }
+    lj.rod.zap.on = CFG.botaoWhatsapp?.visivel === true; // sem a chave no site = escondido
     const meio = CFG.bannersMeio || MEIO_PADRAO;
     if (sec("explorar")) sec("explorar").cfg.itens = meio.map(lerBanner);
     if (sec("marcas")) {
@@ -1166,6 +1169,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       const s = sec("banners");
       out.bannersCampanha = { ...CFG.bannersCampanha, rotacaoSegundos: +s.cfg.rot, banners: s.cfg.itens.map(gravarBanner) };
     }
+    if (atual.z !== base.z) out.botaoWhatsapp = { visivel: !!lj.rod.zap.on };
     if (JSON.stringify(atual.mk) !== JSON.stringify(base.mk)) {
       const s = sec("marcas"); // seção excluída = carrossel desligado, com a lista guardada
       out.marcas = !s ? { ...(CFG.marcas || MARCAS_PADRAO), carrossel: false } : { carrossel: !!s.on, menu: !!s.cfg.menu, velocidadePxPorSegundo: VEL_MARCA[s.cfg.vel] ?? 45, titulo: s.cfg.tit.trim(), esconder: s.cfg.esc.split(",").map((x) => x.trim()).filter(Boolean),

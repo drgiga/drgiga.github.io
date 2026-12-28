@@ -642,7 +642,29 @@ describe.skipIf(!pronto)("painel real", () => {
       expect(alertas.at(-1)).toContain("Busca por necessidade: desligado");
       expect(PUTS[nAntes + 5].config.busca).toEqual({ necessidades: false });
       expect({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, busca: 0 } }).toEqual({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, busca: 0 } }); // o resto igual
-      PUTS.splice(nAntes, 6);
+      // 2k) Botão flutuante do WhatsApp (28/12): Loja > Botão do WhatsApp; desligado sem a chave no site; publica só ele e volta
+      const abrirZap = async () => {
+        await p.waitForTimeout(500);
+        await p.evaluate(() => { const { S, V, go, render } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "zap"; render(); });
+        await p.locator('[data-ljb="rod.zap.on"]').first().waitFor({ state: "attached" });
+      };
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(false);
+      expect(await p.locator('[data-lj="rod.zap.msg"]').count()).toBe(0); // o que a loja não lê não aparece
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/zap.png" });
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 7);
+      expect(alertas.at(-1)).toContain("O botão flutuante do WhatsApp"); expect(alertas.at(-1)).not.toContain("outras partes");
+      expect(PUTS[nAntes + 6].config.botaoWhatsapp).toEqual({ visivel: true });
+      expect({ ...PUTS[nAntes + 6], config: { ...PUTS[nAntes + 6].config, botaoWhatsapp: 0 } }).toEqual({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, botaoWhatsapp: 0 } }); // o resto igual
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(true); // reabre como está no site
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 8);
+      expect(PUTS[nAntes + 7].config.botaoWhatsapp).toEqual({ visivel: false });
+      PUTS.splice(nAntes, 8);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);

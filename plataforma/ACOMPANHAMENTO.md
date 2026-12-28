@@ -4,6 +4,12 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Botão flutuante do WhatsApp sai da loja, com chave no painel (28/12, pedido do Fernando)
+Volta: 91684dc6. Sem migração. Testes: `loja/testes/busca-banner-zap.cjs` (parte 5) e `testes/painel-real.test.ts` (2k).
+- Loja > Botão do WhatsApp > Mostrar o botão. A chave já aparecia no editor, mas não ia para o site; agora publica `config.botaoWhatsapp = { visivel }`.
+- Sem a chave no site = escondido: o botão sai da loja ao publicar (Fernando, 28/12: "pode ser", à proposta de tirar o flutuante e manter a ajuda na página do produto, no rodapé e depois de pagar). Rodapé e botão pós-pagamento são de outros tópicos. Pedido, "Falar com a loja" do produto e os outros links de WhatsApp não dependem dela.
+- No painel real, mensagem pronta, lado da tela e esconder no pagamento saíram da tela: a loja ainda não lê esses três (continuam na prévia).
+
 ## Abertura do painel mais rápida (28/12, correção interna, visual igual)
 Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
 - O Fernando notou a demora. Não eram as fotos novas (mesmo tempo antes e depois delas): os dados eram pedidos um depois do outro, e a página (680 KB) era baixada inteira a cada abertura.

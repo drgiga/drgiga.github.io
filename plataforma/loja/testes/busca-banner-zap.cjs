@@ -88,7 +88,7 @@ const confere = (ok, nome) => { console.log(ok ? "ok   " : "FALHA", nome); if (!
 
   // 4) botão do WhatsApp x COMPRAR
   for (const [opt, nome] of [cel, pc]) partes.push(async () => {
-    const { p, c } = await abre({ opt }); await p.waitForTimeout(500);
+    const { p, c } = await abre({ opt, mexe: (d) => { d.config.botaoWhatsapp = { visivel: true }; } }); await p.waitForTimeout(500);
     let cobre = 0, sumiu = 0, n = 0; const alt = await p.evaluate(() => document.documentElement.scrollHeight);
     for (let y = 0; y < Math.min(alt, 9000); y += 137) {
       await p.evaluate((v) => window.scrollTo({ top: v, behavior: "instant" }), y); await p.waitForTimeout(480); n++;
@@ -101,6 +101,16 @@ const confere = (ok, nome) => { console.log(ok ? "ok   " : "FALHA", nome); if (!
     }
     confere(cobre === 0, `${nome}: nunca visível em cima de COMPRAR (${n} posições, escondido em ${sumiu})`);
     confere(sumiu < n * 0.6, `${nome}: continua à mostra na maior parte da página`);
+    await c.close(); });
+  // 5) botão desligado (28/12, o padrão): não aparece na vitrine; o "Falar com a loja" do produto continua.
+  for (const [visivel, nome] of [[undefined, "sem a chave"], [true, "ligado"], [false, "desligado"]]) partes.push(async () => {
+    const { p, c } = await abre({ mexe: (d) => { if (visivel === undefined) delete d.config.botaoWhatsapp; else d.config.botaoWhatsapp = { visivel }; } }); await p.waitForTimeout(600);
+    confere((await p.locator('a[aria-label^="Tirar dúvida"]').count()) === (visivel ? 1 : 0), `botão do WhatsApp ${nome}: ${visivel ? "aparece" : "não aparece"}`);
+    if (FOTOS) await p.screenshot({ path: `${FOTOS}/botao-${nome.split(" ")[0]}.png` });
+    if (!visivel) {
+      const campo = p.locator('input[aria-label="Buscar produto"]:visible').first(); await campo.click(); await campo.fill("creatina"); await p.getByRole("option").first().click(); await p.waitForTimeout(600);
+      confere((await p.locator('a[href*="wa.me"]').count()) > 0, "desligado: o WhatsApp da página do produto continua");
+    }
     await c.close(); });
   while (partes.length) await Promise.all(partes.splice(0, 3).map((f) => f())); // três telas por vez
   await b.close(); srv.close(); console.log(ruim ? `${ruim} falha(s)` : "tudo certo"); process.exit(ruim ? 1 : 0);
