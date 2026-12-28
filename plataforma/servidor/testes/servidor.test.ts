@@ -114,6 +114,8 @@ describe("situação do pedido", () => {
     expect((await sit(a, "separando")).status).toBe(200); expect((await reservado(comSabor.id, saborOk.l)).estoque).toBe(antes.estoque - 2);
     await Promise.all([sit(a, "cancelado"), sit(a, "cancelado")]); await sit(a, "cancelado");
     expect(await reservado(comSabor.id, saborOk.l)).toEqual(antes);
+    await env.DB.prepare("UPDATE pedidos SET teste=1 WHERE id=?").bind(a).run(); // já devolveu: sai na exclusão em lote
+    expect((await chamar("POST", "/api/admin/pedidos/apagar-testes", { ids: [a] })).corpo).toEqual({ apagados: [a], ficaram: [] });
     const b = (await chamar("POST", "/api/pedido", pedidoBase({ phone: "81955558812" }))).corpo.id; await sit(b, "separando"); await sit(b, "saiu_entrega");
     await mudarSituacao(env, b, "cancelado", "loja", { devolucao: true, foraDaLoja: true });
     expect((await reservado(comSabor.id, saborOk.l)).estoque).toBe(antes.estoque - 2);

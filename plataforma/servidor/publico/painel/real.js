@@ -554,7 +554,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
     S.pedOl = (r.olist || []).map((o) => converterOlist(o, agoraMs));
     await carregarRecebimentos(); // o "a receber" de exemplo não vale no modo real
-    render();
+    render(); adiantarMapas();
   }
   window.__relerPedidos = carregarPedidos; // avisos.js relê quando entra pedido
   // número da prévia -> situação do servidor
@@ -563,6 +563,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (ret && (st === 3 || st === 7)) return undefined;
     return { 1: "separando", 2: ret ? "pronto_retirada" : "saiu_entrega", 6: "pronto_retirada", 3: "entregue", 4: "retirado", 5: "cancelado", 7: "postado", 8: "em_transito", 9: ret ? undefined : "nao_entregue" }[st];
   }
+  // o ponto certo da rua vem da base de CEP do servidor; enquanto não chega (ou se falhar), vale a busca pelo texto
+  const mapas = {};
+  S.buscaMapa = async (p) => {
+    const id = pedReal[p.n]; if (!id) return;
+    try { const u = (mapas[id + p.mapa] ||= await API(`/api/admin/pedidos/${id}/mapa`)).url; if (!u) return; p.mapaUrl = u; document.querySelectorAll(`[data-pmapa="${p.n}"]`).forEach((a) => { a.href = u; }); } catch { /* fica a busca pelo texto */ }
+  };
+  // quem está para sair já vem com o ponto pronto: o primeiro toque acerta mesmo com internet lenta
+  const adiantarMapas = async () => { for (const p of S.pedidos.filter((x) => x.mapa && !x.mapaUrl && [1, 2, 9].includes(x.st)).slice(0, 40)) await S.buscaMapa(p); };
   S.recarregarPedidos = async () => { await carregarPedidos().catch(() => {}); await carregar().catch(() => {}); render(); };
   async function mudarSituacao(n, st, extra = {}) {
     const p = S.pedidos.find((x) => x.n === n), para = paraServidor(p, st);

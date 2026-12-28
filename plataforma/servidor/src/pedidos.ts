@@ -37,30 +37,39 @@ export async function horasReservaWhatsapp(env: Env) {
 
 export const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Recife" }).format(new Date());
 
+const MESMO_PONTO = 5; // tantas ruas no mesmo ponto = a base só sabia o meio do bairro
+/** O que a base de CEP do site sabe de um CEP: rua e ponto no mapa. Nada sai para outro serviço. */
+export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; bairro: string; cidade: string; lat: number | null; lng: number | null; aproximada: boolean } | null> {
+  const nome = `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
+  const cache = await env.KV.get(`cep:${nome}`, "json") as Raw;
+  let d = cache;
+  if (!d) {
+    try {
+      const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
+      if (!r.ok) return null;
+      d = await r.json();
+    } catch (e) {
+      // Site fora do ar ou rede instável: segue com "frete a combinar" em vez de derrubar o pedido (auditoria F-006).
+      console.log("base de CEP indisponível", nome, String(e));
+      return null;
+    }
+    await env.KV.put(`cep:${nome}`, JSON.stringify(d), { expirationTtl: 86400 * 7 }).catch((e) => console.log("cache de CEP", String(e))); // é só cache
+  }
+  const row = d?.r?.[cep.slice(2)];
+  if (!row) return null;
+  const nomes = { rua: row[0] ?? "", bairro: d!.b?.[row[1]] ?? "", cidade: d!.m?.[row[2]] ?? "" };
+  if (typeof row[3] !== "number") return { ...nomes, lat: null, lng: null, aproximada: true };
+  let iguais = 0;
+  for (const x of Object.values(d!.r) as any[]) if (x[3] === row[3] && x[4] === row[4]) iguais++;
+  return { ...nomes, lat: row[3] / 1e4, lng: row[4] / 1e4, aproximada: iguais >= MESMO_PONTO };
+}
+
 export function contexto(env: Env): Contexto {
   return {
     hoje: hojeRecife(),
     jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
     usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
-    coordsCep: async (cep) => {
-      const nome = `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
-      const cache = await env.KV.get(`cep:${nome}`, "json") as Raw;
-      let d = cache;
-      if (!d) {
-        try {
-          const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
-          if (!r.ok) return null;
-          d = await r.json();
-        } catch (e) {
-          // Site fora do ar ou rede instável: segue com "frete a combinar" em vez de derrubar o pedido (auditoria F-006).
-          console.log("base de CEP indisponível", nome, String(e));
-          return null;
-        }
-        await env.KV.put(`cep:${nome}`, JSON.stringify(d), { expirationTtl: 86400 * 7 }).catch((e) => console.log("cache de CEP", String(e))); // é só cache
-      }
-      const row = d?.r?.[cep.slice(2)];
-      return row && typeof row[3] === "number" ? { lat: row[3] / 1e4, lng: row[4] / 1e4 } : null;
-    },
+    coordsCep: async (cep) => { const l = await linhaDoCep(env, cep); return l?.lat != null ? { lat: l.lat, lng: l.lng! } : null; },
   };
 }
 
