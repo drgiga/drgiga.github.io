@@ -5,7 +5,7 @@ Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJ
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
 ## Menu lateral recolhível no computador (28/12, pedido do Fernando)
-Botão "Recolher menu" no pé do menu lateral: ficam só os ícones e os números; o nome aparece ao passar o mouse ou com o Tab. Cada computador lembra a escolha (`menu-recolhido` no navegador). No celular nada muda. O controle é o próprio botão. Teste: "no computador", em `testes/crm.test.ts`.
+Botão "Recolher menu" no topo do menu lateral: ficam só os ícones e os números; o nome aparece ao passar o mouse ou com o Tab. Cada computador lembra a escolha (`menu-recolhido` no navegador). No celular nada muda. O controle é o próprio botão. Teste: "no computador", em `testes/crm.test.ts`.
 
 ## CRM no menu: Atender, Negociações e Resultado (28/12, partes 2 e 3)
 Volta: 91684dc6 (as tabelas novas podem ficar). Usa as migrações 0053 e 0054. Testes: `testes/crm.test.ts`. Imagens em /mnt/project-files/crm-completo/. **Ainda não publicado: o Fernando vê na loja de teste antes.**
@@ -40,6 +40,15 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
 - Falta: Fernando testar no iPhone (aviso do lembrete, telas).
+
+## Clientes: venda no cadastro certo, Só marketplace e Só Byopure (28/12, pedidos do Fernando)
+Volta: b5b4007f. Migrações 0055 e 0056. Só leitura do Olist. Testes: `testes/olist-vinculos.test.ts`, `testes/recompra.test.ts`.
+- **Problema medido:** 410 pessoas em "Nunca compraram", e 308 delas têm venda com o nome delas. A venda do balcão vem da API antiga do Olist só com o nome (3.403 de 7.632 sem CPF, código ou telefone), e venda sem esses dados não entrava em ninguém. Isso também diminuía compras, total gasto e saúde dos outros clientes.
+- **Conserto:** a API v3 diz de qual cadastro é cada venda. `src/olist-v3-vinculos.ts` percorre pedidos e cadastros, uma página por minuto, e repete depois de 20 h; grava `olist_pedido_origem.contato_id`. `clientesDoOlist` liga por ele primeiro e só depois por CPF, código, telefone e e-mail. Nunca liga por nome. "Consumidor final" não vira cliente. Cadastro que não existe mais no Olist (`sumiu_em`) sai da lista se não tiver venda.
+- **Só marketplace:** quem só comprou no Mercado Livre e afins fica em `S.clMkt`, fora de totais, grupos e mensagens, num grupo próprio, e a busca acha. Quem também comprou direto conta só pelas compras diretas.
+- **Só Byopure:** lista automática no lugar de "Academias e times" (0056; a relação antiga fica em `painel_estado` 'clListasAntes0056'). Usa o filtro novo "Só comprou a marca" (Clientes > Filtrar), que serve para qualquer marca, e a lista pode ser editada ou excluída. A marca é a do cadastro do site, então Crazyness e Dowmith contam como Byopure. Item sem marca identificada deixa a pessoa fora, e a tela diz quantas são.
+- **Filtros por produto, categoria e marca:** agora acham também a venda feita pelo código do sabor.
+- **Conferir de novo:** mudar `servidor/.grupos` na oficial roda "Servidor (conferir grupos de clientes)", que só registra contagens.
 
 ## Clube: banner no fim da página, sem números e sem estrela (28/12, clube continua DESLIGADO)
 Volta: 246948af. Sem migração. Nada muda para o cliente enquanto o clube estiver desligado.

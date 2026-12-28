@@ -5,6 +5,7 @@
 import { Est } from "./estado-sync";
 import { olist } from "./olist";
 import { pedirReleitura } from "./olist-v2";
+import { temEsquema } from "./esquema";
 import type { Env, Raw } from "./tipos";
 
 /** "Y-m-d H:i:s" no horário de Recife (o Olist trabalha no horário local). */
@@ -84,8 +85,10 @@ async function sondarPdv(env: Env): Promise<Raw> {
 
 export async function gravarOrigens(env: Env, l: Raw[]) {
   const t = new Date().toISOString();
-  const st = l.filter((p) => Number(p.id) > 0).map((p) => env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, ecommerce, criado, em) VALUES (?,?,?,?,?,?) ON CONFLICT(olist_id) DO UPDATE SET numero=excluded.numero, origem=COALESCE(excluded.origem, origem), ecommerce=COALESCE(excluded.ecommerce, ecommerce), criado=COALESCE(excluded.criado, criado), em=excluded.em")
+  const st = l.filter((p) => Number(p.id) > 0).map((p) => env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, ecommerce, criado, em) VALUES (?,?,?,?,?,?) ON CONFLICT(olist_id) DO UPDATE SET numero=excluded.numero, origem=COALESCE(excluded.origem, origem), ecommerce=COALESCE(excluded.ecommerce, ecommerce), criado=COALESCE(excluded.criado, criado), em=excluded.em WHERE numero IS NOT excluded.numero OR origem IS NOT COALESCE(excluded.origem, origem) OR ecommerce IS NOT COALESCE(excluded.ecommerce, ecommerce) OR criado IS NOT COALESCE(excluded.criado, criado)")
     .bind(Number(p.id), p.numeroPedido != null ? String(p.numeroPedido) : null, p.origemPedido != null ? Number(p.origemPedido) : null, p.ecommerce?.numeroPedidoEcommerce ? String(p.ecommerce.numeroPedidoEcommerce) : null, p.dataCriacao ? String(p.dataCriacao) : null, t));
+  // de qual cadastro é a venda (28/12): só esta lista diz. Grava só quando muda (a volta diária relê todas as vendas)
+  if (await temEsquema(env, "vinculo")) for (const p of l) if (Number(p.id) > 0 && Number(p.cliente?.id) > 0) st.push(env.DB.prepare("UPDATE olist_pedido_origem SET contato_id=?1 WHERE olist_id=?2 AND contato_id IS NOT ?1").bind(Number(p.cliente.id), Number(p.id)));
   for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
 }
 

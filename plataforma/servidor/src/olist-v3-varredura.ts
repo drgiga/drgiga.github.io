@@ -8,6 +8,7 @@ import { Est } from "./estado-sync";
 import { olist } from "./olist";
 import { aplicarOlistV2, SUMIU_VOLTAS, type Sumidos } from "./olist-v2";
 import { completarOrigens, gravarOrigens, horaOlist } from "./olist-v3-prova";
+import { passoVinculos } from "./olist-v3-vinculos";
 import { agora } from "./util";
 import type { Env, Raw } from "./tipos";
 
@@ -137,6 +138,10 @@ export async function minutoOlistV3(env: Env, esperar: (ms: number) => Promise<u
       // a cada 5 min, completa a origem das vendas que ficaram sem etiqueta (1 página, e só se faltar; com erro do Olist, olist() repete)
       if (feitas === 1 && new Date(ini).getUTCMinutes() % 5 === 0 && (ultima.sobra == null || ultima.sobra > 6)) {
         try { if (await completarOrigens(env) && ultima.sobra != null) ultima.sobra--; } catch (e) { console.log("olist v3 origens", e); }
+      }
+      // de qual cadastro é cada venda (28/12): 1 página por minuto, só com sobra no limite, até fechar a volta do dia
+      if (feitas === 1 && modo === "ligado" && (ultima.sobra == null || ultima.sobra > 10)) {
+        try { if (await passoVinculos(env) && ultima.sobra != null) ultima.sobra--; } catch (e: any) { await Est.put(env, "olist3:vinculosErro", `${agora()} ${String(e?.message ?? e).slice(0, 200)}`); }
       }
       // até a próxima volta (ou o fim do minuto), pergunta por vendas novas a cada 10 s
       const ate = feitas < n ? (feitas * 60_000) / n : FIM_MS;
