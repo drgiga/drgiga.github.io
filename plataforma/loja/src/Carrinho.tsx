@@ -2898,7 +2898,7 @@ export function CartSheet({
                         id="co-complement"
                         value={complement}
                         onChange={(e) => setComplement(e.target.value)}
-                        placeholder="Ex.: Apto 301, bloco B"
+                        placeholder="Ex.: Apto 301"
                         className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
                       />
                       <div className="mt-2 grid grid-cols-2 gap-2">

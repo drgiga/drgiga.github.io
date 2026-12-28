@@ -57,6 +57,7 @@ const comSabor = bons.find((p) => (p.v ?? []).length > 1 && p.v.some((v) => v.st
       const campo = (n) => D.locator(`input[name=${n}]`), botao = (t) => D.locator("button:visible", { hasText: t }).first();
       const cheio = { cep: "54430-050", street: "Rua Teste", addressNumber: "100", complement: "Casa", neighborhood: "Candeias", city: "Jaboatão", state: "PE" };
       await campo("cep").fill(cheio.cep); await p.waitForTimeout(1500); for (const n in cheio) if (n !== "cep") await campo(n).fill(cheio[n]);
+      if (process.env.FOTOS) { await campo("complement").fill("Apto 301"); await campo("street").evaluate((e) => e.scrollIntoView({ block: "start" })); await p.mouse.wheel(0, -60); await p.waitForTimeout(500); await p.screenshot({ path: `${process.env.FOTOS}/${modo}-apto.png` }); await campo("complement").fill("Casa"); }
       const ruins = [["cep", ["", "54430"]], ["street", ["", " ", "."]], ["addressNumber", ["", "-", ".", "abc"]], ["complement", ["", "-", "Apto", "ap. "]], ["neighborhood", ["", "-"]], ["city", ["", "."]], ["state", ["", "P", "--"]]];
       for (const [n, vs] of ruins) {
         for (const v of vs) {
@@ -70,7 +71,6 @@ const comSabor = bons.find((p) => (p.v ?? []).length > 1 && p.v.some((v) => v.st
       await botao(/^\s*Sem número/).click(); confere((await campo("addressNumber").inputValue()) === "S/N", `${modo}: Sem número preenche S/N`);
       await botao(/^\s*Apartamento\s*$/).click(); confere(await campo("complement").evaluate((e) => e === document.activeElement), `${modo}: Apartamento leva o cursor ao campo`);
       await p.keyboard.type("301"); confere((await campo("complement").inputValue()) === "Apto 301", `${modo}: escreve Apto 301`);
-      if (process.env.FOTOS) { await campo("addressNumber").fill("100"); await p.waitForTimeout(300); await p.screenshot({ path: `${process.env.FOTOS}/${modo}-apto.png` }); await botao(/^\s*Sem número/).click(); }
       await seguir(); await D.locator("label:visible,button:visible", { hasText: FORMAS[forma] }).first().click();
       await D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click();
       for (let i = 0; i < 20 && !wa.length; i++) await p.waitForTimeout(250);
