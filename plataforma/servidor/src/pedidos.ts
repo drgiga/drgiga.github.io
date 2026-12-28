@@ -97,16 +97,17 @@ export async function guardarResposta(env: Env, chave: string | null, resposta: 
 // Limites do pedido com pagamento online. Por IP é folgado porque celulares da mesma operadora dividem o mesmo IP.
 export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 };
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
-// Empresa que recebe cada forma de pagamento online (Fernando 27/12: Pix pela InfinitePay, cartão pelo Asaas; Mercado Pago
-// fica pronto como opção no painel). Fica no KV (ajuste do servidor).
+// Empresa que recebe cada forma de pagamento online (Fernando 28/12: Pix e cartão pela InfinitePay por enquanto; Asaas e
+// Mercado Pago ficam prontos como opção no painel). Fica no KV (ajuste do servidor). `aviso`: a loja avisa, antes do botão,
+// que o cliente vai pagar na página da empresa e depois volta (Fernando 28/12; sem a chave = ligado).
 export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas", "mercadopago"] as const;
 export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
-export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "asaas" };
-export async function empresasPagamento(env: Env): Promise<typeof EMPRESAS_PADRAO> {
+export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
+export async function empresasPagamento(env: Env): Promise<{ pix: EmpresaPagamento; cartao: EmpresaPagamento; aviso: boolean }> {
   let v: Raw = null;
   try { v = JSON.parse((await env.KV.get("ajuste:empresasPagamento")) ?? "null"); } catch { /* padrão */ }
   const ok = (x: unknown): x is EmpresaPagamento => (EMPRESAS_PAGAMENTO as readonly string[]).includes(String(x));
-  return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao };
+  return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao, aviso: v?.aviso !== false };
 }
 /** Empresas prontas para pedido de cliente: InfinitePay com a chave; Asaas só na conta real (ASAAS_ENV=producao). */
 export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO, mercadopago: !!env.MERCADOPAGO_ACCESS_TOKEN && !!env.MERCADOPAGO_PUBLIC_KEY });
@@ -125,7 +126,7 @@ export async function limitesPedido(env: Env): Promise<LimitesPedido> {
   return out;
 }
 /** Conta mais um pedido desta rede na hora atual e devolve quantos já foram. */
-async function contarPorRede(env: Env, tipo: string, ip: string) {
+export async function contarPorRede(env: Env, tipo: string, ip: string) {
   const rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; // IPv6: a casa inteira conta como um
   return (await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas")
     .bind(`rl:${tipo}:${rede}:${agora().slice(0, 13)}`).first<{ falhas: number }>())?.falhas ?? 0;
@@ -374,4 +375,25 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
       throw e;
     }
   }
+}
+
+// Funil do pagamento online (Fernando 28/12: medir quantos chegam ao pagamento e quantos pagam). A loja avisa uma vez por
+// visita quando o cliente está na etapa Pagamento com Pix ou cartão escolhido (pagamento online ligado); o resto sai dos pedidos.
+const diaRecife = (ms = Date.now()) => new Date(ms - 3 * 3600_000).toISOString().slice(0, 10);
+// Contador no D1, somado num comando só (dois clientes juntos não se perdem; o KV tem cota pequena de gravação), e no máximo
+// 20 por hora por rede (supervisor, 28/12).
+export async function contarChegadaPagamento(env: Env, ip: string) {
+  if ((await contarPorRede(env, "funil", ip)) > 20) return;
+  await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1").bind(`funil:pagamento:${diaRecife()}`).run();
+}
+export async function funilPagamento(env: Env, dias: number) {
+  const hoje = Date.now(), lista = Array.from({ length: dias }, (_, i) => diaRecife(hoje - i * 86400_000));
+  const ch = await env.DB.prepare(`SELECT COALESCE(SUM(falhas),0) n FROM tentativas_login WHERE chave IN (${lista.map(() => "?").join(",")})`).bind(...lista.map((d) => `funil:pagamento:${d}`)).first<{ n: number }>();
+  const chegaram = Number(ch?.n ?? 0);
+  const desde = new Date(Date.parse(lista[lista.length - 1] + "T03:00:00.000Z")).toISOString();
+  const r = await env.DB.prepare(`SELECT COUNT(*) abriram, COUNT(DISTINCT cliente_id) clientes,
+      COUNT(DISTINCT CASE WHEN pagamento_status IN ('pago','estornado') THEN id END) pagaram,
+      COALESCE(SUM(CASE WHEN pagamento_status IN ('pago','estornado') THEN total END),0) valor
+    FROM pedidos p WHERE teste=0 AND criado_em>=? AND EXISTS (SELECT 1 FROM pedido_eventos e WHERE e.pedido_id=p.id AND e.de IS NULL AND e.para='aguardando_pagamento')`).bind(desde).first<Raw>();
+  return { dias, desde: lista[lista.length - 1], chegaram, abriram: Number(r?.abriram ?? 0), clientes: Number(r?.clientes ?? 0), pagaram: Number(r?.pagaram ?? 0), valorPagoCents: Number(r?.valor ?? 0) };
 }

@@ -167,6 +167,10 @@ export function validarCompreJunto(j: Raw) {
     }),
   };
 }
+/** Busca (28/12): "insônia" e parecidas mostram produtos relacionados. Sem a chave = ligada. */
+export const validarBusca = (b: Raw) => ({ necessidades: b?.necessidades !== false });
+// Botão flutuante do WhatsApp na loja (28/12): sem a chave = escondido
+export const validarBotaoWhatsapp = (b: Raw) => ({ visivel: b?.visivel === true });
 export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
 export function validarParcerias(l: Raw) {
   if (!Array.isArray(l)) throw new ErroUsuario("Parcerias inválidas.");

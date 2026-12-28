@@ -127,10 +127,11 @@ describe("Asaas conta real", () => {
     expect(r2.status, await r2.clone().text()).toBe(200);
     expect((await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(r1.id).first()).situacao).toBe("expirado");
   });
-  it("padrão de 27/12: cartão pelo Asaas (conta real), Pix pela InfinitePay", async () => {
+  it("padrão de 28/12: cartão e Pix pela InfinitePay", async () => {
     await env.KV.delete("ajuste:empresasPagamento");
     await req("/api/pedido", { name: "C", phone: "81912340041", delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }] });
-    expect(chamadas.at(-1)).toMatchObject({ url: "https://api.asaas.com/v3/checkouts", chave: "chave-real" });
+    expect(chamadas.at(-1)!.url).toBe("https://api.checkout.infinitepay.io/links");
+    expect(chamadas.at(-1)!.body.options.payment_methods_enabled).toEqual(["credit_card"]);
     await req("/api/pedido", { name: "C", phone: "81912340042", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
     expect(chamadas.at(-1)!.url).toBe("https://api.checkout.infinitepay.io/links");
   });

@@ -255,6 +255,27 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(orig.pdv).toMatchObject({ pedidos: 1, vendas: 5000 });
     expect(orig.olist).toMatchObject({ pedidos: 1, vendas: 7000 });
     expect(orig.todas).toMatchObject({ pedidos: banco.n + 2, vendas: banco.v + 12000 });
+    // 28/12: venda de marketplace fora da lista e das contagens de Pedidos; só no botão Marketplace. Nos totais do Início e dos Relatórios também só entra no botão próprio.
+    const mk = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, antes = S.pedOl;
+      const ol = (n: string, mkt: string) => ({ ol: true, id: n, n, or: "Olist", mkt, cli: "Cliente " + n, tel: "—", quando: "", tot: 1000, pag: "Pix", ent: "Olist", sit: "Entregue", st: 3, dias: 0, min: 5, _em: Date.now() - 300000, _forma: "pix", _retira: false, _bairro: "", itens: [], _itens: [] });
+      S.pedOl = [ol("7701", "Mercado Livre"), ol("7702", "")]; S.ofil = "todos";
+      const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => +(m.querySelector(`[data-oor="${k}"] .n`)?.textContent ?? -1); return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: +m.querySelector('[data-ofil="todos"] .n')!.textContent!, todas: b("todas"), olist: b("Olist"), mkt: b("mkt"), site: b("Site"), txt: (m as HTMLElement).innerText }; };
+      P.go("pedidos", ""); const lista = ve(); S.oor = "mkt"; const so = ve(); S.oor = "todas";
+      const rel: any = {}; for (const k of ["todas", "Site", "PDV", "Olist", "mkt"]) { S.ror = k; const r = S.relReal("hoje"); rel[k] = r.T.vendas; if (k === "mkt") rel.reg = r.real.reg; }
+      S.ror = "todas"; P.go("inicio", ""); P.render(); rel.botao = !!document.querySelector('#main [data-ror="mkt"]'); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.render();
+      return { lista, so, sem, rel }; });
+    expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: 1, todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
+    expect(mk.so).toMatchObject({ ml: true, direta: false, aba: 1 }); expect(mk.so.txt).toContain("Mercado Livre");
+    expect(mk.sem.mkt).toBe(-1); // sem venda de marketplace, sem botão
+    expect(mk.rel).toMatchObject({ Site: banco.v, PDV: 0, Olist: 1000, mkt: 1000, todas: banco.v + 1000, botao: true });
+    expect(mk.rel.reg).toEqual([["Mercado Livre", 1000]]);
+    // Financeiro: começa sem o marketplace; ligando, mostra à parte (sem mudar o "a receber") e continua ligado depois de recarregar
+    const ligaMk = () => p.evaluate(() => { const P = (window as any).__painel; P.S.pedOl = [{ ol: true, id: 1, n: "7701", or: "Olist", mkt: "Mercado Livre", cli: "x", tel: "", quando: "", tot: 123456, pag: "", ent: "", sit: "", st: 3, dias: 0, min: 0, _em: Date.now(), itens: [], _itens: [] }]; P.go("receber", ""); P.render(); });
+    const hero = () => p.locator("#main .pxhero").innerText(), total = () => p.locator("#main .pxbig").innerText();
+    await ligaMk(); expect(await hero()).not.toContain("marketplace"); const aRec = await total();
+    await p.locator("#main .fnmk").click(); await expect.poll(hero).toMatch(/1\.234,56\s+em 1 venda de marketplace/); expect(await total()).toBe(aRec);
+    await p.reload(); await p.waitForTimeout(1500); await ligaMk(); expect(await hero()).toContain("marketplace");
+    await p.locator("#main .fnmk").click(); await expect.poll(hero).not.toContain("marketplace");
     await p.evaluate(() => (window as any).__painel.go("relatorios", "")); await p.waitForTimeout(600);
     const txt = await p.textContent("#main");
     expect(txt).not.toContain("Números de exemplo"); expect(txt).not.toContain("Conversão"); expect(txt).toContain("visitas do site ainda não são medidas");
@@ -631,7 +652,40 @@ describe.skipIf(!pronto)("painel real", () => {
       expect(alertas.at(-1)).toContain("Compre junto"); expect(alertas.at(-1)).toContain("Kit da casa");
       expect(PUTS[nAntes + 4].config.compreJunto).toEqual({ ativo: true, vendas: true, titulos: { treino: "Kit da casa", definicao: "", saude: "" }, kits: [{ skus, ativo: true }] });
       expect({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, compreJunto: 0 } }).toEqual({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, compreJunto: 0 } }); // o resto igual
-      PUTS.splice(nAntes, 5);
+      // 2j) Busca por necessidade (28/12): Loja > Topo da loja; liga sem a chave no site; publica só ela
+      await p.waitForTimeout(500);
+      await p.evaluate(() => { const { S, V, go } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "topo"; (window as any).__painel.render(); });
+      await p.locator('[data-sw="buscanec"]').first().waitFor({ state: "attached" });
+      expect(await p.locator('[data-sw="buscanec"]').first().isChecked()).toBe(true);
+      await p.locator('[data-sw="buscanec"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 6);
+      expect(alertas.at(-1)).toContain("Busca por necessidade: desligado");
+      expect(PUTS[nAntes + 5].config.busca).toEqual({ necessidades: false });
+      expect({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, busca: 0 } }).toEqual({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, busca: 0 } }); // o resto igual
+      // 2k) Botão flutuante do WhatsApp (28/12): Loja > Botão do WhatsApp; desligado sem a chave no site; publica só ele e volta
+      const abrirZap = async () => {
+        await p.waitForTimeout(500);
+        await p.evaluate(() => { const { S, V, go, render } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "zap"; render(); });
+        await p.locator('[data-ljb="rod.zap.on"]').first().waitFor({ state: "attached" });
+      };
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(false);
+      expect(await p.locator('[data-lj="rod.zap.msg"]').count()).toBe(0); // o que a loja não lê não aparece
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/zap.png" });
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 7);
+      expect(alertas.at(-1)).toContain("O botão flutuante do WhatsApp"); expect(alertas.at(-1)).not.toContain("outras partes");
+      expect(PUTS[nAntes + 6].config.botaoWhatsapp).toEqual({ visivel: true });
+      expect({ ...PUTS[nAntes + 6], config: { ...PUTS[nAntes + 6].config, botaoWhatsapp: 0 } }).toEqual({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, botaoWhatsapp: 0 } }); // o resto igual
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(true); // reabre como está no site
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 8);
+      expect(PUTS[nAntes + 7].config.botaoWhatsapp).toEqual({ visivel: false });
+      PUTS.splice(nAntes, 8);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);

@@ -1,7 +1,7 @@
 // Telas do clube de pontos (imagem aprovada em 23/12): "Meus pontos", comemoração e os blocos do checkout.
 // O app.css publicado não é gerado de novo a cada versão, por isso o estilo vai junto daqui.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, Check, ChevronLeft, Gift, ShoppingBag, Star, UserPlus, X, Zap } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, Gift, Wallet, ShoppingBag, UserPlus, X, Zap } from "lucide-react";
 import { abrirClube, cadastrarNoClube, esquecerClube, guardarAniversario, sairDoClube, tokenClube, vistoClube, type RegrasClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
 
@@ -25,7 +25,7 @@ const CSS = `
 .clb-cr{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:1.5px solid #e3dfd6;border-radius:16px;padding:15px;background:#fff}.clb-cr[aria-checked=true]{border-color:#00a651;background:#f2faf5}
 .clb-sw{width:50px;height:30px;border-radius:99px;background:#c9c4ba;position:relative;flex:none;transition:background .2s}.clb-sw:after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
 [aria-checked=true]>.clb-sw{background:#00a651}[aria-checked=true]>.clb-sw:after{transform:translateX(20px)}
-.clb-re{background:#111;color:#fff;border-radius:16px;padding:15px;display:flex;gap:13px;align-items:center}.clb-re .clb-ic{background:#d90429;color:#fff}
+.clb-re{background:#111;color:#fff;border-radius:16px;padding:15px;display:flex;gap:13px;align-items:center}.clb-re .clb-ic{background:#fff;color:#111}
 .clb-qp{display:flex;gap:12px;align-items:flex-start;border:1.5px solid #e3dfd6;border-radius:16px;padding:14px}.clb-qp input{width:24px;height:24px;flex:none;accent-color:#00a651;margin-top:1px}
 .clb-fs{background:#111;color:#fff;position:relative;flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center;padding:28px 26px;overflow:hidden}
 .clb-ok{width:104px;height:104px;border-radius:50%;background:#d90429;margin:0 auto 26px;display:grid;place-items:center;animation:clb-pop .5s cubic-bezier(.2,1.5,.4,1) both}
@@ -41,29 +41,12 @@ const CSS = `
 @keyframes clb-pop{from{transform:scale(0)}}@keyframes clb-cai{to{transform:translateY(105vh) rotate(700deg)}}
 @media(prefers-reduced-motion:reduce){.clb-cf{display:none}.clb-ok{animation:none}.clb-bar i{transition:none}}
 `;
-const CSS_BANNER = `
-.bcl{position:relative;display:block;width:100%;overflow:hidden;border-radius:20px;background:#d90429;color:#fff;text-align:left;isolation:isolate;container-type:inline-size;transition:transform .15s}.bcl:active{transform:scale(.985)}
-.bcl:before,.bcl:after{content:"";position:absolute;z-index:-1;inset:0}.bcl:before{background:#111;clip-path:polygon(74% 0,100% 0,100% 100%,52% 100%)}.bcl:after{background:#8f0019;clip-path:polygon(74% 0,79% 0,60% 100%,52% 100%)}
-.bcl-t{padding:22px 0 22px 20px;width:60%}.bcl-t h2{font-size:26px;line-height:1.02;font-weight:900;font-stretch:88%;letter-spacing:-.01em;margin:0;text-wrap:balance;overflow-wrap:break-word}.bcl-t p{font-size:15px;line-height:1.35;margin:9px 0 15px;font-weight:600}
-.bcl-b{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:99px;background:#fff;color:#111;font-weight:900;font-size:14.5px;white-space:nowrap}
-.bcl-c{position:absolute;right:-14px;top:50%;width:44%;transform:translateY(-50%) rotate(7deg);background:#fff;color:#111;border-radius:16px;padding:14px 14px 15px;box-shadow:0 14px 30px rgba(0,0,0,.4)}
-.bcl-c small{display:block;font-size:12.5px;font-weight:700;color:#5f5b54}.bcl-c b{display:block;font-size:35px;font-weight:900;line-height:1.05;font-stretch:88%;margin:1px 0 9px;white-space:nowrap}.bcl-c b.l{font-size:25px;line-height:1.45}
-.bcl-c i{display:block;height:9px;border-radius:9px;background:#00a651;margin-bottom:7px}.bcl-c span{font-size:12.5px;font-weight:800}
-@container (min-width:700px){.bcl-t{padding:40px 0 40px 48px;width:56%}.bcl-t h2{font-size:46px}.bcl-t p{font-size:19px;margin:12px 0 22px}.bcl-b{min-height:52px;padding:0 28px;font-size:17px}
-.bcl-c{width:290px;right:9%;padding:24px 26px 26px;border-radius:22px}.bcl-c b{font-size:66px;margin:2px 0 14px}.bcl-c b.l{font-size:46px}.bcl-c small,.bcl-c span{font-size:17px}.bcl-c i{height:14px;margin-bottom:10px}}
-@media(prefers-reduced-motion:reduce){.bcl{transition:none}}
-`;
-/** Convite na página inicial. Some para quem já participa ou já se cadastrou neste aparelho; liga, desliga e muda a frase no painel. */
-export function BannerClube() {
+/** Convite no fim da página inicial, desenhado junto com os banners de parceria (Parceria.tsx). Some para quem já participa ou já se cadastrou
+ *  neste aparelho; liga, desliga, muda a frase e mostra ou esconde os números no painel. */
+export function useConviteClube() {
   const { regras: r, conta, pediu } = useClube();
   if (!r?.banner?.ativo || conta || pediu || tokenClube()) return null;
-  const v = r.valor % 100 ? brl(r.valor) : `R$ ${num(r.valor / 100)}`;
-  return (
-    <button type="button" className="bcl mt-10" onClick={() => abrirClube()}><style>{CSS_BANNER}</style>
-      <div className="bcl-t"><h2>{r.banner.titulo}</h2><p>Entre no {r.nome}.<br />É grátis.</p><span className="bcl-b">Quero participar</span></div>
-      <div className="bcl-c" aria-hidden><small>{num(r.meta)} pontos</small><b className={v.length > 5 ? "l" : ""}>{v}</b><i /><span>de crédito na loja</span></div>
-    </button>
-  );
+  return { nome: r.nome, titulo: r.banner.titulo, conta: r.banner.numeros ? `${num(r.meta)} pontos = ${brl(r.valor).replace(/,00$/, "")}` : "" };
 }
 export const ClubeCss = () => <style>{CSS}</style>;
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -293,6 +276,18 @@ export function UsarCredito({ r, usa, onChange, pontos, centavos, saldo, motivo 
     </div>
   );
 }
-export function RendePontos({ pontos, carencia, retirada }: { pontos: number; carencia: number; retirada: boolean }) {
-  return <div className="clb-re"><ClubeCss /><span className="clb-ic"><Star size={21} aria-hidden /></span><div><b style={{ fontSize: 17 }}>Esta compra rende {num(pontos)} pontos</b><p style={{ fontSize: 14, color: "#cfcac0", marginTop: 3 }}>Liberam {carencia} dias depois da {retirada ? "retirada" : "entrega"}.</p></div></div>;
+const valorPontos = (r: RegrasClube, pontos: number) => brl(Math.floor((pontos * r.valor) / r.meta)); // o mesmo valor no carrinho e no pagamento
+const pts = (n: number) => `${num(n)} ${n === 1 ? "ponto" : "pontos"}`;
+export function RendePontos({ r, pontos, retirada }: { r: RegrasClube; pontos: number; retirada: boolean }) {
+  return <div className="clb-re"><ClubeCss /><span className="clb-ic"><Wallet size={21} aria-hidden /></span><div><b style={{ fontSize: 17 }}>Esta compra rende {pts(pontos)}, que valem {valorPontos(r, pontos)}</b><p style={{ fontSize: 14, color: "#cfcac0", marginTop: 3 }}>O crédito sai a cada {num(r.meta)} pontos ({brl(r.valor)}), e o que sobra continua somando. Os pontos liberam {r.carencia} dias depois da {retirada ? "retirada" : "entrega"}.</p></div></div>;
+}
+/** Linha do carrinho, logo antes de "Finalizar compra": quanto a compra devolve (ideia do Fernando, vista na Growth em 28/12). Tocar abre as regras. */
+export function RendeCarrinho({ r, pontos }: { r: RegrasClube; pontos: number }) {
+  return (
+    <button type="button" onClick={() => abrirClube(true, true)} style={{ display: "flex", width: "100%", minHeight: 44, alignItems: "center", justifyContent: "center", gap: 9, marginBottom: 6, textAlign: "left", lineHeight: 1.3 }}>
+      <span aria-hidden style={{ width: 26, height: 26, flex: "none", borderRadius: "50%", background: "#111", color: "#fff", display: "grid", placeItems: "center" }}><Wallet size={15} /></span>
+      <span><span style={{ display: "block", fontSize: 14 }}>Ganhe até <b>{valorPontos(r, pontos)}</b> em pontos nesta compra</span>
+        <span style={{ display: "block", fontSize: 12, color: "#5f5b54" }}>{pts(pontos)}. A cada {num(r.meta)}, {brl(r.valor)} de crédito</span></span>
+    </button>
+  );
 }

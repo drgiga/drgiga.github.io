@@ -4,7 +4,6 @@ import {
   ArrowRight, Check, ChevronLeft, Clock, CreditCard, Heart, MessageCircle, Package, Plus, ShoppingCart, Store, TicketPercent, Trophy, Truck, Wallet,
   SlidersHorizontal,
 } from "lucide-react";
-import { BannerClube } from "./Clube";
 import { AllBrandsPage, BrandPage, BrandsCarousel, storefrontBrands } from "./Marcas";
 import { effectivePrice, formatKm, visibleShippingBands } from "./contas";
 import { type SearchOutcome } from "./search";
@@ -829,9 +828,11 @@ export function CatalogView({
         ? "Catálogo"
         : (subcategoryLabel ?? currentMain?.label ?? "Catálogo");
   const sectionHint = searching
-    ? searchOutcome?.approximate
-      ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
-      : "Toque no produto para escolher o sabor e a quantidade."
+    ? searchOutcome?.need
+      ? `Produtos relacionados a ${searchOutcome.need}. Toque no produto para ver os detalhes.`
+      : searchOutcome?.approximate
+        ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
+        : "Toque no produto para escolher o sabor e a quantidade."
     : currentGoal
       ? `${currentGoal.description} Toque no produto para escolher o sabor e a quantidade.`
       : tab === "geral"
@@ -1475,8 +1476,6 @@ export function CatalogView({
         />
       )}
 
-      {isHome && <BannerClube />}
-
       {isHome && showcaseBanners.length > 0 && (
         <CategoryShowcase
           banners={showcaseBanners}
@@ -1804,6 +1803,7 @@ function FavoritesPage({
                     type="button"
                     disabled={unavailable}
                     onClick={() => addAgain(product, item.flavor, item.qty)}
+                    data-comprar
                     aria-label={
                       unavailable
                         ? `${product.name} esgotado`

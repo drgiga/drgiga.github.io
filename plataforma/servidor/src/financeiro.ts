@@ -81,7 +81,8 @@ export async function clientesCompletos(env: Env) {
   if (!doOlist.length) return { agora: agora(), fonte: "Pedidos", itens: doSite };
   const chaveFone = (t: unknown) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(-8) : ""; };
   const porFone = new Map<string, Raw>(), porEmail = new Map<string, Raw>(), porDoc = new Map<string, Raw>();
-  for (const o of doOlist) {
+  // o mesmo celular em dois cadastros: vale o que tem mais compras
+  for (const o of [...doOlist].sort((a, b) => b.pedidos.length - a.pedidos.length)) {
     const d = String(o.olist?.doc ?? "").replace(/\D/g, ""); if (d && !porDoc.has(d)) porDoc.set(d, o);
     const f = chaveFone(o.telefone); if (f && !porFone.has(f)) porFone.set(f, o);
     const e = String(o.email ?? "").toLowerCase(); if (e && !porEmail.has(e)) porEmail.set(e, o);

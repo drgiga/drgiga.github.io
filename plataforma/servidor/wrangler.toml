@@ -34,6 +34,11 @@ id = "PREENCHER_NO_DEPLOY"
 [triggers]
 crons = ["17 */3 * * *", "* * * * *"]
 
+# E-mails da loja (Avise-me e os próximos). Só depois de ligar o domínio dela na Cloudflare (Email Service > Sending). Até lá fica assim:
+# nenhum e-mail sai e a loja pede só o WhatsApp. Para ligar: tirar o # das duas linhas abaixo e pôr em [vars] EMAIL_REMETENTE = "avisos@dominio-da-loja"
+# [[send_email]]
+# name = "EMAIL"
+
 # Segredos (wrangler secret put NOME, ou no painel da Cloudflare). NUNCA neste arquivo:
 #   SETUP_TOKEN            código de uso único para criar o login do dono
 #   CHAVE_CRIPTO           chave para cifrar o token do Olist guardado no KV (32+ caracteres)
