@@ -40,6 +40,13 @@ describe("servidor", () => {
     expect(de(S1).custo).toEqual({ custo: 5000, medio: 4800 }); expect(de(SEM).custo).toBeNull();
     expect(de(V1).variacoes.every((v: any) => v.custo.custo === 6000)).toBe(true); expect(de(V2).variacoes.map((v: any) => v.custo.custo).slice(0, 2)).toEqual([6500, 7000]);
   });
+  it("custo zero não é custo: sem cadastro, ou vale o médio", async () => {
+    const de = async (id: number) => (await produtos()).find((p) => p.id === id).custo, grava = (c: number, m: number | null) => env.DB.prepare("UPDATE olist_itens SET custo=?, custo_medio=? WHERE olist_id=2").bind(c, m).run();
+    await env.DB.prepare("UPDATE produtos SET olist_custo=0 WHERE id IN (?,?)").bind(S1.id, SEM.id).run(); expect(await de(SEM.id)).toBeNull();
+    await grava(0, 4800); expect(await de(S1.id)).toEqual({ custo: 4800, medio: 4800 }); await grava(0, 0); expect(await de(S1.id)).toBeNull(); await grava(5000, 0); expect(await de(S1.id)).toEqual({ custo: 5000, medio: null });
+    await env.DB.prepare("UPDATE produtos SET olist_custo=3000 WHERE id=?").bind(SEM.id).run(); expect(await de(SEM.id)).toEqual({ custo: 3000, medio: null });
+    await grava(5000, 4800); await env.DB.prepare("UPDATE produtos SET olist_custo=NULL WHERE id IN (?,?)").bind(S1.id, SEM.id).run();
+  });
   it("convidado nasce sem ver: o número nem sai do servidor; o dono libera e tira", async () => {
     expect(JSON.stringify(await produtos(ana))).not.toMatch(/custo/i); expect((await pede("GET", "/api/admin/eu", undefined, ana)).j.verCusto).toBe(false);
     expect((await custo(true)).j.pessoas[1].verCusto).toBe(true); expect((await produtos(ana)).find((p) => p.id === S1.id).custo.custo).toBe(5000); expect((await pede("GET", "/api/admin/eu", undefined, ana)).j.verCusto).toBe(true);

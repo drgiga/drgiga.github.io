@@ -58,7 +58,7 @@
   document.addEventListener("change", async (ev) => {
     const c = ev.target.closest?.("[data-eqcusto]"); if (!c) return;
     ev.stopImmediatePropagation(); const ver = c.checked; c.disabled = true;
-    try { L = (await API("/custo", { id: c.dataset.eqcusto, ver })).pessoas; toast(ver ? "Custo liberado. Aparece quando a pessoa atualizar o painel." : "Custo escondido para essa pessoa."); render(); }
+    try { L = (await API("/custo", { id: c.dataset.eqcusto, ver })).pessoas; toast(ver ? "Custo liberado. Aparece quando a pessoa atualizar o painel." : "Custo escondido. Some da tela quando a pessoa atualizar o painel."); render(); }
     catch (e) { if (e.status === 401) return location.reload(); c.checked = !ver; toast(e.message); } finally { c.disabled = false; }
   }, true);
   if (location.hash.includes("acesso")) render();

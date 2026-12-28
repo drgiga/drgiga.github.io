@@ -24,7 +24,8 @@ export async function custosDoPainel(env: Env) {
     if (i.pai_id) { const l = filhos.get(i.pai_id) ?? []; l.push(i); filhos.set(i.pai_id, l); }
   }
   const prod = new Map(ps.results.map((p) => [Number(p.id), p]));
-  const valor = (i?: Raw) => { const custo = i?.custo ?? i?.custo_medio ?? null; return custo == null ? null : { custo: Number(custo), medio: i!.custo_medio == null ? null : Number(i!.custo_medio) }; };
+  const real = (v: unknown) => (Number(v) > 0 ? Number(v) : null); // zero é "não cadastrado", não um produto de graça
+  const valor = (i?: Raw) => { const medio = real(i?.custo_medio), custo = real(i?.custo) ?? medio; return custo == null ? null : { custo, medio }; };
   return {
     de(id: number, rotulo?: string, sku?: string | null) {
       const p = prod.get(Number(id)), pai = porCodigo.get(cod(p?.sku));
@@ -33,7 +34,7 @@ export async function custosDoPainel(env: Env) {
         const kids = pai ? filhos.get(pai.olist_id) ?? [] : [], k = chaveSabor(rotulo);
         i = (sku ? porCodigo.get(cod(sku)) : undefined) ?? kids.find((x) => chaveSabor(x.grade) === k) ?? kids.find((x) => String(x.grade ?? "").split(" / ").map(chaveSabor).includes(k));
       }
-      return valor(i) ?? valor(pai) ?? (p?.olist_custo == null ? null : { custo: Number(p.olist_custo), medio: null });
+      return valor(i) ?? valor(pai) ?? valor({ custo: p?.olist_custo });
     },
   };
 }

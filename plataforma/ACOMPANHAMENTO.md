@@ -9,6 +9,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Permissão: Configurar > Equipe e login, em cada pessoa e no convite ("Ver o preço de custo"). O dono sempre vê; convidado nasce sem ver. Vale no servidor (`src/custos.ts`): sem a permissão o número nem é enviado, nem nas notas de entrada já guardadas. O custo não vai para o dados.json.
 - De onde vem: `olist_itens.custo` (senão `custo_medio`), relido a cada hora. Migração 0080 (`admins.ver_custo`); sem ela o painel abre igual e o convidado só não vê o custo.
 - Corrigido junto: a Entrada por nota do painel real mostrava um custo atual e uma margem de exemplo; agora usa o do Olist.
+- Custo zero vale como "Sem custo cadastrado". Limite conhecido: custo apagado no Olist continua com o último valor aqui, porque a leitura só troca por valor maior que zero.
 - "Lucro e estoque" segue escondida (ainda usa vendas de exemplo). Teste: `custos.test.ts`. Volta: de7f1c3c.
 
 ## Equipe e login: cada pessoa com a sua entrada (28/12, Fernando: "Quero poder compartilhar o painel para login")
