@@ -80,7 +80,7 @@ export async function cancelarPedido(env: Env, id: string, b: Raw, venda: Raw | 
     if (!posNaFila) throw new ErroUsuario("Este pedido já está com o cancelamento em andamento.", 409);
   }
   // a fila só anda com o pedido cancelado aqui (andarCancelamentos), então a ordem não abre brecha; se não cancelar, sai da fila
-  try { await mudarSituacao(env, id, "cancelado", por, { devolucao: true, nota: espera ? "Cancelado; o produto ainda não voltou para a loja" : fora ? "Cancelado; o produto já voltou para a loja" : undefined }); }
+  try { await mudarSituacao(env, id, "cancelado", por, { devolucao: true, foraDaLoja: espera, nota: espera ? "Cancelado; o produto ainda não voltou para a loja" : fora ? "Cancelado; o produto já voltou para a loja" : undefined }); }
   catch (e) { if (posNaFila) await env.DB.prepare("DELETE FROM olist_cancelamentos WHERE pedido_id=? AND estado IN ('fila','espera') AND antes IS NULL").bind(id).run(); throw e; }
   return { ok: true, estado: venda ? (espera ? "espera" : "fila") : "sem_venda" };
 }

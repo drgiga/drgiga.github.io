@@ -249,9 +249,15 @@ function baixarEstoque(env: Env, id: string, de: string, itens: Raw[]): D1Prepar
     : env.DB.prepare(`UPDATE produtos SET reservado=MAX(0,reservado-?1*${ATIVA}), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE id=?2 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, 0, 0, id, de)),
     env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=? AND situacao=?").bind(id, de)];
 }
+/** Cancelado depois de separado: o que foi baixado volta para a venda (decisão do Fernando, 28/12). */
+function devolverEstoque(env: Env, id: string, de: string, itens: Raw[]): D1PreparedStatement[] {
+  return itens.map((i) => i.variacao
+    ? env.DB.prepare("UPDATE variacoes SET estoque=estoque+?1 WHERE produto_id=?2 AND rotulo=?3 AND estoque IS NOT NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=?4 AND situacao=?5)").bind(i.quantidade, i.produto_id, i.variacao, id, de)
+    : env.DB.prepare("UPDATE produtos SET estoque=estoque+?1 WHERE id=?2 AND estoque IS NOT NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=?3 AND situacao=?4)").bind(i.quantidade, i.produto_id, id, de));
+}
 const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
 
-export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean; devolucao?: boolean } = {}) {
+export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean; devolucao?: boolean; foraDaLoja?: boolean } = {}) {
   const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   const de = p.situacao;
@@ -270,7 +276,10 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   // pedido "espelho" do site (controla_estoque=0): o estoque é controlado fora do painel, então nada de reserva/baixa aqui
   const itens = p.controla_estoque === 0 ? [] : await itensDoPedido(env, id);
   if (p.controla_estoque !== 0) {
-    if (para === "cancelado" || para === "expirado") { if (!baixou) st.push(...liberarReserva(env, id, de, itens)); }
+    if (para === "cancelado" || para === "expirado") {
+      if (!baixou) st.push(...liberarReserva(env, id, de, itens));
+      else if (!extra.foraDaLoja) st.push(...devolverEstoque(env, id, de, itens)); // com o cliente ainda: não volta para a venda
+    }
     if (para === "separando" && !baixou) st.push(...baixarEstoque(env, id, de, itens));
   }
   st.push(env.DB.prepare("UPDATE pedidos SET situacao=?, rastreio=COALESCE(?, rastreio), reserva_expira_em=CASE WHEN ? IN ('separando','cancelado','expirado') THEN NULL ELSE reserva_expira_em END, pagamento_status=CASE WHEN ?='pago' THEN 'pago' WHEN ?='expirado' THEN 'expirado' ELSE pagamento_status END, atualizado_em=? WHERE id=? AND situacao=?")

@@ -88,6 +88,15 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await p.fill("#clpkT", "11 97777-0101"); await p.click("[data-clpkcol]"); expect(await p.locator("#clpkN").innerText()).toBe("0 marcados");
     await p.fill("#clpkT", "81 98000-0102\n0103"); await p.click("[data-clpkcol]"); expect(await p.locator("#clpkN").innerText()).toBe("2 marcados");
   });
+  it("colar telefones: mesmo final com outro DDD não marca; telefone no meio do texto marca", async () => {
+    const marca = async (t: string) => {
+      await casa(); await p.click('.clgt[data-clmodo="optout"]'); await p.click('[data-clpkopen="nomsg"]'); await p.click(".clcol summary");
+      await p.fill("#clpkT", t); await p.click("[data-clpkcol]"); return p.locator("#clpkN").innerText();
+    };
+    for (const t of ["11 98000-0102", "+55 21 98000-0102", "Bruno 11 98000-0102", "5511980000102", "(021) 98000-0102"]) expect(await marca(t), t).toBe("0 marcados");
+    for (const t of ["81 98000-0102", "+55 (81) 98000-0102", "5581980000102", "081 98000 0102", "81 8000-0102", "98000-0102", "Bruno 81 98000-0102", "Tel: 81980000102", "[28/12/2026 10:30] Bruno: +55 81 98000\u20110102", "Bruno Souza"]) expect(await marca(t), t).toBe("1 marcado");
+    expect(await marca("Bruno 81 98000-0102 / 81 98000-0103")).toBe("0 marcados"); // duas pessoas na mesma linha: avisa em vez de escolher
+  });
   it("aniversariantes mostram o dia; quem sumiu há menos tempo vem primeiro", async () => {
     await casa(); await p.click('.clgt[data-clmodo="aniv"]'); expect(await p.locator(".rclist").innerText()).toContain("Faz aniversário hoje");
     await ev(() => { const P = (window as any).__painel; P.S.clModo = "sumidos"; P.render(); }); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA", "Bruno Souza", "Carla Lima"]);
