@@ -34,7 +34,7 @@ const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?
     const texto = async () => { await p.waitForTimeout(1500); return limpa(await D.first().innerText()); }, carrinho = await texto();
     await seguir(); await D.locator("input[name=customerName]").fill("Teste da Loja"); await D.locator("input[name=customerPhone]").fill("81999998888"); await seguir();
     const cupom = async (codigo) => {
-      const campo = D.locator('input[placeholder="Ex.: PRIMEIRA10"]'); if (!(await campo.count())) await toca(D.locator("button:visible", { hasText: /cupom/i }).first());
+      const campo = D.locator('#coupon-pagamento'); if (!(await campo.count())) await toca(D.locator("button:visible", { hasText: /cupom/i }).first());
       await campo.fill(codigo); await toca(D.locator('button[aria-label="Aplicar cupom de desconto"]')); await p.waitForTimeout(800);
     };
     return { p, D, cupom, toca, seguir, texto, carrinho, dados, preco: produto.pp ?? produto.pr, zap: () => zap, fim: () => ctx.close() };

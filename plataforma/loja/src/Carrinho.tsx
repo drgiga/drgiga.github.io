@@ -1757,7 +1757,7 @@ export function CartSheet({
                 if (couponInput.trim()) applyCoupon.mutate(couponInput.trim(), { onSuccess: (d) => d.valid && couponPop() });
               }
             }}
-            placeholder="Ex.: PRIMEIRA10"
+            placeholder="Digite o cupom"
             autoCapitalize="characters"
             autoComplete="off"
             className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base font-bold uppercase outline-none focus:border-black"

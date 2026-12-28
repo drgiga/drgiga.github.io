@@ -4,6 +4,12 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Rodapé da loja e cupom no carrinho (28/12, aprovados pelo Fernando nas imagens)
+Volta: b4a57579. Migração 0059 (CNPJ). Testes: `loja/testes/rodape-cupom.cjs` (na trava), `testes/painel-real.test.ts` (2c e 2l).
+- **Rodapé** no fim da página inicial, das categorias e das outras listas (não na busca nem no produto): logo, WhatsApp na mesma aba, endereço com Como chegar, horário, formas de pagamento e, quando preenchidos, CNPJ, razão social, Instagram, trocas e privacidade. Campo vazio não aparece. Sem a chave `config.rodape` = ligado.
+- **Cupom:** linha "Tem cupom?" no carrinho, que abre o campo ao tocar. É o mesmo cupom e a mesma conta do pagamento, onde o campo continua. Muda a decisão de 19/12 (só no pagamento), com o ok do Fernando em 28/12.
+- **Falta do Fernando:** confirmar o Instagram, a razão social e a regra de trocas; aprovar os textos de trocas e privacidade.
+
 ## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
 Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
 - **Aba "Testes"** em Pedidos (só existe quando há pedido de teste) e o botão "Excluir" na barra de selecionados. Antes de excluir, uma janela separa o que sai do que fica.
@@ -262,6 +268,8 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Rodapé** (28/12): Loja > Rodapé. O olho liga e desliga; CNPJ, razão social, Instagram, frase, trocas, privacidade, e o que mostrar (`config.rodape`).
+- **Cupom no carrinho** (28/12): Configurar > Pedido e checkout > "Tem cupom?" no carrinho (`config.pagamento.cupomNoCarrinho`; sem a chave = ligado).
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).

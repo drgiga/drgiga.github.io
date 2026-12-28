@@ -32,7 +32,7 @@ import {
 import {
   PartnerBanners,
 } from "./Parceria";
-import { Rodape } from "./Rodape";
+import { type FooterConfig, Rodape } from "./Rodape";
 
 // Arte final dos quatro banners de categoria que o Fernando fez
 // no GPT e mandou no chat numa imagem só (15/12/2026), recortada
@@ -1028,7 +1028,7 @@ export function CatalogView({
     );
   }
 
-  const footerOn = !searching && !!(settings as Settings & { footer?: { ativo?: boolean } | null }).footer?.ativo;
+  const footerOn = !searching && !!(settings as Settings & { footer?: FooterConfig }).footer && (settings as Settings & { footer?: FooterConfig }).footer?.visivel !== false;
   return (
     <>
     <main className={`mx-auto max-w-5xl px-4 pt-4 ${footerOn ? "pb-14" : "pb-44"}`}>

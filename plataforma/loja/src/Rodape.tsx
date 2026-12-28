@@ -4,7 +4,7 @@ import { type Settings, whatsappLinkProps } from "./comum";
 import { logoDrGiga, WhatsAppGlyph } from "./navegacao";
 
 export type FooterConfig = {
-  ativo?: boolean; sobre?: string; razaoSocial?: string; cnpj?: string; instagram?: string; trocas?: string; privacidade?: string;
+  visivel?: boolean; mostrarEndereco?: boolean; mostrarHorario?: boolean; mostrarPagamento?: boolean; sobre?: string; razaoSocial?: string; cnpj?: string; instagram?: string; trocas?: string; privacidade?: string;
 };
 
 const InstagramGlyph = ({ className = "" }: { className?: string }) => (
@@ -28,14 +28,14 @@ const Regra = ({ titulo, texto }: { titulo: string; texto: string }) => (
 export function Rodape({ settings }: { settings: Settings }) {
   const s = settings as Settings & { footer?: FooterConfig | null; pickupAddress?: string; storeName?: string };
   const f = s.footer;
-  if (!f?.ativo) return null;
-  const endereco = s.pickupAddress ?? "";
+  if (!f || f.visivel === false) return null;
+  const endereco = f.mostrarEndereco === false ? "" : s.pickupAddress ?? "";
   const zap = settings.whatsappNumber.replace(/\D/g, "");
   const local = zap.replace(/^55/, "");
   const zapTexto = local.length === 11 ? `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}` : local;
   const insta = (f.instagram ?? "").trim().replace(/^@/, "");
   const pm = settings.paymentMethods, pc = settings.paymentConditions;
-  const formas = [
+  const formas = f.mostrarPagamento === false ? [] : [
     pm.pix && "Pix",
     pm.cartao && (pc.maxInstallments > 1 ? `Cartão em até ${pc.maxInstallments}x sem juros` : "Cartão"),
     pm.dinheiro && "Dinheiro",
@@ -47,7 +47,7 @@ export function Rodape({ settings }: { settings: Settings }) {
       <div className="mx-auto max-w-5xl px-5 pt-9 sm:px-4">
         <div className="grid gap-8 sm:grid-cols-[1.1fr_1.3fr_1fr]">
           <div>
-            <img src={logoDrGiga} alt="Dr. Giga Suplementos" width={150} loading="lazy" className="-ml-1 block h-auto w-[150px]" />
+            <img src={logoDrGiga} alt={s.storeName || "Loja"} width={150} loading="lazy" className="-ml-1 block h-auto w-[150px]" />
             {f.sobre && <p className="mt-3 max-w-xs text-[13.5px] leading-relaxed text-white/75">{f.sobre}</p>}
             <div className="mt-4 flex flex-wrap gap-2">
               {zap && (
@@ -77,7 +77,7 @@ export function Rodape({ settings }: { settings: Settings }) {
                 </p>
               </div>
             )}
-            {settings.openingHours && (
+            {f.mostrarHorario !== false && settings.openingHours && (
               <div>
                 <p className={titulo}>Horário</p>
                 <p className="mt-2 flex gap-2 text-[14px] leading-relaxed">
@@ -94,10 +94,10 @@ export function Rodape({ settings }: { settings: Settings }) {
                 <p className="mt-2 text-[14px] leading-relaxed">{formas.join(" · ")}</p>
               </>
             )}
-            <div className="mt-5 border-b border-white/12">
+            {(f.trocas || f.privacidade) && <div className="mt-5 border-b border-white/12">
               {f.trocas && <Regra titulo="Trocas e devoluções" texto={f.trocas} />}
               {f.privacidade && <Regra titulo="Política de privacidade" texto={f.privacidade} />}
-            </div>
+            </div>}
           </div>
         </div>
         <p className="mt-7 text-[12px] leading-relaxed text-white/55">
