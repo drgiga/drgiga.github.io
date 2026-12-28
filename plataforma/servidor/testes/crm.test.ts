@@ -14,7 +14,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", site = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
 const iso = (d: number) => new Date(Date.now() - d * 86400e3).toISOString().slice(0, 10);
-let env: any, fim: any, nav: any, ctx: any, p: any, cookie = "", nped = 0, cai = false;
+let env: any, fim: any, nav: any, ctx: any, p: any, cookie = "", nped = 0, cai = false, segura: any = null, status = 0;
 const erros: string[] = [];
 const acha = (sku: string) => site.produtos.find((q: any) => q.sku === sku);
 async function cliente(id: number, nome: string, compras: [number, string][]) {
@@ -40,13 +40,17 @@ beforeAll(async () => {
   await ctx.route("**/*", async (rt: any) => {
     const q = rt.request(), u = new URL(q.url());
     if (u.origin !== BASE) return rt.fulfill({ status: 200, body: "fora", contentType: "text/html" });
-    if (cai && u.pathname === "/api/admin/crm") return rt.abort();
+    if (u.pathname === "/api/admin/crm") {
+      if (cai) return rt.abort();
+      if (status) return rt.fulfill({ status, body: "{}", contentType: "application/json" });
+      if (segura && q.method() === "GET") { const r = await worker.fetch(new Request(q.url(), { headers: { Cookie: cookie } }), env), b = await r.text(); segura.leu(); await segura.solta; return rt.fulfill({ status: 200, body: b, contentType: "application/json" }); } // resposta tirada antes, entregue depois
+    }
     if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" }); }
     const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
     await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
   });
 }, 90_000);
-beforeEach(async () => { cai = false; await env.DB.batch(["crm_registros", "painel_estado", "avisos_aparelhos"].map((t) => env.DB.prepare("DELETE FROM " + t))); });
+beforeEach(async () => { cai = false; segura = null; status = 0; await p?.evaluate(() => localStorage.clear()).catch(() => {}); await env.DB.batch(["crm_registros", "painel_estado", "avisos_aparelhos"].map((t) => env.DB.prepare("DELETE FROM " + t))); });
 afterAll(async () => { await nav?.close(); await fim?.(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const lemb = (o: any = {}) => ({ id: "lembrete-1", tipo: "lembrete", cliente: "101", fone: "80000101", nome: "Maria da Silva", texto: "Ver se o whey chegou", quando: iso(0), avisar: new Date(Date.now() - 60e3).toISOString(), em: new Date().toISOString(), ...o });
@@ -60,7 +64,7 @@ describe("servidor", () => {
     await api("PUT", "/api/admin/crm", { apagar: ["lembrete-1"] }); expect((await listarCrm(env)).itens).toHaveLength(0);
   });
   it("recusa dado errado e não grava nada do pacote", async () => {
-    for (const o of [{ tipo: "x" }, { texto: "" }, { texto: "a".repeat(501) }, { quando: "31/12" }, { quando: "2026-99-99" }, { id: "a'b" }, { avisar: "amanhã" }, { nome: "" }]) expect((await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "lembrete-2" }), lemb(o)] })).s, JSON.stringify(o)).toBe(400);
+    for (const o of [{ tipo: "x" }, { texto: "" }, { texto: "a".repeat(501) }, { quando: "31/12" }, { quando: "2026-99-99" }, { id: "a'b" }, { avisar: "amanhã" }]) expect((await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "lembrete-2" }), lemb(o)] })).s, JSON.stringify(o)).toBe(400);
     expect((await listarCrm(env)).itens).toHaveLength(0);
   });
   it("registro não fica com hora do futuro", async () => {
@@ -102,7 +106,7 @@ describe("aviso do lembrete", () => {
 
 const abrir = async (c = "") => { await p.goto(BASE + "/painel/" + c); await p.waitForFunction(() => (window as any).__painel?.S.cl?.length >= 4 && (window as any).__avisosPode); };
 const clientes = async () => { await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = P.S.clQ = ""; P.go("clientes"); }); await p.waitForSelector(".pxhero"); };
-const ficha = async (nome: string) => { await clientes(); await p.fill("#clQ", nome); await p.click(".rclist .rco"); await p.waitForSelector(".crmtb"); };
+const ficha = async (nome: string) => { await p.evaluate(() => (window as any).__painel.closeSheet()); await clientes(); await p.fill("#clQ", nome); await p.click(".rclist .rco"); await p.waitForSelector(".crmtb"); };
 const gravou = async () => { await p.waitForTimeout(700); await p.evaluate(() => (window as any).__painelReal.espera()); };
 const hoje = () => p.$$eval(".crmh .rcr", (l: any[]) => l.map((x) => x.querySelector("b").textContent + ": " + x.querySelector("small").textContent));
 const fechar = () => p.click("#layer [data-close]");
@@ -146,8 +150,48 @@ describe.skipIf(!pronto)("no painel", () => {
     await abrir(); await ficha("Sem Nada"); cai = true; await p.click("[data-crmnota]"); await p.fill("#crmT", "Anotado sem internet"); await p.click("[data-crmnotaok]"); await p.waitForTimeout(900); expect((await listarCrm(env)).itens).toHaveLength(0);
     cai = false; await p.click('[data-crmaba$="|dados"]'); await gravou(); expect((await listarCrm(env)).itens).toMatchObject([{ texto: "Anotado sem internet" }]);
   });
-  it("histórico que não carregou não deixa anotar por cima", async () => {
-    cai = true; await abrir(); await ficha("Sem Nada"); expect(await p.textContent(".sheet")).toContain("não carregaram"); await p.click("[data-crmnota]"); expect(await p.$("#crmT")).toBeNull();
+  const anota = async (nome: string, txt: string) => { await ficha(nome); await p.click("[data-crmnota]"); await p.fill("#crmT", txt); await p.click("[data-crmnotaok]"); };
+  const textos = async () => (await listarCrm(env)).itens.map((x: any) => x.texto).sort();
+  it("anotar enquanto a lista está sendo relida: a resposta velha não apaga a anotação", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "antiga-01", tipo: "nota", texto: "Antiga" })] }); await abrir(); await clientes();
+    let leu: any, solta: any; const lido = new Promise((r) => (leu = r)); segura = { leu, solta: new Promise((r) => (solta = r)) };
+    await p.evaluate(() => { (window as any).__rele = (window as any).__painelReal.relerCrm(true); }); await lido;
+    await anota("Sem Nada", "Durante a leitura"); await gravou(); expect(await textos()).toEqual(["Antiga", "Durante a leitura"]);
+    solta(); await p.evaluate(() => (window as any).__rele); segura = null; await p.click('[data-crmaba$="|dados"]'); await gravou(); expect(await textos()).toEqual(["Antiga", "Durante a leitura"]);
+    await ficha("Sem Nada"); expect(await p.textContent(".crmtl")).toContain("Durante a leitura");
+  });
+  it("entrada vencida ao salvar: a anotação fica guardada e é salva na volta", async () => {
+    await abrir(); await ficha("Sem Nada"); status = 401; await p.click("[data-crmnota]"); await p.fill("#crmT", "Antes de vencer"); await Promise.all([p.waitForNavigation(), p.click("[data-crmnotaok]")]); expect(await textos()).toEqual([]);
+    status = 0; await abrir(); await p.click("#main"); await gravou(); expect(await textos()).toEqual(["Antes de vencer"]); expect(await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("rl-crm")))).toEqual([]);
+  });
+  it("queda da internet no meio do dia não trava as anotações", async () => {
+    await abrir(); await ficha("Sem Nada"); cai = true; await p.evaluate(() => (window as any).__painelReal.relerCrm(true)); await p.click("[data-crmnota]"); expect(await p.$("#crmT")).toBeTruthy(); await p.fill("#crmT", "Segue anotando"); await p.click("[data-crmnotaok]"); await p.waitForTimeout(600);
+    cai = false; await p.click('[data-crmaba$="|dados"]'); await gravou(); expect(await textos()).toEqual(["Segue anotando"]);
+  });
+  it("abriu sem o histórico: avisa, aceita anotação e mensagem, e junta tudo quando a internet volta", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "antiga-01", tipo: "nota", texto: "Antiga", cliente: "103" })] }); cai = true; await abrir(); await anota("Sem Nada", "Sem histórico"); expect(await p.textContent(".sheet")).toContain("ainda não carregou");
+    cai = false; await p.click('[data-crmaba$="|dados"]'); await gravou(); expect(await textos()).toEqual(["Antiga", "Sem histórico"]); await ficha("Sem Nada"); const t = await p.textContent(".crmtl"); expect(t).toContain("Antiga"); expect(t).toContain("Sem histórico");
+  });
+  it("cliente sem nome salva; registro recusado não prende os outros", async () => {
+    await abrir(); await p.evaluate(() => { const S = (window as any).__painel.S, n = (id: string, txt: string, nome: string) => ({ id, tipo: "nota", cl: "103", fone: "", nome, txt, quando: "", avisar: "", feito: "", em: new Date().toISOString() });
+      S.crm = [n("nota-boa-1", "Boa 1", ""), n("nota-ruim", "x".repeat(501), "Ruim"), n("nota-boa-2", "Boa 2", "Fulano"), ...S.crm]; });
+    await p.click("#main"); await gravou(); expect(await textos()).toEqual(["Boa 1", "Boa 2"]); await p.waitForTimeout(500); await anota("Sem Nada", "Depois"); await gravou(); expect(await textos()).toEqual(["Boa 1", "Boa 2", "Depois"]);
+  });
+  it("Voltar para a lista não apaga chamadas antigas", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [lemb({ id: "chamada-velha", tipo: "msg", texto: "Produto acabando", em: new Date(Date.now() - 200 * 864e5).toISOString() })] });
+    await abrir(); await clientes(); const [n] = await Promise.all([ctx.waitForEvent("page"), p.click('.crmh .rcr:has-text("Acaba Logo") [data-recok]')]); await n.close(); await p.waitForTimeout(500); expect(await textos()).toHaveLength(2);
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "rec"; P.S.recAba = "cham"; P.go("clientes"); }); await p.click("[data-recv]"); await p.click("[data-recvolta]"); await gravou(); expect((await listarCrm(env)).itens.map((x: any) => x.id)).toEqual(["chamada-velha"]);
+  });
+  it("dois aparelhos: mudar o texto num não desfaz o que o outro marcou, nem traz de volta o apagado", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [lemb(), lemb({ id: "lembrete-2", texto: "Segundo" })] }); await abrir(); await clientes();
+    await api("PUT", "/api/admin/crm", { mudar: [{ id: "lembrete-1", feito: new Date().toISOString() }], apagar: ["lembrete-2"] });
+    await p.evaluate(() => { const S = (window as any).__painel.S; S.crm = S.crm.map((r: any) => ({ ...r, txt: r.txt + " mudado" })); }); await p.click("#main"); await gravou();
+    const l = (await listarCrm(env)).itens; expect(l).toHaveLength(1); expect(l[0].texto).toBe("Ver se o whey chegou mudado"); expect(l[0].feito_em).toBeTruthy();
+    await p.evaluate(() => (window as any).__painelReal.relerCrm(true)); expect(await p.evaluate(() => (window as any).__painel.S.crm.map((r: any) => [r.id, !!r.feito]))).toEqual([["lembrete-1", true]]);
+  });
+  it("muitas anotações longas acumuladas vão em pacotes", async () => {
+    await abrir(); await p.evaluate(() => { const S = (window as any).__painel.S; S.crm = Array.from({ length: 150 }, (_, i) => ({ id: "longa-nota-" + i, tipo: "nota", cl: "103", fone: "", nome: "Sem Nada", txt: "ã".repeat(500), quando: "", avisar: "", feito: "", em: new Date().toISOString() })); });
+    await p.click("#main"); await gravou(); expect(await textos()).toHaveLength(150);
   });
   it("tocar no aviso do celular abre o lembrete", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb()] }); await abrir("?lembrete=lembrete-1"); await p.waitForSelector("[data-crmfeito]"); expect(await p.textContent(".sheet")).toContain("Ver se o whey chegou");

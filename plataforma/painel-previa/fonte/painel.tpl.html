@@ -2147,7 +2147,9 @@ const crmUltMsg=c=>crmDe(c).filter(r=>r.tipo=='msg').reduce((a,r)=>Math.max(a,Da
 // descanso entre mensagens de venda, um prazo só para todas as ferramentas (Ajustar aviso). Conversa e aviso de pedido não contam.
 const crmDescansa=c=>{const d=+recCfg().desc,u=d&&crmUltMsg(c);return !!u&&Date.now()-u<d*864e5};
 function crmGrava(){crmMexeu();window.__painelReal?.gravarCrm()}
-function crmPoe(c,tipo,txt,mais={}){const r={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10).padEnd(8,'0'),tipo,cl:String(c.id),fone:crmFone(c.cel),nome:c.nome,txt,quando:'',avisar:'',feito:'',em:new Date().toISOString(),...mais};S.crm=[r,...(S.crm||[])];crmGrava();return r}
+function crmPoe(c,tipo,txt,mais={}){const r={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10).padEnd(8,'0'),tipo,cl:String(c.id),fone:crmFone(c.cel),nome:c.nome||'',txt,quando:'',avisar:'',feito:'',em:new Date().toISOString(),...mais};S.crm=[r,...(S.crm||[])];crmGrava();return r}
+// apagar é sempre um pedido da pessoa: o que sumiu da tela por outro motivo nunca é apagado do servidor
+function crmApaga(ids){S.crmApagar=[...(S.crmApagar||[]),...ids];S.crm=(S.crm||[]).filter(r=>!ids.includes(r.id));crmGrava()}
 function crmMuda(id,m){S.crm=(S.crm||[]).map(r=>r.id==id?{...r,...m}:r);crmGrava()}
 function crmMsg(c,motivo,tipo='msg'){if(crmDe(c).some(r=>r.id&&r.tipo==tipo&&r.txt==motivo&&Date.now()-Date.parse(r.em)<12e4))return;crmPoe(c,tipo,motivo)} // tocou duas vezes seguidas: um registro só
 const crmPor=r=>r.por.trim().split(/\s+/)[0];
@@ -2165,7 +2167,7 @@ function crmHist(c){const R=crmDe(c),ev=[];
  ev.sort((a,b)=>b.t-a.t);
  const ab=lembAb().filter(r=>crmIx().dono.get(r.id)===c),a=clAcao(c),lim=S._crmMais==c.id?ev.length:12;
  const li=(cl,ic,cor,corpo)=>`<div class="crme ${cl}"><span class="crmi ${cor}">${I(ic,'s')}</span>${corpo}</div>`;
- return (S.crmFalhou?`<p class="ljwarn">${I('alert','s')}As anotações e os lembretes não carregaram. Toque em Atualizar no menu Mais.</p>`:'')+`<div class="crmtl">${ab.map(r=>li('lb','clock',r.quando<crmHoje()?'er':'wa',`<button class="crmcx" data-crmver="${r.id}"><b>${r.quando<crmHoje()?'Atrasado, ':'Lembrar '}${lembQuando(r.quando)}</b><small>${esc(r.txt)}</small></button>`)).join('')}
+ return (S.crmFalhou?`<p class="ljwarn">${I('alert','s')}O histórico ainda não carregou. O que você anotar agora fica guardado e é salvo quando a internet voltar.</p>`:'')+`<div class="crmtl">${ab.map(r=>li('lb','clock',r.quando<crmHoje()?'er':'wa',`<button class="crmcx" data-crmver="${r.id}"><b>${r.quando<crmHoje()?'Atrasado, ':'Lembrar '}${lembQuando(r.quando)}</b><small>${esc(r.txt)}</small></button>`)).join('')}
  ${li('sg','star','',`<div><b>${esc(a[0])}</b><small>${esc(a[1])}</small>${a[2]&&podeMsg(c)?`<a class="btn s" href="${waCli(c.cel,a[2].replace(/\{nome\}/g,c.nome.split(' ')[0]))}" ${a[3]?`data-recok="${c.id}"`:`data-crmwa="${c.id}|${esc(a[0])}"`} target="_blank" rel="noopener">${I('zap','s')}Fazer agora</a>`:''}</div>`)}
  ${ev.slice(0,lim).map(e=>li('',e.ic,e.c,e.a?`<button class="crmcx" ${e.a}><b>${esc(e.b)}</b><small>${esc(e.s)}</small></button>`:`<div><b>${esc(e.b)}</b><small>${esc(e.s)}</small></div>`)).join('')}</div>${ev.length>lim?`<button class="btn t clmais" data-crmmais="${c.id}">Ver mais ${ev.length-lim}</button>`:''}`}
 // um cliente aparece uma vez só: lembrete na frente, depois produto acabando
@@ -2203,7 +2205,6 @@ function crmClick(t,d){const par=x=>x.split('|');
  if(d.crmwa){const [id,m]=par(d.crmwa),c=S.cl.find(x=>x.id==id);if(c){crmMsg(c,m||'Conversa',m?'msg':'conversa');setTimeout(()=>{if(S._clAba=='hist'&&$('#layer .crmtl'))clSheet(c.id);render()},300)}return false}
  if(d.crmaba){const [id,a]=par(d.crmaba),y=$('#layer .sheet>div')?.scrollTop||0,tr=!!$('#layer .crmtb');clSheet(id,a);if(tr)$('#layer .sheet>div').scrollTop=y;return true}
  if(d.crmmais){S._crmMais=d.crmmais;const y=$('#layer .sheet>div').scrollTop;clSheet(d.crmmais);$('#layer .sheet>div').scrollTop=y;return true}
- if((d.crmnota||d.crmlemb||d.crmnotaok||d.crmlembok||d.crmfeito||d.crmapaga)&&S.crmFalhou){toast('As anotações não carregaram. Toque em Atualizar e tente de novo.');return true}
  if(d.crmnota){notaSheet(...par(d.crmnota));return true}
  if(d.crmlemb){lembForm(...par(d.crmlemb));return true}
  if(d.crmver){lembSheet(d.crmver);return true}
@@ -2216,7 +2217,7 @@ function crmClick(t,d){const par=x=>x.split('|');
   if(id)crmMuda(id,{txt:v,quando:q,avisar:av});else crmPoe(S.cl.find(x=>x.id==cid),'lembrete',v,{quando:q,avisar:av});closeSheet();clSheet(cid);toast('Lembrete salvo para '+lembQuando(q).replace(/^em /,''));render();return true}
  if(d.crmfeito){const [id,f]=par(d.crmfeito);crmMuda(id,{feito:+f?new Date().toISOString():''});closeSheet();toast(+f?'Feito. Ficou no histórico do cliente':'Voltou para a lista');render();return true}
  if(d.crmapaga){const r=S.crm.find(x=>x.id==d.crmapaga);if(!r)return true;if(d.crmsim===undefined){const c=crmIx().dono.get(r.id);sheet(r.tipo=='nota'?'Apagar anotação?':'Apagar lembrete?',`<div class="sbody"><p style="margin-top:0;overflow-wrap:anywhere">${esc(r.txt)}</p><p class="tiny">Não dá para desfazer.</p></div>`,`<span style="flex:1"></span><button class="btn s" ${c?`data-crmaba="${c.id}|hist"`:'data-close'}>Cancelar</button><button class="btn dg" data-crmapaga="${r.id}" data-crmsim>Apagar</button>`);return true}
-  const c=crmIx().dono.get(r.id);S.crm=S.crm.filter(x=>x.id!=r.id);crmGrava();closeSheet();if(c)clSheet(c.id);toast('Apagado');render();return true}
+  const c=crmIx().dono.get(r.id);crmApaga([r.id]);closeSheet();if(c)clSheet(c.id);toast('Apagado');render();return true}
  return false}
 document.addEventListener('change',e=>{if(e.target.id=='crmA')$('#crmHb').hidden=!e.target.checked});
 function clCamp(ids){const L=(ids?S.cl.filter(c=>ids.includes(c.id)):clLista()).filter(podeMsg);const fora=ids?ids.length-L.length:0,desc=L.filter(crmDescansa).length;if(!L.length){toast('Ninguém aqui pode receber mensagem');return}S._cp={ids:L.map(c=>c.id),i:0,ok:0,mot:ids||!CLM[S.clModo]&&!/^[sl]:/.test(S.clModo||'')||S.clModo=='todos'?'Promoção':clModoDef(S.clModo)[0]};const msg=S._clTpl!=S.clModo&&(CLM[S.clModo]||[])[4]?CLM[S.clModo][4]:(S.clMsg||CLM.todos[4]);S._clTpl=S.clModo;
@@ -2363,7 +2364,7 @@ function recClick(t,d){
  if(d.recv){recSheet(d.recv);return true}
  if(d.recok){const o=recAchar(d.recok);if(o){recMarcar(o,'env');window.__painelReal?.conferirMudancas()}if(o)setTimeout(()=>{closeSheet();toast('Marcado em "Já chamei"');render()},300);return false}
  if(d.recnao){const o=recAchar(d.recnao);if(o){recMarcar(o,'nao');closeSheet();toast('Fora da lista até a próxima compra');render()}return true}
- if(d.recvolta){const o=recChamados().find(x=>x.c.id==d.recvolta);if(o){o.it.forEach(x=>{recSet('c:'+o.c.id+':'+x.g,null);if(o.c.idO)recSet('c:'+o.c.idO+':'+x.g,null)});const m=crmDe(o.c).filter(r=>r.id&&r.tipo=='msg'&&r.txt=='Produto acabando').map(r=>r.id);if(m.length){S.crm=S.crm.filter(r=>!m.includes(r.id));crmGrava()}closeSheet();toast('Voltou para a lista');render()}return true}
+ if(d.recvolta){const o=recChamados().find(x=>x.c.id==d.recvolta);if(o){o.it.forEach(x=>{recSet('c:'+o.c.id+':'+x.g,null);if(o.c.idO)recSet('c:'+o.c.idO+':'+x.g,null)});const m=crmDe(o.c).filter(r=>r.id&&r.tipo=='msg'&&r.txt=='Produto acabando'&&Math.abs(Date.parse(r.em)-Date.parse(o.em))<15e4).map(r=>r.id);if(m.length)crmApaga(m);closeSheet();toast('Voltou para a lista');render()}return true}
  if(d.reccfg!==undefined){recCfgSheet();return true}
  if(d.recdur!==undefined){recDurSheet();return true}
  if(d.recpad!==undefined){$('#recM').value=REC_MSG;$('#recMN').value=REC_NOVO;return true}

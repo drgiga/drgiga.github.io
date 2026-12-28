@@ -172,7 +172,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
       setTimeout(() => q.get("olist") === "ok" ? toast("Olist conectado.") : q.get("olist") === "teste" ? toast("Olist autorizado (em teste, só leitura). A loja continua como está.") : alert("O Olist não conectou: " + (q.get("m") || "tente de novo.")), 300);
       history.replaceState(null, "", location.pathname);
     }
-    f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); limparRascunho(); try { await window.__avisosSair?.(); await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
+    f.querySelector("#rl-sair").onclick = async () => { localStorage.removeItem("rl-rascunho-parceiro"); limparRascunho(); try { await gravarCrm().catch(() => {}); await window.__avisosSair?.(); await API("/api/admin/sair", { method: "POST" }); } finally { location.reload(); } };
     if (vazio) f.querySelector("#rl-imp").onclick = async (e) => {
       const b = e.target; b.disabled = true; b.textContent = "Importando...";
       try { const r = await API("/api/admin/importar", { method: "POST" }); toast(`${r.produtos} produtos importados da loja.`); await carregar(); b.remove(); }
@@ -190,7 +190,7 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
   function temAlteracao() {
     if ([...document.querySelectorAll("#rl-login input")].some((i) => i.value)) return true;
     return (S.pend.length > 0 && !guardarRascunho()) || !!document.querySelector("#layer [role=dialog], #rl-ol2-jan") || Object.keys(pend).length > 0 || publicando
-      || (crmLido && (crmFalta().itens.length || crmFalta().apagar.length) > 0) || !!S.nf?.cur || Object.keys(S.share?.sel || {}).length > 0; // nota aberta na entrada e lista montada em Compartilhar também se perdem
+      || crmPendente() || !!S.nf?.cur || Object.keys(S.share?.sel || {}).length > 0; // nota aberta na entrada e lista montada em Compartilhar também se perdem
   }
   function atualizarPainel() {
     if (temAlteracao() && !confirm("Tem uma janela aberta ou mudança não publicada. Atualizar mesmo assim? O que não foi publicado se perde.")) return;
@@ -1275,29 +1275,82 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   let pedindoPor = false;
   // Histórico do CRM (28/12): anotações, lembretes e mensagens. fotoCrm = o que o servidor já tem; o resto ainda precisa ir.
-  let fotoCrm = new Map(), crmLido = false, crmIndo = null;
+  // O que ainda não foi fica guardado no aparelho (uma chave por pessoa): entrada vencida, queda da internet ou página fechada não perdem nada.
+  const CAMPOS_CRM = { txt: "texto", quando: "quando", avisar: "avisar", feito: "feito" };
+  let fotoCrm = new Map(), crmLido = false, crmIndo = null, crmVoltou = false, crmMudarGuardado = [], crmUmPorVez = false, crmEm = 0;
+  const crmMortos = new Set(), crmRecusa = new Map(); // apagados nesta abertura; e o que o servidor recusou, para não travar o resto
   const crmLinha = (r) => ({ id: r.id, tipo: r.tipo, cl: r.cliente, fone: r.fone || "", nome: r.nome, txt: r.texto, quando: r.quando || "", avisar: r.avisar_em || "", feito: r.feito_em || "", em: r.criado_em, ...(r.por ? { por: r.por } : {}) });
+  const crmDif = (r) => { const v = JSON.parse(fotoCrm.get(r.id)); return Object.fromEntries(Object.keys(CAMPOS_CRM).filter((k) => r[k] !== v[k]).map((k) => [k, r[k]])); };
   const crmFalta = () => {
-    const L = S.crm || [], tem = new Set(L.map((r) => r.id));
-    return { itens: L.filter((r) => fotoCrm.get(r.id) !== JSON.stringify(r)), apagar: [...fotoCrm.keys()].filter((id) => !tem.has(id)) };
+    const itens = [], mudar = [];
+    for (const r of S.crm || []) {
+      const j = JSON.stringify(r), f = fotoCrm.get(r.id); if (f === j || crmRecusa.get(r.id) === j) continue;
+      if (f === undefined) { itens.push(r); continue; }
+      const d = crmDif(r); if (Object.keys(d).length) mudar.push({ id: r.id, d }); // só os campos mexidos: o outro aparelho pode ter mudado o resto
+    }
+    return { itens, mudar, apagar: S.crmApagar || [] };
   };
-  async function carregarCrm() {
-    const eraLido = crmLido, antes = eraLido ? crmFalta() : { itens: S.crm || [], apagar: [] };
-    let r; try { r = await API("/api/admin/crm"); } catch (e) { if (e.status === 401) throw e; S.crmFalhou = true; return; } // sem ler, não grava por cima: a tela avisa
-    const L = r.itens.map(crmLinha), meus = new Set([...antes.itens.map((x) => x.id), ...antes.apagar]);
-    fotoCrm = new Map(L.map((x) => [x.id, JSON.stringify(x)]));
-    S.crm = [...antes.itens, ...L.filter((x) => !meus.has(x.id))]; crmLido = true; S.crmFalhou = false; window.__painel.crmMexeu();
+  const crmPendente = () => { const f = crmFalta(); return f.itens.length + f.mudar.length + f.apagar.length > 0; };
+  const chaveCrm = () => "rl-crm:" + (S.eu?.id ?? "");
+  function guardarCrm() {
+    const f = crmFalta(), mudar = [...crmMudarGuardado, ...f.mudar];
+    try { if (f.itens.length || mudar.length || f.apagar.length) localStorage.setItem(chaveCrm(), JSON.stringify({ ...f, mudar })); else localStorage.removeItem(chaveCrm()); } catch {}
   }
-  /** Vai na hora do toque e com keepalive: o WhatsApp abre por cima e o celular pode congelar o painel. Um envio por vez. */
+  function voltarCrm() {
+    if (crmVoltou) return; crmVoltou = true;
+    let g; try { g = JSON.parse(localStorage.getItem(chaveCrm()) || "null"); } catch {}
+    if (!g) return;
+    const tem = new Set((S.crm || []).map((r) => r.id));
+    S.crm = [...(g.itens || []).filter((r) => r?.id && !tem.has(r.id)), ...(S.crm || [])]; crmMudarGuardado = g.mudar || []; S.crmApagar = [...(S.crmApagar || []), ...(g.apagar || [])];
+    window.__painel.crmMexeu();
+  }
+  /** Relê do servidor sem perder o que a pessoa fez enquanto a resposta vinha: tudo é comparado na chegada, não na saída. */
+  async function carregarCrm() {
+    voltarCrm();
+    const saida = new Map(fotoCrm);
+    let r; try { r = await API("/api/admin/crm"); } catch (e) { if (e.status === 401) throw e; if (!crmLido) S.crmFalhou = true; return false; } // já leu uma vez: segue com o que tem
+    const morto = (id) => crmMortos.has(id) || (S.crmApagar || []).includes(id);
+    const L = new Map(r.itens.map(crmLinha).filter((x) => !morto(x.id)).map((x) => [x.id, x])), foto = new Map([...L].map(([id, x]) => [id, JSON.stringify(x)])), fica = new Map(L);
+    for (const m of crmMudarGuardado) if (L.has(m.id)) fica.set(m.id, { ...L.get(m.id), ...m.d });
+    for (const x of S.crm || []) {
+      const f = fotoCrm.get(x.id), dela = Object.fromEntries(Object.keys(CAMPOS_CRM).map((k) => [k, x[k]]));
+      if (f === undefined) { fica.set(x.id, L.has(x.id) ? { ...L.get(x.id), ...dela } : x); continue; } // criado aqui e ainda não confirmado
+      const d = crmDif(x), novo = f !== saida.get(x.id); // gravado enquanto a leitura vinha: a resposta é mais velha que ele
+      if (novo) foto.set(x.id, f);
+      const base = novo ? JSON.parse(f) : L.get(x.id);
+      if (base) fica.set(x.id, { ...(crmMudarGuardado.some((m) => m.id === x.id) ? fica.get(x.id) : base), ...d });
+    }
+    const mudou = foto.size !== fotoCrm.size || [...foto].some(([id, j]) => fotoCrm.get(id) !== j);
+    fotoCrm = foto; crmMudarGuardado = []; S.crm = [...fica.values()].sort((a, b) => (a.em < b.em ? 1 : -1)); crmLido = true; crmEm = Date.now(); S.crmFalhou = false;
+    window.__painel.crmMexeu(); guardarCrm(); return mudou;
+  }
+  /** Vai na hora do toque e com keepalive: o WhatsApp abre por cima e o celular pode congelar o painel. Um envio por vez, em pacotes de até 40 KB (o keepalive aceita 64). */
   function gravarCrm() {
-    if (!logado || !crmLido) return Promise.resolve();
+    if (!logado) return Promise.resolve();
+    voltarCrm(); guardarCrm();
     if (crmIndo) return crmIndo.catch(() => {}).then(gravarCrm);
-    const f = crmFalta(); if (!f.itens.length && !f.apagar.length) return Promise.resolve();
-    const itens = f.itens.slice(0, 100), apagar = f.apagar.slice(0, 100), foto = itens.map((x) => [x.id, JSON.stringify(x)]);
-    crmIndo = API("/api/admin/crm", { method: "PUT", keepalive: true, body: JSON.stringify({ apagar, itens: itens.map((x) => ({ id: x.id, tipo: x.tipo, cliente: String(x.cl), fone: x.fone, nome: x.nome, texto: x.txt, quando: x.quando, avisar: x.avisar, feito: x.feito, em: x.em })) }) })
-      .then(() => { for (const [k, v] of foto) fotoCrm.set(k, v); for (const id of apagar) fotoCrm.delete(id); }).finally(() => { crmIndo = null; });
+    const f = crmFalta(), corpo = { itens: [], mudar: [], apagar: [] }, feito = []; let peso = 0;
+    const cabe = (onde, o, ok, recusa) => { const n = new TextEncoder().encode(JSON.stringify(o)).length; if (feito.length && (crmUmPorVez || feito.length >= 100 || peso + n > 40_000)) return; peso += n; corpo[onde].push(o); feito.push({ ok, recusa }); };
+    for (const x of f.itens) { const j = JSON.stringify(x); cabe("itens", { id: x.id, tipo: x.tipo, cliente: String(x.cl), fone: x.fone, nome: x.nome, texto: x.txt, quando: x.quando, avisar: x.avisar, feito: x.feito, em: x.em }, () => fotoCrm.set(x.id, j), () => { crmRecusa.set(x.id, j); return x.nome; }); }
+    for (const { id, d } of f.mudar) { const x = S.crm.find((r) => r.id === id), j = JSON.stringify(x); cabe("mudar", { id, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [CAMPOS_CRM[k], v])) }, () => { if (fotoCrm.has(id)) fotoCrm.set(id, JSON.stringify({ ...JSON.parse(fotoCrm.get(id)), ...d })); }, () => { crmRecusa.set(id, j); return x.nome; }); }
+    const tira = (id) => { crmMortos.add(id); fotoCrm.delete(id); S.crmApagar = (S.crmApagar || []).filter((x) => x !== id); };
+    for (const id of f.apagar) cabe("apagar", id, () => tira(id), () => { tira(id); return ""; });
+    if (!feito.length) { crmUmPorVez = false; return Promise.resolve(); }
+    crmIndo = API("/api/admin/crm", { method: "PUT", keepalive: true, body: JSON.stringify(corpo) })
+      .then(() => feito.forEach((x) => x.ok()), (e) => {
+        if (e.status !== 400) throw e;
+        if (feito.length > 1) { crmUmPorVez = true; return; } // um deles tem defeito: manda um a um para os outros não ficarem presos
+        toast(`Não salvou o registro de ${feito[0].recusa() || "um cliente"}: ${e.message}`);
+      }).finally(() => { crmIndo = null; guardarCrm(); });
     return crmIndo.then(gravarCrm);
   }
+  // Painel aberto o dia todo, ou de volta do WhatsApp: relê o que o outro aparelho mudou. Só redesenha quando não atrapalha.
+  async function relerCrm(ja) {
+    if (!crmLido || ja !== true && (document.visibilityState !== "visible" || Date.now() - crmEm < 60_000)) return;
+    crmEm = Date.now();
+    try { if ((await carregarCrm()) && !document.querySelector("#layer .sheet") && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") && /^#(clientes|inicio)?$/.test(location.hash)) render(); } catch (e) { if (e.status === 401) location.reload(); }
+  }
+  document.addEventListener("visibilitychange", relerCrm); setInterval(relerCrm, 120_000);
   async function carregarClientes() {
     const crm = carregarCrm(); crm.catch(() => {});
     estado = await API("/api/admin/estado");
@@ -1335,7 +1388,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       try {
         await passo(gravarEstoqueDaTela);
         await passo(gravarCodigosDaTela);
-        await passo(gravarCrm);
+        await passo(async () => { await gravarCrm(); if (S.crmFalhou) await carregarCrm(); });
         await passo(gravarFichas);
         await passo(gravarNotas);
         if (fotoItens) for (const [chave, f] of Object.entries(POR_ITEM)) await passo(async () => {
@@ -1415,7 +1468,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("click", agendar);
   document.addEventListener("change", agendar);
   document.addEventListener("input", (e) => { if (e.target.closest?.("[data-pnota]")) { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 1200); } });
-  window.__painelReal = { conferirMudancas, carregar, gravarCrm: () => gravarCrm().catch(() => {}), // o que falhar vai de novo na próxima conferência
+  window.__painelReal = { conferirMudancas, carregar, relerCrm, gravarCrm: () => gravarCrm().catch(() => {}), // o que falhar vai de novo na próxima conferência
      espera: () => gravando };
 
   // ===== O que ainda não é de verdade fica escondido (22/12, Fernando: "conserte tudo"). As telas fora do menu estão em NAO_PRONTAS, na prévia =====

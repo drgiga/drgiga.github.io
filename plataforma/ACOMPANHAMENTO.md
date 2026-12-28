@@ -18,6 +18,7 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - "Para hoje" na entrada de Clientes: lembretes na frente, depois produto acabando (que saiu de "Faça agora"). Ficha com Histórico, Produtos e Dados, e os botões WhatsApp, Anotar e Lembrar.
 - Lembrete avisa no celular pelo mesmo sino dos pedidos (`avisarLembretes`, a cada minuto; tenta 5 vezes). Só com o primeiro nome; com a entrada vencida, vai sem nome nem texto.
 - Defeito corrigido: a "Última mensagem enviada" e os envios de promoção sumiam ao recarregar. Agora ficam no servidor. Sem internet, ficam na tela e vão depois.
+- Nada se perde (28/12, conferência do supervisor): o que não foi salvo fica no aparelho (`localStorage`, `rl-crm:<pessoa>`) até o servidor confirmar; só é apagado o que a pessoa apagou; de um registro já salvo vão só os campos mexidos; um registro recusado não prende os outros; pacotes de até 40 KB. O painel relê ao voltar para a tela e a cada 2 minutos.
 - O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
 - Falta: Fernando testar no iPhone (aviso do lembrete, telas). Próximas: versão de PC com login para cada pessoa, Negociações, Resultado.
