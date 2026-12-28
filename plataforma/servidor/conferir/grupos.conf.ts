@@ -58,6 +58,7 @@ it("grupos da aba Clientes", async () => {
   diz("pedidos que não entram em ninguém:", fora.length, "| nomes diferentes:", new Set(fora.map((x) => nm(x.nome))).size, "| consumidor final ou sem nome:", fora.filter((x) => !nm(x.nome) || /^consumidor/.test(nm(x.nome))).length);
   diz("  por ano:", conta(fora, (x) => String(x.data).slice(0, 4)), "por origem (1 PDV, 0 pedido):", conta(fora, (x) => String(org.get(x.olist_id)?.origem ?? "não lida")), "itens lidos:", conta(fora, (x) => String(x.itens_ok)));
   diz("  dados que vieram:", conta(val, (x) => [dig(x.cliente_doc) && "cpf", x.cliente_codigo && "codigo", f8(x.cliente_fone) && "fone", x.cliente_email && "email"].filter(Boolean).join("+") || "nada"));
+  diz("  situação:", conta(peds, (x) => String(x.situacao)), "sabe de qual cadastro é:", val.filter((x) => org.get(x.olist_id)?.contato_id).length);
   const cs = ler("olist_contatos"), ct = new Map(cs.map((c) => [c.olist_id, c]));
   const nunca = completos.itens.filter((c: any) => !c.pedidos.length && ct.has(c.idOlist ?? c.id)).map((c: any) => ct.get(c.idOlist ?? c.id));
   const porNome = new Map<string, any[]>(); for (const x of val) { const k = nm(x.nome); if (k) (porNome.get(k) ?? porNome.set(k, []).get(k)!).push(x); }
