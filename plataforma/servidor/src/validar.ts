@@ -186,6 +186,22 @@ export function validarJanelaDesconto(j: Raw, cupons: Raw[]) {
   if (ativo && (!c || c.ativo === false || !["percent", "fixed"].includes(c.tipo) || c.selo || Array.isArray(c.skus))) throw new ErroUsuario("Janela de desconto: escolha um cupom ligado, que valha para a loja toda.", 400, "cupom");
   return { ativo, segundos: j.segundos, voltaDias: j.voltaDias, cupom, frase, letreiro, email: j.email !== false, politica, ...(j.foto ? { foto: String(j.foto) } : {}) };
 }
+const cnpjValido = (v: string) => {
+  const d = v.replace(/\D/g, "");
+  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+  const digito = (n: number) => { let soma = 0, peso = n - 7; for (let i = 0; i < n; i++) { soma += +d[i] * peso--; if (peso < 2) peso = 9; } const r = soma % 11; return r < 2 ? 0 : 11 - r; };
+  return digito(12) === +d[12] && digito(13) === +d[13];
+};
+/** Rodapé da loja (28/12): sem a chave = ligado, só com endereço, horário, WhatsApp e formas de pagamento. Campo vazio não aparece. */
+export function validarRodape(r: Raw) {
+  const t = (k: string, max: number, onde: string) => { texto(r?.[k], max, onde); return String(r?.[k] ?? "").trim(); };
+  let cnpj = t("cnpj", 18, "CNPJ"); const instagram = t("instagram", 30, "Instagram");
+  if (cnpj && !cnpjValido(cnpj)) throw new ErroUsuario("CNPJ inválido. Confira os 14 números.");
+  cnpj = cnpj.replace(/\D/g, "").replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  if (instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) throw new ErroUsuario("Instagram inválido: use só o nome do perfil, como @sualoja.");
+  return { visivel: r?.visivel !== false, sobre: t("sobre", 240, "Frase sobre a loja"), cnpj, razaoSocial: t("razaoSocial", 120, "Razão social"), instagram, trocas: t("trocas", 4000, "Trocas e devoluções"), privacidade: t("privacidade", 8000, "Política de privacidade"),
+    mostrarEndereco: r?.mostrarEndereco !== false, mostrarHorario: r?.mostrarHorario !== false, mostrarPagamento: r?.mostrarPagamento !== false };
+}
 export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
 export function validarParcerias(l: Raw) {
   if (!Array.isArray(l)) throw new ErroUsuario("Parcerias inválidas.");

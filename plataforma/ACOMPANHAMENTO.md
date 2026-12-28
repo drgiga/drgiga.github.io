@@ -13,6 +13,30 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Quando o CRM entrar na oficial: "Contatos que chegaram" passa a abrir o CRM, e o contato novo entra como motivo na fila.
 - Testes: `servidor/testes/janela.test.ts` (servidor, loja no celular e no computador, painel) e o caso novo em `loja/testes/fumaca-config.cjs`.
 
+## Rodapé da loja e cupom no carrinho (28/12, aprovados pelo Fernando nas imagens)
+Volta: b4a57579. Migração 0059 (CNPJ). Testes: `loja/testes/rodape-cupom.cjs` (na trava), `testes/painel-real.test.ts` (2c e 2l).
+- **Rodapé** no fim da página inicial, das categorias e das outras listas (não na busca nem no produto): logo, WhatsApp na mesma aba, endereço com Como chegar, horário, formas de pagamento e, quando preenchidos, CNPJ, razão social, Instagram, trocas e privacidade. Campo vazio não aparece. Sem a chave `config.rodape` = ligado.
+- **Cupom:** linha "Tem cupom?" no carrinho, que abre o campo ao tocar. É o mesmo cupom e a mesma conta do pagamento, onde o campo continua. Muda a decisão de 19/12 (só no pagamento), com o ok do Fernando em 28/12.
+- **Falta do Fernando:** confirmar o Instagram, a razão social e a regra de trocas; aprovar os textos de trocas e privacidade.
+
+## Cancelar no painel cancela também no Olist (28/12, pedido do Fernando; DESLIGADO)
+Migração 0060 (só cria uma tabela). Teste: `testes/cancelar-olist.test.ts`. Código: `src/cancelar-olist.ts`, `publico/painel/cancelar.js`.
+- **Desligado por duas chaves:** `CANCELAR_OLIST` no wrangler.toml (sem ela, nada aparece no painel) e o botão em Configurar > Cancelar também no Olist (desligado, em teste, ligado).
+- **Antes de liberar:** ok do Fernando e registrar em CLAUDE.md, seção 3, que esta função também não usa `OLIST_ESCRITA` (que ligaria junto o envio de estoque e de pedido).
+- **O teste é obrigatório:** a documentação do Olist não diz se cancelar a venda devolve o estoque. Em teste, só mexe em venda de cliente com o nome começando por TESTE: cancela, espera até 3 minutos, e só pede o estorno do estoque se o saldo não subir. O resultado fica guardado; sem ele, "ligado" é recusado. Conferir no Olist também se a conta a receber foi cancelada: o painel não mexe em contas.
+- **Produto que já saiu da loja:** a tela pergunta se ele voltou. Se não, o pedido é cancelado aqui e a venda do Olist espera o botão "O produto voltou". Ligado, dá para cancelar também pedido entregue.
+- **Para e avisa, sem insistir:** venda com nota fiscal, valor diferente do que foi mostrado, recusa do Olist ou estoque que não subiu. O estorno nunca é pedido duas vezes.
+- **Conta exata do estoque (correção pedida pelo supervisor):** a conferência só vale se o saldo subir exatamente a quantidade da venda. Se subir em parte ou passar, para e avisa, sem pedir estorno e sem guardar o resultado do teste. Falha de rede não gasta conferência. Limite: outra movimentação de quantidade igual, no mesmo minuto, não dá para distinguir pelo saldo; por isso o teste deve ser com a loja fechada, conferindo no Olist.
+- **Tela velha:** com a função ligada, a rota comum de situação recusa cancelar só aqui um pedido com venda no Olist e pede para atualizar a tela.
+- **Recebimento registrado:** o pedido fica de fora até o recebimento ser desfeito no Financeiro. A tela mostra a data da venda do Olist e destaca nome diferente. Pedido de teste com cancelamento em aberto não é apagado.
+- **Limites:** só acha venda dos últimos 60 dias, ligada ao pedido pela regra da tela Pedidos (a venda aparece na tela antes de confirmar). Produto vendido como kit vai parar em "confira". O dinheiro continua sendo devolvido à mão.
+
+## Publicar: campo de texto não aceita mudança que sumiria (28/12, correção interna, visual igual)
+- Defeito reproduzido: enquanto publicava, o toque era recusado com aviso, mas campo de texto e lista ainda aceitavam. Ao reler a loja, o painel trocava o que foi digitado pelo valor do site, sem avisar.
+- Agora a tela inteira fica parada (`inert`) até a releitura terminar, com o mesmo aviso de antes ("Aguarde: publicando no site..."). Vale também para salvar, ligar, desligar e excluir parceiro, que releem a loja.
+- Tocar em Publicar fecha o campo aberto antes: o que estava sendo digitado aparece no resumo e vai junto.
+- Só `publico/painel/real.js`; sem migração. Testes: painel-publicar-celular.test.ts. Volta: b4a57579.
+
 ## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
 Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
 - **Aba "Testes"** em Pedidos (só existe quando há pedido de teste) e o botão "Excluir" na barra de selecionados. Antes de excluir, uma janela separa o que sai do que fica.
@@ -272,6 +296,8 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 
 ## Controles do painel (regra 1b do CLAUDE.md)
 - **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, endereço da política, tempo navegando, quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.
+- **Rodapé** (28/12): Loja > Rodapé. O olho liga e desliga; CNPJ, razão social, Instagram, frase, trocas, privacidade, e o que mostrar (`config.rodape`).
+- **Cupom no carrinho** (28/12): Configurar > Pedido e checkout > "Tem cupom?" no carrinho (`config.pagamento.cupomNoCarrinho`; sem a chave = ligado).
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).

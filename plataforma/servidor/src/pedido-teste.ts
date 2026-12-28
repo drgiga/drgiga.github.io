@@ -31,6 +31,7 @@ export async function apagarPedidoTeste(env: Env, id: string, por: string, estor
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   if (!p.teste) throw new ErroUsuario("Só pedido de teste pode ser apagado. Marque como teste antes.", 409);
   if (p.reserva_ativa && p.controla_estoque) throw new ErroUsuario("Este pedido ainda segura estoque. Cancele antes de apagar.", 409);
+  if (await env.DB.prepare("SELECT 1 FROM olist_cancelamentos WHERE pedido_id=? AND estado<>'feito'").bind(id).first()) throw new ErroUsuario("O cancelamento deste pedido no Olist ainda não terminou. Resolva antes de apagar.", 409);
   // teste com dinheiro de verdade (26/12, Pix real): só sai depois que o dono confirma que já devolveu o valor
   if (p.pagamento_status === "pago" && !estornoConfirmado) throw new ErroUsuario("Este pedido de teste foi pago de verdade. Devolva o valor (estorno) no app da empresa de pagamento antes de apagar.", 409, "estorno");
   await env.DB.batch([
@@ -54,7 +55,8 @@ export async function apagarPedidosTeste(env: Env, ids: unknown, por: string) {
     const p = await env.DB.prepare(`SELECT p.numero, p.teste, p.reserva_ativa, p.controla_estoque, p.pagamento_status, p.situacao, p.olist_pedido_id,
       EXISTS (SELECT 1 FROM recebimentos r WHERE r.pedido_id=p.id AND r.desfeito_em IS NULL) AS recebido,
       EXISTS (SELECT 1 FROM pedido_eventos e WHERE e.pedido_id=p.id AND e.para='separando') AS baixou,
-      EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviando','incerto'))) AS no_olist,
+      EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviando','incerto')))
+        OR EXISTS (SELECT 1 FROM olist_cancelamentos x WHERE x.pedido_id=p.id AND x.estado<>'feito') AS no_olist,
       EXISTS (SELECT 1 FROM clube_pedidos k WHERE k.pedido_id=p.id AND k.usou>0 AND k.resolvido=0) AS credito
       FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
     const motivo = !p ? "já não existe" : !p.teste ? "não está marcado como teste" : p.pagamento_status === "pago" ? "foi pago; depende do estorno, apague um por um"
