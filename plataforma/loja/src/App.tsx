@@ -1890,8 +1890,10 @@ export function App() {
           canto direito, acima da barra do rodapé ou da barra do
           pedido, nunca por cima delas. Abre na mesma aba (regra do
           Fernando, whatsappLinkProps). Some com gaveta, pedido ou
-          busca abertos. */}
+          busca abertos. Desligado desde 28/12 (Fernando); liga
+          no painel: Loja > Botão do WhatsApp. */}
       {settings &&
+        settings.whatsappButton &&
         settings.whatsappNumber &&
         !cartOpen &&
         !drawerOpen &&

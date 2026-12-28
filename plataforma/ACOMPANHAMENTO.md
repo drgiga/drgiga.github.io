@@ -5,11 +5,17 @@ Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJ
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
 ## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; DESLIGADO até o e-mail da loja funcionar)
-Volta: e28b7f56. Sem migração. Teste: `testes/senha-email.test.ts`.
+Volta: b23f53a7. Sem migração. Teste: `testes/senha-email.test.ts`.
 - Em "Esqueci minha senha", a pessoa digita o e-mail, recebe um link e cria a senha nova. Vale 30 minutos e uma vez só; os aparelhos dela saem do painel. O código de instalação continua como reserva, num link logo abaixo.
 - Liga sozinho junto com o e-mail da loja (`EMAIL` e `EMAIL_REMETENTE` no wrangler.toml, os mesmos do Avise-me) e só com `CHAVE_CRIPTO`. Sem isso a página é a de sempre. Antes de ligar: receber um e-mail real e trocar a senha por ele.
 - `src/senha-email.ts`: o link é assinado com a senha atual, então qualquer troca de senha cancela os abertos. Limites por hora: 3 e-mails por pessoa e 10 pedidos por aparelho. A resposta é igual para e-mail sem login, então quem errou o e-mail só percebe porque nada chega.
 - Vale para o dono e para a equipe do CRM (`admins` ativos). `src/email.ts` é cópia igual à da branch do Avise-me.
+
+## Botão flutuante do WhatsApp sai da loja, com chave no painel (28/12, pedido do Fernando)
+Volta: e28b7f56. Sem migração. Testes: `loja/testes/busca-banner-zap.cjs` (parte 5) e `testes/painel-real.test.ts` (2k).
+- Loja > Botão do WhatsApp > Mostrar o botão. A chave já aparecia no editor, mas não ia para o site; agora publica `config.botaoWhatsapp = { visivel }`.
+- Sem a chave no site = escondido: o botão sai da loja ao publicar (Fernando, 28/12: "pode ser", à proposta de tirar o flutuante e manter a ajuda na página do produto, no rodapé e depois de pagar). Rodapé e botão pós-pagamento são de outros tópicos. Pedido, "Falar com a loja" do produto e os outros links de WhatsApp não dependem dela.
+- No painel real, mensagem pronta, lado da tela e esconder no pagamento saíram da tela: a loja ainda não lê esses três (continuam na prévia).
 
 ## Abertura do painel mais rápida (28/12, correção interna, visual igual)
 Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
