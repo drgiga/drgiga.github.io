@@ -353,6 +353,23 @@ export async function cadastrarClube(env: Env, b: Raw, ip: string) {
   if (id) await env.DB.prepare("UPDATE clube_membros SET nome=?, email=?, nascimento=?, nascimento_ano=?, nascimento_em=?, promo_em=? WHERE id=?").bind(nome.slice(0, 80), email.slice(0, 120) || null, nasc!.slice(5), +d[3], t, b.promo === true ? t : null, id).run();
   return { ok: true };
 }
+/** Quem se cadastrou pela página do clube respondeu à caixinha de promoções: a resposta vai junto da ficha em Clientes, para o painel
+ *  deixar fora das ofertas quem não marcou. Quem entrou no fim de um pedido não viu a caixinha e segue como qualquer cliente.
+ *  nascimento_ano só existe em quem usou a página; quem saiu do clube conta como "não marcou". */
+export async function juntarPromoClube<T extends { itens: Raw[] }>(env: Env, lista: T): Promise<T> {
+  let ms: Raw[];
+  try { ms = (await env.DB.prepare("SELECT telefone, cpf, promo_em, aceite_em FROM clube_membros WHERE teste=0 AND (origem='site' OR nascimento_ano IS NOT NULL)").all<Raw>()).results; }
+  catch (e) { console.log("clube promo", e); return lista; }
+  if (!ms.length) return lista;
+  // o Olist às vezes tem o celular sem o DDD ou sem o 9: compara os 8 últimos números, e o DDD quando os dois têm
+  const ddd = (d: string) => (d.length >= 10 ? d.slice(0, 2) : ""), porFone = new Map<string, Raw[]>(), porCpf = new Map<string, Raw>();
+  for (const m of ms) { const f = m.telefone.slice(-8); porFone.set(f, [...(porFone.get(f) ?? []), m]); porCpf.set(m.cpf, m); }
+  for (const x of lista.itens) {
+    const d = foneClube(x.telefone), m = (d.length >= 8 && porFone.get(d.slice(-8))?.find((k) => !ddd(d) || ddd(d) === ddd(k.telefone))) || (x.cpf && porCpf.get(String(x.cpf).replace(/\D/g, "")));
+    if (m) x.clube = { promo: !!m.promo_em, em: m.aceite_em };
+  }
+  return lista;
+}
 /** Dia e mês, uma vez só (depois, só a loja muda). O ano não é pedido: não é preciso para o presente. */
 export async function aniversarioClube(env: Env, token: unknown, dia: unknown, mes: unknown) {
   const m = await porToken(env, token); if (!m) throw semLink();
