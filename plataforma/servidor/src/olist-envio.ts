@@ -169,7 +169,7 @@ async function criarCadastro(env: Env, e: Raw, c: Raw, d: { cel: string; doc: st
     if (j.olist_id && !e.contato_novo) { // já criado por outro pedido, e a procura do Olist ainda não mostra
       let v: Raw | null = null;
       try { v = await olist(env, "GET", `/contatos/${j.olist_id}`); } catch (err: any) { if (!/→ 404/.test(String(err?.message))) throw err; }
-      if (v && v.situacao !== "E") { if (!nomeCombina(nome, v.nome)) throw new PrecisaDecidir("O cadastro com este celular tem outro nome. Escolha qual usar.", "cliente"); return Number(j.olist_id); }
+      if (v && v.situacao !== "E") { if (!nomeCombina(nome, v.nome)) throw new PrecisaDecidir("O cadastro com este celular tem outro nome. Escolha qual usar.", "cliente"); await marcar(env, e.pedido_id, { contato_id: Number(j.olist_id) }); return Number(j.olist_id); }
     } else if (!j.olist_id && Date.now() - Date.parse(j.em) < (j.pedido_id === e.pedido_id ? TRAVA * 1000 : CADASTRO_PRESO_MS)) throw new Error("O cadastro deste cliente está sendo criado. Tento de novo.");
     const minha = await env.DB.prepare("UPDATE olist_contatos_novos SET pedido_id=?, olist_id=NULL, em=? WHERE celular=? AND em=?").bind(e.pedido_id, t, d.cel, j.em).run();
     if (!minha.meta.changes) throw new Error("O cadastro deste cliente está sendo criado. Tento de novo.");
@@ -357,7 +357,7 @@ export async function cadastrosDoPedido(env: Env, pedidoId: string) {
   por(a.porCpf, "mesmo CPF"); por(a.porCel, "mesmo celular"); por(a.porMail, "mesmo e-mail"); por(a.outroDdd, "mesmo número, outro DDD");
   return { nome: p.nome, celular: formatado(a.cel), itens: [...m.values()] };
 }
-/** Pedido "parado" ou "divergente": a loja decide. "ja_lancado" = foi lançado à mão no Olist; "cliente" = usar este cadastro;
+/** Pedido "parado" ou "divergente": a loja decide. "ja_lancado" = já está certo no Olist (só cala o aviso de cancelado se era ele que estava na tela); "cliente" = usar este cadastro;
  *  "cliente_novo" = nenhum desses é o cliente; "enviar" = a venda parecida é outra compra. */
 export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, por = "loja", contatoId?: unknown) {
   const t = agora(), volta = "estado='fila', tentativas=0, procuras=0, proxima_em=?1, erro=NULL, duvida=NULL";
@@ -369,7 +369,7 @@ export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, p
   else if (acao === "cliente") {
     if (!(await cadastrosDoPedido(env, pedidoId)).itens.some((x) => x.id === Number(contatoId))) throw new ErroUsuario("Este cadastro não está mais na lista. Abra de novo.", 409);
     q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, contato_id=?3, contato_novo=0 WHERE pedido_id=?2 AND estado='parado' AND duvida='cliente'`).bind(t, pedidoId, Number(contatoId));
-  } else if (acao === "ja_lancado") q = env.DB.prepare("UPDATE olist_envios SET estado='conferido', enviado_em=COALESCE(enviado_em, ?1), conferido_em=?1, erro=NULL, duvida='visto' WHERE pedido_id=?2 AND estado IN ('parado','divergente')").bind(t, pedidoId);
+  } else if (acao === "ja_lancado") q = env.DB.prepare("UPDATE olist_envios SET estado='conferido', enviado_em=COALESCE(enviado_em, ?1), conferido_em=?1, erro=NULL, duvida=CASE WHEN duvida='cancelado' THEN 'visto' END WHERE pedido_id=?2 AND estado IN ('parado','divergente')").bind(t, pedidoId);
   else throw new ErroUsuario("Ação desconhecida.");
   const ok = (await q.run()).meta.changes > 0;
   if (ok) await auditar(env, por, "pedido", pedidoId, "envio ao Olist: " + acao, null, null);
