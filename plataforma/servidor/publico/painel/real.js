@@ -499,7 +499,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (!Number.isFinite(em)) em = Date.parse(String(c.slice(0, 10) || o.data).slice(0, 10) + "T12:00:00-03:00");
     const min = Math.max(0, Math.round((agoraMs - em) / 60000));
     return {
-      ol: true, id: o.olist_id, n: String(o.numero ?? o.olist_id), or: o.origem === "PDV" ? "PDV" : "Olist", cli: o.nome || "Consumidor final", tel: o.telefone || "—",
+      ol: true, id: o.olist_id, n: String(o.numero ?? o.olist_id), or: o.origem === "PDV" ? "PDV" : "Olist", mkt: o.mkt || "", cli: o.nome || "Consumidor final", tel: o.telefone || "—",
       quando: comHora ? quando(new Date(em).toISOString()) : new Date(em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
       tot: Number(o.total || 0), pag: o.forma || "", ent: o.origem === "PDV" ? "Balcão" : "Olist", sit: o.situacao || "", st: olSt(o.situacao),
       dias: diasDe(em, agoraMs), min, _em: em, itens: (o.itens || []).map((i) => [i.nome || i.sku || "Item", Number(i.q || 0), Number(i.v || 0)]),

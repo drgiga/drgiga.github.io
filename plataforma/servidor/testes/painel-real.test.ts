@@ -255,6 +255,18 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(orig.pdv).toMatchObject({ pedidos: 1, vendas: 5000 });
     expect(orig.olist).toMatchObject({ pedidos: 1, vendas: 7000 });
     expect(orig.todas).toMatchObject({ pedidos: banco.n + 2, vendas: banco.v + 12000 });
+    // 28/12: venda de marketplace fora da lista e das contagens de Pedidos; só no botão Marketplace. Os totais do Início não mudam.
+    const mk = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, antes = S.pedOl;
+      const ol = (n: string, mkt: string) => ({ ol: true, id: n, n, or: "Olist", mkt, cli: "Cliente " + n, tel: "—", quando: "", tot: 1000, pag: "Pix", ent: "Olist", sit: "Entregue", st: 3, dias: 0, min: 5, _em: Date.now() - 300000, _forma: "pix", _retira: false, _bairro: "", itens: [], _itens: [] });
+      S.pedOl = [ol("7701", "Mercado Livre"), ol("7702", "")]; S.ofil = "todos";
+      const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => +(m.querySelector(`[data-oor="${k}"] .n`)?.textContent ?? -1); return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: +m.querySelector('[data-ofil="todos"] .n')!.textContent!, todas: b("todas"), olist: b("Olist"), mkt: b("mkt"), site: b("Site"), txt: (m as HTMLElement).innerText }; };
+      P.go("pedidos", ""); const lista = ve(); S.oor = "mkt"; const so = ve(); S.oor = "todas";
+      S.ror = "Olist"; const rel = S.relReal("hoje").T.pedidos; S.ror = "todas"; S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.render();
+      return { lista, so, sem, rel }; });
+    expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: 1, todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
+    expect(mk.so).toMatchObject({ ml: true, direta: false, aba: 1 }); expect(mk.so.txt).toContain("Mercado Livre");
+    expect(mk.sem.mkt).toBe(-1); // sem venda de marketplace, sem botão
+    expect(mk.rel).toBe(2);
     await p.evaluate(() => (window as any).__painel.go("relatorios", "")); await p.waitForTimeout(600);
     const txt = await p.textContent("#main");
     expect(txt).not.toContain("Números de exemplo"); expect(txt).not.toContain("Conversão"); expect(txt).toContain("visitas do site ainda não são medidas");
