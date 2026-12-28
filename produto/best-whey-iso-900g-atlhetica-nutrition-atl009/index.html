@@ -15,7 +15,7 @@
 <meta property="og:title" content="Best Whey ISO 900g / Atlhetica Nutrition | Dr. Giga Suplementos">
 <meta property="og:description" content="O Best Whey ISO Atlhetica Nutrition é um suplemento proteico em pó feito com blend de proteína isolada e hidrolisada do soro do leite, de alta…">
 <meta property="og:url" content="https://drgiga.github.io/produto/best-whey-iso-900g-atlhetica-nutrition-atl009/">
-<meta property="og:image" content="https://drgiga.github.io/c/11.webp">
+<meta property="og:image" content="https://drgiga.github.io/c/12.webp">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="c/360.webp" type="image/webp">
 <link rel="apple-touch-icon" href="c/360.webp">
@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&display=swap">
-<link rel="stylesheet" href="app.css?v=d5a7ad85">
+<link rel="stylesheet" href="app.css?v=d161b827">
 </head>
 <body>
 <div data-generated-space-root=""></div>
@@ -45,6 +45,17 @@ else if(/^(mais-vendidos|ofertas|favoritos)$/.test(r))p='/'+r+'/';
 else if(r==='inicio')p='/';
 if(p)history.replaceState(null,'',p+location.search);else if(n)history.replaceState(null,'','#'+n);})();
 </script>
-<script type="module" src="app.js?v=5b320605"></script>
+<script>
+/* Abertura mais rápida (28/12/2026): pede o catálogo e a imagem do primeiro banner já, enquanto o app.js baixa.
+   LEVE = cópia menor da mesma arte, para as que o painel gravou pesadas. Trocar o banner no painel dispensa a linha. */
+(function(){var LEVE={'banners/9138cfb63164.jpg':'banners/9138cfb63164-leve.webp','banners/585485f96204.jpg':'banners/585485f96204-leve.webp'};
+window.__dados=fetch('dados.json',{cache:'no-cache'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+try{var b=d.config.bannersCampanha.banners,i,x,u,m;
+for(i=0;i<b.length;i++){x=b[i];x.arteDesktop=LEVE[x.arteDesktop]||x.arteDesktop;x.arteMobile=LEVE[x.arteMobile]||x.arteMobile}
+if(location.pathname==='/'){x=b.filter(function(y){return y.visible&&(y.title||'').trim()})[0];u=x&&(matchMedia('(max-width: 639px)').matches&&x.arteMobile||x.arteDesktop);
+if(u){m=new Image();m.fetchPriority='high';m.src=u;window.__banner=m}}}catch(e){}
+return d}).catch(function(){return null})})();
+</script>
+<script type="module" src="app.js?v=215bb29e"></script>
 </body>
 </html>
