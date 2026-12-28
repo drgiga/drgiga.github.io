@@ -28,7 +28,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
+import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -41,7 +41,7 @@ import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { tipoVariacao } from "./tipo-variacao";
 import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos, fotosVistas } from "./variacoes";
-import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
+import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBotaoWhatsapp, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
 const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
@@ -188,6 +188,13 @@ async function publicas(c: Ctx): Promise<Response | null> {
   }
   // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
   if (rota("POST", "/api/copia")(c)) return await entregarCopia(env, req);
+  // Loja (28/12): qual empresa recebe cada forma (para o aviso "você vai pagar na página segura da ...") e o funil do pagamento
+  if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso }, 200, { "Cache-Control": "public, max-age=60" }); }
+  if (rota("POST", "/api/funil")(c)) {
+    const b = await lerJson(req).catch(() => ({}));
+    if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env).catch((e) => console.log("funil", e));
+    return json({ ok: true });
+  }
   if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
@@ -446,7 +453,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
   if (rota("GET", "/api/admin/config")(c)) {
-    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','botaoWhatsapp','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
   // o que acabou de ser publicado já chegou à loja que o cliente abre? (24/12: o painel acompanha e avisa) null = não deu para conferir
@@ -454,7 +461,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, botaoWhatsapp: validarBotaoWhatsapp, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
     // produtos: mostrar/esconder no site, promoção, categoria e fotos (preço e estoque não: vêm do Olist)
@@ -560,8 +567,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   // Empresa que recebe o Pix e o cartão (26/12): Fernando escolhe no painel
   if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: empresasProntas(env) });
+  if (rota("GET", "/api/admin/funil-pagamento")(c)) return json({ semana: await funilPagamento(env, 7), mes: await funilPagamento(env, 30) });
   if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
     const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
+    if (b.aviso !== undefined) novo.aviso = b.aviso !== false;
     for (const k of ["pix", "cartao"] as const) {
       if (b[k] === undefined) continue;
       if (!(EMPRESAS_PAGAMENTO as readonly string[]).includes(String(b[k]))) throw new ErroUsuario("Escolha uma das empresas da lista.", 400, k);
