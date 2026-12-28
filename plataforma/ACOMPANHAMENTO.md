@@ -9,6 +9,8 @@ Volta: bccce015. Só o painel, sem migração. Teste: `testes/painel-excluir-tes
 - **Causa:** a aba "Todos" e a conta "a receber" (`aReceber`) incluíam os pedidos com a marca de teste.
 - **Agora:** pedido de teste só aparece na aba Testes (última, com atalho acima da lista) e em Financeiro > "Testes à parte". Fica fora da fila, das contagens, do Início, do sino, de "Receber de quem?" e de todos os totais. O filtro único é `naFila()`; tela nova que lista pedido de cliente deve usar ele.
 - **Marcar vários:** selecionar > Situação > "São testes meus" (ou em Excluir). Mostra a lista e só grava depois de confirmar. O painel não adivinha quem é teste. Engano: abrir o pedido > "Não é teste".
+- **Olist (supervisor, 28/12):** o servidor recusa marcar pedido com venda viva no Olist, envio em andamento ou sem resposta, cancelamento não terminado ou crédito do clube em aberto, e diz o motivo. Só na fila (ou parado sem tentativa), sai da fila na mesma gravação. Testes em `testes/pedido-teste.test.ts`.
+- A busca geral continua achando pedido de teste, escrito "TESTE". A reserva de estoque de um pedido marcado continua até vencer ou ser cancelado.
 
 ## Pedido do site no Olist, com o cliente novo resolvido (28/12, DESLIGADO)
 - Antes, a fila `src/olist-envio.ts` existia, mas nada a chamava. Agora o servidor põe nela, a cada minuto, o pedido pago pelo site ou que a loja passou para Separando, feito depois de ligar.

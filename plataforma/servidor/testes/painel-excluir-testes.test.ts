@@ -68,6 +68,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     const nomes = ["Maria Exemplo", "João Exemplo", "teste 1", "Fernando Teste"], [maria, joao, t1, t2, m1, m2, m3] = L; // m1..m3 já têm a marca
     for (const [i, x] of [maria, joao, t1, t2].entries()) { await marcarTeste(env, x.id, false, "dono"); await env.DB.prepare("UPDATE pedidos SET nome_pedido=? WHERE id=?").bind(nomes[i], x.id).run(); }
     await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE id=?").bind(m2.id).run();
+    await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(t2.id).run();
     const hoje = new Date().toISOString().slice(0, 10); for (const [x, v] of [[joao, 500], [m3, 700]] as const) await env.DB.prepare("INSERT INTO recebimentos (pedido_id, valor, forma, recebido_em, por, criado_em) VALUES (?,?,'Pix',?,'dono','x')").bind(x.id, v, hoje).run();
     const total = (await env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(maria.id).first()).total, brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\s/g, " ");
     const r = await worker.fetch(new Request(BASE + "/api/admin/entrar", { method: "POST", headers: J, body: JSON.stringify({ email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env), cookie = r.headers.get("Set-Cookie")!.split(";")[0];
@@ -88,7 +89,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     await expect.poll(() => p.textContent("#bellN")).toBe("4"); await foto("s1-fila");
     // marcar vários: mostra os nomes, e nada muda antes de confirmar
     for (const x of [t1, t2]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="st"]'); await foto("s2-situacao"); await p.click('[data-pbst="ts"]'); await p.waitForSelector("[data-pbtsgo]");
-    const s = await p.innerText("#layer .sbody"); expect(s).toContain("teste 1"); expect(s).toContain("Fernando Teste"); expect(s).not.toContain("Maria"); await foto("s3-conferir");
+    const s = await p.innerText("#layer .sbody"); expect(s).toContain("teste 1"); expect(s).toContain("Fernando Teste"); expect(s).not.toContain("Maria"); expect(s).toContain("a reserva continua até vencer"); expect(s).toContain("Tem pedido pago na lista"); await foto("s3-conferir");
     const marcados = async () => (await env.DB.prepare("SELECT id FROM pedidos WHERE teste=1 ORDER BY numero").all()).results.map((x: any) => x.id);
     expect(await marcados()).toEqual([m1.id, m2.id, m3.id]); await p.click("[data-pbtsgo]"); await expect.poll(marcados).toEqual([t1.id, t2.id, m1.id, m2.id, m3.id]);
     await expect.poll(() => conta("todos")).toBe("2"); await p.waitForSelector("[data-pbtsgo]", { state: "detached" });
@@ -96,7 +97,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     // Financeiro: só Maria e João em aberto e só o recebimento do João; testes numa lista que não soma
     await ir("#receber"); await p.waitForSelector(".pxhero"); const h = await txt(".pxhero"); expect(h).toContain(brl(total * 2 - 500)); expect(h).toMatch(/2 contas em aberto/); expect(h).toContain("R$ 5,00 recebido"); await foto("s5-financeiro");
     await p.click("[data-fnpick]"); expect(await p.locator("#layer [data-rcb]").count()).toBe(2); await foto("s6-receber"); await p.click("#layer [data-close]");
-    await p.click('[data-fngo="ts|Testes"]'); await p.waitForSelector(".rclist"); expect(await p.innerText(".rclist .fnft")).toContain("6 contas"); // 4 em aberto (um com entrada), 1 cancelado, 1 recebimento
+    await p.click('[data-fngo="ts|Testes"]'); await p.waitForSelector(".rclist"); expect(await p.innerText(".rclist .fnft")).toContain("5 contas"); // 3 em aberto (um com entrada; o já pago não deve), 1 cancelado, 1 recebimento
     const lista = await p.innerText(".rclist"); expect(lista).not.toContain("Maria"); await foto("s7-fin-testes");
     await p.click("[data-fnhome]"); await p.click('[data-fngo="tudo|"]'); await p.waitForSelector('[data-fnsit="ts"]'); expect(await p.innerText(".rclist")).not.toMatch(/teste/i);
     // engano: "Não é teste" volta para a fila
