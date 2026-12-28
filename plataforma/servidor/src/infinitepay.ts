@@ -51,7 +51,10 @@ export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { i
   const cli = clienteInfinitePay(pedido.cliente);
   if (cli) body.customer = cli;
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
-  const r = await fetch(`${API}/links`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
+  const criar = () => fetch(`${API}/links`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
+  let r = await criar();
+  // dado do cliente recusado (só serve para preencher): tenta uma vez sem ele, para o cliente não perder o pagamento (supervisor 28/12)
+  if ((r.status === 400 || r.status === 422) && body.customer) { console.log("infinitepay recusou customer", r.status); delete body.customer; r = await criar(); }
   const out: Raw = await r.json().catch(() => ({}));
   const link = out.url ?? out.link ?? out.checkout_url ?? out.data?.url ?? out.data?.link;
   if (!r.ok || !link) {
