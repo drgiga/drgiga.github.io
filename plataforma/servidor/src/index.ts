@@ -36,6 +36,7 @@ import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
 import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
+import { cadastrosDoPedido, enviarPedidosOlist, enviosDosPedidos, mudarPedidosOlist, opcoesPedidosOlist, pedidosOlistExiste, resolverEnvio, situacaoPedidosOlist } from "./olist-envio";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
 import { mesclarCupons } from "./mesclar";
 import { contarJanela, guardarContatoJanela, resultadoJanela } from "./janela";
@@ -132,12 +133,14 @@ async function pedidosCompletos(env: Env) {
   // cancelamento ligado ao Olist (28/12): mostra o que falta resolver e, ligado, deixa cancelar também o que já saiu da loja
   const canc = await cancelamentosAbertos(env), ligado = (await cfgCancelar(env)).modo === "ligado";
   for (const p of site as Raw[]) if (canc.has(p.id)) p.canc = canc.get(p.id);
+  const envios = await enviosDosPedidos(env); // pedido do site -> Olist (28/12)
+  for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
   const situacoes = ligado ? Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s])) : SITUACOES;
   return { itens: site, olist: await vendasOlist(env, site), situacoes, agora: agora() };
 }
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
 async function vendaDosPedidos(env: Env) {
-  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
+  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
   const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
 }
 
@@ -158,7 +161,18 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   const usadas = new Set<number>();
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
   const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
+  // venda que saiu daqui (olist-envio.ts): a ligação é certa, sem palpite. Cancelada lá, volta a valer a regra comum
+  const enviadas = new Map((await env.DB.prepare("SELECT pedido_id, olist_id, olist_numero FROM olist_envios WHERE olist_id IS NOT NULL").all<Raw>().catch(() => ({ results: [] as Raw[] }))).results.map((x) => [x.pedido_id, x]));
+  const certas = new Set<string>(), porId = new Map(ol.map((x) => [Number(x.o.olist_id), x]));
   for (const p of reais) {
+    const e = enviadas.get(p.id); if (!e) continue;
+    const x = porId.get(Number(e.olist_id)); if (x?.canc) continue;
+    // recém-lançada: a cópia das vendas demora uns minutos, e o cancelamento não pode deixar de enxergar (28/12, supervisor)
+    const o = x?.o ?? { olist_id: Number(e.olist_id), numero: e.olist_numero, nome: p.nome, valor: p.total, data: String(p.criado_em).slice(0, 10), situacao: "Em aberto" };
+    usadas.add(o.olist_id); ligadas?.set(p.id, o); certas.add(p.id);
+  }
+  for (const p of reais) {
+    if (certas.has(p.id)) continue;
     const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3), dp = dia(p.criado_em), fp = f8(p.telefone);
     let melhor: Raw | null = null, nota = Infinity;
     for (const { o, t, d, f, canc, mkt } of ol) {
@@ -683,6 +697,21 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
   if (rota("POST", "/api/admin/pedidos/apagar-testes")(c)) return json(await apagarPedidosTeste(env, (await lerJson(req)).ids, por));
   if (rota("POST", "/api/admin/asaas/teste")(c)) { const b = await lerJson(req); return json(await testeAsaas(env, String(b.forma ?? "pix"), por)); }
+  // pedido do site -> Olist (28/12), desligado: PEDIDOS_OLIST + botão do dono
+  if (url.pathname === "/api/admin/pedidos-olist" || url.pathname === "/api/admin/pedidos-olist/opcoes") {
+    if (rota("GET", "/api/admin/pedidos-olist")(c)) return json(await situacaoPedidosOlist(env));
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403);
+    if (rota("GET", "/api/admin/pedidos-olist/opcoes")(c)) return json(await opcoesPedidosOlist(env));
+    if (rota("PUT", "/api/admin/pedidos-olist")(c)) return json(await mudarPedidosOlist(env, await lerJson(req), por));
+  }
+  const men = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/envio-olist$/);
+  if (men && !pedidosOlistExiste(env)) throw new ErroUsuario("Esta função ainda não foi liberada.", 409);
+  if (men && req.method === "GET") return json(await cadastrosDoPedido(env, men[1]));
+  if (men && req.method === "POST") {
+    const b = await lerJson(req);
+    if (!(await resolverEnvio(env, men[1], b.acao, por, b.contatoId))) throw new ErroUsuario("Este envio já mudou. Atualize a tela.", 409);
+    return json({ ok: true });
+  }
   // cancelar também no Olist (28/12), desligado: CANCELAR_OLIST + botão do dono
   if (url.pathname === "/api/admin/cancelar-olist") {
     if (req.method === "GET") return json(await situacaoCancelar(env));
@@ -775,6 +804,7 @@ export default {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
+    if (ev.cron === "* * * * *" && pedidosOlistExiste(env)) ctx.waitUntil(enviarPedidosOlist(env, 2, () => vendaDosPedidos(env)).then(() => {}, (e) => console.log("pedidos olist", e)));
     if (ev.cron === "* * * * *" && cancelarExiste(env)) ctx.waitUntil(andarCancelamentos(env).then(() => {}, (e) => console.log("cancelar olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
     ctx.waitUntil((async () => {

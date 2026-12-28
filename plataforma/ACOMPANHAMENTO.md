@@ -10,6 +10,20 @@ Volta: dda5a343. Só o painel, sem migração. Teste: `testes/painel-excluir-tes
 - **Agora:** pedido de teste só aparece na aba Testes (última, com atalho acima da lista) e em Financeiro > "Testes à parte". Fica fora da fila, das contagens, do Início, do sino, de "Receber de quem?" e de todos os totais. O filtro único é `naFila()`; tela nova que lista pedido de cliente deve usar ele.
 - **Marcar vários:** selecionar > Situação > "São testes meus" (ou em Excluir). Mostra a lista e só grava depois de confirmar. O painel não adivinha quem é teste. Engano: abrir o pedido > "Não é teste".
 
+## Pedido do site no Olist, com o cliente novo resolvido (28/12, DESLIGADO)
+- Antes, a fila `src/olist-envio.ts` existia, mas nada a chamava. Agora o servidor põe nela, a cada minuto, o pedido pago pelo site ou que a loja passou para Separando, feito depois de ligar.
+- Para funcionar: `PEDIDOS_OLIST="ligado"` no `wrangler.toml` (só com o ok do Fernando) E o botão em Configurar > Pedidos do site no Olist (desligado, em teste, ligado). Não usa `OLIST_ESCRITA`: estoque e promoção seguem à parte.
+- Cliente: procura por CPF, celular e e-mail, no Olist na hora e na cópia do banco. Um certo = usa. Nenhum = cria (uma vez por celular, tabela `olist_contatos_novos`). Mais de um, nome, CPF ou DDD diferente = para, e a loja escolhe no pedido. Cadastro existente nunca é alterado.
+- Também para e pergunta quando há venda parecida lançada à mão, produto sem par ou conta que não fecha.
+- "Em teste" só anda com cliente TESTE e só usa cadastro TESTE. "Ligado" só libera depois de um teste conferido.
+- Tela Pedidos: a venda que saiu daqui fica ligada ao pedido pelo número interno, sem palpite (`vendasOlist`).
+- Conferência do supervisor (28/12): `tentou_em` guarda que a venda pode ter ido, até haver resposta clara, e toda volta procura pelo nº de ligação e pela observação; pedido cancelado aqui com a venda viva lá avisa no painel; o cancelamento no Olist enxerga a venda recém-lançada; frete a confirmar para e pergunta.
+- Não provado ainda, só o teste real mostra: se o Olist guarda o nº de ligação sem o id do e-commerce (há reserva pela observação), se a venda "em aberto" baixa o estoque, se gera a conta a receber e se `/contatos` aceita o filtro por e-mail.
+- Testes: `olist-envio.test.ts`, `pedidos-olist-painel.test.ts`. Migração 0063. Volta: f47aa9aa.
+
+## Financeiro > Registrar pagamento: pedido mais novo em cima (28/12, pedido do Fernando)
+- "Receber de quem?" agora vai do pedido mais novo para o mais antigo. Antes vinham primeiro os vencidos e o Pix atrasado, que continuam com a etiqueta na linha. "Contas em aberto" não mudou: atrasadas em cima. Teste: `testes/painel-checkup.test.ts`. Volta: dda5a343.
+
 ## Subida do servidor: testes em 4 partes ao mesmo tempo (28/12, interno)
 - A subida do 8d442cdb foi cortada no limite de 20 minutos, no meio dos testes, e não publicou nada. Agora os testes rodam em 4 máquinas (`--shard`) e a subida só começa se as 4 passarem. Mudança só em `plataforma/servidor/conferir/` não sobe mais o servidor. Volta: 8d442cdb.
 
