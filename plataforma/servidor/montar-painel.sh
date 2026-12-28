@@ -8,7 +8,7 @@ import pathlib
 h = pathlib.Path("../painel-previa/dist/index.html").read_text(encoding="utf-8")
 assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 # a prévia guarda tudo dentro de um bloco; expõe só o necessário para a camada real (no mesmo ponto em que expõe o __qa)
-h = h.replace("window.__qa={", "window.__painel={S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk};window.__qa={")
+h = h.replace("window.__qa={", "window.__painel={S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,crmAbrir,crmMexeu,euSou};window.__qa={")
 # Imagens fora da página (28/12): embutidas, eram baixadas de novo a cada abertura do painel. Em arquivo próprio, com o nome tirado do conteúdo,
 # o celular guarda (ver _headers) e só baixa quando a tela mostra. A logo fica na página: aparece junto com o topo.
 import base64, hashlib as _h, json as _j, shutil
@@ -27,8 +27,9 @@ v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_byt
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
 va = __import__("hashlib").sha256(pathlib.Path("publico/painel/avisos.js").read_bytes()).hexdigest()[:8]
+ve = __import__("hashlib").sha256(pathlib.Path("publico/painel/equipe.js").read_bytes()).hexdigest()[:8]
 vs = __import__("hashlib").sha256(pathlib.Path("publico/painel/assistente.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n</body>')
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={ve}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
 # Nada de exemplo no painel real (25/12): sem o aviso de prévia, e com uma capa até o real.js trazer os dados da loja (ele tira a capa).
 import re

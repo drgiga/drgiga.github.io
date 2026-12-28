@@ -6,3 +6,5 @@
   X-Content-Type-Options: nosniff
 /painel/img/*
   Cache-Control: public, max-age=31536000, immutable
+/painel/*
+  Content-Security-Policy: frame-ancestors 'self' chrome-extension://bkbakncikmafbihmjnacbopjnbmddpek

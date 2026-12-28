@@ -12,6 +12,48 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - PARA LIGAR: outro ok do Fernando e o endereço da política de privacidade publicada (o painel e o servidor recusam sem ele). A política precisa citar a janela: WhatsApp, e-mail opcional, objetivo e aceite.
 - Quando o CRM entrar na oficial: "Contatos que chegaram" passa a abrir o CRM, e o contato novo entra como motivo na fila.
 - Testes: `servidor/testes/janela.test.ts` (servidor, loja no celular e no computador, painel) e o caso novo em `loja/testes/fumaca-config.cjs`.
+## CRM ao lado do WhatsApp Web, extensão do Chrome (28/12, pedido do Fernando)
+Barra lateral do Chrome que abre o próprio painel em `/painel/?barra=1#crm`: fila, busca, ficha, mensagem com Copiar, anotar, lembrar, negociações e resultado. Não lê nem envia no WhatsApp, e não tem permissão sobre ele. Guia, limites e como instalar: `extensao-crm/LEIA-ME.md`. Fora do modo barra o painel não muda, a não ser o `_headers`, que agora impede outro site de abrir o painel dentro dele. Controles: os mesmos de Ajustar o CRM (botão com o nome da pessoa, no topo da barra). Testes: "barra ao lado do WhatsApp" em `testes/crm.test.ts` e `testes/extensao-crm.test.ts`. Volta: 85698d69. **Por enquanto só no painel de teste.**
+
+## Copiar a mensagem pronta no CRM (28/12, pedido do Fernando)
+Botão "Copiar" ao lado de "WhatsApp", na mensagem pronta do CRM e em Mandar promoção. Depois de copiar, o painel pergunta "Você enviou?": só o "Enviei" entra no histórico e conta no descanso. Copia o texto que está na tela, com a mudança que a pessoa fez. Sem ajuste: é um botão a mais. Teste: "copiar", em `testes/crm.test.ts`.
+
+## Menu lateral recolhível no computador (28/12, pedido do Fernando)
+Botão "Recolher menu" no topo do menu lateral: ficam só os ícones e os números; o nome aparece ao passar o mouse ou com o Tab. Cada computador lembra a escolha (`menu-recolhido` no navegador). No celular nada muda. O controle é o próprio botão. Teste: "no computador", em `testes/crm.test.ts`.
+
+## CRM no menu: Atender, Negociações e Resultado (28/12, partes 2 e 3)
+Volta: 91684dc6 (as tabelas novas podem ficar). Usa as migrações 0053 e 0054. Testes: `testes/crm.test.ts`. Imagens em /mnt/project-files/crm-completo/. **Ainda não publicado: o Fernando vê na loja de teste antes.**
+- **CRM é item próprio do menu** e o lugar do trabalho do dia. Clientes fica para cadastro e consulta; a ficha é a mesma. No celular, "CRM" ocupa o lugar de "Clientes" na barra e os quatro ficam nos blocos de cima. No computador o painel abre no CRM.
+- **Atender:** uma fila só, com o motivo escrito: lembrete, negociação sem resposta, produto acabando, aniversário, para trazer de volta. Ferramenta nova entra em `crmFila()` como motivo, nunca como outra lista. Quem está negociando não recebe mensagem de venda. "Faça agora", "Para hoje" e "Mandar promoção" saíram de Clientes.
+- **Botões no topo do Atender** (Todos, Produto acabando, Lembretes, Sem resposta, Aniversário, Para trazer de volta), com a quantidade: filtram a mesma fila (`crmFiltra`), nunca outra lista. Em Produto acabando ficam Para chamar, Já chamei e o ajuste. A tela antiga (`recView`) saiu. Atalhos com a mesma conta no Início e em Clientes; "Mandar promoção" voltou a aparecer também em Clientes.
+- **Mensagem pronta** com "Dizer quem está falando" (nome de quem entrou), que cada pessoa liga ou desliga no aparelho.
+- **Negociações:** Perguntou, Passei o preço, Vai pagar, Fechou, Não fechou e o motivo. Arrasta no computador, botão no celular. Aceita quem ainda não é cliente (nome e WhatsApp); quando comprar, junta com a ficha pelo celular. Comprou em outro dia, ou no site depois da pergunta: fecha sozinho com o valor da compra. No mesmo dia na loja, só mostra a compra e a pessoa decide (o Olist não diz a hora). Não cria pedido nem mexe no estoque.
+- **Etapas editáveis:** criar (até 10 abertas), renomear, arrastar, apagar escolhendo para onde vão os clientes, e a mensagem de cada uma. Fechou e Não fechou só mudam de nome. Ficam em painel_estado > recompra > etapas; o outro aparelho recebe na releitura.
+- **Compra que fecha duas negociações** soma uma vez: o valor fica na fechada à mão ou, se nenhuma foi, na mais nova. Fechou sozinha e não era: mude a etapa e ela fica aberta até uma compra nova.
+- **Abertura:** enquanto clientes e histórico não chegam, o CRM e Clientes mostram "Carregando". Se falhar, aviso com "Tentar de novo". Nada de exemplo.
+- **Resultado:** compras até 7 dias depois de uma mensagem de venda, contadas uma vez, para a última mensagem. Fora marketplace.
+- Conversas (WhatsApp e Instagram dentro do painel): só o lugar reservado, escrito "depois". Extensão do Chrome: só estudo.
+- Conferência do supervisor: criar a senha pelo convite vale só com o convite de pé, num lote só; conexão do Olist, seguir sozinho e empresa que recebe o pagamento são só do dono; lembrete toca só nos aparelhos de quem criou (de quem saiu da equipe, em todos); entrada vencida não recarrega por cima de quem escreve; o que ficou guardado vai sozinho ao abrir; registro recusado continua no aparelho.
+- A loja de teste ganhou clientes, lembretes e negociações inventados (`crmDeExemplo`).
+
+## Equipe e login (28/12, pedido do Fernando: "é bom cada um ter seu login")
+Migração 0054 (`convites`). Testes: `testes/equipe.test.ts`. Servidor em `src/equipe.ts`, tela em `publico/painel/equipe.js`.
+- O dono convida (nome e e-mail) e o painel cria um link de 24 horas, de um uso só. A pessoa cria a própria senha em `/convite`. Nenhuma senha passa pelo dono, pelo chat ou por mensagem.
+- Papel `completo`: o painel inteiro, menos o que já era só do dono (equipe, cópia de segurança, tirar o site do ar, regras do clube, chaves). O dono não perde o acesso por aqui.
+- Tirar o acesso vale na hora, em todos os aparelhos. O nome continua no histórico, que mostra quem fez cada coisa quando mais de uma pessoa usa o painel.
+- A saudação do Início e as iniciais do topo usam o nome de quem entrou. Antes era sempre "Fernando".
+- Senha esquecida de quem foi convidado: o dono cria um link novo. A do dono continua com o código de instalação.
+
+## CRM, parte 1: o dia a dia (28/12, imagens aprovadas pelo Fernando)
+Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Testes: `testes/crm.test.ts`.
+- **Uma regra só para toda ferramenta que fala com cliente:** (1) toda mensagem vira registro na ficha; (2) cada cliente aparece uma vez em "Para hoje"; (3) descanso de 7 dias entre mensagens de venda, ajustável; aviso de pedido e conversa não contam; (4) comprou, sai da lista daquele produto; (5) pediu para parar, para em tudo. Ferramenta nova usa `crmMsg` e `crmDescansa` no painel, ou grava em `crm_registros` pelo servidor.
+- "Para hoje" na entrada de Clientes: lembretes na frente, depois produto acabando (que saiu de "Faça agora"). Ficha com Histórico, Produtos e Dados, e os botões WhatsApp, Anotar e Lembrar.
+- Lembrete avisa no celular pelo mesmo sino dos pedidos (`avisarLembretes`, a cada minuto; tenta 5 vezes). Só com o primeiro nome; com a entrada vencida, vai sem nome nem texto.
+- Defeito corrigido: a "Última mensagem enviada" e os envios de promoção sumiam ao recarregar. Agora ficam no servidor. Sem internet, ficam na tela e vão depois.
+- Nada se perde (28/12, conferência do supervisor): o que não foi salvo fica no aparelho (`localStorage`, `rl-crm:<pessoa>`) até o servidor confirmar; só é apagado o que a pessoa apagou; de um registro já salvo vão só os campos mexidos; um registro recusado não prende os outros; pacotes de até 40 KB. O painel relê ao voltar para a tela e a cada 2 minutos.
+- O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
+- Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
+- Falta: Fernando testar no iPhone (aviso do lembrete, telas).
 
 ## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
 Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
@@ -20,11 +62,13 @@ Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/
 - **Teste antigo sem a marca:** aparece à parte, com "É teste" (pergunta antes, um por um). **Pedido de cliente:** não é excluído; o botão leva ao cancelamento.
 - O texto da janela de cancelar agora diz a verdade sobre o estoque: a reserva é solta, mas o que já foi separado precisa de entrada no Olist.
 
+
 ## Bipe no leitor de código de barras (28/12, pedido do Fernando)
 Volta: bcb2ad5e. Só o painel; a loja não muda. Teste: `testes/painel-leitor.test.ts`.
 - Um bipe agudo quando o leitor acha o produto; dois graves quando o código não está cadastrado ou se repete em vários itens. Vale em busca, entrada, ficha e venda no balcão (câmera ou leitor USB; no USB, código repetido ou fora do cadastro não põe mais a primeira sugestão na venda).
 - **Controle:** botão "Bipe" em cima da câmera (branco = ligado). Nasce ligado e a escolha fica guardada em cada aparelho.
 - iPhone: o áudio é preparado no toque que abre o leitor e volta se o aparelho pausar. No modo silencioso o iPhone cala o bipe. Falta ouvir no iPhone do Fernando (os testes são só Chromium).
+
 
 ## Clientes: venda no cadastro certo, Só marketplace e Só Byopure (28/12, pedidos do Fernando)
 Volta: b5b4007f. Migrações 0055 e 0056. Só leitura do Olist. Testes: `testes/olist-vinculos.test.ts`, `testes/recompra.test.ts`.
@@ -54,6 +98,7 @@ Volta: e28b7f56. Sem migração. Testes: `loja/testes/busca-banner-zap.cjs` (par
 - Loja > Botão do WhatsApp > Mostrar o botão. A chave já aparecia no editor, mas não ia para o site; agora publica `config.botaoWhatsapp = { visivel }`.
 - Sem a chave no site = escondido: o botão sai da loja ao publicar (Fernando, 28/12: "pode ser", à proposta de tirar o flutuante e manter a ajuda na página do produto, no rodapé e depois de pagar). Rodapé e botão pós-pagamento são de outros tópicos. Pedido, "Falar com a loja" do produto e os outros links de WhatsApp não dependem dela.
 - No painel real, mensagem pronta, lado da tela e esconder no pagamento saíram da tela: a loja ainda não lê esses três (continuam na prévia).
+
 
 ## Abertura do painel mais rápida (28/12, correção interna, visual igual)
 Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
@@ -272,6 +317,8 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 
 ## Controles do painel (regra 1b do CLAUDE.md)
 - **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, endereço da política, tempo navegando, quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.
+- **Equipe** (28/12): Configurar > Equipe e login. Convidar pessoa, criar link novo, tirar o acesso. Só o dono vê.
+- **CRM** (28/12): Configurar > CRM, ou o botão de ajuste no CRM: descanso entre mensagens de venda (0 a 30 dias; começa em 7), dias até a negociação parada entrar na fila (2), aniversários, trazer de volta e quantos por dia (10), abrir o painel no CRM neste computador, os textos prontos, e as etapas das negociações (também em CRM > Negociações > Editar etapas). Mandar promoção > "Pular quem já recebeu mensagem". Lembrete: avisar ou não no celular, dia e hora, em cada um.
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).

@@ -8,6 +8,7 @@ import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, ma
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { paginaInstalar } from "./instalar";
+import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, soDono, tirarAcesso } from "./equipe";
 import { limparRegistrosAntigos } from "./retencao";
 import { marketplaceDaVenda } from "./olist-v2-clientes";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
@@ -24,6 +25,7 @@ import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookiePar
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, apagarPedidosTeste, testeAsaas } from "./pedido-teste";
+import { avisarLembretes, listarCrm, salvarCrm } from "./crm";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
@@ -174,6 +176,11 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
 async function publicas(c: Ctx): Promise<Response | null> {
   const { env, req, url } = c;
   if (rota("GET", "/instalar")(c)) return new Response(paginaInstalar(senhaPorEmail(env)), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("GET", "/convite")(c)) return new Response(PAGINA_CONVITE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("POST", "/api/convite")(c)) {
+    if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
+    return json(await aceitarConvite(env, await lerJson(req, 2_000), c.ip), 200, { "Cache-Control": "no-store" });
+  }
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
@@ -377,6 +384,14 @@ async function painel(c: Ctx): Promise<Response | null> {
   const por = a.email;
   if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
   if (rota("GET", "/api/admin/eu")(c)) return json(a);
+  // Equipe (28/12): só o dono vê, convida e tira
+  if (url.pathname.startsWith("/api/admin/equipe")) {
+    soDono(a);
+    if (rota("GET", "/api/admin/equipe")(c)) return json(await listarEquipe(env));
+    if (rota("POST", "/api/admin/equipe")(c)) return json(await convidar(env, await lerJson(req), por, url.origin));
+    if (rota("POST", "/api/admin/equipe/link")(c)) return json(await linkNovo(env, (await lerJson(req)).id, por, url.origin));
+    if (rota("POST", "/api/admin/equipe/tirar")(c)) return json(await tirarAcesso(env, (await lerJson(req)).id, por));
+  }
   if (rota("POST", "/api/admin/importar")(c)) {
     // só na instalação, com o painel vazio: depois disso quem manda no catálogo é o painel, e importar apagaria o que só existe aqui
     if (await env.DB.prepare("SELECT 1 FROM produtos LIMIT 1").first()) throw new ErroUsuario("O catálogo já está no painel. A importação é só para a primeira vez.", 409);
@@ -400,6 +415,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
   if (rota("GET", "/api/admin/janela")(c)) return json(await resultadoJanela(env));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
+  if (rota("GET", "/api/admin/crm")(c)) return json(await listarCrm(env));
+  if (rota("PUT", "/api/admin/crm")(c)) return json(await salvarCrm(env, await lerJson(req, 210_000), por));
   if (rota("GET", "/api/admin/recompra/porcoes")(c)) return json(await porcoesDaLoja(env));
   if (rota("GET", "/api/admin/juntos")(c)) return json(await juntosDoPainel(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
@@ -589,6 +606,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: empresasProntas(env) });
   if (rota("GET", "/api/admin/funil-pagamento")(c)) return json({ semana: await funilPagamento(env, 7), mes: await funilPagamento(env, 30) });
   if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
+    soDono(a, "muda a empresa que recebe o pagamento");
     const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
     if (b.aviso !== undefined) novo.aviso = b.aviso !== false;
     for (const k of ["pix", "cartao"] as const) {
@@ -687,8 +705,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     const l = (Array.isArray(b.categorias) ? b.categorias : []).map((x: unknown) => String(x).slice(0, 60)).filter(Boolean).slice(0, 50);
     await Est.put(env, "olist2:fora", JSON.stringify(l)); return json({ fora: l });
   }
-  if (rota("POST", "/api/admin/olist2/auto")(c)) { const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
-  if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
+  if (rota("POST", "/api/admin/olist2/auto")(c)) { soDono(a, "liga ou desliga o seguir sozinho"); const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
+  if (rota("GET", "/api/admin/olist/conectar")(c)) { soDono(a, "conecta o Olist"); return json({ url: await linkConectar(env) }); }
   if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
   if (rota("POST", "/api/admin/estoque")(c)) {
     // estoque copiado do site: mudar aqui seria apagado na próxima cópia e não chegaria ao site; melhor avisar do que fingir
@@ -751,6 +769,7 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+    if (ev.cron === "* * * * *") ctx.waitUntil(avisarLembretes(env).then(() => {}, (e) => console.log("lembretes", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));

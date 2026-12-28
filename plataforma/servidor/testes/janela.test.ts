@@ -181,7 +181,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("painel", () => 
     await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").click(); await p.waitForTimeout(400);
     expect(await main.innerText()).toMatch(/2 clientes · 1 podem receber/); expect(await main.innerText()).toContain("(81) 91111-2222 · Energia"); expect(await p.locator('a[href*="wa.me"]').first().getAttribute("href")).toMatch(/text=Oi!$/);
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel-contatos.png") });
-    await p.locator('[data-clv="-2"]').click(); expect(await p.locator("#layer").innerText()).toMatch(/Objetivo\s*Energia[\s\S]*Sim, em 20\/12/); expect(await p.locator("#layer").innerText()).not.toContain("Código no Olist");
+    await p.locator('[data-clv="-2"]').click(); const dados = p.locator("#layer button", { hasText: /^Dados$/ }); if (await dados.count()) await dados.click(); expect(await p.locator("#layer").innerText()).toMatch(/Objetivo\s*Energia[\s\S]*Sim, em 20\/12/); expect(await p.locator("#layer").innerText()).not.toContain("Código no Olist");
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel-ficha.png") });
     expect(erros).toEqual([]); expect(avisos).toEqual([]); await ctx.close();
   }, 60_000);
