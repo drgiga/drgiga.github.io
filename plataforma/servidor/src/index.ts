@@ -29,12 +29,13 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
+import { EM_ANDAMENTO, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
+import { andarCancelamentos, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
 import { mesclarCupons } from "./mesclar";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
@@ -125,13 +126,22 @@ async function pedidosCompletos(env: Env) {
   const porPedido: Record<string, Raw[]> = {};
   for (const i of its.results) (porPedido[i.pedido_id] ??= []).push(i);
   const site = ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] }));
-  return { itens: site, olist: await vendasOlist(env, site), situacoes: SITUACOES, agora: agora() };
+  // cancelamento ligado ao Olist (28/12): mostra o que falta resolver e, ligado, deixa cancelar também o que já saiu da loja
+  const canc = await cancelamentosAbertos(env), ligado = (await cfgCancelar(env)).modo === "ligado";
+  for (const p of site as Raw[]) if (canc.has(p.id)) p.canc = canc.get(p.id);
+  const situacoes = ligado ? Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s])) : SITUACOES;
+  return { itens: site, olist: await vendasOlist(env, site), situacoes, agora: agora() };
+}
+/** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
+async function vendaDosPedidos(env: Env) {
+  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
+  const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
 }
 
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
-export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
+export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
@@ -160,7 +170,7 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
       if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
-    if (melhor) usadas.add(melhor.olist_id);
+    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); }
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
@@ -664,6 +674,15 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
   if (rota("POST", "/api/admin/pedidos/apagar-testes")(c)) return json(await apagarPedidosTeste(env, (await lerJson(req)).ids, por));
   if (rota("POST", "/api/admin/asaas/teste")(c)) { const b = await lerJson(req); return json(await testeAsaas(env, String(b.forma ?? "pix"), por)); }
+  // cancelar também no Olist (28/12), desligado: CANCELAR_OLIST + botão do dono
+  if (url.pathname === "/api/admin/cancelar-olist") {
+    if (req.method === "GET") return json(await situacaoCancelar(env));
+    if (req.method === "PUT") { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403); return json(await mudarCancelar(env, (await lerJson(req)).modo, por)); }
+  }
+  if (rota("GET", "/api/admin/cancelar-olist/prever")(c)) return json(await preverCancelar(env, (url.searchParams.get("ids") ?? "").split(","), await vendaDosPedidos(env)));
+  const mcol = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/cancelar-olist(\/resolver)?$/);
+  if (req.method === "POST" && mcol && mcol[2]) return json(await resolverCancelar(env, mcol[1], (await lerJson(req)).acao, por));
+  if (req.method === "POST" && mcol) return json(await cancelarPedido(env, mcol[1], await lerJson(req), (await vendaDosPedidos(env)).get(mcol[1]), por));
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
   const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
@@ -747,6 +766,7 @@ export default {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
+    if (ev.cron === "* * * * *" && cancelarExiste(env)) ctx.waitUntil(andarCancelamentos(env).then(() => {}, (e) => console.log("cancelar olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
     ctx.waitUntil((async () => {
       const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();
