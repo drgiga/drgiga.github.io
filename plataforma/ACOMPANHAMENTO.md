@@ -4,6 +4,9 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## CRM ao lado do WhatsApp Web, extensão do Chrome (28/12, pedido do Fernando)
+Barra lateral do Chrome que abre o próprio painel em `/painel/?barra=1#crm`: fila, busca, ficha, mensagem com Copiar, anotar, lembrar, negociações e resultado. Não lê nem envia no WhatsApp, e não tem permissão sobre ele. Guia, limites e como instalar: `extensao-crm/LEIA-ME.md`. Fora do modo barra o painel não muda, a não ser o `_headers`, que agora impede outro site de abrir o painel dentro dele. Controles: os mesmos de Ajustar o CRM (botão com o nome da pessoa, no topo da barra). Testes: "barra ao lado do WhatsApp" em `testes/crm.test.ts` e `testes/extensao-crm.test.ts`. Volta: 85698d69. **Por enquanto só no painel de teste.**
+
 ## Copiar a mensagem pronta no CRM (28/12, pedido do Fernando)
 Botão "Copiar" ao lado de "WhatsApp", na mensagem pronta do CRM e em Mandar promoção. Depois de copiar, o painel pergunta "Você enviou?": só o "Enviei" entra no histórico e conta no descanso. Copia o texto que está na tela, com a mudança que a pessoa fez. Sem ajuste: é um botão a mais. Teste: "copiar", em `testes/crm.test.ts`.
 
