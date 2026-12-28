@@ -143,6 +143,12 @@ describe("pedido do site -> Olist", () => {
     await Promise.all(l.map((e) => andarEnvio(env, e))); await mandar(ids[0], 3); expect(postsContato).toBe(n + 1);
     const f = await Promise.all(ids.map(envio)); expect(f.map((e) => e.estado)).toEqual(["conferido", "conferido"]); expect(f[0].contato_id).toBe(f[1].contato_id);
   });
+  it("cadastro criado há pouco por outro pedido, que a procura ainda não mostra: usa e anota, e a conferência compara o cliente", async () => {
+    const n = postsContato; agenda.set(96, { id: 96, nome: "Lia Recente", celular: "", situacao: "B" }); // sem celular: a procura não acha
+    await env.DB.prepare("INSERT INTO olist_contatos_novos (celular, pedido_id, olist_id, em) VALUES ('81955550096', 'DG0', 96, ?)").bind(new Date().toISOString()).run();
+    const id = await pedido({ cliente: await cliente("Lia Recente", "81955550096") }); await andarEnvio(env, await envio(id)); expect(await envio(id)).toMatchObject({ estado: "enviado", contato_id: 96 }); expect(postsContato).toBe(n);
+    erp.find((p) => p.ecommerce?.numeroPedidoEcommerce === id).cliente = { id: 1 }; expect(await mandar(id)).toMatchObject({ estado: "divergente", erro: expect.stringMatching(/não é o que foi enviado/) }); await resolverEnvio(env, id, "ja_lancado");
+  });
   it("cadastro recusado para e explica; pedido que não pode ir não cria cadastro", async () => {
     const n = postsContato; sorteContato = "recusa"; const a = await pedido({ cliente: await cliente("Rui Recusa", "81955550004") }); expect(await mandar(a)).toMatchObject({ estado: "parado", duvida: "cliente", erro: expect.stringMatching(/CPF inválido/) }); sorteContato = "ok";
     expect(await resolverEnvio(env, a, "cliente_novo")).toBe(true); expect((await mandar(a)).estado).toBe("conferido"); expect(postsContato).toBe(n + 2);
@@ -188,6 +194,14 @@ describe("pedido do site -> Olist", () => {
     const b = await pedido(); expect((await mandar(b)).estado).toBe("conferido"); await cancela(b); await config({ modo: "desligado" }); await enviarPedidosOlist(env); expect(await envio(b)).toMatchObject(aviso); await config();
     for (const x of [a, b]) { expect(await resolverEnvio(env, x, "ja_lancado")).toBe(true); await enviarPedidosOlist(env); expect((await envio(x)).estado).toBe("conferido"); }
     const c = await pedido(); await andarEnvio(env, await envio(c)); const o = erp.find((p) => p.ecommerce?.numeroPedidoEcommerce === c); await cancela(c); o.situacao = 2; expect((await mandar(c)).estado).toBe("conferido"); // já cancelada lá
+  });
+  it("depois de Já conferi numa diferença de valor ou de cliente, o cancelamento de mais tarde ainda avisa", async () => {
+    for (const erra of [(o: any) => { o.valorTotalPedido = 1; }, (o: any) => { o.cliente = { id: 1 }; }]) {
+      const id = await pedido(); await andarEnvio(env, await envio(id)); erra(erp.find((p) => p.ecommerce?.numeroPedidoEcommerce === id)); expect(await mandar(id)).toMatchObject({ estado: "divergente", duvida: "outro" });
+      expect(await resolverEnvio(env, id, "ja_lancado")).toBe(true); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("conferido"); // a diferença vista não volta
+      await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE id=?").bind(id).run(); await enviarPedidosOlist(env); expect(await envio(id)).toMatchObject({ estado: "divergente", duvida: "cancelado" });
+      expect(await resolverEnvio(env, id, "ja_lancado")).toBe(true); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("conferido");
+    }
   });
   it("frete a confirmar para e pergunta; a loja manda enviar sem ele; troco vai na observação", async () => {
     const id = await pedido(), np = posts; await env.DB.prepare("UPDATE pedidos SET frete_a_confirmar=1, pagamento_forma='dinheiro', troco_para=20000 WHERE id=?").bind(id).run();
