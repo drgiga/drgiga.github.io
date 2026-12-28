@@ -7,7 +7,7 @@ import { temEsquema } from "./esquema";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
-import { PAGINA_INSTALAR } from "./instalar";
+import { paginaInstalar } from "./instalar";
 import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, soDono, tirarAcesso } from "./equipe";
 import { limparRegistrosAntigos } from "./retencao";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
@@ -42,10 +42,11 @@ import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { tipoVariacao } from "./tipo-variacao";
+import { aceitarPedidoSenha, mandarLinkSenha, senhaNovaPeloLink, senhaPorEmail } from "./senha-email";
 import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos, fotosVistas } from "./variacoes";
-import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
+import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBotaoWhatsapp, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
-type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string };
+type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string; depois: (p: Promise<unknown>) => unknown };
 const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
 
 /** Pedido online aberto: confere na empresa (Mercado Pago ou Asaas) se já foi pago antes de encerrar (27/12).
@@ -171,7 +172,7 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
 
 async function publicas(c: Ctx): Promise<Response | null> {
   const { env, req, url } = c;
-  if (rota("GET", "/instalar")(c)) return new Response(PAGINA_INSTALAR, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("GET", "/instalar")(c)) return new Response(paginaInstalar(senhaPorEmail(env)), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
   if (rota("GET", "/convite")(c)) return new Response(PAGINA_CONVITE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
   if (rota("POST", "/api/convite")(c)) {
     if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
@@ -199,7 +200,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso }, 200, { "Cache-Control": "public, max-age=60" }); }
   if (rota("POST", "/api/funil")(c)) {
     const b = await lerJson(req).catch(() => ({}));
-    if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env).catch((e) => console.log("funil", e));
+    if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env, c.ip).catch((e) => console.log("funil", e));
     return json({ ok: true });
   }
   if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));
@@ -356,6 +357,17 @@ async function publicas(c: Ctx): Promise<Response | null> {
   }
   if (rota("POST", "/api/admin/instalar")(c)) { const b = await lerJson(req); await criarDono(env, b.setup, b.email, b.nome, b.senha, c.ip); return json({ ok: true }); }
   if (rota("POST", "/api/admin/redefinir-senha")(c)) { const b = await lerJson(req); await redefinirSenhaDono(env, b.setup, b.email, b.senha, c.ip); await esquecerAparelhosDoDono(env, b.email).catch((e) => console.log("avisos", e)); await auditar(env, String(b.email ?? "").trim().toLowerCase(), "admin", "senha", "redefinir", null, { ip: c.ip }); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
+  // esqueci minha senha pelo e-mail (28/12): só da própria página do servidor
+  if (req.method === "POST" && url.pathname.startsWith("/api/admin/senha-email/")) {
+    if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
+    const b = await lerJson(req, 2_000);
+    if (url.pathname === "/api/admin/senha-email/pedir") {
+      const r = await aceitarPedidoSenha(env, b.email, c.ip);
+      await c.depois(mandarLinkSenha(env, b.email, url.origin).catch((e) => console.log("senha por e-mail", e?.message)));
+      return json(r);
+    }
+    if (url.pathname === "/api/admin/senha-email/nova") { const r = await senhaNovaPeloLink(env, b, c.ip); return json(r, 200, "ok" in r ? { "Set-Cookie": cookieSessao("", 0) } : {}); }
+  }
   if (rota("POST", "/api/admin/entrar")(c)) { const b = await lerJson(req); const t = await entrar(env, b.email, b.senha, c.ip); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao(t) }); }
   return null;
 }
@@ -470,7 +482,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
   if (rota("GET", "/api/admin/config")(c)) {
-    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','botaoWhatsapp','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
   // o que acabou de ser publicado já chegou à loja que o cliente abre? (24/12: o painel acompanha e avisa) null = não deu para conferir
@@ -478,7 +490,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, botaoWhatsapp: validarBotaoWhatsapp, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
     // produtos: mostrar/esconder no site, promoção, categoria e fotos (preço e estoque não: vêm do Olist)
@@ -723,7 +735,7 @@ export default {
       if (r.ok) { const p = lerAvisoOlist(env); ctx ? ctx.waitUntil(p) : await p; }
       return json({ status: r.ok ? "processado" : "recusado" }, r.ok ? 200 : 401);
     }
-    const c: Ctx = { env, req, url, admin: null, ip: req.headers.get("CF-Connecting-IP") ?? "local" };
+    const c: Ctx = { env, req, url, admin: null, ip: req.headers.get("CF-Connecting-IP") ?? "local", depois: (p) => (ctx ? ctx.waitUntil(p) : p) };
     try {
       const pub = await publicas(c);
       // entrou pedido ou aviso de pagamento: avisa o celular da loja depois de responder (a cada minuto confere de novo)

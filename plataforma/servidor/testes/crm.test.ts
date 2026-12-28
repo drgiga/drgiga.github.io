@@ -323,6 +323,10 @@ describe.skipIf(!pronto)("no painel", () => {
       await p.fill("#crmBq", "sem"); await p.click('#crmFila [data-crmsel="103"]'); expect(await p.textContent(".crmct .clhd b")).toBe("Sem Nada"); expect(await p.textContent(".crmct .crmtl")).toContain("Quer creatina");
       await p.click('[data-crmtab="neg"]'); await p.dragAndDrop(".negc", '[data-negcol="pagar"]'); await gravou(); expect((await listarCrm(env)).itens.find((x: any) => x.tipo === "neg").etapa).toBe("pagar");
       await p.dragAndDrop(".negc", '[data-negcol="nao"]'); await p.click('[data-negnao$="|Preço"]'); await gravou(); expect((await listarCrm(env)).itens.find((x: any) => x.tipo === "neg")).toMatchObject({ etapa: "nao", motivo: "Preço" });
+      // menu lateral: recolhe, mostra o nome no mouse, lembra depois de recarregar e abre de novo; no celular não existe
+      const larg = () => p.evaluate(() => (document.querySelector("#side") as any).offsetWidth); const aberto = await larg(); await p.click("[data-sdmin]"); expect(await larg()).toBeLessThan(80); await p.hover('#side [data-go="pedidos"]'); expect(await p.textContent("#sdDica")).toContain("Pedidos");
+      await abrir(); expect(await larg()).toBeLessThan(80); expect(await p.isVisible("#side .on .sdn")).toBe(false); await p.setViewportSize({ width: 390, height: 844 }); expect(await p.isVisible("#side")).toBe(false); await p.setViewportSize({ width: 1440, height: 900 });
+      await p.click("[data-sdmin]"); expect(await larg()).toBe(aberto); await p.waitForSelector(".crm3");
       await p.click("[data-crmcfg]"); await p.click("label.sw:has(#crmCp)"); await p.click("[data-crmcfgok]"); await abrir(); expect(await p.textContent("#side .on")).toContain("Início");
     } finally { await p.setViewportSize({ width: 390, height: 844 }); }
   });
