@@ -78,6 +78,18 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   return "saiu";
 }
 
+/** Depois de pago (Fernando 28/12): o WhatsApp leva o pedido montado, igual ao de antes, com "JÁ PAGO" no começo. */
+export function whatsappPago(waUrl: string, id: string, forma?: string): string {
+  let pedido = "";
+  try { pedido = new URL(waUrl).searchParams.get("text") ?? ""; } catch { /* */ }
+  const como = forma === "pix" ? " no Pix" : forma === "cartao" ? " no cartão" : "";
+  const topo = `✅ *JÁ PAGO${como}* · pedido ${id} no site`;
+  // o número do pedido é o do servidor (o da loja era provisório) e a forma diz que já foi pago
+  pedido = pedido.replace(/^\*Pedido #[^*]*\*/m, `*Pedido ${id}*`)
+    .replace(/^\*Pagamento:\*.*$/m, `*Pagamento:* ${forma === "pix" ? "Pix" : forma === "cartao" ? "Cartão de crédito" : "Online"}, pago no site`);
+  const texto = pedido ? `${topo}\n\n${pedido}` : `Oi! Fiz o pedido ${id} no site e já paguei.`;
+  return /text=/.test(waUrl) ? waUrl.replace(/text=[^&]*/, "text=" + encodeURIComponent(texto)) : waUrl + (waUrl.includes("?") ? "&" : "?") + "text=" + encodeURIComponent(texto);
+}
 export function pagamentoGuardado(): PagamentoGuardado | null {
   try { const v = JSON.parse(localStorage.getItem(CHAVE) ?? "null"); return v && v.id ? v : null; } catch { return null; }
 }

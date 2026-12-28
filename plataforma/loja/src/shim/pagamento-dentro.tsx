@@ -4,7 +4,7 @@
 // um token de uso único e manda ao servidor, que cobra o valor DO SERVIDOR.
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Lock, MessageCircle, X } from "lucide-react";
-import { RESERVA_MS, esquecerPagamento, pagamentoGuardado, retornoPagamento, servidorPagamento, situacaoPedido, type PagamentoDentro } from "./pagamento-online";
+import { RESERVA_MS, esquecerPagamento, pagamentoGuardado, whatsappPago, retornoPagamento, servidorPagamento, situacaoPedido, type PagamentoDentro } from "./pagamento-online";
 
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const EVENTO = "drgiga-pagar-dentro";
@@ -145,8 +145,8 @@ export function PagamentoDentroDaLoja() {
   if (!p || !aberto) return null;
   const fechar = () => { if (pago) { setP(null); location.reload(); return; } setAberto(false); setCartaoPronto(false); };
   const resta = p.mp.forma === "pix" ? Math.max(0, Math.floor((p.mp.expiraEm - agora) / 1000)) : 0;
-  // pago: só avisa; ainda não pago (só aparece se der erro, Fernando 28/12): manda o pedido inteiro (a mensagem do checkout), não só o número
-  const wa = p.waUrl ? (pago ? p.waUrl.replace(/text=[^&]*/, "text=" + encodeURIComponent(`Oi! Fiz o pedido ${p.id} no site e já paguei.`)) : p.waUrl) : null;
+  // pago: o pedido montado com "JÁ PAGO" no começo; ainda não pago (só aparece se der erro, Fernando 28/12): manda o pedido inteiro (a mensagem do checkout), não só o número
+  const wa = p.waUrl ? (pago ? whatsappPago(p.waUrl, p.id, p.mp.forma) : p.waUrl) : null;
   const copiar = async () => {
     if (p.mp.forma !== "pix") return;
     try { await navigator.clipboard.writeText(p.mp.qr); } catch {
