@@ -146,6 +146,9 @@ describe.skipIf(!pronto)("leitor de código de barras", () => {
     await p.waitForSelector(".achado", { timeout: 8000 }); await p.waitForTimeout(300); expect(await notas()).toEqual([1800]);
     await mostrar([NOVO, 0.5]); await abrirLeitor('[data-act="scanBusca"]');
     await p.waitForSelector("[data-camcad]", { timeout: 8000 }); await p.waitForTimeout(300); expect(await notas()).toEqual([420, 420]);
+    // código repetido em dois sabores: abre os dois, com o som de "olhe a tela"
+    await mostrar([REPETIDO, 0.5]); await abrirLeitor('[data-act="scanBusca"]');
+    await p.waitForSelector(".achado", { timeout: 8000 }); await p.waitForTimeout(300); expect(await notas()).toEqual([420, 420]);
     // entrada: um bipe por unidade; áudio pausado no meio volta sozinho
     await mostrar([EAN, 0.5]); await abrirLeitor("[data-nfentrada]"); await p.click('[data-act="scanIn"]');
     await p.waitForFunction(() => /1 entrada\b/.test(document.querySelector("#camList")?.textContent || ""), null, { timeout: 8000 });
@@ -162,6 +165,23 @@ describe.skipIf(!pronto)("leitor de código de barras", () => {
     await p.click("#camBip"); await p.waitForTimeout(200); expect(await notas()).toEqual([1800]);
     await p.evaluate(() => (window as any).__painelReal.espera()); await p.evaluate(() => (window as any).__painel.closeSheet());
   }, 60_000);
+
+  // a venda no balcão está escondida no painel real; confere na prévia, de onde ela vem
+  it("venda no balcão com leitor USB: código fora do cadastro ou repetido dá o som grave e não põe nada na venda", async () => {
+    const q = await nav.newPage();
+    await q.addInitScript(() => { const n: any[] = ((window as any).__notas = []); const st = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (t?: number) { n.push(Math.round(this.frequency.value)); return st.call(this, t); }; });
+    await q.goto("file://" + resolve(__dirname, "../../painel-previa/dist/index.html"));
+    await q.evaluate(([bom, rep]: string[]) => {
+      const S = (window as any).__qa.S, [a, b] = S.produtos.filter((x: any) => x.v?.length > 1); a.ean[0] = bom; b.ean[0] = b.ean[1] = rep; S.caixa.aberto = true;
+      const x = document.createElement("button"); x.dataset.go = "pdv"; document.body.append(x); x.click(); x.remove();
+    }, [EAN, REPETIDO]);
+    for (const [c, som, itens] of [[FORA, [420, 420], 0], [REPETIDO, [420, 420], 0], [EAN, [1800], 1]] as any) {
+      await q.fill("#pdvq", c, { timeout: 5000 }); await q.press("#pdvq", "Enter"); await q.waitForTimeout(250);
+      expect(await q.evaluate(() => (window as any).__notas.splice(0)), c).toEqual(som);
+      expect(await q.evaluate(() => (window as any).__qa.S.pdv.itens.length), c).toBe(itens);
+    }
+    await q.close();
+  }, 30_000);
 
   it("ficha: não salva código errado nem de outro produto; leitor USB limpa o campo quando não acha", async () => {
     const ficha = () => p.evaluate((s: string) => { const P = (window as any).__painel; P.closeSheet(); P.S.pview = "produtos"; P.go("produtos", ""); }, S1.sku);

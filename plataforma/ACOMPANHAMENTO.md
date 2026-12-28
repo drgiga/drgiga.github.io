@@ -6,7 +6,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 ## Bipe no leitor de código de barras (28/12, pedido do Fernando)
 Volta: bcb2ad5e. Só o painel; a loja não muda. Teste: `testes/painel-leitor.test.ts`.
-- Um bipe agudo quando o leitor acha o produto; dois graves quando o código não está cadastrado ou se repete em vários itens. Vale em busca, entrada, ficha e venda no balcão.
+- Um bipe agudo quando o leitor acha o produto; dois graves quando o código não está cadastrado ou se repete em vários itens. Vale em busca, entrada, ficha e venda no balcão (câmera ou leitor USB; no USB, código repetido ou fora do cadastro não põe mais a primeira sugestão na venda).
 - **Controle:** botão "Bipe" em cima da câmera (branco = ligado). Nasce ligado e a escolha fica guardada em cada aparelho.
 - iPhone: o áudio é preparado no toque que abre o leitor e volta se o aparelho pausar. No modo silencioso o iPhone cala o bipe. Falta ouvir no iPhone do Fernando (os testes são só Chromium).
 
