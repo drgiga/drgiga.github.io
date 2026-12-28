@@ -83,7 +83,12 @@ it("grupos da aba Clientes", async () => {
   const todos = completos.itens; diz("fichas separadas (pedido sem cadastro achado):", todos.filter((c: any) => c.olist && c.olist.codigo === undefined).length);
   // para a amostra no Olist (fica só nesta máquina)
   const cada = (l: any[], q: number) => l.filter((_, i) => i % Math.max(1, Math.floor(l.length / q)) === 0).slice(0, q);
-  writeFileSync(DIR + "/amostra.json", JSON.stringify({ contatos: cada(nunca, 24).map((c: any) => ({ id: c.olist_id, nome: c.nome, causa: causa(c) })), pedidos: cada(fora, 12).map((x) => x.olist_id) }));
+  writeFileSync(DIR + "/amostra.json", JSON.stringify({ contatos: cada(nunca, 24).map((c: any) => ({ id: c.olist_id, nome: c.nome, causa: causa(c) })), pedidos: cada(fora, 12).map((x) => x.olist_id),
+    // cadastros que têm venda e não existem na nossa cópia
+    fora: Object.entries(conta(nomeado.filter((x) => !ct.has(org.get(x.olist_id)?.contato_id)), (x) => String(org.get(x.olist_id)?.contato_id))).sort((x, y) => y[1] - x[1]).slice(0, 32).map(([id, vendas]) => {
+      const l = nomeado.filter((x) => String(org.get(x.olist_id)?.contato_id) === id);
+      return { id, vendas, valor: l.reduce((t, x) => t + (x.valor ?? 0), 0), ultima: l.map((x) => String(x.data)).sort().at(-1)!.slice(0, 7), nome: l[0].nome, outro: cs.filter((c) => nm(c.nome) === nm(l[0].nome)).length };
+    }) }));
   await fim(); vi.unstubAllGlobals();
   expect(n).toBeGreaterThan(0);
 }, 300_000);
