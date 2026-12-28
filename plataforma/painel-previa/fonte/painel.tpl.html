@@ -1869,7 +1869,7 @@ V.inicio=()=>{const pend=S.pend.length,per=S.iper||'hoje',R=per=='hoje'?rHoje():
 const PET=[['0','Novos'],['1','Separando'],['2','Entregar'],['f','Concluídos']];
 const PVZ={0:'Nenhum pedido novo agora.',1:'Nada separando agora.',2:'Nada para entregar agora.',f:'Nenhum pedido concluído ainda.',5:'Nenhum pedido cancelado.',ts:'Nenhum pedido de teste.',todos:'Nenhum pedido ainda.'};
 const PTT={5:'Cancelados',ts:'Pedidos de teste',todos:'Todos os pedidos'};
-const pLarga=()=>innerWidth>860;
+const pLarga=()=>innerWidth>=1100; // colunas lado a lado só quando cabem; abaixo disso (meia tela, zoom), as etapas em abas
 const pBusca=()=>!!norm(S.pq).trim();
 const pColunas=()=>pLarga()&&['0','1','2'].includes(S.ofil)&&S.oor!='mkt'&&!pBusca();
 // pedido que trava a operação: vai para "Resolver agora"
@@ -1964,7 +1964,7 @@ function pMenu(){const n=S.pedidos.filter(p=>p.teste).length,mk=(S.pedOl||[]).fi
 function pedCsv(){const L=pedVis();if(!L.length)return toast('Nenhum pedido na tela para exportar');
  const c=v=>{v=String(v??'').replace(/\s+/g,' ').trim();if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'},r=[['Número','Data','Cliente','Telefone','Entrega','Pagamento','Pago','Cupom','Itens','Total','Situação','Origem'],...L.map(p=>[p.n,p.data||p.quando,p.cli,p.tel,p.endTxt||p.ent,p.ol?p.pag:pForma(p),p.ol?'':p.pg=='pago'?'Sim':p.pg=='estornado'?'Devolvido':'Não',p.cup||'',p.itens.map(([a,q])=>q+'x '+a).join(' | '),(p.tot/100).toFixed(2).replace('.',','),p.ol?p.sit||STAT[p.st][0]:STAT[stOf(p)][0],p.mkt||(p.ol?OR_L[p.or]:'Site')])];
  const f=new File(['\ufeff'+r.map(l=>l.map(c).join(';')).join('\r\n')],`pedidos-${diaLocal()}.csv`,{type:'text/csv'});
- if(!pLarga()&&navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return closeSheet()}
+ if(innerWidth<=860&&navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return closeSheet()}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);closeSheet();toast(L.length==1?'1 pedido exportado':L.length+' pedidos exportados')}
 
 const isMoto=p=>p.ent.startsWith('Entrega');
