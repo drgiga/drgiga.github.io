@@ -219,7 +219,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
   if (rota("POST", "/api/copia")(c)) return await entregarCopia(env, req);
   // Loja (28/12): qual empresa recebe cada forma (para o aviso "você vai pagar na página segura da ...") e o funil do pagamento
-  if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso }, 200, { "Cache-Control": "public, max-age=60" }); }
+  if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso, zap: e.zap }, 200, { "Cache-Control": "public, max-age=60" }); }
   if (rota("POST", "/api/funil")(c)) {
     const b = await lerJson(req).catch(() => ({}));
     if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env, c.ip).catch((e) => console.log("funil", e));
@@ -618,6 +618,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
     const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
     if (b.aviso !== undefined) novo.aviso = b.aviso !== false;
+    if (b.zap !== undefined) novo.zap = b.zap !== false;
     for (const k of ["pix", "cartao"] as const) {
       if (b[k] === undefined) continue;
       if (!(EMPRESAS_PAGAMENTO as readonly string[]).includes(String(b[k]))) throw new ErroUsuario("Escolha uma das empresas da lista.", 400, k);

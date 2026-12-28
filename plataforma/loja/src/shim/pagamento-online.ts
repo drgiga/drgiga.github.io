@@ -16,7 +16,7 @@ export function servidorPagamento(): string | null {
 const rota = () => document.querySelector('meta[name="pagamento-rota"]')?.getAttribute("content")?.trim() || "/api/pedido";
 
 // Empresa que recebe cada forma (28/12): para o aviso antes do botão ("você vai pagar na página segura da ...").
-export type EmpresasPagamento = { pix: string; cartao: string; aviso: boolean };
+export type EmpresasPagamento = { pix: string; cartao: string; aviso: boolean; zap?: boolean }; // zap: "Prefiro finalizar pelo WhatsApp" (sem a chave = ligado)
 let empresasCache: Promise<EmpresasPagamento | null> | null = null;
 export function empresasPagamento(): Promise<EmpresasPagamento | null> {
   const base = servidorPagamento();
