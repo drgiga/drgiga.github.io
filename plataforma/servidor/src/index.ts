@@ -31,12 +31,13 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
+import { EM_ANDAMENTO, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
+import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
 import { mesclarCupons } from "./mesclar";
 import { contarJanela, guardarContatoJanela, resultadoJanela } from "./janela";
@@ -46,7 +47,7 @@ import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mu
 import { tipoVariacao } from "./tipo-variacao";
 import { aceitarPedidoSenha, mandarLinkSenha, senhaNovaPeloLink, senhaPorEmail } from "./senha-email";
 import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos, fotosVistas } from "./variacoes";
-import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBotaoWhatsapp, validarJanelaDesconto, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
+import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBotaoWhatsapp, validarRodape, validarJanelaDesconto, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string; depois: (p: Promise<unknown>) => unknown };
 const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
@@ -128,13 +129,22 @@ async function pedidosCompletos(env: Env) {
   const porPedido: Record<string, Raw[]> = {};
   for (const i of its.results) (porPedido[i.pedido_id] ??= []).push(i);
   const site = ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] }));
-  return { itens: site, olist: await vendasOlist(env, site), situacoes: SITUACOES, agora: agora() };
+  // cancelamento ligado ao Olist (28/12): mostra o que falta resolver e, ligado, deixa cancelar também o que já saiu da loja
+  const canc = await cancelamentosAbertos(env), ligado = (await cfgCancelar(env)).modo === "ligado";
+  for (const p of site as Raw[]) if (canc.has(p.id)) p.canc = canc.get(p.id);
+  const situacoes = ligado ? Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s])) : SITUACOES;
+  return { itens: site, olist: await vendasOlist(env, site), situacoes, agora: agora() };
+}
+/** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
+async function vendaDosPedidos(env: Env) {
+  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
+  const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
 }
 
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
-export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
+export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
@@ -163,7 +173,7 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
       if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
-    if (melhor) usadas.add(melhor.olist_id);
+    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); }
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
@@ -489,7 +499,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
   if (rota("GET", "/api/admin/config")(c)) {
-    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','botaoWhatsapp','janelaDesconto','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','botaoWhatsapp','rodape','janelaDesconto','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
   // o que acabou de ser publicado já chegou à loja que o cliente abre? (24/12: o painel acompanha e avisa) null = não deu para conferir
@@ -497,8 +507,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const cuponsHoje = (await configChave(env, "cupons")) ?? [];
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, botaoWhatsapp: validarBotaoWhatsapp, janelaDesconto: (v) => validarJanelaDesconto(v, (b.config?.cupons ?? cuponsHoje) as Raw[]), faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const cuponsHoje = (await configChave(env, "cupons")) ?? [], rodapeHoje = (await configChave(env, "rodape")) as Raw;
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, botaoWhatsapp: validarBotaoWhatsapp, rodape: validarRodape, janelaDesconto: (v) => validarJanelaDesconto(v, (b.config?.cupons ?? cuponsHoje) as Raw[], !!String((b.config?.rodape ?? rodapeHoje)?.privacidade ?? "").trim()), faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
     // produtos: mostrar/esconder no site, promoção, categoria e fotos (preço e estoque não: vêm do Olist)
@@ -579,6 +589,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   if (mpe && mpe[2] && req.method === "POST") {
     const b = await lerJson(req);
+    if (b.para === "cancelado") await barrarSoAqui(env, () => vendaDosPedidos(env), mpe[1]);
     const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota });
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
@@ -688,6 +699,15 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
   if (rota("POST", "/api/admin/pedidos/apagar-testes")(c)) return json(await apagarPedidosTeste(env, (await lerJson(req)).ids, por));
   if (rota("POST", "/api/admin/asaas/teste")(c)) { const b = await lerJson(req); return json(await testeAsaas(env, String(b.forma ?? "pix"), por)); }
+  // cancelar também no Olist (28/12), desligado: CANCELAR_OLIST + botão do dono
+  if (url.pathname === "/api/admin/cancelar-olist") {
+    if (req.method === "GET") return json(await situacaoCancelar(env));
+    if (req.method === "PUT") { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403); return json(await mudarCancelar(env, (await lerJson(req)).modo, por)); }
+  }
+  if (rota("GET", "/api/admin/cancelar-olist/prever")(c)) return json(await preverCancelar(env, (url.searchParams.get("ids") ?? "").split(","), await vendaDosPedidos(env)));
+  const mcol = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/cancelar-olist(\/resolver)?$/);
+  if (req.method === "POST" && mcol && mcol[2]) return json(await resolverCancelar(env, mcol[1], (await lerJson(req)).acao, por));
+  if (req.method === "POST" && mcol) return json(await cancelarPedido(env, mcol[1], await lerJson(req), (await vendaDosPedidos(env)).get(mcol[1]), por));
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
   const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
@@ -772,6 +792,7 @@ export default {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarLembretes(env).then(() => {}, (e) => console.log("lembretes", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
+    if (ev.cron === "* * * * *" && cancelarExiste(env)) ctx.waitUntil(andarCancelamentos(env).then(() => {}, (e) => console.log("cancelar olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
     ctx.waitUntil((async () => {
       const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();

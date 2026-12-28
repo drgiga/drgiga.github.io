@@ -23,6 +23,8 @@ export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: bo
   cancelado: { nome: "Cancelado", vai: [], final: true },
   expirado: { nome: "Expirado (não pago)", vai: [], final: true },
 };
+/** Situações em que o estoque já foi baixado. */
+export const EM_ANDAMENTO = ["separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "pronto_retirada", "entregue", "retirado"];
 /** Cupom aplicado pelo cliente, guardado à parte: se o "leve mais" vencer, a venda ainda conta para o parceiro. */
 const cupomDigitado = (v: unknown) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 30) || null;
 export const RESERVA_ONLINE_MIN = 60;          // checkout do Asaas expira em 60 min
@@ -248,7 +250,7 @@ function baixarEstoque(env: Env, id: string, de: string, itens: Raw[]): D1Prepar
 }
 const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
 
-export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean } = {}) {
+export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean; devolucao?: boolean } = {}) {
   const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   const de = p.situacao;
@@ -256,12 +258,14 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const regra = SITUACOES[de];
   if (!SITUACOES[para]) throw new ErroUsuario("Situação desconhecida.");
   const sistema = extra.sistema && ((de === "aguardando_pagamento" && (para === "pago" || para === "expirado")) || ((de === "postado" || de === "em_transito") && (para === "em_transito" || para === "entregue")));
-  if (!sistema && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
+  // devolução (28/12): só pelo cancelamento ligado ao Olist (cancelar-olist.ts), que pergunta se o produto voltou
+  const devolucao = extra.devolucao === true && para === "cancelado" && EM_ANDAMENTO.includes(de);
+  if (!sistema && !devolucao && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
   if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
   if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Faça o estorno no Asaas antes de cancelar (o estorno pelo painel entra junto com o pagamento online).", 409);
   const t = agora();
   const st: D1PreparedStatement[] = [];
-  const baixou = ["separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "pronto_retirada", "entregue", "retirado"].includes(de);
+  const baixou = EM_ANDAMENTO.includes(de);
   // pedido "espelho" do site (controla_estoque=0): o estoque é controlado fora do painel, então nada de reserva/baixa aqui
   const itens = p.controla_estoque === 0 ? [] : await itensDoPedido(env, id);
   if (p.controla_estoque !== 0) {

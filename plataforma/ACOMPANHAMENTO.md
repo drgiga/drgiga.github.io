@@ -9,7 +9,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Não aparece: desligada, com cupom desligado ou vencido, para quem já comprou ou já pegou no aparelho, com item no carrinho, em visita de parceiro, nem com outra janela aberta. Quem fechou vê de novo em 30 dias.
 - Letreiro: com a janela ligada, a frase que mostra o código vira "Primeira compra? Ganhe 10% OFF" (ok do Fernando em 28/12) e abre a janela ao toque. Desligada, o letreiro fica como está.
 - Servidor (`servidor/src/janela.ts`, migração 0062): um contato por celular, com objetivo, e-mail e a data e o texto do aceite. Vira ficha em Clientes; quem já é cliente só ganha o objetivo e o aceite. Sem aceite, a ficha nova não recebe promoção. A resposta da loja é sempre igual. Ninguém confirma o celular: o e-mail aparece à parte ("não confirmado"), o segundo envio não troca o primeiro, e "não quer mensagem" vale mais que o aceite.
-- PARA LIGAR: outro ok do Fernando e o endereço da política de privacidade publicada (o painel e o servidor recusam sem ele). A política precisa citar a janela: WhatsApp, e-mail opcional, objetivo e aceite.
+- PARA LIGAR: outro ok do Fernando e a política de privacidade escrita em Loja > Rodapé (um texto só; a janela abre `/#politica-de-privacidade`. Sem ele, o painel e o servidor recusam e a loja não mostra). A política precisa citar a janela: WhatsApp, e-mail opcional, objetivo e aceite.
 - Quando o CRM entrar na oficial: "Contatos que chegaram" passa a abrir o CRM, e o contato novo entra como motivo na fila.
 - Testes: `servidor/testes/janela.test.ts` (servidor, loja no celular e no computador, painel) e o caso novo em `loja/testes/fumaca-config.cjs`.
 ## CRM ao lado do WhatsApp Web, extensão do Chrome (28/12, pedido do Fernando)
@@ -54,6 +54,30 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
 - Falta: Fernando testar no iPhone (aviso do lembrete, telas).
+
+## Rodapé da loja e cupom no carrinho (28/12, aprovados pelo Fernando nas imagens)
+Volta: b4a57579. Migração 0059 (CNPJ). Testes: `loja/testes/rodape-cupom.cjs` (na trava), `testes/painel-real.test.ts` (2c e 2l).
+- **Rodapé** no fim da página inicial, das categorias e das outras listas (não na busca nem no produto): logo, WhatsApp na mesma aba, endereço com Como chegar, horário, formas de pagamento e, quando preenchidos, CNPJ, razão social, Instagram, trocas e privacidade. Campo vazio não aparece. Sem a chave `config.rodape` = ligado.
+- **Cupom:** linha "Tem cupom?" no carrinho, que abre o campo ao tocar. É o mesmo cupom e a mesma conta do pagamento, onde o campo continua. Muda a decisão de 19/12 (só no pagamento), com o ok do Fernando em 28/12.
+- **Falta do Fernando:** confirmar o Instagram, a razão social e a regra de trocas; aprovar os textos de trocas e privacidade.
+
+## Cancelar no painel cancela também no Olist (28/12, pedido do Fernando; DESLIGADO)
+Migração 0060 (só cria uma tabela). Teste: `testes/cancelar-olist.test.ts`. Código: `src/cancelar-olist.ts`, `publico/painel/cancelar.js`.
+- **Desligado por duas chaves:** `CANCELAR_OLIST` no wrangler.toml (sem ela, nada aparece no painel) e o botão em Configurar > Cancelar também no Olist (desligado, em teste, ligado).
+- **Antes de liberar:** ok do Fernando e registrar em CLAUDE.md, seção 3, que esta função também não usa `OLIST_ESCRITA` (que ligaria junto o envio de estoque e de pedido).
+- **O teste é obrigatório:** a documentação do Olist não diz se cancelar a venda devolve o estoque. Em teste, só mexe em venda de cliente com o nome começando por TESTE: cancela, espera até 3 minutos, e só pede o estorno do estoque se o saldo não subir. O resultado fica guardado; sem ele, "ligado" é recusado. Conferir no Olist também se a conta a receber foi cancelada: o painel não mexe em contas.
+- **Produto que já saiu da loja:** a tela pergunta se ele voltou. Se não, o pedido é cancelado aqui e a venda do Olist espera o botão "O produto voltou". Ligado, dá para cancelar também pedido entregue.
+- **Para e avisa, sem insistir:** venda com nota fiscal, valor diferente do que foi mostrado, recusa do Olist ou estoque que não subiu. O estorno nunca é pedido duas vezes.
+- **Conta exata do estoque (correção pedida pelo supervisor):** a conferência só vale se o saldo subir exatamente a quantidade da venda. Se subir em parte ou passar, para e avisa, sem pedir estorno e sem guardar o resultado do teste. Falha de rede não gasta conferência. Limite: outra movimentação de quantidade igual, no mesmo minuto, não dá para distinguir pelo saldo; por isso o teste deve ser com a loja fechada, conferindo no Olist.
+- **Tela velha:** com a função ligada, a rota comum de situação recusa cancelar só aqui um pedido com venda no Olist e pede para atualizar a tela.
+- **Recebimento registrado:** o pedido fica de fora até o recebimento ser desfeito no Financeiro. A tela mostra a data da venda do Olist e destaca nome diferente. Pedido de teste com cancelamento em aberto não é apagado.
+- **Limites:** só acha venda dos últimos 60 dias, ligada ao pedido pela regra da tela Pedidos (a venda aparece na tela antes de confirmar). Produto vendido como kit vai parar em "confira". O dinheiro continua sendo devolvido à mão.
+
+## Publicar: campo de texto não aceita mudança que sumiria (28/12, correção interna, visual igual)
+- Defeito reproduzido: enquanto publicava, o toque era recusado com aviso, mas campo de texto e lista ainda aceitavam. Ao reler a loja, o painel trocava o que foi digitado pelo valor do site, sem avisar.
+- Agora a tela inteira fica parada (`inert`) até a releitura terminar, com o mesmo aviso de antes ("Aguarde: publicando no site..."). Vale também para salvar, ligar, desligar e excluir parceiro, que releem a loja.
+- Tocar em Publicar fecha o campo aberto antes: o que estava sendo digitado aparece no resumo e vai junto.
+- Só `publico/painel/real.js`; sem migração. Testes: painel-publicar-celular.test.ts. Volta: b4a57579.
 
 ## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
 Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
@@ -316,7 +340,9 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
-- **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, endereço da política, tempo navegando, quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.
+- **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, atalho para a política, tempo navegando, quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.
+- **Rodapé** (28/12): Loja > Rodapé. A política de privacidade mora só ali e abre direto em `/#politica-de-privacidade`, em qualquer página, também com o rodapé desligado; janelas e avisos apontam para esse endereço em vez de repetir o texto. O olho liga e desliga; CNPJ, razão social, Instagram, frase, trocas, privacidade, e o que mostrar (`config.rodape`).
+- **Cupom no carrinho** (28/12): Configurar > Pedido e checkout > "Tem cupom?" no carrinho (`config.pagamento.cupomNoCarrinho`; sem a chave = ligado).
 - **Equipe** (28/12): Configurar > Equipe e login. Convidar pessoa, criar link novo, tirar o acesso. Só o dono vê.
 - **CRM** (28/12): Configurar > CRM, ou o botão de ajuste no CRM: descanso entre mensagens de venda (0 a 30 dias; começa em 7), dias até a negociação parada entrar na fila (2), aniversários, trazer de volta e quantos por dia (10), abrir o painel no CRM neste computador, os textos prontos, e as etapas das negociações (também em CRM > Negociações > Editar etapas). Mandar promoção > "Pular quem já recebeu mensagem". Lembrete: avisar ou não no celular, dia e hora, em cada um.
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).

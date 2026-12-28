@@ -486,6 +486,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     o.vals.push(["Frete", p.entrega === "retirada" ? "Retirada" : p.frete ? r$(p.frete) : "Grátis"]);
     if (notasPed[p.numero]) o.nota = notasPed[p.numero];
     if (p.vence_em) o.vence = p.vence_em;
+    if (p.canc) o.canc = p.canc; // cancelado aqui, falta resolver no Olist (cancelar.js)
     if (p.teste) { o.teste = true; o.cli = "TESTE · " + o.cli; } // fora de vendas e relatórios
     // para Início e Relatórios
     o._em = Date.parse(p.criado_em); o._forma = p.pagamento_forma; o._retira = p.entrega === "retirada"; o._bairro = end.neighborhood || end.bairro || "";
@@ -536,6 +537,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (ret && (st === 3 || st === 7)) return undefined;
     return { 1: "separando", 2: ret ? "pronto_retirada" : "saiu_entrega", 6: "pronto_retirada", 3: "entregue", 4: "retirado", 5: "cancelado", 7: "postado", 8: "em_transito" }[st];
   }
+  S.recarregarPedidos = async () => { await carregarPedidos().catch(() => {}); await carregar().catch(() => {}); render(); };
   async function mudarSituacao(n, st, extra = {}) {
     const p = S.pedidos.find((x) => x.n === n), para = paraServidor(p, st);
     if (!para) throw new Error("Situação desconhecida.");
@@ -710,7 +712,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const VEL = { Devagar: 35, Normal: 55, "Rápido": 80 };
   const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
   const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
-  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl], cpf: [!!S.ped?.cpf, S.ped?.cpfDica || ""], item: S.ped?.item, estq: S.ped?.estq, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
+  const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl], cpf: [!!S.ped?.cpf, S.ped?.cpfDica || ""], item: S.ped?.item, estq: S.ped?.estq, cupC: S.ped?.cupC, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
     letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo }, temas: S.temas, junto: S.junto, janela: S.janela, busca: S.busca });
   const TEMAS_PADRAO = JSON.parse(JSON.stringify(S.temas.itens)); // temas que existem, desligados (sem config.temas no site)
   const JANELA_PADRAO = { ...S.janela }; S.lojaUrl = LOJA;
@@ -724,20 +726,21 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
     if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
     if (c.letreiroTopo) S.letreiro = { on: c.letreiroTopo.visivel !== false, vel: velLabel(c.letreiroTopo.velocidadePxPorSegundo || 55), msgs: [...(c.letreiroTopo.mensagens || [])] };
-    S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
+    S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false, cupC: c.pagamento?.cupomNoCarrinho !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     { const de = c.temas?.itens || []; S.temas = { itens: TEMAS_PADRAO.map((p) => { const x = de.find((y) => y.id === p.id); return x ? { ...p, ...x, efeitos: { ...p.efeitos, ...x.efeitos } } : JSON.parse(JSON.stringify(p)); }) }; }
     { const j = c.compreJunto || {}; S.junto = { ativo: j.ativo !== false, vendas: j.vendas === true, titulos: { treino: "", definicao: "", saude: "", ...j.titulos }, kits: (j.kits || []).map((k) => ({ skus: [...k.skus], ativo: k.ativo !== false })) }; } // sem a chave = ligado, sem kit
     { const j = c.janelaDesconto || {}, prim = (c.cupons || []).find((x) => x.primeira && x.ativo !== false); // sem a chave = desligada, com o cupom de primeira compra da loja
       S.janela = { ...JANELA_PADRAO, cupom: prim?.codigo || "", ...j, ativo: j.ativo === true, foto: j.foto || "" }; }
     S.busca = { necessidades: c.busca?.necessidades !== false }; // sem a chave = ligada
+    S.polTxt = CFG.rodape?.privacidade || ""; // o texto do ar, enquanto o editor da loja não abriu
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
   // (banners saíram daqui em 24/12: já publicam por montarLoja, e só abrir o editor trocava S.banners e dava aviso falso)
-  const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)", msgE: "mensagens de entrega" };
-  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, empAviso: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
+  const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque e o cupom no carrinho)", msgE: "mensagens de entrega" };
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, cupC: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, empAviso: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
   let baseOutros = "", fotoResh = "", fotoLim = "", fotoEmp = "", situInt = {};
   const empTela = () => JSON.stringify({ pix: S.ped.empPix, cartao: S.ped.empCartao, aviso: S.ped.empAviso !== false });
   const limTela = () => JSON.stringify({ ipHora: +S.ped.limIp, telefoneHora: +S.ped.limTel, telefoneAbertos: +S.ped.limAb });
@@ -801,7 +804,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         if (S.loja.end !== b.loja.end || S.loja.cep !== b.loja.cep) out.loja.enderecoRetirada = `${S.loja.end}, CEP ${S.loja.cep}`;
       }
     }
-    if (mudou("pag") || mudou("pix") || mudou("parc") || S.ped?.item !== b.item || S.ped?.estq !== b.estq) out.pagamento = { ...c.pagamento, ...(S.ped?.item !== b.item ? { descontoPorItem: !!S.ped.item } : {}), ...(S.ped?.estq !== b.estq ? { conferirEstoque: !!S.ped.estq } : {}), metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
+    if (mudou("pag") || mudou("pix") || mudou("parc") || S.ped?.item !== b.item || S.ped?.estq !== b.estq || S.ped?.cupC !== b.cupC) out.pagamento = { ...c.pagamento, ...(S.ped?.item !== b.item ? { descontoPorItem: !!S.ped.item } : {}), ...(S.ped?.estq !== b.estq ? { conferirEstoque: !!S.ped.estq } : {}), ...(S.ped?.cupC !== b.cupC ? { cupomNoCarrinho: !!S.ped.cupC } : {}), metodosAceitos: { ...c.pagamento.metodosAceitos, pix: !!S.pag.pix, cartao: !!S.pag.cartao, dinheiro: !!S.pag.dinheiro }, condicoes: { ...c.pagamento.condicoes, descontoPixPercentual: +S.pix, parcelasSemJurosMaximas: +S.parc } };
     if (mudou("letreiro")) out.letreiroTopo = { ...c.letreiroTopo, visivel: !!S.letreiro.on, mensagens: S.letreiro.msgs.map((m) => (typeof m === "string" ? m : m.t)), velocidadePxPorSegundo: S.letreiro.vel === b.letreiro.vel ? c.letreiroTopo.velocidadePxPorSegundo : VEL[S.letreiro.vel] };
     if (JSON.stringify([S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl]) !== JSON.stringify(b.email)) out.checkoutEmail = { ...(c.checkoutEmail || {}), ativo: !!S.ped.email, obrigatorio: !!S.ped.email && !!S.ped.emailObr, obrigatorioOnline: S.ped.emailOnl !== false };
     if (mudou("cpf")) out.checkoutCpf = { ativo: !!S.ped.cpf, ...(String(S.ped.cpfDica || "").trim() ? { dica: String(S.ped.cpfDica).trim() } : {}) };
@@ -811,13 +814,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       out.temas = S.temas;
     }
     if (mudou("junto")) out.compreJunto = { ativo: !!S.junto.ativo, vendas: !!S.junto.vendas, titulos: { ...S.junto.titulos }, kits: S.junto.kits.map((k) => ({ skus: [...k.skus], ativo: !!k.ativo })) };
+    if (S.janela.ativo && (mudou("janela") || S.polTxt) && !String((S.lj ? S.lj.rod.rodape.priv : S.polTxt) || "").trim()) erro("Para mostrar a janela de desconto, escreva a política de privacidade em Loja > Rodapé."); // também se apagar o texto com ela ligada
     if (mudou("janela")) {
       const j = S.janela, cp = S.cupons.find((x) => x.c === j.cupom);
-      if (j.politica && !/^https:\/\/\S+\.\S+/.test(j.politica)) erro("Janela de desconto: o endereço da política de privacidade precisa começar com https://.");
-      if (j.ativo && !j.politica) erro("Para mostrar a janela de desconto, coloque o endereço da política de privacidade.");
       if (j.ativo && !j.frase) erro("Janela de desconto: escreva a frase.");
       if (j.ativo && (!cp || !cp.on)) erro("Janela de desconto: escolha um cupom ligado.");
-      out.janelaDesconto = { ativo: !!j.ativo, segundos: +j.segundos, voltaDias: +j.voltaDias, cupom: j.cupom, frase: j.frase, letreiro: j.letreiro, email: j.email !== false, politica: j.politica, ...(j.foto ? { foto: j.foto } : {}) };
+      out.janelaDesconto = { ativo: !!j.ativo, segundos: +j.segundos, voltaDias: +j.voltaDias, cupom: j.cupom, frase: j.frase, letreiro: j.letreiro, email: j.email !== false, ...(j.foto ? { foto: j.foto } : {}) };
     }
     if (mudou("busca")) out.busca = { necessidades: !!S.busca.necessidades };
     montarLoja(out, naoVao, erro);
@@ -825,10 +827,15 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   let publicando = false;
   // enquanto publica, não deixa mexer (o que mudasse agora seria trocado pelo que acabou de ir para o site)
-  document.addEventListener("click", (ev) => { if (publicando && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
+  // Toque era recusado, mas campo de texto e lista ainda aceitavam: o que se digitava sumia sem aviso quando a loja era relida (28/12).
+  // inert = nada dentro recebe foco, letra nem toque; não muda a aparência. O toque cai fora dele e mostra o aviso abaixo.
+  let travas = 0;
+  const travar = (n) => { travas += n; for (const id of ["main", "layer"]) document.getElementById(id).inert = travas > 0; };
+  const comTrava = async (f) => { travar(1); try { return await f(); } finally { travar(-1); } };
+  document.addEventListener("click", (ev) => { if (travas && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
   // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa com o estado, rascunho no aparelho, resumo e aviso de "já está no ar" =====
   const PN = window.__painel;
-  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", janelaDesconto: "Janela de desconto", busca: "Busca", botaoWhatsapp: "Botão do WhatsApp", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
+  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", janelaDesconto: "Janela de desconto", busca: "Busca", botaoWhatsapp: "Botão do WhatsApp", rodape: "Rodapé", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
   const hm = (ms) => { const d = new Date(ms), h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + h; };
   const guarda = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   const le = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -865,7 +872,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       else if (k === "pagamento") {
         for (const [m, n] of [["pix", "Pix"], ["cartao", "Cartão"], ["dinheiro", "Dinheiro"]]) olho(P, a.metodosAceitos?.[m], d.metodosAceitos[m], `Pagamento em ${n}`);
         campos(P, a.condicoes, d.condicoes, [["descontoPixPercentual", "Desconto no Pix e no dinheiro", (v) => (+v ? v + "%" : "sem desconto")], ["parcelasSemJurosMaximas", "Parcelas sem juros", (v) => v + "x"]]);
-        campos(P, a, d, [["descontoPorItem", "Desconto por item no pedido", (v) => sn(v !== false)], ["conferirEstoque", "Conferir estoque ao enviar", (v) => sn(v !== false)]]);
+        campos(P, a, d, [["descontoPorItem", "Desconto por item no pedido", (v) => sn(v !== false)], ["conferirEstoque", "Conferir estoque ao enviar", (v) => sn(v !== false)], ["cupomNoCarrinho", "Cupom no carrinho", (v) => sn(v !== false)]]);
       } else if (k === "aparencia") campos(P, a, d, [["corDestaque", "Cor de destaque"], ["corBotaoComprar", "Cor do botão Comprar"], ["corFundoTopo", "Cor do topo"]]);
       else if (k === "checkoutEmail") { olho(P, a.ativo ?? true, d.ativo, "Campo de e-mail"); campos(P, a, d, [["obrigatorio", "E-mail obrigatório", sn], ["obrigatorioOnline", "E-mail obrigatório no pagamento online", sn]]); }
       else if (k === "checkoutCpf") { olho(P, a.ativo, d.ativo, "Campo de CPF"); campos(P, a, d, [["dica", "Texto de ajuda"]]); }
@@ -892,8 +899,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       else if (k === "janelaDesconto") {
         olho(P, a.ativo === true, d.ativo, "A janela de desconto");
         const y = { ...JANELA_PADRAO, cupom: "", ...a };
-        campos(P, y, d, [["segundos", "Tempo navegando", (v) => v + " segundos"], ["voltaDias", "Quem fechou vê de novo", (v) => `depois de ${v} dias`], ["cupom", "Cupom da janela"], ["frase", "Frase da janela"], ["letreiro", "Frase do letreiro com a janela ligada"], ["email", "Pedir o e-mail", sn], ["politica", "Política de privacidade"]]);
+        campos(P, y, d, [["segundos", "Tempo navegando", (v) => v + " segundos"], ["voltaDias", "Quem fechou vê de novo", (v) => `depois de ${v} dias`], ["cupom", "Cupom da janela"], ["frase", "Frase da janela"], ["letreiro", "Frase do letreiro com a janela ligada"], ["email", "Pedir o e-mail", sn]]);
         if ((a.foto || "") !== (d.foto || "")) P.txt("Foto nova na janela");
+      }
+      else if (k === "rodape") {
+        olho(P, a.visivel !== false, d.visivel, "O rodapé");
+        campos(P, a, d, [["cnpj", "CNPJ"], ["razaoSocial", "Razão social"], ["instagram", "Instagram"], ["sobre", "Frase sobre a loja"], ["trocas", "Trocas e devoluções"], ["privacidade", "Política de privacidade"],
+          ["mostrarEndereco", "Endereço no rodapé", (v) => sn(v !== false)], ["mostrarHorario", "Horário no rodapé", (v) => sn(v !== false)], ["mostrarPagamento", "Formas de pagamento no rodapé", (v) => sn(v !== false)]]);
       } else if (k === "botaoWhatsapp") olho(P, a.visivel === true, d.visivel, "O botão flutuante do WhatsApp");
       else if (k === "compreJunto") {
         olho(P, a.ativo !== false, d.ativo, "Compre junto na página do produto");
@@ -946,14 +958,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 
   // ---------- rascunho: a mudança não publicada fica guardada neste aparelho (recarregar ou fechar não perde) ----------
   const RASCUNHO = "rl-rascunho-loja"; let quem = "", tRasc = 0;
-  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja", junto: "Compre junto", janela: "Janela de desconto", busca: "busca por necessidade" };
+  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", cupC: "cupom no carrinho", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja", junto: "Compre junto", janela: "Janela de desconto", busca: "busca por necessidade" };
   /** true = tudo que está na tela para publicar ficou guardado. */
   function guardarRascunho() {
     clearTimeout(tRasc);
     if (!CFG || !quem || publicando || !S.pend.length) return false;
     const mp = montarProdutos();
     const r = { v: 1, quem, em: Date.now(), pend: S.pend.slice(-20), baseCfg, agora: fatias(), est: { cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores, temas: S.temas, junto: S.junto, janela: S.janela, busca: S.busca },
-      ped: { email: S.ped.email, emailObr: S.ped.emailObr, emailOnl: S.ped.emailOnl, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq },
+      ped: { email: S.ped.email, emailObr: S.ped.emailObr, emailOnl: S.ped.emailOnl, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq, cupC: S.ped.cupC },
       ...(S.lj && baseLj && (MAPA_LJ(S.lj) !== baseLj || RESTO_LJ(S.lj) !== baseLjResto) ? { lj: S.lj, baseLj, baseLjResto } : {}),
       prods: mp.produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) };
     if (guarda(RASCUNHO, r)) return !mp.naoVao.length && outros() === baseOutros;
@@ -1004,7 +1016,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     for (const k of vai) {
       if (k === "email") Object.assign(S.ped, { email: r.ped.email, emailObr: r.ped.emailObr, emailOnl: r.ped.emailOnl !== false });
       else if (k === "cpf") Object.assign(S.ped, { cpf: r.ped.cpf, cpfDica: r.ped.cpfDica });
-      else if (k === "item" || k === "estq") S.ped[k] = r.ped[k];
+      else if (k === "item" || k === "estq" || k === "cupC") S.ped[k] = r.ped[k];
       else if (!(S.lj && (k === "letreiro" || k === "cores"))) S[k] = r.est[k];
       voltou++;
     }
@@ -1073,6 +1085,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (b.id !== "pubDis") { if (!confirm("Descartar todas as mudanças que você ainda não publicou?")) return; PN.closeSheet(); }
       aplicarConfig(CFG); S.pend = []; limparRascunho(); await carregar().catch(() => {}); render(); toast("Alterações descartadas"); return;
     }
+    // no iPhone, tocar no botão não tira o cursor do campo: fecha o campo antes, para o que foi digitado entrar nesta publicação
+    if (b.id === "pubGo") { document.activeElement?.blur?.(); if (b.disabled) return; }
     const x = preparar(); if (!x) return;
     const { config, produtos, naoVao } = x;
     if (!Object.keys(config).length && !produtos.length) {
@@ -1081,7 +1095,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     }
     if (b.id === "pubGo") return telaResumo(resumir(config, produtos), naoVao);
     if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
-    PN.closeSheet(); publicando = true; const bt = document.getElementById("pubGo"); bt.disabled = true; bt.textContent = "Publicando..."; desenharBarra();
+    PN.closeSheet(); publicando = true; travar(1); const bt = document.getElementById("pubGo"); bt.disabled = true; bt.textContent = "Publicando..."; desenharBarra();
     try {
       await enviarArtes(config); await enviarFotos(produtos);
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
@@ -1094,11 +1108,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (e.status === 401) return location.reload();
       // sem status = a internet caiu no meio: pode ter publicado ou não. A mudança continua aqui; tocar de novo não publica duas vezes
       alert(e.status ? "Não publicou: " + e.message : "A internet falhou e não sei se publicou. Sua mudança está guardada: toque em Publicar de novo.");
-    } finally { publicando = false; render(); }
+    } finally { publicando = false; travar(-1); render(); }
   }, true);
 
   // ===== Editor da loja (22/12): banners, faixa de benefícios, parcerias e objetivos vêm do site e publicam =====
-  // O resto do editor (tema, efeitos, seções, rodapé, páginas) ainda é prévia: o painel avisa se mudar.
+  // O resto do editor (tema, efeitos, seções, páginas) ainda é prévia: o painel avisa se mudar.
   const idDeSku = (sku) => real[sku]?.id;
   const skuDeId = (id) => (S.produtos || []).find((p) => real[p.sku]?.id === Number(id))?.sku || "";
   // imagem de banner: a recém-enviada aparece na hora (o GitHub leva alguns minutos para servir o arquivo)
@@ -1157,14 +1171,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const MAPA_LJ = (lj) => {
     const sec = (t) => lj.home.find((x) => x.tipo === t);
     return JSON.stringify({ m: (sec("explorar")?.cfg.itens || []).map(({ id, t, dt, dv, sab, on, img }) => ({ id, t, dt, dv, sab, on, img })), b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }))],
-      z: lj.rod.zap.on,
+      z: lj.rod.zap.on, rd: lj.rod.rodape,
       mk: sec("marcas") && [sec("marcas").on, sec("marcas").cfg],
       f: sec("beneficios") && [sec("beneficios").on, sec("beneficios").cfg.ent, sec("beneficios").cfg.pag, sec("beneficios").cfg.ret],
       p: sec("parcerias")?.cfg.itens.map(({ id, eb, tit, btn, msg, on, img }) => ({ id, eb, tit, btn, msg, on, img })),
       o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })) });
   };
   // o resto do editor, sem as partes que publicam (para saber se mudou algo que ainda não vai)
-  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; delete c.rod.zap.on; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; else if (s.tipo === "marcas") { s.on = 0; s.cfg = null; } return JSON.stringify(c); };
+  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; delete c.rod.zap.on; delete c.rod.rodape; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; else if (s.tipo === "marcas") { s.on = 0; s.cfg = null; } return JSON.stringify(c); };
   let baseLj = "", baseLjResto = "";
   window.__ljReal = (lj) => {
     if (!CFG) return;
@@ -1174,6 +1188,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       sec("banners").cfg.rot = bc.rotacaoSegundos || 5;
       sec("banners").cfg.itens = bc.banners.map(lerBanner);
     }
+    const rd = CFG.rodape || {}; // sem a chave no site = ligado, só com o que já está em Dados da loja
+    lj.rod.rodape = { on: rd.visivel !== false, sobre: rd.sobre || "", cnpj: rd.cnpj || "", razao: rd.razaoSocial || "", insta: rd.instagram ? "@" + rd.instagram : "", trocas: rd.trocas || "", priv: rd.privacidade || "", end: rd.mostrarEndereco !== false, hor: rd.mostrarHorario !== false, pag: rd.mostrarPagamento !== false };
     lj.rod.zap.on = CFG.botaoWhatsapp?.visivel === true; // sem a chave no site = escondido
     const meio = CFG.bannersMeio || MEIO_PADRAO;
     if (sec("explorar")) sec("explorar").cfg.itens = meio.map(lerBanner);
@@ -1194,7 +1210,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   };
   function montarLoja(out, naoVao, erro) {
     const lj = S.lj; if (!lj || !baseLj) return;
-    if (RESTO_LJ(lj) !== baseLjResto) naoVao.push("outras partes do editor da loja (tema, seções, rodapé, páginas)");
+    if (RESTO_LJ(lj) !== baseLjResto) naoVao.push("outras partes do editor da loja (tema, seções, páginas)");
     const atual = JSON.parse(MAPA_LJ(lj)), base = JSON.parse(baseLj), sec = (t) => lj.home.find((x) => x.tipo === t);
     const gravarBanner = (b) => {
         if (!b._cfg && !b.img) erro(`Banner "${b.t}": escolha a imagem do computador.`);
@@ -1216,6 +1232,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (JSON.stringify(atual.b) !== JSON.stringify(base.b)) {
       const s = sec("banners");
       out.bannersCampanha = { ...CFG.bannersCampanha, rotacaoSegundos: +s.cfg.rot, banners: s.cfg.itens.map(gravarBanner) };
+    }
+    if (JSON.stringify(atual.rd) !== JSON.stringify(base.rd)) {
+      const r = lj.rod.rodape, t = (x) => String(x || "").trim();
+      out.rodape = { visivel: !!r.on, sobre: t(r.sobre), cnpj: t(r.cnpj), razaoSocial: t(r.razao), instagram: t(r.insta).replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, ""), trocas: t(r.trocas), privacidade: t(r.priv), mostrarEndereco: !!r.end, mostrarHorario: !!r.hor, mostrarPagamento: !!r.pag };
     }
     if (atual.z !== base.z) out.botaoWhatsapp = { visivel: !!lj.rod.zap.on };
     if (JSON.stringify(atual.mk) !== JSON.stringify(base.mk)) {
@@ -1995,8 +2015,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         return;
       } finally { salvando = false; document.body.classList.remove("rl-salva"); if (bt.isConnected) bt.textContent = "Salvar"; }
       esquecer(chave); closeSheet(true);
-      if (r.publicado) await carregarConfig().catch(() => {});
-      await carregarParceiros(); render(); ficha(id || r.id); toast(r.publicado ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
+      await comTrava(async () => { if (r.publicado) await carregarConfig().catch(() => {}); await carregarParceiros(); }); render(); ficha(id || r.id); toast(r.publicado ? "Salvo. O cupom chega ao site em até 10 minutos." : "Salvo.");
     }
     const AC = {
       rppad: (v) => formPadrao(v), rppadok: (v) => salvarPadraoTipo(v),
@@ -2005,8 +2024,11 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes.");
         const comPg = !!cupomDe(achar(id).cupom)?.pagina, oq = comPg ? "Link" : "Cupom";
         if (on === "0" && !confirm(!comPg ? "Desligar o cupom? Quem digitar no site fica sem o desconto. Dá para ligar de novo quando quiser." : "Desligar o link? Quem abrir vai ver a loja com o preço normal, sem o desconto. Dá para ligar de novo quando quiser.")) return;
-        await API(`/api/admin/parceiros/${id}/link`, { method: "POST", body: JSON.stringify({ ligar: on === "1" }) });
-        await carregarConfig(); await carregarParceiros(); render(); ficha(id); toast(on === "1" ? oq + " ligado. Volta a funcionar em até 10 minutos." : oq + " desligado. O desconto para em até 10 minutos.");
+        await comTrava(async () => {
+          await API(`/api/admin/parceiros/${id}/link`, { method: "POST", body: JSON.stringify({ ligar: on === "1" }) });
+          await carregarConfig(); await carregarParceiros();
+        });
+        render(); ficha(id); toast(on === "1" ? oq + " ligado. Volta a funcionar em até 10 minutos." : oq + " desligado. O desconto para em até 10 minutos.");
       },
       rprec: () => { lista = null; falha = ""; render(); },
       rpcanc: () => { esquecer(document.getElementById("rpForm").dataset.chave); closeSheet(true); if (location.hash === "#parceiros") render(); },
@@ -2039,7 +2061,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
         await carregarParceiros(); ficha(v); toast(x ? "Pagamento registrado." : "Crédito usado registrado.");
       },
       rpdesf: async (v) => { if (!confirm("Desfazer esse registro? O valor volta para o saldo do parceiro.")) return; const [id, u] = v.split("/"); await API(`/api/admin/parceiros/${id}/usos/${u}/desfazer`, { method: "POST", body: "{}" }); await carregarParceiros(); ficha(id); },
-      rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(cupomDe(p.cupom)?.pagina ? `Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.` : `Excluir ${p.nome}? O cupom ${p.cupom} continua na loja. Para tirar também, use Cupons.`)) return; await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); toast("Parceiro excluído."); },
+      rpexc: async (v) => { const p = achar(v); if ((S.pend || []).length) return toast("Há mudanças esperando publicação. Publique ou descarte antes."); if (!confirm(cupomDe(p.cupom)?.pagina ? `Excluir ${p.nome}? A página e o cupom dele saem do site em até 10 minutos.` : `Excluir ${p.nome}? O cupom ${p.cupom} continua na loja. Para tirar também, use Cupons.`)) return; await comTrava(async () => { await API("/api/admin/parceiros/" + v, { method: "DELETE" }); esquecer("e" + v); closeSheet(true); await carregarConfig().catch(() => {}); await carregarParceiros(); }); toast("Parceiro excluído."); },
     };
     document.addEventListener("click", async (ev) => {
       const b = ev.target.closest?.("[data-rpac],[data-rpchave],[data-rplig],[data-rprec],[data-rpcanc],[data-rpzero],[data-rppad],[data-rppadok],[data-rptodos],[data-rpfoto],[data-rpfotox],[data-rpzap],[data-rpcop],[data-rppag],[data-rpnovo],[data-rpcli],[data-rpver],[data-rpedit],[data-rpok],[data-rpuso],[data-rpusook],[data-rpdesf],[data-rpexc]");

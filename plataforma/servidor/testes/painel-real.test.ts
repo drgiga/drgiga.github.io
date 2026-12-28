@@ -513,13 +513,13 @@ describe.skipIf(!pronto)("painel real", () => {
     await descartar(p);
     await expect.poll(() => p.evaluate((k: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === k).pr, pa.sku), { timeout: 15000 }).toBe(pa.pr);
     // 2c) e-mail no checkout obrigatório: vira config.checkoutEmail; mensagem final (não vai) avisa
-    await publicar("S.ped.emailObr=true;S.ped.cpf=true;S.ped.cpfDica='Frase do CPF';S.ped.item=false;S.ped.estq=false;S.ped.msg='Outra mensagem'");
+    await publicar("S.ped.emailObr=true;S.ped.cpf=true;S.ped.cpfDica='Frase do CPF';S.ped.item=false;S.ped.estq=false;S.ped.cupC=false;S.ped.msg='Outra mensagem'");
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(4);
     expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true, obrigatorioOnline: true });
     expect(PUTS[2].config.checkoutCpf).toBeUndefined(); // sem mexer, a chave não aparece no site
     expect(PUTS[3].config.checkoutCpf).toEqual({ ativo: true, dica: "Frase do CPF" });
-    expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false, conferirEstoque: false }); // desconto do cupom em cada item
-    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)");
+    expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false, conferirEstoque: false, cupomNoCarrinho: false }); // desconto do cupom em cada item
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque e o cupom no carrinho)");
     // 2d) editor da loja: abre com os banners, benefícios, parcerias e objetivos do site; muda texto e publica só isso
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
     const lj0 = await p.evaluate(() => { const S = (window as any).__painel.S, h = (t: string) => S.lj.home.find((x: any) => x.tipo === t).cfg; return { b: h("banners").itens.map((x: any) => x.t), pag: h("beneficios").pag, parc: h("parcerias").itens.map((x: any) => x.btn), obj: h("objetivos").itens.map((x: any) => x.l), msgs: S.letreiro.msgs.map((m: any) => m.t ?? m) }; });
@@ -640,7 +640,8 @@ describe.skipIf(!pronto)("painel real", () => {
       await p.evaluate(() => (window as any).__painel.go("mais", "junto")); await p.locator('[data-juaba="kits"]').waitFor();
       expect(await p.locator('[data-sw="junto"]').isChecked()).toBe(true);
       expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
-      await p.locator('[data-juaba="vendas"]').click(); expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(false); await p.locator('[data-sw="juv"]').evaluate((e: any) => e.click());
+      await p.locator('[data-juaba="vendas"]').click(); expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(false); await p.evaluate(() => (document.querySelector('[data-sw="juv"]') as any).click()); // acha e toca de uma vez: a tela pode se redesenhar entre um e outro
+      expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(true);
       await p.locator('[data-juaba="kits"]').click(); await p.locator('[data-jupick="0"]').click();
       const ck = p.locator("#jul [data-jupk]"), skus = [await ck.nth(0).getAttribute("data-jupk"), await ck.nth(1).getAttribute("data-jupk")];
       await ck.nth(0).check(); await p.locator("[data-juok]").click();
@@ -685,7 +686,31 @@ describe.skipIf(!pronto)("painel real", () => {
       await confirmar(p, alertas);
       await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 8);
       expect(PUTS[nAntes + 7].config.botaoWhatsapp).toEqual({ visivel: false });
-      PUTS.splice(nAntes, 8);
+      // 2l) Rodapé (28/12): ligado sem a chave no site; CNPJ errado é recusado; publica só ele e reabre igual
+      const abrirRodape = async () => {
+        await p.waitForTimeout(500);
+        await p.evaluate(() => { const { S, V, go, render } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "rodape"; render(); });
+        await p.locator('[data-lj="rod.rodape.cnpj"]').first().waitFor();
+      };
+      await abrirRodape();
+      expect(await p.evaluate(() => (window as any).__painel.S.lj.rod.rodape)).toEqual({ on: true, sobre: "", cnpj: "", razao: "", insta: "", trocas: "", priv: "", end: true, hor: true, pag: true });
+      await p.locator('[data-lj="rod.rodape.cnpj"]').first().fill("11.222.333/0001-82");
+      await confirmar(p, alertas);
+      await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("CNPJ inválido");
+      expect(PUTS.length).toBe(nAntes + 8);
+      await abrirRodape();
+      await p.locator('[data-lj="rod.rodape.cnpj"]').first().fill("11222333000181");
+      await p.locator('[data-lj="rod.rodape.insta"]').first().fill("https://www.instagram.com/loja.exemplo/?hl=pt");
+      await p.locator('[data-lj="rod.rodape.trocas"]').first().fill("Texto de trocas");
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/rodape.png" });
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 9);
+      expect(alertas.at(-1)).not.toContain("outras partes");
+      expect(PUTS[nAntes + 8].config.rodape).toEqual({ visivel: true, sobre: "", cnpj: "11.222.333/0001-81", razaoSocial: "", instagram: "loja.exemplo", trocas: "Texto de trocas", privacidade: "", mostrarEndereco: true, mostrarHorario: true, mostrarPagamento: true });
+      expect({ ...PUTS[nAntes + 8], config: { ...PUTS[nAntes + 8].config, rodape: 0 } }).toEqual({ ...PUTS[nAntes + 7], config: { ...PUTS[nAntes + 7].config, rodape: 0 } }); // o resto igual
+      await abrirRodape();
+      expect(await p.locator('[data-lj="rod.rodape.insta"]').first().inputValue()).toBe("@loja.exemplo");
+      PUTS.splice(nAntes, 9);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);

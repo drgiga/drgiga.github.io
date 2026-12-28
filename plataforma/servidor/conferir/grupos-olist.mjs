@@ -12,6 +12,13 @@ async function v2(m, p) {
   if (o?.status === "Erro" && NADA.has(cod)) return { nada: cod };
   return { falhou: `não deu para perguntar (HTTP ${r.status}, erro ${cod || "sem código"})` }; // limite de consultas, token, queda: não conta como "não tem"
 }
+// cadastros com venda que não estão na nossa cópia: o que o Olist diz deles (sem nome nem número)
+const fora = a.fora ?? [];
+for (const c of fora) {
+  const r = await v2("contato.obter", { id: c.id }), k = r.contato;
+  console.log(`cadastro fora: ${c.vendas} venda(s), última em ${c.ultima}, mesmo nome em ${c.outro} cadastro(s) nosso(s):`, r.falhou ?? (k ? `existe, situação ${k.situacao}, tipos ${(k.tipos_contato ?? []).map((t) => t.tipo).join("/") || "nenhum"}, cpf ${k.cpf_cnpj ? "tem" : "não"}, celular ${k.celular || k.fone ? "tem" : "não"}, nome ${nm(k.nome) === nm(c.nome) ? "igual" : "diferente"}` : r.nada ? `NÃO existe mais (erro ${r.nada})` : "resposta sem cadastro"));
+}
+if (fora.length) process.exit(0); // com cadastro fora, a amostra abaixo não é o que interessa (e gasta o limite da loja)
 for (const c of a.contatos) {
   const r = await v2("contato.obter", { id: c.id }), k = r.contato;
   mais(`cadastro: ${r.falhou ?? (k ? "existe, situação " + k.situacao + ", tipos " + (k.tipos_contato ?? []).map((t) => t.tipo).join("/") : r.nada ? `NÃO existe mais (erro ${r.nada})` : "resposta sem cadastro")}`);
