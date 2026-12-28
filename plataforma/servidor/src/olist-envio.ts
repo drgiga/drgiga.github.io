@@ -25,7 +25,7 @@ const MODOS: Modo[] = ["desligado", "teste", "ligado"], CHAVE = "olist:pedidos",
 const daqui = (seg: number) => new Date(Date.now() + seg * 1000).toISOString();
 const ESPERA_INCERTO = 60, VEZES_INCERTO = 2, MAX_TENTATIVAS = 30, TRAVA = 120, CADASTRO_PRESO_MS = 10 * 60_000;
 /** Problema que repetir não resolve (cliente em dúvida, produto sem par): para e pede decisão. */
-export class PrecisaDecidir extends Error { constructor(msg: string, public duvida: "cliente" | "repetido" | "outro" = "outro") { super(msg); } }
+export class PrecisaDecidir extends Error { constructor(msg: string, public duvida: "cliente" | "repetido" | "frete" | "outro" = "outro") { super(msg); } }
 class PedidoCancelado extends Error {}
 const txt = (v: unknown) => String(v ?? "").trim();
 
@@ -38,7 +38,7 @@ export async function cfgPedidosOlist(env: Env): Promise<Cfg> {
 }
 export async function situacaoPedidosOlist(env: Env) {
   if (!pedidosOlistExiste(env)) return { existe: false };
-  const itens = (await env.DB.prepare(`SELECT e.pedido_id, p.numero, p.total, COALESCE(p.nome_pedido, c.nome) AS nome, e.estado, e.duvida, e.erro, e.olist_numero, e.contato_criado, e.criado_em
+  const itens = (await env.DB.prepare(`SELECT e.pedido_id, p.numero, p.total, COALESCE(p.nome_pedido, c.nome) AS nome, e.estado, e.duvida, e.erro, e.olist_numero, e.contato_criado, e.tentou_em IS NOT NULL AS tentou, p.situacao, e.criado_em
     FROM olist_envios e JOIN pedidos p ON p.id=e.pedido_id LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY (e.estado IN ('parado','divergente')) DESC, e.criado_em DESC LIMIT 30`).all<Raw>()).results;
   return { existe: true, ...(await cfgPedidosOlist(env)), itens };
 }
@@ -99,9 +99,9 @@ async function acharPelaObservacao(env: Env, e: Raw): Promise<Raw | null> {
       const d = await olist(env, "GET", `/pedidos/${p.id}`);
       if (new RegExp(`Pedido do site ${e.ref}(?!\\d)`).test(txt(d.observacoes))) return d;
     }
-    if (l.length < 100) break;
+    if (l.length < 100) return null;
   }
-  return null;
+  throw new PrecisaDecidir("Não consegui conferir se este pedido já chegou ao Olist. Procure a venda lá antes de tentar de novo."); // lista cortada não prova que não chegou
 }
 
 // ---------- cliente ----------
@@ -227,6 +227,7 @@ const lerPedido = (env: Env, id: string) => env.DB.prepare("SELECT p.*, COALESCE
 /** Monta o pedido no formato da API v3, sem o cliente. Confere a conta antes de mandar: o total tem que bater com o que o cliente viu. */
 export async function montarPedidoOlist(env: Env, p: Raw, ref: string): Promise<Raw> {
   const cfg = await cfgPedidosOlist(env);
+  if (p.frete_a_confirmar && !p.frete_ok) throw new PrecisaDecidir("O frete deste pedido ainda é a confirmar, e a venda iria sem ele.", "frete");
   if (!cfg.vendedor) throw new PrecisaDecidir("Falta configurar o vendedor dos pedidos do site.");
   const forma = cfg.formas[p.pagamento_forma as keyof Cfg["formas"]];
   if (!forma) throw new PrecisaDecidir("Falta configurar a forma de pagamento deste pedido no Olist.");
@@ -254,7 +255,7 @@ const marcar = (env: Env, id: string, campos: Raw) => {
   return env.DB.prepare(`UPDATE olist_envios SET ${k.map((x) => `${x}=?`).join(", ")} WHERE pedido_id=?`).bind(...k.map((x) => campos[x]), id).run();
 };
 async function anotarEnviado(env: Env, id: string, olistId: number, numero: string) {
-  await marcar(env, id, { estado: "enviado", olist_id: olistId, olist_numero: numero, enviado_em: agora(), proxima_em: agora(), erro: null, duvida: null });
+  await marcar(env, id, { estado: "enviado", olist_id: olistId, olist_numero: numero, enviado_em: agora(), proxima_em: agora(), erro: null, duvida: null, tentou_em: null });
 }
 
 /** Leva um pedido um passo adiante. Pega a vez no banco: duas execuções ao mesmo tempo não mandam o mesmo pedido. */
@@ -262,7 +263,9 @@ export async function andarEnvio(env: Env, e: Raw, vendas?: Vendas): Promise<str
   // "enviando" vencido = o servidor caiu no meio de um envio: é incerto, não é "não enviado"
   const vez = await env.DB.prepare("UPDATE olist_envios SET proxima_em=?, estado=CASE WHEN estado IN ('fila','incerto','enviando') THEN 'enviando' ELSE estado END WHERE pedido_id=? AND estado=? AND proxima_em=?").bind(daqui(TRAVA), e.pedido_id, e.estado, e.proxima_em).run();
   if (!vez.meta.changes) return "ocupado";
-  const talvezJaFoi = e.estado === "incerto" || e.estado === "enviando";
+  // tentou_em fica gravado mesmo se o envio parar e a loja mandar tentar de novo (28/12, supervisor: sem isso saía venda em dobro)
+  let saiu = false;
+  const talvezJaFoi = e.estado === "incerto" || e.estado === "enviando" || !!e.tentou_em;
   try {
     if (e.estado === "enviado") return await conferirEnvio(env, e);
     const ja = (await acharNoOlist(env, e.ref)) ?? (talvezJaFoi ? await acharPelaObservacao(env, e) : null);
@@ -278,16 +281,18 @@ export async function andarEnvio(env: Env, e: Raw, vendas?: Vendas): Promise<str
     if (await env.DB.prepare("SELECT 1 FROM assistente_propostas WHERE ref=? AND estado IN ('enviando','incerto')").bind(e.ref).first()) throw new Error("Este pedido está sendo lançado pelo Claude. Confiro de novo em seguida.");
     const v = e.repetido_ok ? undefined : (await vendas?.())?.get(e.pedido_id);
     if (v && !/^cancel/i.test(txt(v.situacao))) throw new PrecisaDecidir(`A venda ${v.numero} do Olist parece ser este pedido (mesmo celular e valor).`, "repetido");
-    const corpo = await montarPedidoOlist(env, p, e.ref); // antes do cadastro: pedido que não pode ir não deixa cliente novo no Olist
+    const corpo = await montarPedidoOlist(env, { ...p, frete_ok: e.frete_ok }, e.ref); // antes do cadastro: pedido que não pode ir não deixa cliente novo no Olist
     const modo = await exigirLigado(env, p.nome), idContato = await cadastroDoPedido(env, e, p, modo);
     await exigirLigado(env, p.nome);
     if (/^(cancelado|expirado)$/.test((await lerPedido(env, e.pedido_id))?.situacao ?? "cancelado")) throw new PedidoCancelado();
+    await marcar(env, e.pedido_id, { tentou_em: agora() }); saiu = true; // antes de mandar: se o servidor cair, a volta sabe que pode ter ido
     const r = await olist(env, "POST", "/pedidos", { idContato, ...corpo });
     if (!r?.id) throw new OlistIncerto("O Olist respondeu sem o número do pedido.");
     await anotarEnviado(env, e.pedido_id, Number(r.id), txt(r.numeroPedido));
     return "enviado";
   } catch (err: any) {
     const msg = String(err?.message ?? err).slice(0, 300), n = Number(e.tentativas) + 1;
+    if (saiu && /^Olist POST .* → 4\d\d/.test(msg) && !(err instanceof OlistIncerto)) await marcar(env, e.pedido_id, { tentou_em: null }); // recusa clara: nada foi gravado
     if (err instanceof PedidoCancelado) { await marcar(env, e.pedido_id, { estado: "cancelado", erro: null, duvida: null }); return "cancelado"; }
     if (err instanceof PrecisaDecidir) { await marcar(env, e.pedido_id, { estado: "parado", erro: msg, duvida: err.duvida }); return "parado"; }
     if (e.estado === "enviado") { await marcar(env, e.pedido_id, { proxima_em: daqui(60), erro: msg }); return "enviado"; }
@@ -299,6 +304,14 @@ export async function andarEnvio(env: Env, e: Raw, vendas?: Vendas): Promise<str
   }
 }
 
+const avisoCancelado = (n: unknown) => `O pedido foi cancelado aqui, mas a venda ${txt(n)} continua no Olist. Cancele lá.`;
+/** Cancelado aqui depois de lançado, sem o cancelamento automático: avisa uma vez, até a loja dizer que viu. */
+async function avisarCancelados(env: Env) {
+  const l = (await env.DB.prepare(`SELECT e.pedido_id, e.olist_numero FROM olist_envios e JOIN pedidos p ON p.id=e.pedido_id WHERE e.estado='conferido' AND e.olist_id IS NOT NULL AND e.duvida IS NULL AND p.situacao IN ('cancelado','expirado')
+    AND NOT EXISTS (SELECT 1 FROM olist_cancelamentos c WHERE c.pedido_id=e.pedido_id) AND NOT EXISTS (SELECT 1 FROM olist_pedidos o WHERE o.olist_id=e.olist_id AND LOWER(COALESCE(o.situacao,'')) LIKE 'cancel%') LIMIT 50`).all<Raw>()).results;
+  for (const e of l) await marcar(env, e.pedido_id, { estado: "divergente", erro: avisoCancelado(e.olist_numero), duvida: "cancelado" });
+}
+
 async function conferirEnvio(env: Env, e: Raw) {
   const [o, p, n] = await Promise.all([
     olist(env, "GET", `/pedidos/${e.olist_id}`),
@@ -308,6 +321,10 @@ async function conferirEnvio(env: Env, e: Raw) {
   const total = Math.round(Number(o?.valorTotalPedido ?? o?.valor ?? NaN) * 100), q = ((o?.itens ?? []) as Raw[]).reduce((s, i) => s + Number(i.quantidade ?? 0), 0), dif: string[] = [];
   if (total !== p?.total || q !== n?.q) dif.push(`No Olist: total ${total}, ${q} un. No site: total ${p?.total}, ${n?.q} un.`);
   if (e.contato_id && Number(o?.cliente?.id) !== Number(e.contato_id)) dif.push("O cliente da venda no Olist não é o que foi enviado.");
+  if (["cancelado", "expirado"].includes(p?.situacao) && Number(o?.situacao) !== 2 && !(await env.DB.prepare("SELECT 1 FROM olist_cancelamentos WHERE pedido_id=?").bind(e.pedido_id).first())) {
+    await marcar(env, e.pedido_id, { estado: "divergente", conferido_em: agora(), erro: avisoCancelado(e.olist_numero), duvida: "cancelado" });
+    return "divergente";
+  }
   await marcar(env, e.pedido_id, { estado: dif.length ? "divergente" : "conferido", conferido_em: agora(), erro: dif.join(" ") || null, duvida: dif.length ? "outro" : null });
   if (dif.length) return "divergente";
   await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,'olist',?)").bind(e.pedido_id, p!.situacao, p!.situacao, `Lançado no Olist: venda ${e.olist_numero}${e.contato_criado ? " (cliente cadastrado agora)" : ""}`, agora()).run();
@@ -317,6 +334,7 @@ async function conferirEnvio(env: Env, e: Raw) {
 
 /** A cada minuto: põe na fila o que foi confirmado e anda com o que está nela. */
 export async function enviarPedidosOlist(env: Env, max = 5, vendas?: Vendas) {
+  if (pedidosOlistExiste(env)) await avisarCancelados(env); // vale também com o botão desligado: a venda já está lá
   const cfg = await cfgPedidosOlist(env); if (cfg.modo === "desligado") return { andou: 0 };
   await enfileirarConfirmados(env, cfg);
   let andou = 0;
@@ -346,11 +364,12 @@ export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, p
   let q: D1PreparedStatement;
   if (acao === "tentar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta} WHERE pedido_id=?2 AND estado='parado'`).bind(t, pedidoId);
   else if (acao === "enviar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, repetido_ok=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='repetido'`).bind(t, pedidoId);
+  else if (acao === "sem_frete") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, frete_ok=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='frete'`).bind(t, pedidoId);
   else if (acao === "cliente_novo") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, contato_id=NULL, contato_novo=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='cliente'`).bind(t, pedidoId);
   else if (acao === "cliente") {
     if (!(await cadastrosDoPedido(env, pedidoId)).itens.some((x) => x.id === Number(contatoId))) throw new ErroUsuario("Este cadastro não está mais na lista. Abra de novo.", 409);
     q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, contato_id=?3, contato_novo=0 WHERE pedido_id=?2 AND estado='parado' AND duvida='cliente'`).bind(t, pedidoId, Number(contatoId));
-  } else if (acao === "ja_lancado") q = env.DB.prepare("UPDATE olist_envios SET estado='conferido', enviado_em=COALESCE(enviado_em, ?1), conferido_em=?1, erro=NULL, duvida=NULL WHERE pedido_id=?2 AND estado IN ('parado','divergente')").bind(t, pedidoId);
+  } else if (acao === "ja_lancado") q = env.DB.prepare("UPDATE olist_envios SET estado='conferido', enviado_em=COALESCE(enviado_em, ?1), conferido_em=?1, erro=NULL, duvida='visto' WHERE pedido_id=?2 AND estado IN ('parado','divergente')").bind(t, pedidoId);
   else throw new ErroUsuario("Ação desconhecida.");
   const ok = (await q.run()).meta.changes > 0;
   if (ok) await auditar(env, por, "pedido", pedidoId, "envio ao Olist: " + acao, null, null);
@@ -359,8 +378,8 @@ export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, p
 /** Situação do envio para a tela Pedidos. */
 export async function enviosDosPedidos(env: Env): Promise<Map<string, Raw>> {
   if (!pedidosOlistExiste(env)) return new Map();
-  const r = (await env.DB.prepare("SELECT pedido_id, estado, erro, duvida, olist_numero FROM olist_envios WHERE estado<>'cancelado'").all<Raw>()).results;
-  return new Map(r.map((x) => [x.pedido_id, { numero: x.olist_numero, estado: x.estado, erro: x.erro, duvida: x.duvida }]));
+  const r = (await env.DB.prepare("SELECT pedido_id, estado, erro, duvida, olist_numero, tentou_em FROM olist_envios WHERE estado<>'cancelado'").all<Raw>()).results;
+  return new Map(r.map((x) => [x.pedido_id, { numero: x.olist_numero, estado: x.estado, erro: x.erro, duvida: x.duvida, tentou: !!x.tentou_em }]));
 }
 
 /** O que a loja desconta por conta própria: itens de pedidos que o estoque lido do Olist ainda não mostra.

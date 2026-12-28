@@ -138,7 +138,7 @@ async function pedidosCompletos(env: Env) {
 }
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
 async function vendaDosPedidos(env: Env) {
-  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
+  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
   const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
 }
 
@@ -160,9 +160,15 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
   const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
   // venda que saiu daqui (olist-envio.ts): a ligação é certa, sem palpite. Cancelada lá, volta a valer a regra comum
-  const enviadas = new Map((await env.DB.prepare("SELECT pedido_id, olist_id FROM olist_envios WHERE olist_id IS NOT NULL").all<Raw>().catch(() => ({ results: [] as Raw[] }))).results.map((x) => [x.pedido_id, Number(x.olist_id)]));
+  const enviadas = new Map((await env.DB.prepare("SELECT pedido_id, olist_id, olist_numero FROM olist_envios WHERE olist_id IS NOT NULL").all<Raw>().catch(() => ({ results: [] as Raw[] }))).results.map((x) => [x.pedido_id, x]));
   const certas = new Set<string>(), porId = new Map(ol.map((x) => [Number(x.o.olist_id), x]));
-  for (const p of reais) { const x = porId.get(enviadas.get(p.id) ?? 0); if (x && !x.canc) { usadas.add(x.o.olist_id); ligadas?.set(p.id, x.o); certas.add(p.id); } }
+  for (const p of reais) {
+    const e = enviadas.get(p.id); if (!e) continue;
+    const x = porId.get(Number(e.olist_id)); if (x?.canc) continue;
+    // recém-lançada: a cópia das vendas demora uns minutos, e o cancelamento não pode deixar de enxergar (28/12, supervisor)
+    const o = x?.o ?? { olist_id: Number(e.olist_id), numero: e.olist_numero, nome: p.nome, valor: p.total, data: String(p.criado_em).slice(0, 10), situacao: "Em aberto" };
+    usadas.add(o.olist_id); ligadas?.set(p.id, o); certas.add(p.id);
+  }
   for (const p of reais) {
     if (certas.has(p.id)) continue;
     const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3), dp = dia(p.criado_em), fp = f8(p.telefone);

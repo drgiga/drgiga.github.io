@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
-import { enfileirarPedido, enviarPedidosOlist, seguradosPorItem, resolverEnvio, andarEnvio, cadastrosDoPedido, mudarPedidosOlist, cfgPedidosOlist } from "../src/olist-envio";
+import { enfileirarPedido, enviarPedidosOlist, seguradosPorItem, resolverEnvio, andarEnvio, cadastrosDoPedido, montarPedidoOlist, mudarPedidosOlist, cfgPedidosOlist } from "../src/olist-envio";
 import { vendasOlist } from "../src/index";
 
 const TOTAL = Number(process.env.ENVIO_TOTAL ?? 40); // 23/12: rodado com 500; 28/12: com 60; na bateria de sempre, 40
@@ -173,6 +173,30 @@ describe("pedido do site -> Olist", () => {
   it("Olist sem guardar o número de ligação: acha pela observação e não repete", async () => {
     semLigacao = true; sorte = () => "caiu-depois"; const id = await pedido(), np = posts; expect((await mandar(id)).estado).toBe("incerto"); sorte = () => "ok";
     expect((await mandar(id, 3)).estado).toBe("conferido"); expect(posts).toBe(np + 1); semLigacao = false;
+  });
+  it("envio sem resposta que parou por muitas falhas: tentar de novo procura dos dois jeitos e não manda outra venda", async () => {
+    for (const guarda of [false, true]) {
+      semLigacao = !guarda; sorte = () => "caiu-depois"; const id = await pedido({ frete: guarda ? 811 : 812 }), np = posts; expect((await mandar(id)).estado).toBe("incerto"); sorte = () => "ok";
+      leituraFalha = () => true; for (let k = 0; k < 40 && (await envio(id)).estado !== "parado"; k++) await mandar(id); expect(await envio(id)).toMatchObject({ estado: "parado", tentou_em: expect.any(String) });
+      leituraFalha = () => false; expect(await resolverEnvio(env, id, "tentar")).toBe(true); expect((await mandar(id, 5)).estado).toBe("conferido"); expect(posts).toBe(np + 1); semLigacao = false;
+    }
+    sorte = () => "recusa"; const r = await pedido({ frete: 813 }); expect(await mandar(r)).toMatchObject({ estado: "fila", tentou_em: null }); sorte = () => "ok"; expect((await mandar(r)).estado).toBe("conferido");
+  }, 60_000);
+  it("cancelado aqui com a venda viva no Olist: avisa, na conferência ou depois, até a loja dizer que viu", async () => {
+    const cancela = (id: string) => env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE id=?").bind(id).run(), aviso = { estado: "divergente", duvida: "cancelado", erro: expect.stringMatching(/continua no Olist/) };
+    const a = await pedido(); await andarEnvio(env, await envio(a)); expect((await envio(a)).estado).toBe("enviado"); await cancela(a); expect(await mandar(a)).toMatchObject(aviso);
+    const b = await pedido(); expect((await mandar(b)).estado).toBe("conferido"); await cancela(b); await config({ modo: "desligado" }); await enviarPedidosOlist(env); expect(await envio(b)).toMatchObject(aviso); await config();
+    for (const x of [a, b]) { expect(await resolverEnvio(env, x, "ja_lancado")).toBe(true); await enviarPedidosOlist(env); expect((await envio(x)).estado).toBe("conferido"); }
+    const c = await pedido(); await andarEnvio(env, await envio(c)); const o = erp.find((p) => p.ecommerce?.numeroPedidoEcommerce === c); await cancela(c); o.situacao = 2; expect((await mandar(c)).estado).toBe("conferido"); // já cancelada lá
+  });
+  it("frete a confirmar para e pergunta (a coluna vem com a impressão detalhada)", async () => {
+    const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(await pedido({ semFila: true })).first();
+    await expect(montarPedidoOlist(env, { ...p, frete_a_confirmar: 1 }, p.id)).rejects.toMatchObject({ duvida: "frete" }); expect((await montarPedidoOlist(env, { ...p, frete_a_confirmar: 1, frete_ok: 1 }, p.id)).itens.length).toBe(1);
+  });
+  it("cancelamento enxerga a venda que saiu daqui antes de ela chegar na cópia", async () => {
+    const id = await pedido(); await mandar(id); const e = await envio(id), m = new Map<string, any>();
+    await vendasOlist(env, [{ id, numero: Number(id.slice(2)), nome: "Teste", criado_em: new Date().toISOString(), total: 19500, frete: 500, telefone: "0", situacao: "separando", teste: 0 }], m);
+    expect(m.get(id)).toMatchObject({ olist_id: e.olist_id, numero: e.olist_numero, nome: "Teste", valor: 19500 });
   });
   it("na tela Pedidos, cada pedido fica com a venda que saiu dele, mesmo com dois iguais no mesmo dia", async () => {
     const hoje = new Date().toISOString(), a = await pedido(), b = await pedido(); await mandar(a); const ea = await envio(a), eb = await envio(b);

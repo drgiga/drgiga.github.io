@@ -11,11 +11,13 @@
 
   // ---------- no pedido ----------
   const para = (e) => e.estado === "parado" || e.estado === "divergente";
-  const txt = (e) => e.estado === "conferido" ? (e.numero ? `Venda ${e.numero} no Olist` : "Já está no Olist") : e.estado === "divergente" ? "Confira a venda no Olist" : e.estado === "parado" ? (e.duvida === "cliente" ? "Escolha o cliente no Olist" : e.duvida === "repetido" ? "Pode já estar no Olist" : "Não foi para o Olist") : "Indo para o Olist";
-  S.envTxt = (p) => para(p.envio) ? txt(p.envio) : "";
+  const txt = (e) => e.estado === "conferido" ? (e.numero ? `Venda ${e.numero} no Olist` : "Já está no Olist") : e.estado === "divergente" ? (e.duvida === "cancelado" ? "Cancele a venda no Olist" : "Confira a venda no Olist") : e.estado === "parado" ? (e.duvida === "cliente" ? "Escolha o cliente no Olist" : e.duvida === "repetido" ? "Pode já estar no Olist" : e.duvida === "frete" ? "Frete a confirmar" : "Não foi para o Olist") : "Indo para o Olist";
+  // pedido cancelado só pede atenção quando a venda está, ou pode estar, viva no Olist
+  const viva = (e) => e.estado === "divergente" || !!e.tentou;
+  S.envTxt = (p) => para(p.envio) && (p.st != 5 || viva(p.envio)) ? (p.st == 5 && p.envio.estado === "parado" ? "Pode estar no Olist: confira" : txt(p.envio)) : "";
   const botoes = (id, e) => {
     const b = (acao, t, k = "s") => `<button class="btn ${k}" style="margin:0 6px 6px 0" data-${acao === "ver" ? `encli="${id}"` : `enac="${id}|${acao}"`}>${t}</button>`, ja = b("ja_lancado", "Já está no Olist");
-    return e.estado === "divergente" ? b("ja_lancado", "Já conferi") : e.estado !== "parado" ? "" : e.duvida === "cliente" ? b("ver", "Escolher cliente", "p") + ja : e.duvida === "repetido" ? b("ja_lancado", "É o mesmo pedido", "p") + b("enviar", "É outra compra") : b("tentar", "Tentar de novo", "p") + ja;
+    return e.estado === "divergente" ? b("ja_lancado", e.duvida === "cancelado" ? "Já cancelei no Olist" : "Já conferi") : e.estado !== "parado" ? "" : e.duvida === "cliente" ? b("ver", "Escolher cliente", "p") + ja : e.duvida === "repetido" ? b("ja_lancado", "É o mesmo pedido", "p") + b("enviar", "É outra compra") : e.duvida === "frete" ? b("sem_frete", "Enviar sem o frete", "p") + ja : b("tentar", "Tentar de novo", "p") + ja;
   };
   S.envCard = (p) => { const e = p.envio; return `<div class="cb" style="padding-top:4px"><p class="sub" style="margin:0 0 10px">${para(e) ? esc(e.erro) : e.estado === "conferido" ? txt(e) + "." : "O pedido está indo para o Olist. Leva alguns minutos."}</p>${botoes(p.id, e)}</div>`; };
 
@@ -28,7 +30,7 @@
   const decidir = async (id, acao, contatoId) => { await API(`pedidos/${id}/envio-olist`, "POST", { acao, contatoId }); D = await API("pedidos-olist"); await S.recarregarPedidos(); closeSheet(); toast(acao === "ja_lancado" ? "Anotado." : "Vai para o Olist em alguns minutos."); };
 
   // ---------- Configurar ----------
-  const menu = V.menu, parados = () => D.itens.filter(para).length, linha = () => `Envio: ${NOME[D.modo].toLowerCase()}${parados() ? ` · ${parados()} para resolver` : ""}`;
+  const menu = V.menu, parados = () => D.itens.filter((x) => para(x) && (x.situacao !== "cancelado" || viva(x))).length, linha = () => `Envio: ${NOME[D.modo].toLowerCase()}${parados() ? ` · ${parados()} para resolver` : ""}`;
   V.menu = () => menu() + (D ? P.card("", `<div class="rows"><div class="r click" data-enabrir role="button" tabindex="0"><span class="ib">${I("check", "s")}</span><div class="t"><b>Pedidos do site no Olist</b><small>${linha()}</small></div>${I("chev", "s")}</div></div>`) : "");
   const lista = (rot, campo, l, atual) => `<label class="f">${rot}<select class="in" data-encampo="${campo}"><option value="">Escolha</option>${l.map((x) => `<option value="${Number(x.id)}" ${Number(x.id) === atual ? "selected" : ""}>${esc(x.nome || x.id)}</option>`).join("")}</select></label>`;
   function tela() {
@@ -59,7 +61,7 @@ ${l ? `<b class="rl-pt" style="display:block;margin-top:18px">Últimos pedidos</
     ennovo: async () => { if (quem.itens.length && !confirm("Criar um cadastro novo? O Olist vai ficar com mais de um cadastro com estes dados.")) return; await decidir(quem.id, "cliente_novo"); },
     enac: async (b) => {
       const [id, acao] = b.dataset.enac.split("|");
-      if (acao === "ja_lancado" && !confirm("A venda deste pedido já está certa no Olist? O painel não vai mais enviar.")) return;
+      if (acao === "ja_lancado" && !/cancelei/.test(b.textContent) && !confirm("A venda deste pedido já está certa no Olist? O painel não vai mais enviar.")) return;
       if (acao === "enviar" && !confirm("É outra compra do mesmo cliente? Vou criar mais uma venda no Olist.")) return;
       await decidir(id, acao);
     },
