@@ -30,5 +30,9 @@ export interface Env {
   OLIST_WEBHOOK_SEGREDO?: string;
   OLIST_TOKEN?: string;            // token da API v2 do Olist (só leitura do estoque no nosso código)
   GITHUB_TOKEN?: string;
+  AMBIENTE?: string;               // "teste" só no ambiente de teste (plataforma/teste)
+  // e-mail automático (src/email.ts): os dois só existem com o domínio da loja ligado
+  EMAIL?: { send(m: { to: string; from: string | { email: string; name: string }; subject: string; html: string; text: string; headers?: Record<string, string> }): Promise<unknown> };
+  EMAIL_REMETENTE?: string;        // ex.: avisos@dominio-da-loja.com.br
 }
 export type Raw = any;

@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; DESLIGADO até o e-mail da loja funcionar)
+Volta: e28b7f56. Sem migração. Teste: `testes/senha-email.test.ts`.
+- Em "Esqueci minha senha", a pessoa digita o e-mail, recebe um link e cria a senha nova. Vale 30 minutos e uma vez só; os aparelhos dela saem do painel. O código de instalação continua como reserva, num link logo abaixo.
+- Liga sozinho junto com o e-mail da loja (`EMAIL` e `EMAIL_REMETENTE` no wrangler.toml, os mesmos do Avise-me) e só com `CHAVE_CRIPTO`. Sem isso a página é a de sempre. Antes de ligar: receber um e-mail real e trocar a senha por ele.
+- `src/senha-email.ts`: o link é assinado com a senha atual, então qualquer troca de senha cancela os abertos. Limites por hora: 3 e-mails por pessoa e 10 pedidos por aparelho. A resposta é igual para e-mail sem login, então quem errou o e-mail só percebe porque nada chega.
+- Vale para o dono e para a equipe do CRM (`admins` ativos). `src/email.ts` é cópia igual à da branch do Avise-me.
+
 ## Abertura do painel mais rápida (28/12, correção interna, visual igual)
 Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
 - O Fernando notou a demora. Não eram as fotos novas (mesmo tempo antes e depois delas): os dados eram pedidos um depois do outro, e a página (680 KB) era baixada inteira a cada abertura.
