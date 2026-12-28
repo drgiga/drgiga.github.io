@@ -181,6 +181,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Check, Copy, Heart, Menu, Package, Search, Share2, ShoppingCart, Truck, X, type LucideIcon } from "lucide-react";
 import { ClubeSheet } from "./Clube";
 import { abrirClube } from "./shim/clube";
+import { abrirJanelaDesconto, JanelaDesconto, letreiroDaJanela } from "./JanelaDesconto";
 import { useClube } from "./shim/clube-react";
 import { setFailureNoticeText } from "./shim/sdk-client";
 import { api } from "./api";
@@ -1113,6 +1114,7 @@ export function App() {
   const marqueeMessages = settings
     ? settings.marquee.messages
         .filter((message) => !(alreadyOrdered && /primeira/i.test(message)) && !saudacaoVencida(message))
+        .map((message) => letreiroDaJanela(settings.discountWindow, message)) // janela ligada: sem o código, que o cliente pega nela
         .map((message) =>
           message
             .replaceAll("{valor}", brl(settings.freeShippingThresholdCents))
@@ -1398,7 +1400,7 @@ export function App() {
         )}
         {showMarquee && settings && !(FIXED_HEADER && compactHeader) && (
           <div data-encolhe>
-            <MarqueeStrip messages={marqueeMessages} speed={settings.marquee.speed} highlight={theme?.frase} />
+            <MarqueeStrip messages={marqueeMessages} speed={settings.marquee.speed} highlight={theme?.frase} onTap={settings.discountWindow?.active && !partnerPage ? { text: settings.discountWindow.marquee.replaceAll("{desconto}", settings.discountWindow.label), go: abrirJanelaDesconto } : undefined} />
           </div>
         )}
         <div className={`mx-auto grid max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pb-2 pt-3 ${compactRow ? "hidden" : ""}`}>
@@ -2032,6 +2034,15 @@ export function App() {
           settings={settings}
           onClose={() => setCartOpen(false)}
           onDone={() => setCart([])}
+        />
+      )}
+      {settings && (
+        <JanelaDesconto
+          settings={settings}
+          livre={!cartOpen && !drawerOpen && !searchFocused && !receivedList && !partnerPage}
+          cartCount={cartCount}
+          naProduto={!!productPageProduct}
+          onObjetivo={(goalKey) => navigateFromDrawer({ kind: "objetivo", goalKey })}
         />
       )}
       {settings && (

@@ -303,9 +303,11 @@ export function MarqueeStrip({
   messages,
   speed,
   highlight,
+  onTap,
 }: {
   messages: string[];
   speed: number;
+  onTap?: { text: string; go: () => void }; // frase que abre a janela de desconto
   highlight?: string; // frase do tema de data, na cor de destaque
 }) {
   const [paused, setPaused] = useState(false);
@@ -347,7 +349,7 @@ export function MarqueeStrip({
             }
             style={highlight && message === highlight ? { color: "var(--accent)" } : undefined}
           >
-            {message}
+            {onTap?.text === message ? <button type="button" tabIndex={measure ? undefined : -1} className="h-9 uppercase" style={{ font: "inherit", letterSpacing: "inherit" }} onClick={onTap.go}>{message}</button> : message}
           </span>
           <Zap
             size={13}
