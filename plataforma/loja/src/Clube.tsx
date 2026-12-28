@@ -1,7 +1,7 @@
 // Telas do clube de pontos (imagem aprovada em 23/12): "Meus pontos", comemoração e os blocos do checkout.
 // O app.css publicado não é gerado de novo a cada versão, por isso o estilo vai junto daqui.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, Check, ChevronLeft, Gift, ShoppingBag, Star, UserPlus, X, Zap } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, Gift, Wallet, ShoppingBag, UserPlus, X, Zap } from "lucide-react";
 import { abrirClube, cadastrarNoClube, esquecerClube, guardarAniversario, sairDoClube, tokenClube, vistoClube, type RegrasClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
 
@@ -25,7 +25,7 @@ const CSS = `
 .clb-cr{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:1.5px solid #e3dfd6;border-radius:16px;padding:15px;background:#fff}.clb-cr[aria-checked=true]{border-color:#00a651;background:#f2faf5}
 .clb-sw{width:50px;height:30px;border-radius:99px;background:#c9c4ba;position:relative;flex:none;transition:background .2s}.clb-sw:after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
 [aria-checked=true]>.clb-sw{background:#00a651}[aria-checked=true]>.clb-sw:after{transform:translateX(20px)}
-.clb-re{background:#111;color:#fff;border-radius:16px;padding:15px;display:flex;gap:13px;align-items:center}.clb-re .clb-ic{background:#d90429;color:#fff}
+.clb-re{background:#111;color:#fff;border-radius:16px;padding:15px;display:flex;gap:13px;align-items:center}.clb-re .clb-ic{background:#fff;color:#111}
 .clb-qp{display:flex;gap:12px;align-items:flex-start;border:1.5px solid #e3dfd6;border-radius:16px;padding:14px}.clb-qp input{width:24px;height:24px;flex:none;accent-color:#00a651;margin-top:1px}
 .clb-fs{background:#111;color:#fff;position:relative;flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center;padding:28px 26px;overflow:hidden}
 .clb-ok{width:104px;height:104px;border-radius:50%;background:#d90429;margin:0 auto 26px;display:grid;place-items:center;animation:clb-pop .5s cubic-bezier(.2,1.5,.4,1) both}
@@ -54,13 +54,18 @@ const CSS_BANNER = `
 @media(prefers-reduced-motion:reduce){.bcl{transition:none}}
 `;
 /** Convite na página inicial. Some para quem já participa ou já se cadastrou neste aparelho; liga, desliga e muda a frase no painel. */
-export function BannerClube() {
+/** O convite do clube aparece neste aparelho? (some para quem já participa) */
+export function useConviteClube() {
   const { regras: r, conta, pediu } = useClube();
-  if (!r?.banner?.ativo || conta || pediu || tokenClube()) return null;
+  return !!r?.banner?.ativo && !conta && !pediu && !tokenClube();
+}
+export function BannerClube({ className = "" }: { className?: string }) {
+  const { regras: r } = useClube(), mostrar = useConviteClube();
+  if (!mostrar || !r?.banner) return null;
   const numeros = r.banner.numeros; // sem números, o convite fala só do benefício (Fernando, 28/12); a conta fica no cadastro e nas regras
   const v = !numeros ? "Crédito" : r.valor % 100 ? brl(r.valor) : `R$ ${num(r.valor / 100)}`;
   return (
-    <button type="button" className="bcl mt-10" onClick={() => abrirClube()}><style>{CSS_BANNER}</style>
+    <button type="button" className={`bcl ${className}`} onClick={() => abrirClube()}><style>{CSS_BANNER}</style>
       <div className="bcl-t"><h2>{r.banner.titulo}</h2><p>Entre no {r.nome}.<br />É grátis.</p><span className="bcl-b">Quero participar</span></div>
       <div className="bcl-c" aria-hidden><small>{numeros ? `${num(r.meta)} pontos` : "Junte pontos"}</small><b className={!numeros ? "c" : v.length > 5 ? "l" : ""}>{v}</b><i /><span>{numeros ? "de crédito na loja" : "para usar na loja"}</span></div>
     </button>
@@ -297,13 +302,13 @@ export function UsarCredito({ r, usa, onChange, pontos, centavos, saldo, motivo 
 const valorPontos = (r: RegrasClube, pontos: number) => brl(Math.floor((pontos * r.valor) / r.meta)); // o mesmo valor no carrinho e no pagamento
 const pts = (n: number) => `${num(n)} ${n === 1 ? "ponto" : "pontos"}`;
 export function RendePontos({ r, pontos, retirada }: { r: RegrasClube; pontos: number; retirada: boolean }) {
-  return <div className="clb-re"><ClubeCss /><span className="clb-ic"><Star size={21} aria-hidden /></span><div><b style={{ fontSize: 17 }}>Esta compra rende {pts(pontos)}, que valem {valorPontos(r, pontos)}</b><p style={{ fontSize: 14, color: "#cfcac0", marginTop: 3 }}>A cada {num(r.meta)} pontos, {brl(r.valor)} de crédito. Liberam {r.carencia} dias depois da {retirada ? "retirada" : "entrega"}.</p></div></div>;
+  return <div className="clb-re"><ClubeCss /><span className="clb-ic"><Wallet size={21} aria-hidden /></span><div><b style={{ fontSize: 17 }}>Esta compra rende {pts(pontos)}, que valem {valorPontos(r, pontos)}</b><p style={{ fontSize: 14, color: "#cfcac0", marginTop: 3 }}>A cada {num(r.meta)} pontos, {brl(r.valor)} de crédito. Liberam {r.carencia} dias depois da {retirada ? "retirada" : "entrega"}.</p></div></div>;
 }
 /** Linha do carrinho, logo antes de "Finalizar compra": quanto a compra devolve (ideia do Fernando, vista na Growth em 28/12). Tocar abre as regras. */
 export function RendeCarrinho({ r, pontos }: { r: RegrasClube; pontos: number }) {
   return (
     <button type="button" onClick={() => abrirClube(true, true)} style={{ display: "flex", width: "100%", minHeight: 44, alignItems: "center", justifyContent: "center", gap: 9, marginBottom: 6, textAlign: "left", lineHeight: 1.3 }}>
-      <span aria-hidden style={{ width: 26, height: 26, flex: "none", borderRadius: "50%", background: "#d90429", color: "#fff", display: "grid", placeItems: "center" }}><Star size={14} fill="currentColor" /></span>
+      <span aria-hidden style={{ width: 26, height: 26, flex: "none", borderRadius: "50%", background: "#111", color: "#fff", display: "grid", placeItems: "center" }}><Wallet size={15} /></span>
       <span><span style={{ display: "block", fontSize: 14 }}>Ganhe até <b>{valorPontos(r, pontos)}</b> de volta nesta compra</span>
         <span style={{ display: "block", fontSize: 12, color: "#5f5b54" }}>{pts(pontos)} no {r.nome}. A cada {num(r.meta)}, {brl(r.valor)}</span></span>
     </button>

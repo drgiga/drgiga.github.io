@@ -4,7 +4,7 @@ import {
   ArrowRight, Check, ChevronLeft, Clock, CreditCard, Heart, MessageCircle, Package, Plus, ShoppingCart, Store, TicketPercent, Trophy, Truck, Wallet,
   SlidersHorizontal,
 } from "lucide-react";
-import { BannerClube } from "./Clube";
+import { BannerClube, useConviteClube } from "./Clube";
 import { AllBrandsPage, BrandPage, BrandsCarousel, storefrontBrands } from "./Marcas";
 import { effectivePrice, formatKm, visibleShippingBands } from "./contas";
 import { type SearchOutcome } from "./search";
@@ -29,6 +29,7 @@ import {
 } from "./Filtros";
 import {
   CombosSection,
+  useTemCombos,
 } from "./Combos";
 import {
   PartnerBanners,
@@ -54,6 +55,8 @@ const imgCatVitaminas = "c/374.webp";
 // verde — só ganham largura fixa de prateleira.
 // Banners de marca no meio do "Continue explorando" da home (por SKU).
 const MID_BANNER_AFTER = 4;
+// Convite do clube: sempre com produto antes e depois, nunca encostado em outro banner (Fernando, 28/12).
+const CLUBE_AFTER = MID_BANNER_AFTER + 4;
 
 const CATEGORY_SHOWCASE_BANNERS: CategoryShowcaseBanner[] = [
   { key: "proteinas", label: "Proteínas", image: imgCatProteinas },
@@ -871,8 +874,12 @@ export function CatalogView({
   // catálogo inteiro continua nas categorias, na busca e nos
   // objetivos, sem ninguém rolar centenas de cards na home.
   const firstProducts = isHome ? [] : visible;
+  // Lugar normal: entre os combos e os lançamentos. Faltou um dos dois, desce para o meio do "Continue explorando".
+  const temCombos = useTemCombos(products, settings), conviteClube = useConviteClube() && isHome;
+  const clubeNoAlto = conviteClube && temCombos && launches.length > 0;
+  const clubeNoFim = conviteClube && !clubeNoAlto;
   const restProducts = isHome
-    ? visible.filter((p) => !p.bestSeller && !p.newLaunch).slice(0, MID_BANNER_AFTER + 4)
+    ? visible.filter((p) => !p.bestSeller && !p.newLaunch).slice(0, CLUBE_AFTER + (clubeNoFim ? 4 : 0))
     : [];
   // Banners no meio do "Continue explorando" (18/12/2026, pedido do
   // Fernando): por SKU; some sozinho se o produto sair/esgotar.
@@ -1474,8 +1481,6 @@ export function CatalogView({
         />
       )}
 
-      {isHome && <BannerClube />}
-
       {isHome && showcaseBanners.length > 0 && (
         <CategoryShowcase
           banners={showcaseBanners}
@@ -1495,6 +1500,8 @@ export function CatalogView({
           spacingClass="mt-12 sm:mt-16"
         />
       )}
+
+      {clubeNoAlto && <BannerClube className="mt-12 sm:mt-16" />}
 
       {isHome && launches.length > 0 && (
         <LaunchesCarousel
@@ -1572,6 +1579,9 @@ export function CatalogView({
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {restProducts.map((p, i) => (
               <Fragment key={p.id}>
+              {i === Math.min(CLUBE_AFTER, restProducts.length - 1) && clubeNoFim && (
+                <div style={{ gridColumn: "1 / -1", margin: "12px 0" }}><BannerClube /></div>
+              )}
               {i === MID_BANNER_AFTER && midBanners.map((b) => (
                 <a
                   key={b.id}
