@@ -371,8 +371,10 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
           .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),
         env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, "novo", "Pedido do site pelo WhatsApp (nº " + ref + ")", "cliente", t),
         ...(valores.clube > 0 ? [env.DB.prepare("UPDATE pedidos SET credito_clube=? WHERE id=?").bind(valores.clube, id)] : []),
-        ...(troco !== null || freteAConfirmar ? [env.DB.prepare("UPDATE pedidos SET troco_para=?, frete_a_confirmar=? WHERE id=?").bind(troco, freteAConfirmar ? 1 : 0, id)] : []),
       ]);
+      // fora do lote: se a migração 0065 ainda não entrou no banco, o pedido fica gravado do mesmo jeito, só sem estes dois dados
+      if (troco !== null || freteAConfirmar) await env.DB.prepare("UPDATE pedidos SET troco_para=?, frete_a_confirmar=? WHERE id=?").bind(troco, freteAConfirmar ? 1 : 0, id).run()
+        .catch((e: unknown) => console.log("troco e frete do pedido", id, String(e).slice(0, 200)));
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
       return { ok: true, id, numero: num };

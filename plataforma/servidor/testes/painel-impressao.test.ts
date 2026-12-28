@@ -67,6 +67,19 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("impressão do p
     for (const x of [a, b]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="print"]'); expect(await p.locator("#printArea .pg").count()).toBe(2);
     await p.click('[data-pbp="lista"]'); const l = (await p.innerText("#printArea")).replace(/\u00a0/g, " "); for (const t of ["Pedidos · 2 pedidos", "Sabor: " + sabor.l, "Rua Exemplo, 120", "Troco para R$ 300,00", "JÁ PAGO", "R$ 266,08"]) expect(l).toContain(t);
     await p.click("[data-pbprint]"); await p.emulateMedia({ media: "print" }); await p.setViewportSize({ width: 302, height: 900 }); if (FOTOS) await p.locator("#printOut").screenshot({ path: join(FOTOS, "papel-lista.png") });
+    // cancelado aparece na lista, mas não entra na soma
+    await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE id=?").bind(d.id).run();
+    await p.emulateMedia({ media: "screen" }); await p.setViewportSize({ width: 390, height: 844 }); await p.goto(BASE + "/painel/?6#pedidos"); await p.waitForSelector(`.pcards [data-psel="${d.numero}"]`);
+    for (const x of [a, d]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="print"]'); await p.click('[data-pbp="lista"]');
+    const canc = (await p.innerText("#printArea")).replace(/\u00a0/g, " "); expect(canc).toContain("Pedido cancelado"); expect(canc).toMatch(/Total sem os cancelados\s+R\$ 218,58/);
     expect(erros).toEqual([]);
   }, 120_000);
+  it("sem a migração 0065 no banco, o pedido entra e a lista do painel abre", async () => {
+    for (const c of ["troco_para", "frete_a_confirmar"]) await env.DB.prepare(`ALTER TABLE pedidos DROP COLUMN ${c}`).run();
+    const x = await enviar({ ref: "7810", delivery: "entrega", address: endereco, paymentMethod: "dinheiro", changeForCents: 10000, freightToConfirm: true, items: [itens[1]], subtotalCents: 5000, totalCents: 5000 });
+    expect(await env.DB.prepare("SELECT total, (SELECT COUNT(*) FROM pedido_itens WHERE pedido_id=p.id) AS itens FROM pedidos p WHERE id=?").bind(x.id).first()).toEqual({ total: 5000, itens: 1 });
+    const e = await worker.fetch(new Request(BASE + "/api/admin/entrar", { method: "POST", headers: J, body: JSON.stringify({ email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env);
+    const r = await worker.fetch(new Request(BASE + "/api/admin/pedidos?completo=1", { headers: { Cookie: e.headers.get("Set-Cookie")!.split(";")[0] } }), env);
+    expect(r.status).toBe(200); expect(((await r.json()) as any).itens.map((p: any) => p.id)).toContain(x.id);
+  });
 });
