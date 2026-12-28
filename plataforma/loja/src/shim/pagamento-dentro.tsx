@@ -146,7 +146,7 @@ export function PagamentoDentroDaLoja() {
   const fechar = () => { if (pago) { setP(null); location.reload(); return; } setAberto(false); setCartaoPronto(false); };
   const resta = p.mp.forma === "pix" ? Math.max(0, Math.floor((p.mp.expiraEm - agora) / 1000)) : 0;
   // pago: o pedido montado com "JÁ PAGO" no começo; ainda não pago (só aparece se der erro, Fernando 28/12): manda o pedido inteiro (a mensagem do checkout), não só o número
-  const wa = p.waUrl ? (pago ? whatsappPago(p.waUrl, p.id, p.mp.forma) : p.waUrl) : null;
+  const wa = p.waUrl ? (pago ? whatsappPago(p.waUrl, p.id, p.formaPaga === undefined ? p.mp.forma : p.formaPaga ?? undefined) : p.waUrl) : null;
   const copiar = async () => {
     if (p.mp.forma !== "pix") return;
     try { await navigator.clipboard.writeText(p.mp.qr); } catch {

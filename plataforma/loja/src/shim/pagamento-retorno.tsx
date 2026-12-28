@@ -36,7 +36,7 @@ export function PagamentoRetorno() {
   const fechar = () => { setAberto(false); history.replaceState(null, "", location.pathname); if (pago) location.reload(); };
   const naoPagou = ret.estado !== "ok" || desistiu;
   const msg = g ? `Oi! Fiz o pedido ${g.id} no site${pago ? " e já paguei" : ""}${naoPagou ? ", mas o pagamento não concluiu" : ""}.` : "Oi! Fiz um pedido no site.";
-  const wa = g?.waUrl ? (pago ? whatsappPago(g.waUrl, g.id, g.forma) : g.waUrl.replace(/text=[^&]*/, "text=" + encodeURIComponent(msg))) : null; // pago: pedido montado com "JÁ PAGO" (Fernando 28/12)
+  const wa = g?.waUrl ? (pago ? whatsappPago(g.waUrl, g.id) /* sem a forma: na página da empresa o cliente pode trocar */ : g.waUrl.replace(/text=[^&]*/, "text=" + encodeURIComponent(msg))) : null; // pago: pedido montado com "JÁ PAGO" (Fernando 28/12)
   const Icone = pago ? CheckCircle2 : naoPagou ? XCircle : Clock;
   return (
     <div role="dialog" aria-modal="true" aria-label="Pagamento" style={{ zIndex: 2147483000 }} className="fixed inset-0 flex items-end justify-center bg-black/50 sm:items-center">
