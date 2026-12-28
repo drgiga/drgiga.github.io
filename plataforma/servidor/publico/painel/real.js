@@ -1310,7 +1310,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   async function carregarCrm() {
     voltarCrm();
     const saida = new Map(fotoCrm);
-    let r; try { r = await API("/api/admin/crm"); } catch (e) { if (e.status === 401) throw e; if (!crmLido) S.crmFalhou = true; return false; } // já leu uma vez: segue com o que tem
+    let r; const falhava = S.crmFalhou; try { r = await API("/api/admin/crm"); } catch (e) { if (e.status === 401) throw e; if (!crmLido) S.crmFalhou = true; return false; } finally { S.crmLendo = false; } // já leu uma vez: segue com o que tem
     const morto = (id) => crmMortos.has(id) || (S.crmApagar || []).includes(id);
     const L = new Map(r.itens.map(crmLinha).filter((x) => !morto(x.id)).map((x) => [x.id, x])), foto = new Map([...L].map(([id, x]) => [id, JSON.stringify(x)])), fica = new Map(L);
     for (const m of crmMudarGuardado) if (L.has(m.id)) fica.set(m.id, { ...L.get(m.id), ...m.d });
@@ -1324,7 +1324,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     }
     const mudou = foto.size !== fotoCrm.size || [...foto].some(([id, j]) => fotoCrm.get(id) !== j);
     fotoCrm = foto; crmMudarGuardado = []; S.crm = [...fica.values()].sort((a, b) => (a.em < b.em ? 1 : -1)); crmLido = true; crmEm = Date.now(); S.crmFalhou = false;
-    window.__painel.crmMexeu(); guardarCrm(); return mudou;
+    window.__painel.crmMexeu(); guardarCrm(); return mudou || falhava;
   }
   /** Vai na hora do toque e com keepalive: o WhatsApp abre por cima e o celular pode congelar o painel. Um envio por vez, em pacotes de até 40 KB (o keepalive aceita 64). */
   function gravarCrm() {
@@ -1348,13 +1348,21 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   // Painel aberto o dia todo, ou de volta do WhatsApp: relê o que o outro aparelho mudou. Só redesenha quando não atrapalha.
   async function relerCrm(ja) {
-    if (!crmLido || ja !== true && (document.visibilityState !== "visible" || Date.now() - crmEm < 60_000)) return;
+    if (!crmLido && !S.crmFalhou || ja !== true && (document.visibilityState !== "visible" || Date.now() - crmEm < 60_000)) return;
     crmEm = Date.now();
     const livre = () => !document.querySelector("#layer .sheet") && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
     try { if ((await carregarCrm()) && livre() && /^#(crm|clientes|inicio)?$/.test(location.hash)) render(); } catch (e) { if (e.status === 401 && livre()) location.reload(); } // escrevendo: não recarrega por cima; ao salvar, fica guardado e o painel pede a entrada
   }
   document.addEventListener("visibilitychange", relerCrm); setInterval(relerCrm, 120_000);
   async function carregarClientes() {
+    try { await lerClientes(); S.clFalhou = false; } catch (e) { S.clFalhou = !S.clSync; throw e; } // já leu uma vez: segue com a lista que tem
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest?.("[data-cldenovo]"); if (!b) return;
+    S.clFalhou = false; S.crmLendo = true; render();
+    carregarClientes().catch((x) => { if (x.status === 401) location.reload(); }).finally(render);
+  });
+  async function lerClientes() {
     const crm = carregarCrm(); crm.catch(() => {});
     estado = await API("/api/admin/estado");
     // porções das embalagens: chegam por fora, sem segurar a lista de clientes. Sem elas, a duração é estimada pelo nome.
@@ -1375,7 +1383,6 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
     S.clSync = { quando: quando(r.agora), n: S.cl.length, fonte: r.fonte || "Pedidos" }; // com o token do Olist: clientes e compras do Olist + pedidos do site
     await crm; gravarCrm().catch(() => {}); // o que ficou guardado da outra vez vai agora, sem esperar um toque
-    S.carr = []; // carrinhos abandonados de exemplo: o site ainda não manda carrinho ao painel
     if (estado.rcTaxa) S.rcTaxa = estado.rcTaxa;
     if (estado.fnContas) S.fnContas = estado.fnContas;
     fotoCl = fotoClientes(); fotoListas = JSON.stringify([S.clListas, S.rcTaxa || null, S.fnContas || null]);
@@ -2030,7 +2037,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.crm = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.crm = []; S.carr = []; S.clSync = null; S.crmLendo = true; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.eu = eu; window.__painel.euSou(eu.nome || eu.email);
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
@@ -2042,7 +2049,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { await carregarManutencao(); } catch {}
     try { await carregarConfig().catch((x) => { S.cfgFalhou = true; throw x; }); quem = eu.email || ""; await abrirRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
-    try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
+    try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); render(); }
     faixa(eu, n === 0);
     window.__avisosPode = true; window.__avisosPronto?.(); // se o avisos.js ainda não chegou, ele começa sozinho quando chegar
     limparAvisos();

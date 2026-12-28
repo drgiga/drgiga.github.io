@@ -252,6 +252,33 @@ describe.skipIf(!pronto)("no painel", () => {
     await api("PUT", "/api/admin/crm", { itens: [neg({ cliente: "104", nome: "Comprou Ontem", fone: "80000104", em: ha(4), etapaEm: ha(4) })] }); await abrir(); expect((await fila()).join()).not.toContain("Comprou Ontem");
     await crm("neg"); await p.click('[data-negver="fechou"]').catch(() => {}); if (iso(1).slice(0, 7) === iso(0).slice(0, 7)) { const t = await p.textContent(".negc"); expect(t).toContain("R$ 90,00"); expect(t).toContain("Comprou depois de perguntar"); }
   });
+  const abertas = () => p.$$eval(".negc", (l: any[]) => l.map((x) => x.textContent));
+  const compra = { cliente: "104", nome: "Comprou Ontem", fone: "80000104", em: ha(4), etapaEm: ha(4) };
+  it("duas negociações e uma compra: as duas fecham e o valor soma uma vez", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [neg(compra), neg({ ...compra, id: "negocio-2", texto: "Quer whey", em: ha(3), etapaEm: ha(3) })] }); await abrir(); await crm("res");
+    const t = await p.textContent(".crmrg > div:last-child .crmtri"); expect(t).toContain("Fechou2"); expect(t).toContain("R$ 90,00");
+    await api("PUT", "/api/admin/crm", { mudar: [{ id: "negocio-1", etapa: "fechou", etapaEm: ha(1), valor: 7000 }] }); await abrir(); await crm("res"); // fechada à mão: vale o valor que a pessoa escreveu
+    expect(await p.textContent(".crmrg > div:last-child .crmtri")).toContain("R$ 70,00");
+  });
+  it("fechou sozinha e não era: volta para a etapa escolhida, fica lá, e guarda o valor dela", async () => {
+    await api("PUT", "/api/admin/crm", { itens: [neg(compra)] }); await abrir(); await crm("neg"); await p.evaluate(() => { const P = (window as any).__painel; P.S.negEt = "fechou"; P.render(); });
+    const mes = iso(1).slice(0, 7) === iso(0).slice(0, 7); if (!mes) return; // compra de ontem no mês passado não aparece na coluna
+    await p.click(".negf [data-neg]"); await p.click('[data-nget="preco"]'); await p.click("[data-negok]"); await gravou();
+    for (const recarrega of [false, true]) { if (recarrega) { await abrir(); await crm("neg"); } expect(await p.textContent('[data-negver="preco"]')).toContain("1"); const L = await abertas(); expect(L[0]).toContain("R$ 99,90"); expect(L[0]).not.toContain("Comprou depois"); }
+    await p.click(".negf [data-neg]"); await p.fill("#ngT", "Quer creatina de 300 g"); await p.click("[data-negok]"); await gravou(); expect((await abertas())[0]).toContain("300 g"); expect(await p.textContent('[data-negver="preco"]')).toContain("1");
+  });
+  it("abertura lenta: mostra Carregando, nunca carrinho de exemplo nem 'ninguém para atender'", async () => {
+    let solta: any; segura = { leu() {}, solta: new Promise<void>((r) => { solta = r; }) };
+    await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__painel && !document.body.classList.contains("rl-abrindo")); await crm();
+    for (let i = 0; i < 2; i++) { const t = await p.textContent("main"); expect(t).toContain("Carregando"); expect(t).not.toMatch(/Carrinhos abandonados|Ninguém para atender|Tudo em dia/); await p.waitForTimeout(700); }
+    solta(); segura = null; await p.waitForFunction(() => (window as any).__avisosPode); expect(await p.textContent("main")).not.toContain("Carregando"); expect(await fila()).toHaveLength(2);
+  });
+  it("clientes não carregaram: avisa, sem exemplo, e o botão tenta de novo", async () => {
+    let falha = true; await p.route("**/api/admin/clientes", (rt: any) => (falha ? rt.abort() : rt.fallback()));
+    await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__avisosPode); await crm(); let t = await p.textContent("main"); expect(t).toContain("Não consegui carregar os clientes"); expect(t).not.toMatch(/Carregando|Carrinhos abandonados|Ninguém/);
+    await p.evaluate(() => (window as any).__painel.go("clientes")); t = await p.textContent("main"); expect(t).toContain("Não consegui carregar os clientes"); expect(t).not.toContain("Carrinhos abandonados");
+    falha = false; await p.click("[data-cldenovo]"); await p.waitForSelector(".pxhero"); expect(await fila()).toHaveLength(2); await p.unroute("**/api/admin/clientes");
+  });
   it("resultado: conta a compra uma vez, para a última mensagem, até 7 dias depois", async () => {
     const m = (id: string, c: string, txt: string, d: number) => lemb({ id, tipo: "msg", cliente: c, fone: "", texto: txt, em: ha(d) });
     await api("PUT", "/api/admin/crm", { itens: [m("msg-antes1", "104", "Promoção", 6), m("msg-antes2", "104", "Aniversário", 3), m("msg-outro1", "101", "Promoção", 5)] });
