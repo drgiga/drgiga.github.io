@@ -138,4 +138,26 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await p.click(".cnm summary"); await p.selectOption('[data-clf="tipo"]', "Jurídica"); expect(await p.locator('[data-clf="cidade"]').isVisible()).toBe(true); expect(await p.locator(".clfxn").innerText()).toBe("1 cliente");
     await p.click(".clfxv"); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA"]);
   });
+  it("selo de grupo e aniversário juntos: a última compra continua à vista", async () => {
+    await p.setViewportSize({ width: 390, height: 844 }); await casa();
+    await ev(() => { const P = (window as any).__painel, c = P.S.cl.find((x: any) => x.id == 104 || x.nome.startsWith("ACADEMIA")); c.nome = "ACADEMIA XPTO LTDA"; P.render(); });
+    const r = await ev(() => { const b = [...document.querySelectorAll(".cnl small.q")][0] as any; return { t: b.innerText, corta: b.scrollWidth > b.clientWidth }; });
+    expect(r.t).toMatch(/anivers.rio/); expect(r.t).toMatch(/há 2 meses/); expect(r.corta).toBe(false);
+  });
+  it("lista grande abre de 200 em 200", async () => {
+    await casa(); await ev(() => { const P = (window as any).__painel, c = P.S.cl[0]; (window as any).__cl = P.S.cl; P.S.cl = Array.from({ length: 500 }, (_, i) => ({ ...c, id: 9000 + i })); P.S.clModo = "todos"; P.render(); });
+    const n = () => p.locator(".rclist .rcr").count(); expect(await n()).toBe(25);
+    for (const x of [225, 425, 500]) { await p.click("[data-clmais]"); expect(await n()).toBe(x); } expect(await p.locator("[data-clmais]").count()).toBe(0);
+    await ev(() => { const P = (window as any).__painel; P.S.cl = (window as any).__cl; P.S.clMais = 0; P.render(); });
+  });
+  it("internet lenta ou caída: diz que está carregando, avisa a falha e tenta de novo; nunca mostra 0 clientes", async () => {
+    const q = await p.context().newPage(); let modo = "espera", solta: any; const seg = new Promise((r) => (solta = r));
+    await q.route("**/api/admin/clientes", async (rt: any) => { if (modo === "espera") { await seg; return rt.fulfill({ status: 500, contentType: "application/json", body: '{"erro":"fora"}' }); } return rt.fallback(); });
+    await q.goto(BASE + "/painel/"); await q.waitForFunction(() => (window as any).__painel?.S.clEst === "abrindo" && !document.body.classList.contains("rl-abrindo"));
+    const t = () => q.locator("#main").innerText(); await q.evaluate(() => (window as any).__painel.go("clientes"));
+    expect(await t()).toContain("Carregando clientes..."); expect(await t()).not.toMatch(/\b0\b/);
+    await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "rec"; P.render(); }); expect(await t()).toContain("Carregando clientes...");
+    modo = "ok"; solta(); await q.click("[data-cltenta]"); await expect.poll(() => q.evaluate(() => (window as any).__painel.S.clEst)).toBe("");
+    await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.render(); }); expect(await t()).toMatch(/5\s+clientes/); await q.close();
+  });
 });

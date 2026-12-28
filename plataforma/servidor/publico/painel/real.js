@@ -1425,6 +1425,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   let pedindoPor = false;
+  // primeira carga: enquanto não chega, a tela diz que está carregando; se falhar, avisa e deixa tentar de novo
+  async function abrirClientes() {
+    try { await carregarClientes(); } catch (x) { if (S.clEst) S.clEst = "erro"; toast("Não consegui carregar os clientes: " + x.message); }
+    render();
+  }
+  document.addEventListener("click", (ev) => { if (ev.target.closest?.("[data-cltenta]") && S.clEst === "erro") { S.clEst = "abrindo"; render(); abrirClientes(); } });
   async function carregarClientes() {
     estado = await API("/api/admin/estado");
     // porções das embalagens: chegam por fora, sem segurar a lista de clientes. Sem elas, a duração é estimada pelo nome.
@@ -1440,7 +1446,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     baseCl = JSON.parse(JSON.stringify(Object.fromEntries(orig.map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))]))));
     estado.clExtra = extra || {};
     const todos = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
-    S.cl = todos.filter((c) => !c.soMkt); S.clMkt = todos.filter((c) => c.soMkt);
+    S.clEst = ""; S.cl = todos.filter((c) => !c.soMkt); S.clMkt = todos.filter((c) => c.soMkt);
     idAntigo = Object.fromEntries(r.itens.filter((c) => c.idOlist && (extra || {})[c.idOlist]).map((c) => [c.id, c.idOlist]));
     const novoId = new Map(r.itens.filter((c) => c.idOlist).map((c) => [c.idOlist, c.id]));
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
@@ -2109,7 +2115,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; S.clEst = "abrindo"; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);
@@ -2120,7 +2126,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { await carregarManutencao(); } catch {}
     try { await carregarConfig().catch((x) => { S.cfgFalhou = true; throw x; }); quem = eu.email || ""; await abrirRascunho(); render(); acompanhar(); } catch (x) { toast("Não consegui carregar as configurações da loja: " + x.message); }
     render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
-    try { await carregarClientes(); render(); } catch (x) { toast("Não consegui carregar os clientes: " + x.message); }
+    await abrirClientes();
     faixa(eu, n === 0);
     window.__avisosPode = true; window.__avisosPronto?.(); // se o avisos.js ainda não chegou, ele começa sozinho quando chegar
     limparAvisos();

@@ -9,6 +9,7 @@ Volta: dc6aa2cc. Só painel (`painel.tpl.html`), sem servidor nem migração; a 
 - **Entrada:** busca em cima; uma linha com clientes, compras em 90 dias e a última atualização; "Produto acabando" e "Mandar promoção"; "Compraram por último" (5); "Por jeito de comprar" e "Listas" em linhas com a contagem (duas colunas no computador). "Carrinhos abandonados" só aparece quando existe algum.
 - **Linha do cliente** (`clLinha`): nome em cima, selo e última compra embaixo, WhatsApp com 44 px.
 - **Filtro:** o essencial primeiro; o resto em "Mais filtros", que fica aberto quando há algo escolhido ali.
+- **Internet lenta:** até a primeira resposta a tela diz "Carregando clientes..."; se falhar, avisa e deixa tentar de novo (`S.clEst`, `clEspera`). Nunca mostra 0 clientes por falta de resposta. "Ver mais" abre de 200 em 200.
 - **Saíram da entrada:** "Faça agora", "Saúde da base", "voltam a comprar" e "por cliente". Os mesmos clientes continuam em "Produto acabando", "Em risco", "Novos" e "Aniversariantes".
 - **Sem ajuste novo em Configurar:** é organização de tela. O que aparece em cada cliente continua no olho ao lado da busca.
 - **Para juntar com o CRM:** os estilos `clgt`, `clgrid`, `clacts`, `clsmart`, `clbar` e `clleg` ficaram porque o CRM (branch ar0m8f) ainda usa. A ficha do cliente não mudou aqui: vale a do CRM.
