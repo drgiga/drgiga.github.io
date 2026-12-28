@@ -141,13 +141,16 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
 describe("empresa do pagamento online (26/12)", () => {
   it("o painel lê e muda; empresa fora da lista é barrada; fica no histórico", async () => {
     const g = (await chamar("GET", "/api/admin/ajustes/empresas-pagamento")).corpo;
-    expect(g).toMatchObject({ pix: "infinitepay", aviso: true, opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "infinitepay" } }); // 28/12: tudo pela InfinitePay
+    expect(g).toMatchObject({ pix: "infinitepay", aviso: true, zap: true, opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "infinitepay" } }); // 28/12: tudo pela InfinitePay
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { cartao: "mercadopago" })).status).toBe(400);
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas", cartao: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas", aviso: true });
     // aviso antes do botão (28/12): o painel desliga; a loja lê sem login
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { aviso: false })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas", aviso: false });
     const pub = await worker.fetch(new Request("https://srv/api/pagamento/empresas"), env);
-    expect(await pub.json()).toEqual({ pix: "asaas", cartao: "asaas", aviso: false });
+    expect(await pub.json()).toEqual({ pix: "asaas", cartao: "asaas", aviso: false, zap: true });
+    // 28/12: "Prefiro finalizar pelo WhatsApp" embaixo do Pagar, ligado sem a chave; o painel desliga
+    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { zap: false })).corpo).toMatchObject({ ok: true, aviso: false, zap: false });
+    await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { zap: true });
     await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { aviso: true });
     // sem a chave da InfinitePay neste teste: não deixa escolher (todo pedido daria erro)
     expect(g.prontas).toEqual({ infinitepay: false, asaas: true, mercadopago: false });

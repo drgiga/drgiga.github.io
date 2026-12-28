@@ -26,7 +26,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
       if (/\/api\/pedido$/.test(u) && s.jaPago) { s.anterior = JSON.parse(r.request().postData()).anterior; return r.fulfill({ json: { id: "DG1999", jaPago: true, totalCents: 4990 }, headers: cors }); }
       if (/\/api\/pedido$/.test(u) && s.paga) return r.fulfill({ json: { id: "DG2001", numero: 2001, situacao: "aguardando_pagamento", checkoutUrl: "http://localhost:8098/?volta=1#pagamento-ok-DG2001", acompanharUrl: "https://drgiga.github.io/acompanhar/?c=cccccccccccccccccccccccc", totalCents: 31990 }, headers: cors });
       if (/\/api\/pedido\/DG2001/.test(u)) return r.fulfill({ json: { id: "DG2001", situacao: "pago", pagamento: "pago", totalCents: 31990 }, headers: cors });
-      if (/\/api\/pedido$/.test(u)) return r.fulfill({ status: 503, json: { erro: "O pagamento online está fora do ar agora. Mande o pedido pelo WhatsApp." }, headers: cors });
+      if (/\/api\/pedido$/.test(u)) { s.pedidoOnline = true; return r.fulfill({ status: 503, json: { erro: "O pagamento online está fora do ar agora. Mande o pedido pelo WhatsApp." }, headers: cors }); }
       if (/workers\.dev/.test(u)) return r.fulfill({ json: { ativo: false }, headers: cors });
       return r.abort();
     });
@@ -66,6 +66,25 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     const href = await zap.first().getAttribute("href");
     ok(/wa\.me|whatsapp/.test(href ?? "") && !(await zap.first().getAttribute("target")), "WhatsApp da falha: leva o pedido, mesma aba");
     if (FOTO) { await zap.last().scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.screenshot({ path: `${FOTO}/falha.png` }); }
+  });
+  // Fernando 28/12 15h34: "Pagar" continua o principal; embaixo, botão menor "Prefiro finalizar pelo WhatsApp" (controle no painel)
+  await caso("Finalizar pelo WhatsApp", { pix: "infinitepay", cartao: "infinitepay", aviso: true }, "pix", async ({ p, D, s }) => {
+    const zap = D.locator("[data-finalizar-whatsapp]:visible"), btn = D.locator("button:visible", { hasText: /Pagar com Pix/i }).last();
+    ok((await zap.count()) >= 1 && /Prefiro finalizar pelo WhatsApp/.test(await zap.last().innerText()), "Pix: botão 'Prefiro finalizar pelo WhatsApp'");
+    ok((await zap.last().boundingBox()).y > (await btn.boundingBox()).y, "fica embaixo do Pagar com Pix");
+    const h = (await zap.last().boundingBox()).height, hb = (await btn.boundingBox()).height;
+    ok(h < hb, "é menor que o botão de pagar");
+    const href = decodeURIComponent((await zap.last().getAttribute("href")) ?? "");
+    ok(/wa\.me|whatsapp/.test(href) && /Chocolate/i.test(href) && /Total/i.test(href) && !(await zap.last().getAttribute("target")), "leva o pedido com itens e total, mesma aba");
+    if (FOTO) { await btn.scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.screenshot({ path: `${FOTO}/finalizar-whatsapp-pix.png` }); }
+    await D.locator("label:visible,button:visible", { hasText: /Cartão de crédito/ }).first().click(); await p.waitForTimeout(400);
+    const hc = decodeURIComponent((await zap.last().getAttribute("href")) ?? "");
+    ok((await zap.count()) >= 1 && /Cartão de crédito \(a loja manda o link de pagamento\)/.test(hc), "cartão: o botão continua e a mensagem pede o link da loja");
+    if (FOTO) { await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.screenshot({ path: `${FOTO}/finalizar-whatsapp-cartao.png` }); }
+    ok(!s.pedidoOnline, "nenhuma cobrança online aberta só por mostrar o botão");
+  });
+  await caso("Finalizar pelo WhatsApp desligado no painel", { pix: "infinitepay", cartao: "infinitepay", aviso: true, zap: false }, "pix", async ({ D }) => {
+    ok((await D.locator("[data-finalizar-whatsapp]:visible").count()) === 0, "painel desligou: sem o botão do WhatsApp antes de pagar");
   });
   await caso("Pago: WhatsApp com o pedido montado", { pix: "infinitepay", cartao: "infinitepay", aviso: true }, "cartao", async ({ p, D, s }) => {
     s.paga = true;
