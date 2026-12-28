@@ -979,8 +979,8 @@ export function CartSheet({
         city: delivery === "entrega" ? city.trim() : "",
         state: delivery === "entrega" ? stateUf.trim().toUpperCase() : "",
         reference: delivery === "entrega" ? reference.trim() : "",
-        paymentMethod: payment,
-        installments: payment === "cartao" ? chosenInstallments : 1,
+        paymentMethod: payment === "online" ? "cartao" : payment, // cartão pelo site que falhou e foi pelo WhatsApp: sem isto o pedido local era recusado e o carrinho não esvaziava
+        installments: payment === "cartao" ? chosenInstallments : payment === "online" ? maxInstallments : 1,
         changeForCents: payment === "dinheiro" ? inputToCents(changeFor) : null,
         notes: notes.trim(),
         couponCode: appliedCoupon?.code ?? "",

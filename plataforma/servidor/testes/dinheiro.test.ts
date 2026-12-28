@@ -345,7 +345,7 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
       expect((await novos()).map((x: any) => x.situacao)).toEqual(["pago", "cancelado"]); await c.fim();
     } finally { online(false); delete env.MERCADOPAGO_ACCESS_TOKEN; delete env.MERCADOPAGO_PUBLIC_KEY; await env.KV.delete("ajuste:empresasPagamento"); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est.estoque, prod.id).run(); }
   }, 60_000);
-  for (const caso of ["dinheiro", "WhatsApp", "WhatsApp depois de recarregar", "dinheiro com o Pix já pago"] as const) it(`abriu o Pix na loja, desistiu e foi de ${caso}: um pedido só, e o QR não volta`, async () => {
+  for (const caso of ["dinheiro", "WhatsApp", "WhatsApp depois de recarregar", "dinheiro com o Pix já pago"] as const) it(`abriu o ${caso.startsWith("WhatsApp") ? "cartão na loja, os campos não carregaram" : "Pix na loja, desistiu"} e foi de ${caso}: um pedido só, e a tela não volta`, async () => {
     const real = globalThis.fetch; let pago = false, total = 0, ped = "";
     vi.stubGlobal("fetch", async (u: any, i: any) => {
       const t = String(u); if (!t.includes("api.mercadopago.com")) return real(u, i); const pg = () => ({ id: 777, status: "approved", external_reference: ped, transaction_amount: total, currency_id: "BRL", payment_type_id: "bank_transfer" });
@@ -356,32 +356,35 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
     env.MERCADOPAGO_ACCESS_TOKEN = "a"; env.MERCADOPAGO_PUBLIC_KEY = "b"; await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "mercadopago", cartao: "mercadopago" }));
     try {
       online(true); const ultimo = (await env.DB.prepare("SELECT COALESCE(MAX(numero),0) n FROM pedidos").first()).n, novos = async () => (await env.DB.prepare("SELECT situacao s, pagamento_forma f FROM pedidos WHERE numero>? ORDER BY numero").bind(ultimo).all()).results;
-      const c = await comprar({ online: true }), M = c.p.locator('[role=dialog][aria-label="Pagamento"]'); await c.receber("Retirada"); await c.D.locator("fieldset button:visible", { hasText: /^\s*Pix/ }).first().click();
-      await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click(); await M.locator("#drgiga-pix-codigo").waitFor();
+      const c = await comprar({ online: true }), M = c.p.locator('[role=dialog][aria-label="Pagamento"]'); await c.receber("Retirada");
+      // no pagamento pelo site, o WhatsApp só aparece quando dá erro (Fernando, 28/12): o programa do Mercado Pago não abre aqui
+      const zap = caso.startsWith("WhatsApp"), tela = M.locator(zap ? "[role=alert]" : "#drgiga-pix-codigo"); await c.D.locator("fieldset button:visible", { hasText: zap ? /^\s*Cartão/ : /^\s*Pix/ }).first().click();
+      await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await c.D.locator("button:visible", { hasText: zap ? /pagar no cartão/i : /pagar com pix/i }).last().click(); await tela.waitFor();
       const guardado = () => c.p.evaluate(() => [localStorage.getItem("drgiga-pagamento"), JSON.parse(localStorage.getItem("drgiga-carrinho") ?? "[]").length]);
       if (caso.startsWith("dinheiro")) {
         await M.getByRole("button", { name: "Fechar" }).click(); await c.dinheiro(); pago = caso !== "dinheiro"; await finalizar(c.D).click();
         if (pago) { await c.p.waitForSelector("text=Pagamento confirmado!"); expect(await novos()).toEqual([{ s: "pago", f: "pix" }]); }
         else { await c.p.waitForSelector("#co-recebido"); expect(await novos()).toEqual([{ s: "expirado", f: "pix" }, { s: "novo", f: "dinheiro" }]); }
       } else {
-        if (caso !== "WhatsApp") { await c.p.reload(); await M.locator("#drgiga-pix-codigo").waitFor(); }
-        await M.locator("a", { hasText: /pagar depois/i }).click(); await expect.poll(() => c.v.zap.length).toBe(1); await expect.poll(novos).toEqual([{ s: "expirado", f: "pix" }, { s: "novo", f: "pix" }]);
+        if (caso !== "WhatsApp") { await c.p.reload(); await tela.waitFor(); }
+        await M.locator("a", { hasText: /enviar o pedido pelo WhatsApp/i }).click(); await expect.poll(() => c.v.zap.length).toBe(1); await expect.poll(novos).toEqual([{ s: "expirado", f: "cartao" }, { s: "novo", f: "cartao" }]);
       }
       await c.p.goto("about:blank"); await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(2500); expect(await M.count()).toBe(0); expect(await guardado()).toEqual([null, 0]); expect(c.v.erros).toEqual([]); expect(await novos()).toHaveLength(pago ? 1 : 2); await c.fim();
     } finally { vi.unstubAllGlobals(); online(false); delete env.MERCADOPAGO_ACCESS_TOKEN; delete env.MERCADOPAGO_PUBLIC_KEY; await env.KV.delete("ajuste:empresasPagamento"); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est.estoque, prod.id).run(); }
   }, 60_000);
-  for (const modo of ["fora", "grava-e-cai"] as const) for (const destino of ["site", "WhatsApp"] as const) it(`dinheiro falhou (${modo}) e o cliente troca para Pix pelo ${destino}: fica um pedido só valendo`, async () => {
-    const real = globalThis.fetch; vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).includes("api.checkout.infinitepay.io/links") ? new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/loja/p" })) : real(u, i)));
+  for (const modo of ["fora", "grava-e-cai"] as const) for (const destino of ["site", "WhatsApp"] as const) it(`dinheiro falhou (${modo}) e o cliente troca para Pix pelo ${destino === "site" ? "site" : "site, que também falha, e vai de WhatsApp"}: fica um pedido só valendo`, async () => {
+    const real = globalThis.fetch; vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).includes("api.checkout.infinitepay.io/links") ? destino === "site" ? new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/loja/p" })) : new Response("{}", { status: 500 }) : real(u, i)));
     const est = await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(prod.id).first(); await env.DB.prepare("UPDATE produtos SET estoque=50 WHERE id=?").bind(prod.id).run();
     try {
       online(true); let painel: any = modo; const ultimo = (await env.DB.prepare("SELECT COALESCE(MAX(numero),0) n FROM pedidos").first()).n;
       const c = await comprar({ online: true, painel: () => painel }); await c.receber("Retirada"); await c.dinheiro(); await finalizar(c.D).click(); await c.p.waitForSelector("text=Não conseguimos confirmar seu pedido agora");
       await c.D.locator("fieldset button:visible", { hasText: /^\s*Pix/ }).first().click(); await c.p.waitForTimeout(300);
-      if (destino === "site") { await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click(); await c.p.waitForURL(/checkout\.infinitepay/); }
-      else { await c.D.locator("a:visible", { hasText: /enviar pelo WhatsApp e pagar depois/i }).last().click(); await expect.poll(() => c.v.zap.length).toBe(1); }
+      expect(await c.D.locator("[data-whatsapp-falha]").count()).toBe(0); await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click();
+      if (destino === "site") await c.p.waitForURL(/checkout\.infinitepay/);
+      else { await c.D.locator("[data-whatsapp-falha]:visible").last().click(); await expect.poll(() => c.v.zap.length).toBe(1); }
       painel = "ok"; await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(1500);
       const l = (await env.DB.prepare("SELECT pagamento_forma f, situacao s, direto d FROM pedidos WHERE numero>? ORDER BY numero").bind(ultimo).all()).results;
-      expect(l.filter((x: any) => x.s !== "cancelado")).toEqual([{ f: "pix", s: destino === "site" ? "aguardando_pagamento" : "novo", d: 0 }]); expect(l).toHaveLength(modo === "fora" ? 1 : 2);
+      expect(l.filter((x: any) => !["cancelado", "expirado"].includes(x.s))).toEqual([{ f: "pix", s: destino === "site" ? "aguardando_pagamento" : "novo", d: 0 }]); expect(l).toHaveLength((modo === "fora" ? 1 : 2) + (destino === "site" ? 0 : 1));
       expect(await c.p.evaluate(() => [localStorage.getItem("drgiga:pedidos-a-enviar"), localStorage.getItem("drgiga:sem-resposta")])).toEqual([null, null]); expect(c.v.erros).toEqual([]); await c.fim();
     } finally { online(false); vi.unstubAllGlobals(); await env.DB.prepare("UPDATE produtos SET estoque=? WHERE id=?").bind(est.estoque, prod.id).run(); }
   }, 60_000);
@@ -406,6 +409,7 @@ describe.skipIf(!pw || !existsSync(resolve(PUB, "painel/index.html")))("dinheiro
       if (c === "/api/admin/integracoes") return j({ asaas: { ligado } });
       if (c === "/api/admin/produtos") return j({ itens: [], categorias: [] });
       if (c === "/api/admin/pedidos") return j({ itens: [], situacoes: {}, agora: new Date().toISOString() });
+      if (c === "/api/admin/funil-pagamento") return j({ semana: { chegaram: 0, abriram: 0, pagaram: 0 }, mes: { chegaram: 0, abriram: 0, pagaram: 0 } });
       if (c.startsWith("/api/")) return j({ itens: [] });
       const f = resolve(PUB, "." + (c.endsWith("/") ? c + "index.html" : c)); return existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: "" });
     });
