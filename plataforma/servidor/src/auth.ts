@@ -25,7 +25,7 @@ export function validarSenhaNova(s: string) {
   if (typeof s !== "string" || s.length < 10) throw new ErroUsuario("A senha precisa ter pelo menos 10 caracteres.", 400, "senha");
   if (/^(.)\1+$/.test(s) || /^(0123456789\d*|1234567890\d*|senha\d*|password\d*|drgiga\d*|qwerty\w*)$/i.test(s)) throw new ErroUsuario("Essa senha é fácil demais de adivinhar.", 400, "senha");
 }
-const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+export const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 async function conferirSetup(env: Env, setupToken: string, ip: string) {
   if (await bloqueado(env, `setup:${ip}`)) throw new ErroUsuario("Muitas tentativas. Espere 15 minutos e tente de novo.", 429);
@@ -43,11 +43,11 @@ export async function criarDono(env: Env, setupToken: string, email: string, nom
   await env.DB.prepare("INSERT INTO admins (email, nome, senha_hash, papel, criado_em) VALUES (?,?,?,?,?)").bind(email, nome.trim(), await hashSenha(senha), "dono", agora()).run();
 }
 
-async function bloqueado(env: Env, chave: string) {
+export async function bloqueado(env: Env, chave: string) {
   const r = await env.DB.prepare("SELECT falhas, bloqueado_ate FROM tentativas_login WHERE chave=?").bind(chave).first<{ falhas: number; bloqueado_ate: string | null }>();
   return r?.bloqueado_ate && r.bloqueado_ate > agora();
 }
-async function falhou(env: Env, chave: string) {
+export async function falhou(env: Env, chave: string) {
   const r = await env.DB.prepare("SELECT falhas FROM tentativas_login WHERE chave=?").bind(chave).first<{ falhas: number }>();
   const f = (r?.falhas ?? 0) + 1;
   const ate = f >= 5 ? new Date(Date.now() + 15 * 60_000).toISOString() : null;
