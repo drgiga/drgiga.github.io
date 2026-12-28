@@ -8,6 +8,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro } from "./util";
 import { Est } from "./estado-sync";
 import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { jaDevolvido } from "./devolvidos";
 
 const API = "https://api.mercadopago.com";
 export const TENTATIVAS_CARTAO = 5; // cartões recusados por pedido antes de pedir para falar com a loja
@@ -152,6 +153,7 @@ async function confirmarPagamento(env: Env, pg: Raw) {
   if (!/^DG\d+$/.test(id) || ref === "mp:") return { ok: false };
   const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!ped) return { ok: false };
+  if (await jaDevolvido(env, ref)) return { ok: true, pago: false }; // a loja já devolveu este pagamento
   if (["refunded", "charged_back"].includes(String(pg.status))) {
     if (ped.pagamento_status === "pago" && ped.asaas_pagamento_id === ref) {
       await env.DB.batch([
@@ -214,8 +216,10 @@ export async function conferirPagamentoMp(env: Env, pagamentoId: string): Promis
 async function procurarAprovadoMp(env: Env, pedidoId: string): Promise<Raw | null | "erro"> {
   const r = await mp(env, "GET", `/v1/payments/search?external_reference=${encodeURIComponent(pedidoId)}&status=approved&sort=date_created&criteria=asc&limit=10`);
   if (!r.ok) return "erro";
-  const achado = (Array.isArray(r.out?.results) ? r.out.results : []).find((x: Raw) => x?.status === "approved" && String(x.external_reference) === pedidoId);
-  return achado ?? null;
+  for (const x of (Array.isArray(r.out?.results) ? r.out.results : []) as Raw[]) {
+    if (x?.status === "approved" && String(x.external_reference) === pedidoId && !(await jaDevolvido(env, "mp:" + x.id))) return x;
+  }
+  return null;
 }
 
 /** Antes de encerrar um pedido sem pagamento (prazo vencido ou cliente tentando de novo): se ele usou o Mercado Pago,

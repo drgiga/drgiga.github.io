@@ -279,6 +279,37 @@ describe("Asaas e InfinitePay: segurança antes de ligar (26/12)", () => {
       expect(r.status).toBe(503);
     } finally { env.ASAAS_ENV = "producao"; }
   });
+  it("devolvido no painel (InfinitePay): a mesma transação não volta a pago nem derruba o pagamento novo; outra transação vale", async () => {
+    await env.KV.delete("ajuste:empresasPagamento");
+    const { marcarDevolvido, cobrarDeNovo, registrarRecebimento } = await import("../src/financeiro"), { conferirInfinitePay } = await import("../src/infinitepay");
+    await env.DB.prepare("UPDATE produtos SET estoque=estoque+5 WHERE id=?").bind(prod().id).run(); // o que este teste gasta
+    const o: any = await (await req("/api/pedido", { name: "C", phone: "81912340071", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
+    const st = async () => (await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status, conf = (tx: string, estorno = false) => conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: tx, slug: "s", estorno });
+    pagoValor = o.totalCents; await conf("tx-dev"); expect(await st()).toBe("pago");
+    await marcarDevolvido(env, o.id, "t"); await conf("tx-dev"); expect(await st()).toBe("estornado");
+    await cobrarDeNovo(env, o.id, "t"); await conf("tx-dev"); expect(await st()).toBe("pendente");
+    await registrarRecebimento(env, { pedidoId: o.id, valor: o.totalCents, forma: "Dinheiro" }, "t"); pagoValor = 0; await conf("tx-dev", true); expect(await st()).toBe("pago");
+    const n = (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(o.id).all()).results.map((x: any) => x.nota).join("|"); expect(n).not.toMatch(/ATENÇÃO|não deu para confirmar/);
+    await marcarDevolvido(env, o.id, "t"); await cobrarDeNovo(env, o.id, "t"); pagoValor = o.totalCents; await conf("tx-novo"); expect(await st()).toBe("pago");
+  });
+  it("devolvido no painel (Asaas): pago ou estorno atrasado da mesma página não muda o pedido; página ainda não paga continua valendo", async () => {
+    const { marcarDevolvido, cobrarDeNovo, registrarRecebimento } = await import("../src/financeiro"), { pagoNoAsaas } = await import("../src/asaas");
+    await env.DB.prepare("UPDATE produtos SET estoque=estoque+5 WHERE id=?").bind(prod().id).run(); // o que este teste gasta
+    let ev = 0;
+    const novo = async (tel: string) => { await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "asaas", cartao: "asaas" })); const o: any = await (await req("/api/pedido", { name: "C", phone: tel, delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }] })).json(); return { ...o, chk: (await env.DB.prepare("SELECT asaas_checkout_id AS c FROM pedidos WHERE id=?").bind(o.id).first()).c }; };
+    const avisa = async (event: string, corpo: any) => (await (await req("/api/asaas/webhook", { id: "dev" + ++ev, event, ...corpo }, { "asaas-access-token": "senha-real" })).json()).resultado;
+    const st = async (id: string) => (await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(id).first()).pagamento_status;
+    const o = await novo("81912340072"), pago = { checkout: { id: o.chk } }, est = { payment: { id: "pay_velho", externalReference: o.id } }, cheio = (id: string) => env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(id).first().then((x: any) => x.total);
+    expect(await avisa("CHECKOUT_PAID", pago)).toBe("pago"); await marcarDevolvido(env, o.id, "t");
+    expect(await avisa("CHECKOUT_PAID", pago)).toBe("ja_devolvido"); expect(await st(o.id)).toBe("estornado"); asaasPagos.set(o.chk, "CONFIRMED"); expect(await pagoNoAsaas(env, o.id)).toBe("nao");
+    await cobrarDeNovo(env, o.id, "t"); await registrarRecebimento(env, { pedidoId: o.id, valor: await cheio(o.id), forma: "Dinheiro" }, "t"); expect(await avisa("PAYMENT_REFUNDED", est)).toBe("ja_devolvido"); expect(await st(o.id)).toBe("pago");
+    // estorno avisado pelo próprio Asaas: repetido depois de cobrar de novo, também não derruba
+    const b = await novo("81912340073"), estB = { payment: { id: "pay_b", externalReference: b.id } }; await avisa("CHECKOUT_PAID", { checkout: { id: b.chk } }); expect(await avisa("PAYMENT_REFUNDED", estB)).toBe("estornado");
+    await cobrarDeNovo(env, b.id, "t"); await registrarRecebimento(env, { pedidoId: b.id, valor: await cheio(b.id), forma: "Dinheiro" }, "t"); expect(await avisa("PAYMENT_REFUNDED", estB)).toBe("ja_devolvido"); expect(await st(b.id)).toBe("pago");
+    // o dinheiro da loja foi devolvido e a página do Asaas nunca tinha sido paga: se pagar agora, vale
+    const c = await novo("81912340074"); await registrarRecebimento(env, { pedidoId: c.id, valor: await cheio(c.id), forma: "Dinheiro" }, "t"); await marcarDevolvido(env, c.id, "t"); await cobrarDeNovo(env, c.id, "t");
+    expect(await avisa("CHECKOUT_PAID", { checkout: { id: c.chk } })).toMatch(/^pago/); expect(await st(c.id)).toBe("pago"); await env.KV.delete("ajuste:empresasPagamento");
+  });
   it("estorno da InfinitePay: só marca estornado quando a própria InfinitePay diz que não está mais pago", async () => {
     await env.KV.delete("ajuste:empresasPagamento");
     const o: any = await (await req("/api/pedido", { name: "C", phone: "81912340051", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();

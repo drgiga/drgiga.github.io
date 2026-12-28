@@ -181,6 +181,23 @@ describe("Mercado Pago dentro da loja", () => {
     expect(ev.length).toBe(1);
     expect((ev[0] as any).nota).toContain(p2);
   });
+  it("devolvido no painel: conferência ou estorno atrasado do mesmo pagamento não muda nada; pagamento novo entra sem 'DUAS VEZES'", async () => {
+    const { marcarDevolvido, cobrarDeNovo, registrarRecebimento } = await import("../src/financeiro");
+    await env.DB.prepare("UPDATE produtos SET estoque=estoque+5 WHERE id=?").bind(prod().id).run(); // o que este teste gasta
+    const o = await pedido("pix", "81955550071"), velho = [...pagamentos.keys()].at(-1)!, notas = async () => (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(o.id).all()).results.map((x: any) => x.nota).join("|");
+    pagamentos.get(velho).status = "approved"; await aviso(velho); expect((await situacao(o.id)).pagamento_status).toBe("pago");
+    await marcarDevolvido(env, o.id, "t"); expect((await aviso(velho)).status).toBe(200); expect((await situacao(o.id)).pagamento_status).toBe("estornado"); expect(await notas()).not.toContain("ATENÇÃO");
+    // cobrou de novo e recebeu em dinheiro: o aviso do estorno antigo não derruba
+    await cobrarDeNovo(env, o.id, "t"); await aviso(velho); expect((await situacao(o.id)).pagamento_status).toBe("pendente");
+    const total = (await env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(o.id).first()).total; await registrarRecebimento(env, { pedidoId: o.id, valor: total, forma: "Dinheiro" }, "t");
+    pagamentos.get(velho).status = "refunded"; await aviso(velho); expect((await situacao(o.id)).pagamento_status).toBe("pago");
+    // devolveu também o dinheiro e o cliente pagou por um Pix novo: vale, sem falar em cobrança dupla
+    await marcarDevolvido(env, o.id, "t"); await cobrarDeNovo(env, o.id, "t"); pagamentos.set("99071", { ...pagamentos.get(velho), id: 99071, status: "approved" }); await aviso("99071");
+    expect(await situacao(o.id)).toMatchObject({ pagamento_status: "pago", asaas_pagamento_id: "mp:99071" }); expect(await notas()).not.toContain("DUAS VEZES");
+    // estorno avisado pelo próprio Mercado Pago, cobrado de novo e pago: o mesmo aviso repetido também não derruba
+    pagamentos.get("99071").status = "refunded"; await aviso("99071"); expect((await situacao(o.id)).pagamento_status).toBe("estornado");
+    await cobrarDeNovo(env, o.id, "t"); await registrarRecebimento(env, { pedidoId: o.id, valor: total, forma: "Dinheiro" }, "t"); await aviso("99071"); expect((await situacao(o.id)).pagamento_status).toBe("pago");
+  });
   it("aviso com o Mercado Pago fora: responde 5xx para ele mandar de novo", async () => {
     const o = await pedido("pix", "81955550014");
     const pid = [...pagamentos.keys()].at(-1)!;

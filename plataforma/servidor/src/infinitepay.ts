@@ -7,6 +7,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, tokenAleatorio } from "./util";
 import { Est } from "./estado-sync";
 import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { jaDevolvido } from "./devolvidos";
 
 const API = "https://api.checkout.infinitepay.io";
 
@@ -72,6 +73,7 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
   const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, desconto_pix, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
   const estornoAvisado = d.estorno === true;
   if (!ped) return { ok: false };
+  if (await jaDevolvido(env, "ip:" + tx)) return { ok: true, pago: false }; // a loja já devolveu este pagamento: conferência ou estorno atrasado não muda mais nada
   const body: Raw = { order_nsu: id, transaction_nsu: tx, slug };
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
   const r = await fetch(`${API}/payment_check`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });

@@ -18,7 +18,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "./util";
 import { apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, hashSessao, adminDaSessao, cookieSessao, type Admin } from "./auth";
-import { listarRecebimentos, registrarRecebimento, marcarDevolvido, cobrarDeNovo, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
+import { listarRecebimentos, registrarRecebimento, marcarDevolvido, cobrarDeNovo, resolverAviso, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
@@ -144,11 +144,12 @@ async function pedidosCompletos(env: Env) {
 /** O que o histórico conta sobre cada pedido da lista: a última mudança de situação, o pagamento e a devolução. */
 async function historicoDosPedidos(env: Env) {
   const ev = (await env.DB.prepare(`SELECT pedido_id, de, para, nota, em FROM pedido_eventos WHERE pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300)
-    AND (de IS NOT para OR nota LIKE '%estornado%' OR nota LIKE 'Contestação%' OR nota LIKE 'Dinheiro devolvido%' OR nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%') ORDER BY id`).all<Raw>()).results;
+    AND (de IS NOT para OR nota LIKE '%estornado%' OR nota LIKE 'Contestação%' OR nota LIKE 'Dinheiro devolvido%' OR nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%' OR nota LIKE 'Aviso conferido%') ORDER BY id`).all<Raw>()).results;
   const m = new Map<string, Raw>();
   for (const e of ev) {
     const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
     if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota }; if (e.para === "pago") x.pago_em = e.em; }
+    else if (e.nota.startsWith("Aviso conferido")) delete x.atencao; // "Já resolvi" no painel
     else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
     else { x.devolvido_em = e.em; delete x.atencao; }
   }
@@ -448,6 +449,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/recebimentos")(c)) return json(await registrarRecebimento(env, await lerJson(req), por));
   const mdv = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/(devolvido|cobrar-de-novo)$/);
   if (mdv && req.method === "POST") return json(await (mdv[2] === "devolvido" ? marcarDevolvido : cobrarDeNovo)(env, mdv[1], por));
+  const mav = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/aviso-conferido$/);
+  if (mav && req.method === "POST") return json(await resolverAviso(env, mav[1], (await lerJson(req)).aviso, por));
   const mrd = url.pathname.match(/^\/api\/admin\/recebimentos\/(\d+)\/desfazer$/);
   if (mrd && req.method === "POST") return json(await desfazerRecebimento(env, Number(mrd[1]), por));
   const mvc = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/vencimento$/);

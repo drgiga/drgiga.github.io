@@ -89,7 +89,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     await p.click(`.pcard [data-setst="${b.numero}|2"]`); await p.click(`[data-dost="${b.numero}|2"]`); await expect.poll(async () => (await sit(b.id)).situacao).toBe("saiu_entrega"); await p.waitForSelector("[data-dost]", { state: "detached" }); await p.waitForSelector(`.pcard [data-prec="${b.numero}"]`); expect(await p.locator(".nv-g.re").count()).toBe(0);
     // recebi e entreguei: a conta do troco vem pronta; se o dinheiro não gravar, o pedido não é concluído
     await p.click(`.pcard [data-prec="${b.numero}"]`); expect((await p.innerText("#precR")).replace(/\s/g, " ")).toBe("Troco: R$ 50,20"); await p.fill("#precT", "200"); expect(await p.innerText("#precR")).toContain("Faltam"); await p.fill("#precT", "300,00"); await foto(p, "d8-recebi");
-    await p.route("**/api/admin/recebimentos", (rt: any) => rt.fulfill({ status: 500, contentType: "application/json", body: '{"erro":"fora do ar"}' })); await p.click(`[data-precok="${b.numero}"]`); await p.waitForSelector("text=Não gravou"); expect(await sit(b.id)).toEqual({ situacao: "saiu_entrega", pg: "pendente" });
+    await p.route("**/api/admin/recebimentos", (rt: any) => rt.request().method() !== "POST" ? rt.fallback() : rt.fulfill({ status: 500, contentType: "application/json", body: '{"erro":"fora do ar"}' })); await p.click(`[data-precok="${b.numero}"]`); await p.waitForSelector("text=Não gravou"); expect(await sit(b.id)).toEqual({ situacao: "saiu_entrega", pg: "pendente" });
     await p.unroute("**/api/admin/recebimentos"); await p.click(`[data-precok="${b.numero}"]`); await expect.poll(async () => sit(b.id)).toEqual({ situacao: "entregue", pg: "pago" }); expect(await recs(b.id)).toEqual([{ valor: 24980, forma: "Dinheiro", desf: 0 }]);
     await p.waitForSelector("[data-precok]", { state: "detached" }); await etapa(p, "f"); expect(await cartao(p, b.numero).innerText()).toContain("Pago · Dinheiro"); await foto(p, "d9-concluidos"); await p.close(); expect(erros).toEqual([]);
   }, 90_000);
@@ -121,6 +121,35 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     await p.click("[data-pdmenu]"); await foto(p, "d13-menu"); await p.click('#layer [data-ofil="todos"]'); await p.click("[data-pdmenu]"); const [arq] = await Promise.all([p.waitForEvent("download"), p.click('[data-act="pedCsv"]')]); const csv = readFileSync(await arq.path(), "utf8"); expect(csv.split("\r\n").length).toBe(6); expect(csv).toContain(`"'=Bia Exemplo"`); expect(csv).toContain('"249,80"');
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await p.close(); expect(erros).toEqual([]); expect(e.id).toBeTruthy();
   }, 90_000);
+
+  it("internet cai na hora de receber: o dinheiro entra uma vez só; aviso de pagamento sai com Já resolvi", async () => {
+    const pronto = async (ref: string, nome: string, fone: string) => { const x = await enviar({ ref, name: nome, phone: fone, delivery: "retirada", paymentMethod: "dinheiro", ...base }); for (const para of ["separando", "pronto_retirada"]) expect((await api(`pedidos/${x.id}/situacao`, { para })).st).toBe(200); return x; };
+    const g = await pronto("7907", "Eva Exemplo", "(81) 98888-1111"), h = await pronto("7908", "Igor Exemplo", "(81) 98888-1212"); const p = await abrir(); await etapa(p, "2");
+    // 1) gravou, a resposta se perdeu e a internet voltou: o painel lê o pedido, vê o pagamento e conclui sozinho
+    const perde = async (rt: any) => { if (rt.request().method() !== "POST") return rt.fallback(); await worker.fetch(new Request(rt.request().url(), { method: "POST", headers: { ...J, Cookie: cookie }, body: rt.request().postData() }), env); return rt.abort(); };
+    await p.route("**/api/admin/recebimentos", perde); await p.click(`.pcard [data-prec="${g.numero}"]`); await p.click(`[data-precok="${g.numero}"]`);
+    await expect.poll(async () => sit(g.id), { timeout: 15000 }).toEqual({ situacao: "retirado", pg: "pago" }); expect(await recs(g.id)).toEqual([{ valor: 24980, forma: "Dinheiro", desf: 0 }]); await p.waitForSelector("[data-precok]", { state: "detached" });
+    // 2) a internet não voltou: o botão libera, e tocar de novo não lança outra vez
+    await p.route("**/api/admin/pedidos?*", (rt: any) => rt.abort()); await p.click(`.pcard [data-prec="${h.numero}"]`); await p.click(`[data-precok="${h.numero}"]`); await p.waitForSelector("text=o valor não entra duas vezes"); expect(await recs(h.id)).toHaveLength(1);
+    await p.unroute("**/api/admin/pedidos?*"); await p.unroute("**/api/admin/recebimentos"); await p.click(`[data-precok="${h.numero}"]`); await expect.poll(async () => sit(h.id), { timeout: 15000 }).toEqual({ situacao: "retirado", pg: "pago" }); expect(await recs(h.id)).toHaveLength(1); await p.waitForSelector("[data-precok]", { state: "detached" });
+    // 3) o mesmo no Registrar pagamento
+    const k = await enviar({ ref: "7909", name: "Lia Exemplo", phone: "(81) 98888-1313", delivery: "retirada", paymentMethod: "pix", ...base }); await p.reload(); await p.waitForSelector(`.pcard [data-rcb="${k.numero}"]`); await p.route("**/api/admin/recebimentos", perde);
+    await p.click(`.pcard [data-rcb="${k.numero}"]`); await p.click(`[data-rcbok="${k.numero}"]`); await expect.poll(async () => (await sit(k.id)).pg).toBe("pago"); await p.unroute("**/api/admin/recebimentos"); for (let i = 0; i < 3; i++) { await p.evaluate(() => document.body.click()); await p.waitForTimeout(600); } expect(await recs(k.id)).toHaveLength(1);
+    // 4) aviso no pedido em andamento: "Já resolvi" tira do cartão, fica no histórico e só vale para o aviso lido
+    const nota = "ATENÇÃO: o cliente foi cobrado DUAS VEZES no Mercado Pago (pagamento 2, além do 1). Estorne o pagamento 2 no Mercado Pago.", poe = (n: string) => env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,'recebido','recebido',?,'mercadopago',?)").bind(k.id, n, new Date().toISOString()).run();
+    await poe(nota); await p.reload(); await p.waitForSelector(".nv-g.re"); expect(await cartao(p, k.numero).innerText()).toContain("Confira o pagamento"); await cartao(p, k.numero).click({ position: { x: 60, y: 20 } }); await foto(p, "d14-aviso-pagamento");
+    await poe(nota.replace("2,", "3,")); await p.click(`[data-pavok="${k.numero}"]`); await p.waitForSelector("text=Chegou outro aviso"); await expect.poll(async () => p.innerText("#layer .st-h.fa")).toContain("pagamento 3,");
+    await p.click(`[data-pavok="${k.numero}"]`); await p.waitForSelector("[data-pavok]", { state: "detached" }); await p.click("#layer [data-close]"); expect(await p.locator(".nv-g.re").count()).toBe(0); expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pedido_eventos WHERE pedido_id=? AND nota LIKE 'ATENÇÃO%'").bind(k.id).first()).n).toBe(2);
+    await p.close(); expect(erros).toEqual([]);
+  }, 90_000);
+
+  it("servidor: recebimento repetido ou acima do que falta não entra", async () => {
+    const f = await enviar({ ref: "7910", name: "Nina", phone: "(81) 98888-1414", delivery: "retirada", paymentMethod: "dinheiro", ...base }), rec = (valor: number, chave?: string) => api("recebimentos", { pedidoId: f.id, valor, forma: "Dinheiro", chave });
+    const [a, b] = await Promise.all([rec(10000, "x1"), rec(10000, "x1")]); expect(a.j.id).toBe(b.j.id); expect((await recs(f.id)).length).toBe(1);
+    const demais = await rec(20000); expect(demais.st).toBe(409); expect(demais.j.erro).toContain("R$ 149,80"); expect((await sit(f.id)).pg).toBe("pendente");
+    const junto = await Promise.all([rec(14980, "x2"), rec(14980, "x3")]); expect(junto.map((x) => x.st).sort()).toEqual([200, 409]); // dois aparelhos ao mesmo tempo
+    expect((await sit(f.id)).pg).toBe("pago"); expect((await rec(100)).j.erro).toBe("Este pedido já está pago."); expect((await recs(f.id)).length).toBe(2);
+  });
 
   it("servidor: devolver e cobrar de novo só na hora certa, e o motivo da entrega fica no histórico", async () => {
     const f = await enviar({ ref: "7906", name: "Davi", phone: "(81) 98888-3333", delivery: "entrega", address: endereco, paymentMethod: "pix", ...base });

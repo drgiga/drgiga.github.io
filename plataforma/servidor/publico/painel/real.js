@@ -606,7 +606,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     alert([feito, ...ficou.map((f) => `${f.numero ? "#" + f.numero : f.id}: ${f.motivo}`), erro && `Parou antes do fim: ${erro}`].filter(Boolean).join("\n"));
   }
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync],[data-pbmark],[data-pbdelgo],[data-pbtsgo],[data-tsnao],[data-pdok],[data-precok],[data-pndok]");
+    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync],[data-pbmark],[data-pbdelgo],[data-pbtsgo],[data-tsnao],[data-pdok],[data-pavok],[data-precok],[data-pndok]");
     if (!t) return;
     const d = t.dataset;
     if (d.dost) {
@@ -628,12 +628,24 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       conferirMudancas().then(() => API(`/api/admin/pedidos/${pedReal[n]}/${q === "dev" ? "devolvido" : "cobrar-de-novo"}`, { method: "POST" }))
         .then(() => toast(q === "dev" ? "Anotado: dinheiro devolvido." : "Voltou para a cobrança.")).catch((x) => { if (x.status === 401) return location.reload(); toast(x.message); })
         .then(() => carregarPedidos().catch(() => {})).then(() => { closeSheet(); render(); pedSheet(+n); });
+    } else if (d.pavok) { // "Já resolvi" num aviso de pagamento: vale só para o aviso que está na tela
+      const n = +d.pavok, p = S.pedidos.find((x) => x.n === n); if (!pedReal[n] || !p) return;
+      ev.preventDefault(); ev.stopImmediatePropagation(); t.disabled = true;
+      API(`/api/admin/pedidos/${pedReal[n]}/aviso-conferido`, { method: "POST", body: JSON.stringify({ aviso: p.atencao }) })
+        .then(() => toast("Aviso resolvido. Ele continua no histórico do pedido.")).catch((x) => { if (x.status === 401) return location.reload(); toast(x.message); })
+        .then(() => carregarPedidos().catch(() => {})).then(() => { closeSheet(); render(); pedSheet(n); });
     } else if (d.precok) { // recebi e entreguei: primeiro grava o dinheiro, só depois conclui
       const n = +d.precok, p = S.pedidos.find((x) => x.n === n); if (!pedReal[n] || !p) return;
       ev.preventDefault(); ev.stopImmediatePropagation(); t.disabled = true;
-      const x = window.__painel.precRec(p);
-      conferirMudancas().then(() => API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ pedidoId: pedReal[n], valor: x.v, forma: x.f, conta: x.conta, em: x.em, obs: x.obs, liquido: x.liq }) }))
-        .then(() => aplicar([[n, window.__painel.nextSt(p), {}]], closeSheet)).catch((e) => { if (e.status === 401) return location.reload(); t.disabled = false; toast("Não gravou: " + e.message); });
+      const x = window.__painel.precRec(p), chave = (tentativa[n] ||= "p" + x.id); // tocar de novo manda a mesma chave: o servidor não lança outra vez
+      conferirMudancas().then(() => API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ chave, pedidoId: pedReal[n], valor: x.v, forma: x.f, conta: x.conta, em: x.em, obs: x.obs, liquido: x.liq }) }))
+        .then(() => aplicar([[n, window.__painel.nextSt(p), {}]], closeSheet)).catch(async (e) => {
+          if (e.status === 401) return location.reload();
+          // sem resposta não quer dizer que não gravou: lê o pedido antes de deixar tocar de novo
+          const leu = await carregarPedidos().then(() => true, () => false), q = S.pedidos.find((y) => y.n === n);
+          if (leu && q?.pg === "pago") return aplicar([[n, window.__painel.nextSt(q), {}]], closeSheet);
+          t.disabled = false; toast(leu ? "Não gravou: " + e.message : "Sem resposta do servidor. Confira a internet e toque de novo: o valor não entra duas vezes.");
+        });
     } else if (d.pndok) {
       const n = +d.pndok; if (!pedReal[n]) return;
       const nota = window.__painel.pndMotivo(); if (!nota) return; // a prévia mostra o erro do campo
@@ -1357,12 +1369,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   // ===== Financeiro e Clientes (22/12) =====
   // A prévia continua cuidando das telas; aqui só trocamos os dados de exemplo pelos do servidor e, depois de cada toque,
   // comparamos o que mudou (recebimentos, data combinada, listas e fichas de clientes) e gravamos no servidor.
+  const tentativa = {}; // nº do pedido -> chave do "Recebi e entreguei" que ainda não teve resposta
   const recSrv = new Set(); // ids de recebimentos que já estão no servidor
   const numeroDe = {}; // id do pedido no servidor -> número no painel
   async function carregarRecebimentos() {
     for (const [n, id] of Object.entries(pedReal)) numeroDe[id] = +n;
     const r = await API("/api/admin/recebimentos");
-    recSrv.clear();
+    recSrv.clear(); for (const n of Object.keys(tentativa)) delete tentativa[n]; // a lista lida já mostra o que gravou
     S.recs = r.itens.filter((x) => numeroDe[x.pedido_id]).map((x) => {
       recSrv.add(x.id);
       return { id: x.id, n: numeroDe[x.pedido_id], v: x.valor, f: x.forma, parc: x.parcelas || undefined, em: String(x.recebido_em).slice(0, 16), por: x.por, obs: x.obs || "", conta: x.conta || undefined, liq: x.liquido ?? x.valor, desf: !!x.desfeito_em };
@@ -1468,7 +1481,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         await passo(async () => {
         // recebimentos novos
         for (const r of (S.recs || []).filter((r) => !recSrv.has(r.id) && pedReal[r.n])) {
-          const x = await API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ pedidoId: pedReal[r.n], valor: r.v, forma: r.f, parcelas: r.parc, conta: r.conta, em: r.em, obs: r.obs, liquido: r.liq }) });
+          const x = await API("/api/admin/recebimentos", { method: "POST", body: JSON.stringify({ chave: "r" + r.id, pedidoId: pedReal[r.n], valor: r.v, forma: r.f, parcelas: r.parc, conta: r.conta, em: r.em, obs: r.obs, liquido: r.liq }) });
           recSrv.add(x.id); r.id = x.id;
           if (r.desf) await API(`/api/admin/recebimentos/${x.id}/desfazer`, { method: "POST" });
         }

@@ -2010,7 +2010,7 @@ function pedSheet(n){const p=S.pedidos.find(x=>x.n==n);if(!p)return;const [cor,t
  ${p.teste?`<p class="tsav"><span>Pedido de teste: fora da fila, das vendas e do Financeiro.</span><button class="btn s" data-tsnao="${p.n}">Não é teste</button></p>`:''}
  ${p.st==5?'':`<div class="nv-st" style="grid-template-columns:repeat(${F.length},1fr)">${F.map((e,i)=>`<button class="${i<=cur?'on':''}" data-setst="${p.n}|${e}" ${e==s||isAuto(p,e)||p.sitS=='aguardando_pagamento'||S.real&&!podeIr(p,e)?'disabled':''}>${CURTO[e]}</button>`).join('')}</div>`}
  <div class="st-h ${cor}"><small>${esc(t)}</small><b>${esc(b)}</b>${tx?`<p>${esc(tx)}</p>`:''}</div>
- ${p.atencao?`<div class="st-h fa"><small>Confira o pagamento</small><p>${esc(p.atencao.replace(/^ATENÇÃO: */,'').replace(/^./,c=>c.toUpperCase()))}</p></div>`:''}${pAtalhos(p)}
+ ${p.atencao?`<div class="st-h fa"><small>Confira o pagamento</small><p>${esc(p.atencao.replace(/^ATENÇÃO: */,'').replace(/^./,c=>c.toUpperCase()))}</p><button class="btn s" style="margin-top:10px" data-pavok="${p.n}">Já resolvi</button></div>`:''}${pAtalhos(p)}
  ${p.canc&&S.cancCard?card('Cancelamento no Olist',S.cancCard(p)):''}${p.envio&&S.envCard&&(p.st!=5||S.envTxt(p))?card('Venda no Olist',S.envCard(p)):''}${p.avisos?card(stOf(p)==0?'Confira antes de separar':'Confira neste pedido',`<div class="cb" style="padding-top:4px">${p.avisos.map(t=>`<p class="sub" style="margin:0 0 6px">${esc(t)}</p>`).join('')}</div>`):''}
  ${p.obs?`<div class="nv-ob"><b>Observação do cliente</b>${esc(p.obs)}</div>`:''}
  <div class="nv-bx">${p.itens.map(([nm,q,v],i)=>{const ok=cf&&cf.includes(i),x=`<div>${q}x ${esc(nm)}${q>1?`<small>${brl(v)} cada</small>`:''}</div><b>${brl(q*v)}</b>`;return cf?`<button class="nv-ln" data-pck="${p.n}|${i}" role="checkbox" aria-checked="${!!ok}"><span class="st-ck ${ok?'y':''}">${ok?I('check','s'):''}</span>${x}</button>`:`<div class="nv-ln">${x}</div>`}).join('')}
@@ -3548,6 +3548,7 @@ document.addEventListener('click',e=>{
  if(d.pndm){const [n,m]=d.pndm.split('|');return pndSheet(+n,m)}
  if(d.pndok){const n=+d.pndok,m=pndMotivo();if(!m)return;S.pedidos.find(x=>x.n==n).falhou=m;closeSheet();setSt(n,9);render();if(S._stFrom=='sheet')pedSheet(n);return}
  if(d.prec){S._stFrom=t.closest('.sheet')?'sheet':'list';return precSheet(+d.prec)}
+ if(d.pavok){const p=S.pedidos.find(x=>x.n==d.pavok);p.atencao='';render();pedSheet(p.n);toast('Aviso resolvido. Ele continua no histórico do pedido.');return}
  if(d.precok){const n=+d.precok,p=S.pedidos.find(x=>x.n==n);S.recs.push(precRec(p));p.pg='pago';p.vence=null;closeSheet();setSt(n,isRet(p)?4:3);render();return}
  if(d.pdev){const [n,q]=d.pdev.split('|');return pdevSheet(+n,q)}
  if(d.pdok){const [n,q]=d.pdok.split('|'),p=S.pedidos.find(x=>x.n==n);if(q=='dev')S.recs.forEach(r=>{if(r.n==n)r.desf=true});p.pg=q=='dev'?'estornado':'aguardando';render();pedSheet(+n);toast(q=='dev'?'Anotado: dinheiro devolvido.':'Voltou para a cobrança.');return}

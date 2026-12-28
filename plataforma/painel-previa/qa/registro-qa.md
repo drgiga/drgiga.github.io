@@ -24,6 +24,8 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 | QA-11 | 28/12 | Pedido nos Correios mostrava botão "undefined" | "Postado" sem nome de próximo passo | Só envio pelos Correios | Nome do passo definido | Visual | Corrigido |
 | QA-12 | 28/12 | Pagamento que caiu depois do cancelamento, ou em dobro, só aparecia no histórico | O aviso do servidor não chegava à lista | Cancelados | Aviso no cartão, na ficha e em cima da fila | `pedidos-dia.test.ts` | Corrigido |
 | QA-13 | 28/12 | (antes de publicar) os três pontinhos do produto abriam o menu de Pedidos; a conferência voltava depois de o pedido sair da bancada | Mesmo atributo em dois botões; duas leituras do servidor, só uma limpava | Menu de Produtos | Atributo próprio (`data-pdmenu`); uma rotina só (`juntarConferidos`) | R10, R11, `pedidos-dia.test.ts` | Corrigido |
+| QA-14 | 28/12 | Internet caindo na hora de registrar: o segundo toque lançava o mesmo recebimento outra vez | Sem resposta era tratado como "não gravou"; o servidor aceitava repetido e acima do total | "Registrar pagamento" do Financeiro | Chave por tentativa, limite no servidor e releitura do pedido antes de liberar o botão | `pedidos-dia.test.ts` | Corrigido |
+| QA-15 | 28/12 | Pagamento já devolvido voltava a "pago", ou derrubava o pagamento novo | O aviso atrasado não sabia que aquele pagamento já tinha sido devolvido | InfinitePay, Asaas, Mercado Pago | Tabela `pagamentos_devolvidos`, consultada antes de aplicar qualquer aviso | `asaas-producao.test.ts`, `mercadopago.test.ts` | Corrigido |
 
 ## Falsos positivos conhecidos da varredura
 - "Produtos", "Todos", "Em oferta" em Produtos aparecem como "NOTHING": aba já ativa, ou todos os produtos de exemplo estão em oferta (a lista não muda).
