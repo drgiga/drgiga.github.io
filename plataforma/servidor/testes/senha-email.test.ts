@@ -91,7 +91,7 @@ describe("página, no tamanho do celular", () => {
   const foto = async (p: any, n: string) => { if (process.env.FOTOS) await p.screenshot({ path: `${process.env.FOTOS}/${n}.png` }); };
   it("pede o link, abre o do e-mail, troca a senha e entra", async () => {
     const p = await abrir("#esqueci"); expect(await vejo(p)).toEqual(["email"]); await foto(p, "1-pedir");
-    await p.fill("#email", DONO); await p.click("#bt"); await expect.poll(() => p.textContent("#msg")).toContain("30 minutos"); await foto(p, "2-enviado");
+    await p.fill("#email", DONO); await p.click("#bt"); await expect.poll(() => p.textContent("#msg")).toContain("Se não chegar em alguns minutos, use o código"); await foto(p, "2-enviado");
     if (process.env.FOTOS) { const e = await nav.newPage({ viewport: { width: 390, height: 620 }, deviceScaleFactor: 2 }); await e.setContent(saiu[0].html.replace(/<img[^>]*>/, "Loja Exemplo")); await foto(e, "3-email"); }
     const l = linkDe(saiu[0]); await p.evaluate((x: string) => { location.hash = "nova=" + x; }, l); // mesmo com a página já aberta
     await expect.poll(() => p.textContent("#sub")).toContain(DONO); expect(await vejo(p)).toEqual(["senha", "senha2"]); await foto(p, "4-nova");
@@ -102,9 +102,9 @@ describe("página, no tamanho do celular", () => {
     await v.click("#troca"); expect(await vejo(v)).toEqual(["email"]); expect(await v.isDisabled("#bt")).toBe(false);
   }, 60_000);
   it("o e-mail não chega: o código de instalação resolve", async () => {
-    const p = await abrir("#esqueci"); await p.click("#troca"); expect(await vejo(p)).toEqual(["setup", "email", "senha", "senha2"]); await foto(p, "5-codigo");
+    const p = await abrir("#esqueci"); await p.click("#troca"); expect(await vejo(p)).toEqual(["setup", "email", "senha", "senha2"]); expect(await p.textContent("#sub")).toContain("peça um link novo a ele"); await foto(p, "5-codigo");
     await p.fill("#setup", "codigo-de-instalacao-teste"); await p.fill("#email", DONO); await p.fill("#senha", NOVA); await p.fill("#senha2", NOVA); await p.click("#bt");
     await expect.poll(() => p.textContent("#msg")).toContain("Senha trocada"); expect((await entrar(NOVA)).status).toBe(200);
   }, 60_000);
-  it("desligado: igual a hoje, só o código", async () => { desligar(); const p = await abrir("#esqueci"); expect(await vejo(p)).toEqual(["setup", "email", "senha", "senha2"]); expect(await p.textContent("#troca")).toBe("Voltar para criar login"); }, 60_000);
+  it("desligado: igual a hoje, só o código", async () => { desligar(); const p = await abrir("#esqueci"); expect(await vejo(p)).toEqual(["setup", "email", "senha", "senha2"]); expect(await p.textContent("#troca")).toBe("Voltar para criar login"); expect(await p.textContent("#sub")).not.toContain("equipe"); }, 60_000);
 });
