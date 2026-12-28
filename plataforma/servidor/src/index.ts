@@ -28,7 +28,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas } from "./pedidos";
+import { criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
@@ -188,6 +188,13 @@ async function publicas(c: Ctx): Promise<Response | null> {
   }
   // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
   if (rota("POST", "/api/copia")(c)) return await entregarCopia(env, req);
+  // Loja (28/12): qual empresa recebe cada forma (para o aviso "você vai pagar na página segura da ...") e o funil do pagamento
+  if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso }, 200, { "Cache-Control": "public, max-age=60" }); }
+  if (rota("POST", "/api/funil")(c)) {
+    const b = await lerJson(req).catch(() => ({}));
+    if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env).catch((e) => console.log("funil", e));
+    return json({ ok: true });
+  }
   if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
@@ -560,8 +567,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   // Empresa que recebe o Pix e o cartão (26/12): Fernando escolhe no painel
   if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: empresasProntas(env) });
+  if (rota("GET", "/api/admin/funil-pagamento")(c)) return json({ semana: await funilPagamento(env, 7), mes: await funilPagamento(env, 30) });
   if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
     const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
+    if (b.aviso !== undefined) novo.aviso = b.aviso !== false;
     for (const k of ["pix", "cartao"] as const) {
       if (b[k] === undefined) continue;
       if (!(EMPRESAS_PAGAMENTO as readonly string[]).includes(String(b[k]))) throw new ErroUsuario("Escolha uma das empresas da lista.", 400, k);

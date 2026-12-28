@@ -18,7 +18,7 @@ import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
-import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
+import { iniciarPagamentoOnline, servidorPagamento, empresasPagamento, avisarChegadaPagamento, NOME_EMPRESA, type EmpresasPagamento } from "./shim/pagamento-online";
 import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
@@ -1449,6 +1449,16 @@ export function CartSheet({
   // do PC (varredura de compra, 17/12/2026): o cliente não precisa
   // rolar até o fim do formulário pra achar o ENVIAR.
   const payOnline = PAG_ONLINE && (payment === "pix" || payment === "online");
+  // 28/12 (Fernando): aviso antes do botão quando o pagamento é na página da empresa; e o funil conta quem chegou aqui
+  const [empresas, setEmpresas] = useState<EmpresasPagamento | null>(null);
+  useEffect(() => {
+    if (!PAG_ONLINE || step !== "pagamento") return;
+    avisarChegadaPagamento();
+    let vivo = true;
+    void empresasPagamento().then((e) => { if (vivo) setEmpresas(e); });
+    return () => { vivo = false; };
+  }, [step]);
+  const empresaFora = payOnline && empresas?.aviso !== false ? NOME_EMPRESA[(payment === "pix" ? empresas?.pix : empresas?.cartao) ?? ""] : undefined;
   const emailOnlineObr = payOnline && emailCfg.requiredOnline;
   const startOnlinePayment = async () => {
     const error = checkoutError();
@@ -1501,6 +1511,12 @@ export function CartSheet({
   };
   const payButton = (extraClass = "") => (
     <div className={`flex flex-col items-stretch gap-1.5 ${extraClass}`}>
+      {empresaFora && (
+        <p className="flex items-start justify-center gap-1.5 px-1 text-center text-[12.5px] leading-snug text-neutral-600" data-aviso-pagina-empresa>
+          <Lock size={14} className="mt-[1px] shrink-0 text-[#128c4b]" aria-hidden />
+          <span>Você vai pagar na página segura {empresaFora[0]} <b className="font-semibold text-neutral-800">{empresaFora[1]}</b> e depois volta para cá.</span>
+        </p>
+      )}
       <button
         type="button"
         onClick={() => void startOnlinePayment()}

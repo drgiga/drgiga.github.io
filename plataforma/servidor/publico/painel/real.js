@@ -704,19 +704,20 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
   // (banners saíram daqui em 24/12: já publicam por montarLoja, e só abrir o editor trocava S.banners e dava aviso falso)
   const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)", msgE: "mensagens de entrega" };
-  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, empAviso: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
   let baseOutros = "", fotoResh = "", fotoLim = "", fotoEmp = "", situInt = {};
-  const empTela = () => JSON.stringify({ pix: S.ped.empPix, cartao: S.ped.empCartao });
+  const empTela = () => JSON.stringify({ pix: S.ped.empPix, cartao: S.ped.empCartao, aviso: S.ped.empAviso !== false });
   const limTela = () => JSON.stringify({ ipHora: +S.ped.limIp, telefoneHora: +S.ped.limTel, telefoneAbertos: +S.ped.limAb });
   async function carregarConfig() {
     const nada = () => null;
     const [r, res, int, ol2, lim, emp] = await Promise.all([API("/api/admin/config"), API("/api/admin/ajustes/reserva").catch(nada), API("/api/admin/integracoes").catch(nada), API("/api/admin/olist2").catch(nada), API("/api/admin/ajustes/limites-pedido").catch(nada), API("/api/admin/ajustes/empresas-pagamento").catch(nada)]);
+    API("/api/admin/funil-pagamento").then((f) => { S.funil = f; if (!document.activeElement?.matches?.("input,textarea,select")) render(); }).catch(() => {}); // não segura a abertura nem tira o dedo de um campo
     podePublicar = r.publicar;
     aplicarConfig(r.config);
     if (res) S.ped.resh = fotoResh = String(res.horas);
     S.ped.limOk = !!lim; S.ped.empOk = !!emp; S.ped.empProntas = emp?.prontas || {};
     if (lim) { S.ped.limIp = String(lim.ipHora); S.ped.limTel = String(lim.telefoneHora); S.ped.limAb = String(lim.telefoneAbertos); fotoLim = limTela(); }
-    if (emp) { S.ped.empPix = emp.pix; S.ped.empCartao = emp.cartao; fotoEmp = empTela(); }
+    if (emp) { S.ped.empPix = emp.pix; S.ped.empCartao = emp.cartao; S.ped.empAviso = emp.aviso !== false; fotoEmp = empTela(); }
     S.pgOnline = !!int?.asaas?.ligado; situInt = { int, ol2 };
     S.temOl = !!(ol2?.token || int?.olist?.conectado); S.olEsc = !!int?.olist?.escrita;
   }
@@ -1318,7 +1319,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           if (!fotoEmp || empTela() === fotoEmp) return;
           const antes = fotoEmp; fotoEmp = empTela();
           try { await API("/api/admin/ajustes/empresas-pagamento", { method: "PUT", body: fotoEmp }); toast("Salvo: empresa do pagamento online"); }
-          catch (e) { fotoEmp = antes; const a = JSON.parse(antes); S.ped.empPix = a.pix; S.ped.empCartao = a.cartao; render(); throw e; }
+          catch (e) { fotoEmp = antes; const a = JSON.parse(antes); S.ped.empPix = a.pix; S.ped.empCartao = a.cartao; S.ped.empAviso = a.aviso !== false; render(); throw e; }
         });
         await passo(async () => {
           if (!fotoLim || limTela() === fotoLim) return;

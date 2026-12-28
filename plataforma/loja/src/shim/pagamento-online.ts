@@ -15,6 +15,24 @@ export function servidorPagamento(): string | null {
 }
 const rota = () => document.querySelector('meta[name="pagamento-rota"]')?.getAttribute("content")?.trim() || "/api/pedido";
 
+// Empresa que recebe cada forma (28/12): para o aviso antes do botão ("você vai pagar na página segura da ...").
+export type EmpresasPagamento = { pix: string; cartao: string; aviso: boolean };
+let empresasCache: Promise<EmpresasPagamento | null> | null = null;
+export function empresasPagamento(): Promise<EmpresasPagamento | null> {
+  const base = servidorPagamento();
+  if (!base) return Promise.resolve(null);
+  empresasCache ||= fetch(base + "/api/pagamento/empresas").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  return empresasCache;
+}
+export const NOME_EMPRESA: Record<string, [string, string]> = { infinitepay: ["da", "InfinitePay"], asaas: ["do", "Asaas"] }; // Mercado Pago paga dentro da loja: sem aviso
+/** Funil (28/12): conta uma vez por visita quem chegou à etapa Pagamento (só na loja de verdade, não na página de teste). */
+export function avisarChegadaPagamento() {
+  const base = servidorPagamento();
+  if (!base || rota() !== "/api/pedido") return;
+  try { if (sessionStorage.getItem("drgiga-funil-pag")) return; sessionStorage.setItem("drgiga-funil-pag", "1"); } catch { /* */ }
+  fetch(base + "/api/funil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etapa: "pagamento" }), keepalive: true }).catch(() => {});
+}
+
 export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number; itens?: { productId: number; flavor: string; qty: number }[]; mp?: DadosMp }
 
 /** Pagamento dentro da loja (Mercado Pago): o que o servidor devolve em `mp`. */
