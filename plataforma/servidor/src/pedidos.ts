@@ -411,18 +411,20 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string) {
 const diaRecife = (ms = Date.now()) => new Date(ms - 3 * 3600_000).toISOString().slice(0, 10);
 // Contador no D1, somado num comando só (dois clientes juntos não se perdem; o KV tem cota pequena de gravação), e no máximo
 // 20 por hora por rede (supervisor, 28/12).
-export async function contarChegadaPagamento(env: Env, ip: string) {
+export async function contarChegadaPagamento(env: Env, ip: string, etapa: "pagamento" | "whatsapp" = "pagamento") {
   if ((await contarPorRede(env, "funil", ip)) > 20) return;
-  await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1").bind(`funil:pagamento:${diaRecife()}`).run();
+  await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1").bind(`funil:${etapa}:${diaRecife()}`).run();
 }
 export async function funilPagamento(env: Env, dias: number) {
   const hoje = Date.now(), lista = Array.from({ length: dias }, (_, i) => diaRecife(hoje - i * 86400_000));
   const ch = await env.DB.prepare(`SELECT COALESCE(SUM(falhas),0) n FROM tentativas_login WHERE chave IN (${lista.map(() => "?").join(",")})`).bind(...lista.map((d) => `funil:pagamento:${d}`)).first<{ n: number }>();
   const chegaram = Number(ch?.n ?? 0);
+  // 28/12 (supervisor): quem tocou em "Prefiro finalizar pelo WhatsApp" conta à parte, não como "chegou e não pagou"
+  const zp = await env.DB.prepare(`SELECT COALESCE(SUM(falhas),0) n FROM tentativas_login WHERE chave IN (${lista.map(() => "?").join(",")})`).bind(...lista.map((d) => `funil:whatsapp:${d}`)).first<{ n: number }>();
   const desde = new Date(Date.parse(lista[lista.length - 1] + "T03:00:00.000Z")).toISOString();
   const r = await env.DB.prepare(`SELECT COUNT(*) abriram, COUNT(DISTINCT cliente_id) clientes,
       COUNT(DISTINCT CASE WHEN pagamento_status IN ('pago','estornado') THEN id END) pagaram,
       COALESCE(SUM(CASE WHEN pagamento_status IN ('pago','estornado') THEN total END),0) valor
     FROM pedidos p WHERE teste=0 AND criado_em>=? AND EXISTS (SELECT 1 FROM pedido_eventos e WHERE e.pedido_id=p.id AND e.de IS NULL AND e.para='aguardando_pagamento')`).bind(desde).first<Raw>();
-  return { dias, desde: lista[lista.length - 1], chegaram, abriram: Number(r?.abriram ?? 0), clientes: Number(r?.clientes ?? 0), pagaram: Number(r?.pagaram ?? 0), valorPagoCents: Number(r?.valor ?? 0) };
+  return { dias, desde: lista[lista.length - 1], chegaram, whatsapp: Number(zp?.n ?? 0), abriram: Number(r?.abriram ?? 0), clientes: Number(r?.clientes ?? 0), pagaram: Number(r?.pagaram ?? 0), valorPagoCents: Number(r?.valor ?? 0) };
 }
