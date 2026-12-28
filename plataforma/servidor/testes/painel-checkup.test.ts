@@ -67,6 +67,19 @@ describe.skipIf(!pronto)("checkup do painel no iPhone", () => {
     expect(await p.evaluate(() => document.querySelector(".lst.on .bd")!.getBoundingClientRect().width)).toBeLessThan(90);
   });
 
+  it("Financeiro > Receber de quem: o pedido mais novo vem em cima, mesmo com conta vencida, Pix atrasado e dinheiro com entregador", async () => {
+    const r = await p.evaluate(() => {
+      const q = (window as any).__painel, antes = q.S.pedidos; q.closeSheet();
+      const o = (n: number, x: any) => ({ n, cli: "Cliente " + n, tot: 1000, st: 0, pg: "aguardando", pag: "Pix", ent: "Retirada", itens: [], quando: "Hoje", min: 5, _em: Date.now(), ...x });
+      q.S.pedidos = [o(1003, { min: 900 }), o(1005, { pag: "Cartão" }), o(1001, { vence: "2020-01-01" }), o(1004, { pg: "pago" }), o(1006, {}), o(1002, { pag: "Dinheiro", comEnt: "João" })];
+      q.go("receber", ""); (document.querySelector("[data-fnpick]") as any).click();
+      const L = [...document.querySelectorAll("#layer [data-rcb]")].map((e: any) => [e.dataset.rcb, e.textContent]);
+      q.closeSheet(); q.S.pedidos = antes; q.render(); return L;
+    });
+    expect(r.map((x: any) => x[0])).toEqual(["1006", "1005", "1003", "1002", "1001"]);
+    expect(r[2][1]).toContain("Pix atrasado"); expect(r[4][1]).toContain("Venceu"); // o aviso de atraso continua na linha
+  });
+
   it("sino: mostra os pedidos novos, sem interruptor que não funciona", async () => {
     await p.evaluate(() => (document.querySelector(".top .bell[aria-label='Notificações']") as any).click());
     const t = await p.evaluate(() => document.querySelector("#layer [role=dialog]")!.textContent);
