@@ -61,6 +61,10 @@ it("grupos da aba Clientes", async () => {
   diz("  situação:", conta(peds, (x) => String(x.situacao)), "sabe de qual cadastro é:", val.filter((x) => org.get(x.olist_id)?.contato_id).length);
   const cs = ler("olist_contatos"), ct = new Map(cs.map((c) => [c.olist_id, c]));
   const nunca = completos.itens.filter((c: any) => !c.pedidos.length && ct.has(c.idOlist ?? c.id)).map((c: any) => ct.get(c.idOlist ?? c.id));
+  const nomeado = fora.filter((x) => nm(x.nome) && !/^consumidor/.test(nm(x.nome)));
+  const paraOnde = (x: any) => { const i = org.get(x.olist_id)?.contato_id, c = ct.get(i); return !i ? "sem número de cadastro" : !c ? "cadastro que não temos" : /^E/.test(c.situacao ?? "") ? "cadastro excluído (situação E)" : /^consumidor/.test(nm(c.nome)) ? "cadastro Consumidor final" : "cadastro existe aqui"; };
+  diz("fora e com nome de gente, por destino:", conta(nomeado, paraOnde), "nomes diferentes:", Object.fromEntries(Object.keys(conta(nomeado, paraOnde)).map((k) => [k, new Set(nomeado.filter((x) => paraOnde(x) === k).map((x) => nm(x.nome))).size])));
+  diz("  esse nome existe em outro cadastro:", conta(nomeado, (x) => (cs.some((c) => nm(c.nome) === nm(x.nome)) ? "sim" : "não")), "palavras:", conta(nomeado, (x) => (/balcao|cliente|loja|avulso|diversos|venda|giga|teste/.test(nm(x.nome)) ? "genérico" : nm(x.nome).split(" ").length + " palavra(s)")));
   const porNome = new Map<string, any[]>(); for (const x of val) { const k = nm(x.nome); if (k) (porNome.get(k) ?? porNome.set(k, []).get(k)!).push(x); }
   const cancel = new Set(peds.filter((x) => /cancel/i.test(x.situacao ?? "")).map((x) => nm(x.nome)));
   const nomesCt = conta(cs, (c) => nm(c.nome));
