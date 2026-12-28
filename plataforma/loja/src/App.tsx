@@ -201,7 +201,7 @@ import {
   type BottomNavKey, type CatalogNavState, logoDrGiga, type MenuNavRequest, routeHash, routeUrl, type SectionRoute, WhatsAppGlyph,
 } from "./navegacao";
 import { clearBrandFilter } from "./Marcas";
-import { ligarTema } from "./temas";
+import { ligarTema, saudacaoVencida } from "./temas";
 import {
   ArrivedSheet, BottomNavBar, CartReminder, CategoryDrawer, MarqueeStrip, readCartReminderConfig, ShippingTopStrip,
 } from "./Topo";
@@ -403,6 +403,41 @@ function BenefitsStrip({
       })}
     </div>
   );
+}
+
+// O botão do WhatsApp flutua por cima da vitrine e às vezes parava bem em cima de um COMPRAR (28/12/2026). Enquanto houver um
+// botão de compra embaixo dele ele some, e volta quando a tela para num lugar livre. Olha só os pontos do próprio botão.
+function useCoversBuyButton() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [covers, setCovers] = useState(false);
+  useEffect(() => {
+    if (!el) return;
+    let timer = 0, last = 0;
+    const look = () => {
+      timer = 0;
+      last = Date.now();
+      const r = el.getBoundingClientRect(), m = 6;
+      const xs = [r.left - m, (r.left + r.right) / 2, Math.min(r.right + m, window.innerWidth - 1)];
+      const ys = [r.top - m, (r.top + r.bottom) / 2, Math.min(r.bottom + m, window.innerHeight - 1)];
+      const hit = xs.some((x) => ys.some((y) => document.elementsFromPoint(x, y).some((n) => n.closest("[data-comprar]"))));
+      setCovers(hit);
+    };
+    // No máximo uma conferida a cada 100 ms, e sempre uma no fim da rolagem.
+    const soon = () => {
+      if (!timer) timer = window.setTimeout(look, Math.max(0, 100 - (Date.now() - last)));
+    };
+    look();
+    const slow = window.setInterval(soon, 1000); // a lista muda sem rolar (filtro, fotos, carrinho)
+    window.addEventListener("scroll", soon, { capture: true, passive: true });
+    window.addEventListener("resize", soon);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(slow);
+      window.removeEventListener("scroll", soon, { capture: true });
+      window.removeEventListener("resize", soon);
+    };
+  }, [el]);
+  return [setEl, covers] as const;
 }
 
 // "Seu carrinho está te esperando" (Fernando aprovou 21/12/2026):
@@ -909,7 +944,7 @@ export function App() {
   const searchOutcome = useMemo<SearchOutcome<Product & { categoryLabel: string }> | null>(
     () => {
       if (!search.trim()) return null;
-      const outcome = searchCatalog(searchIndex, search);
+      const outcome = searchCatalog(searchIndex, search, settings?.searchNeeds !== false);
       // Esgotado vai pro fim, como no resto da loja (regra do Fernando):
       // ordenação estável, então a relevância da busca continua valendo
       // entre os disponíveis e entre os esgotados. Vale pras sugestões
@@ -919,7 +954,7 @@ export function App() {
       );
       return { ...outcome, results };
     },
-    [searchIndex, search],
+    [searchIndex, search, settings],
   );
   const searchSuggestions =
     searchFocused && !productRouteSlug && search.trim().length >= 2 && searchOutcome
@@ -952,11 +987,12 @@ export function App() {
   // Base do frete grátis: produtos depois do cupom (sem o Pix).
   const savedCouponInfo = useSavedCouponInfo();
   const partnerInfo = PARTNER && PARTNER_ON ? PARTNER : null;
-  const shippingBaseCents = useMemo(() => {
-    const c: SavedCouponInfo | null =
+  const pedidoAtual = useMemo(() => {
+    const cupom: SavedCouponInfo | null =
       savedCouponInfo ?? (partnerInfo ? { discountType: "percent", discountValue: partnerInfo.pct, minSubtotalCents: null, skus: partnerInfo.skus, pcts: partnerInfo.pcts } : null);
-    return stripBaseCents(cartItems, c);
+    return { items: cartItems, cupom };
   }, [cartItems, savedCouponInfo, partnerInfo]);
+  const shippingBaseCents = useMemo(() => stripBaseCents(pedidoAtual.items, pedidoAtual.cupom), [pedidoAtual]);
   // Barra do pedido: com cupom por produto (parceiro) já mostra o valor com ele; nos outros cupons segue como antes.
   const barTotal = savedCouponInfo ? (savedCouponInfo.skus ? shippingBaseCents : cartTotal) : partnerInfo ? shippingBaseCents : cartTotal;
 
@@ -1076,7 +1112,7 @@ export function App() {
   const alreadyOrdered = useMemo(() => readDeviceOrders().length > 0, [cartCount]);
   const marqueeMessages = settings
     ? settings.marquee.messages
-        .filter((message) => !(alreadyOrdered && /primeira/i.test(message)))
+        .filter((message) => !(alreadyOrdered && /primeira/i.test(message)) && !saudacaoVencida(message))
         .map((message) =>
           message
             .replaceAll("{valor}", brl(settings.freeShippingThresholdCents))
@@ -1096,6 +1132,7 @@ export function App() {
   // Tema de data (Carnaval): enfeite do topo e a frase dele, primeira do letreiro. Na página do parceiro não entra.
   const theme = partnerPage ? null : (settings?.theme ?? null);
   const themeKey = theme ? JSON.stringify(theme) : ""; // as configurações podem ser relidas: só religa se o tema mudou
+  const [zapRef, zapCovers] = useCoversBuyButton();
   useEffect(() => (themeKey ? ligarTema(JSON.parse(themeKey)) : undefined), [themeKey]);
   if (theme?.frase) marqueeMessages.unshift(theme.frase);
   const showMarquee =
@@ -1554,6 +1591,9 @@ export function App() {
                 )}
                 {searchSuggestions.map(({ product }) => {
                   const image = productImage(product);
+                  // O mesmo preço em destaque no cartão e na página do produto (28/12: aqui saía o do cartão, sem avisar).
+                  const price = visitPrice(product);
+                  const pixOff = settings ? pixDiscountFor(price, settings) : 0;
                   return (
                     <button
                       key={product.id}
@@ -1581,8 +1621,9 @@ export function App() {
                           {categoryLabelOf(product.category)}
                         </span>
                       </span>
-                      <span className="shrink-0 font-display text-[15px] font-black">
-                        {brl(visitPrice(product))}
+                      <span className="shrink-0 text-right font-display text-[15px] font-black leading-tight">
+                        {brl(price - pixOff)}
+                        {pixOff > 0 && <span className="block text-[11px] font-bold text-[var(--dim)]">no Pix</span>}
                       </span>
                     </button>
                   );
@@ -1695,6 +1736,7 @@ export function App() {
           onSearchChange={handleSearchChange}
           onClearSearch={() => handleSearchChange("")}
           productPage={productPageProduct}
+          pedido={pedidoAtual}
           productNotFound={productNotFound}
           onOpenProduct={openProduct}
           onBackFromProduct={backFromProduct}
@@ -1848,8 +1890,10 @@ export function App() {
           canto direito, acima da barra do rodapé ou da barra do
           pedido, nunca por cima delas. Abre na mesma aba (regra do
           Fernando, whatsappLinkProps). Some com gaveta, pedido ou
-          busca abertos. */}
+          busca abertos. Desligado desde 28/12 (Fernando); liga
+          no painel: Loja > Botão do WhatsApp. */}
       {settings &&
+        settings.whatsappButton &&
         settings.whatsappNumber &&
         !cartOpen &&
         !drawerOpen &&
@@ -1867,10 +1911,13 @@ export function App() {
           if (!href) return null;
           return (
             <a
+              ref={zapRef}
               href={href}
               {...whatsappLinkProps()}
               aria-label="Tirar dúvida com a loja pelo WhatsApp"
-              className={`fixed right-3 z-[39] flex h-14 w-14 items-center justify-center rounded-full bg-[#25d366] text-white shadow-[0_6px_20px_rgba(0,0,0,0.28)] ring-4 ring-white/70 transition-[bottom] duration-300 active:scale-95 sm:right-6 ${
+              className={`fixed right-3 z-[39] flex h-14 w-14 items-center justify-center rounded-full bg-[#25d366] text-white shadow-[0_6px_20px_rgba(0,0,0,0.28)] ring-4 ring-white/70 transition-[bottom,opacity,visibility] duration-300 active:scale-95 sm:right-6 ${
+                zapCovers ? "invisible opacity-0" : ""
+              } ${
                 cartCount > 0
                   ? "bottom-[calc(var(--twsa-safe-area-inset-bottom,0px)+10rem)] sm:bottom-[calc(var(--twsa-safe-area-inset-bottom,0px)+9.25rem)]"
                   : "bottom-[calc(var(--twsa-safe-area-inset-bottom,0px)+5rem)] sm:bottom-6"

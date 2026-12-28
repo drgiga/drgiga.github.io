@@ -1,5 +1,5 @@
 // Claude -> Olist pelo servidor (27/12): corrigir contato e lançar pedido sem o computador da loja.
-// Grava só com as duas travas abertas: OLIST_ESCRITA = "ligado" (regra do CLAUDE.md) e o liga/desliga do dono no painel.
+// Não depende de OLIST_ESCRITA, que também liga o envio de estoque e promoção: Fernando separou as duas em 27/12 (CLAUDE.md, seção 3).
 //  - entra com uma chave própria, que só abre /api/assistente/* (não é login do painel); o dono cria, troca e apaga no painel;
 //  - quem liga é o dono, no painel: desligado (nem lê) | teste (grava só em cadastro com nome começando por "TESTE") | ligado;
 //  - duas etapas: "propor" só lê o Olist e devolve o resumo; "confirmar" envia exatamente o que foi proposto, uma vez;
@@ -24,7 +24,7 @@ async function modos(env: Env): Promise<{ contatos: Modo; pedidos: Modo }> {
 export async function situacaoAssistente(env: Env) {
   const k: Raw = JSON.parse((await Est.get(env, "assistente:chave")) ?? "null");
   const l = (await env.DB.prepare("SELECT id, tipo, estado, resumo, olist_numero, erro, criado_em, terminado_em FROM assistente_propostas WHERE estado<>'pronta' ORDER BY criado_em DESC LIMIT 20").all<Raw>()).results;
-  return { ...(await modos(env)), servidorEscreve: env.OLIST_ESCRITA === "ligado", chave: k ? { criadaEm: k.em, usadaEm: await Est.get(env, "assistente:usada") } : null, ultimas: l.map((x) => ({ ...x, resumo: JSON.parse(x.resumo) })) };
+  return { ...(await modos(env)), chave: k ? { criadaEm: k.em, usadaEm: await Est.get(env, "assistente:usada") } : null, ultimas: l.map((x) => ({ ...x, resumo: JSON.parse(x.resumo) })) };
 }
 export async function mudarAssistente(env: Env, b: Raw, por: string) {
   const antes = await modos(env), novo: Raw = { ...antes };
@@ -59,7 +59,7 @@ export async function portaAssistente(env: Env, req: Request, url: URL): Promise
   const r = `${req.method} ${url.pathname.slice("/api/assistente".length)}`, q = url.searchParams;
   try {
     const md = await modos(env), le = (...t: Modo[]) => { if (t.every((x) => x === "desligado")) throw new ErroUsuario("Desligado no painel: não leio nem gravo.", 403); };
-    if (r === "GET /estado") { const { contatos, pedidos, servidorEscreve } = await situacaoAssistente(env); return json({ contatos, pedidos, servidorEscreve }); }
+    if (r === "GET /estado") return json(md);
     if (/^GET \/(opcoes|produtos|estoque)$|^POST \/(pedidos|situacao)\//.test(r)) le(md.pedidos);
     if (r === "GET /contatos") le(md.contatos, md.pedidos);
     if (r.startsWith("POST /contatos/")) le(md.contatos);
@@ -105,7 +105,6 @@ async function exigirModo(env: Env, tipo: Tipo, teste: boolean) {
   const m = await modos(env), v = tipo === "contato" ? m.contatos : m.pedidos;
   if (v === "desligado") throw new ErroUsuario(`Envio de ${tipo === "contato" ? "contatos" : "pedidos"} ao Olist está desligado no painel. Nada foi gravado.`, 403);
   if (v === "teste" && !teste) throw new ErroUsuario('Em teste: só vale para cadastro com o nome começando por "TESTE". Nada foi gravado.', 403);
-  if (env.OLIST_ESCRITA !== "ligado") throw new ErroUsuario("O servidor ainda não está liberado para gravar no Olist (OLIST_ESCRITA). Nada foi gravado.", 403);
 }
 async function proposta(env: Env, id: string): Promise<Raw> {
   const p = await env.DB.prepare("SELECT * FROM assistente_propostas WHERE id=?").bind(id).first<Raw>();

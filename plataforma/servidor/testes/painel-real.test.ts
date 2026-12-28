@@ -614,7 +614,57 @@ describe.skipIf(!pronto)("painel real", () => {
       expect(alertas.at(-1)).toContain("Tema Carnaval"); expect(alertas.at(-1)).toContain("confete"); // o resumo diz o que muda
       expect(PUTS[nAntes + 3].config.temas).toEqual({ itens: [{ id: "carnaval", modo: "datas", de: "2027-01-23", ate: "2027-02-08", frase: "Bom Carnaval", efeitos: { sombrinha: true, mascara: true, fitas: true, confete: false } }, { id: "saojoao", modo: "desligado", de: "2027-06-10", ate: "2027-06-29", frase: "", efeitos: { foguete: true, chapeu: true, bandeirinhas: true, faiscas: true } }] });
       expect({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, temas: 0 } }).toEqual({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, temas: 0 } }); // o resto igual
-      PUTS.splice(nAntes, 4);
+      // 2i) Compre junto: abre ligado sem a chave no site; kit de 2 a 4, título; publica só ele
+      await p.waitForTimeout(500);
+      await p.evaluate(() => (window as any).__painel.go("mais", "junto")); await p.locator('[data-juaba="kits"]').waitFor();
+      expect(await p.locator('[data-sw="junto"]').isChecked()).toBe(true);
+      expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+      await p.locator('[data-juaba="vendas"]').click(); expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(false); await p.locator('[data-sw="juv"]').evaluate((e: any) => e.click());
+      await p.locator('[data-juaba="kits"]').click(); await p.locator('[data-jupick="0"]').click();
+      const ck = p.locator("#jul [data-jupk]"), skus = [await ck.nth(0).getAttribute("data-jupk"), await ck.nth(1).getAttribute("data-jupk")];
+      await ck.nth(0).check(); await p.locator("[data-juok]").click();
+      expect(await p.locator("#jul").count()).toBe(1); // com um só não fecha
+      await ck.nth(1).check(); await p.locator("[data-juok]").click(); await p.locator('[data-sw="ju_0"]').waitFor({ state: "attached" });
+      await p.locator('[data-juaba="tit"]').click(); await p.locator('[data-jutit="treino"]').fill("Kit da casa"); await p.locator('[data-jutit="treino"]').dispatchEvent("change");
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 5);
+      expect(alertas.at(-1)).toContain("Compre junto"); expect(alertas.at(-1)).toContain("Kit da casa");
+      expect(PUTS[nAntes + 4].config.compreJunto).toEqual({ ativo: true, vendas: true, titulos: { treino: "Kit da casa", definicao: "", saude: "" }, kits: [{ skus, ativo: true }] });
+      expect({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, compreJunto: 0 } }).toEqual({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, compreJunto: 0 } }); // o resto igual
+      // 2j) Busca por necessidade (28/12): Loja > Topo da loja; liga sem a chave no site; publica só ela
+      await p.waitForTimeout(500);
+      await p.evaluate(() => { const { S, V, go } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "topo"; (window as any).__painel.render(); });
+      await p.locator('[data-sw="buscanec"]').first().waitFor({ state: "attached" });
+      expect(await p.locator('[data-sw="buscanec"]').first().isChecked()).toBe(true);
+      await p.locator('[data-sw="buscanec"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 6);
+      expect(alertas.at(-1)).toContain("Busca por necessidade: desligado");
+      expect(PUTS[nAntes + 5].config.busca).toEqual({ necessidades: false });
+      expect({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, busca: 0 } }).toEqual({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, busca: 0 } }); // o resto igual
+      // 2k) Botão flutuante do WhatsApp (28/12): Loja > Botão do WhatsApp; desligado sem a chave no site; publica só ele e volta
+      const abrirZap = async () => {
+        await p.waitForTimeout(500);
+        await p.evaluate(() => { const { S, V, go, render } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "zap"; render(); });
+        await p.locator('[data-ljb="rod.zap.on"]').first().waitFor({ state: "attached" });
+      };
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(false);
+      expect(await p.locator('[data-lj="rod.zap.msg"]').count()).toBe(0); // o que a loja não lê não aparece
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/zap.png" });
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 7);
+      expect(alertas.at(-1)).toContain("O botão flutuante do WhatsApp"); expect(alertas.at(-1)).not.toContain("outras partes");
+      expect(PUTS[nAntes + 6].config.botaoWhatsapp).toEqual({ visivel: true });
+      expect({ ...PUTS[nAntes + 6], config: { ...PUTS[nAntes + 6].config, botaoWhatsapp: 0 } }).toEqual({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, botaoWhatsapp: 0 } }); // o resto igual
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(true); // reabre como está no site
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 8);
+      expect(PUTS[nAntes + 7].config.botaoWhatsapp).toEqual({ visivel: false });
+      PUTS.splice(nAntes, 8);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);

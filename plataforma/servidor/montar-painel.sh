@@ -9,6 +9,20 @@ h = pathlib.Path("../painel-previa/dist/index.html").read_text(encoding="utf-8")
 assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 # a prévia guarda tudo dentro de um bloco; expõe só o necessário para a camada real (no mesmo ponto em que expõe o __qa)
 h = h.replace("window.__qa={", "window.__painel={S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk};window.__qa={")
+# Imagens fora da página (28/12): embutidas, eram baixadas de novo a cada abertura do painel. Em arquivo próprio, com o nome tirado do conteúdo,
+# o celular guarda (ver _headers) e só baixa quando a tela mostra. A logo fica na página: aparece junto com o topo.
+import base64, hashlib as _h, json as _j, shutil
+_t = pathlib.Path("../painel-previa/fonte/img.json").read_text(encoding="utf-8").strip()
+_d = pathlib.Path("publico/painel/img"); shutil.rmtree(_d, ignore_errors=True); _d.mkdir()
+_novo = {}
+for k, u in _j.loads(_t).items():
+    tipo, _, b64 = u.partition(";base64,")
+    if k == "logo": _novo[k] = u; continue
+    assert tipo in ("data:image/webp", "data:image/png", "data:image/jpeg"), f"imagem {k}: tipo inesperado"
+    dados = base64.b64decode(b64, validate=True); nome = _h.sha256(dados).hexdigest()[:12] + "." + tipo.rsplit("/", 1)[1]
+    (_d / nome).write_bytes(dados); _novo[k] = "/painel/img/" + nome
+assert h.count(_t) == 1
+h = h.replace(_t, _j.dumps(_novo))
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]

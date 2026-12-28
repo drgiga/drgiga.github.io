@@ -54,7 +54,7 @@ export function PagamentoRetorno() {
         </p>
         {wa && (
           <a href={wa} className="mt-5 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1fa855] font-display text-base font-extrabold uppercase text-white">
-            <MessageCircle size={19} aria-hidden /> {pago ? "Avisar a loja no WhatsApp" : "Falar com a loja no WhatsApp"}
+            <MessageCircle size={19} aria-hidden /> {pago ? "Falar com a loja sobre o pedido" : "Falar com a loja no WhatsApp"}
           </a>
         )}
         <button type="button" onClick={fechar} className="mt-3 min-h-12 w-full rounded-full border-2 border-black font-display text-sm font-extrabold uppercase">

@@ -76,15 +76,20 @@ export async function estoqueDeAgora(): Promise<((id: number, sabor: string) => 
 let dataPromise: Promise<Raw> | null = null;
 function loadData(): Promise<Raw> {
   if (!dataPromise) {
+    // O index.html já pediu o catálogo enquanto o app.js baixava (28/12); se falhou lá ou é uma nova tentativa, pede aqui.
+    const w = globalThis as any, cedo: Promise<Raw | null> | undefined = w.__dados;
+    w.__dados = undefined;
     dataPromise = Promise.all([
-      fetch("dados.json", { cache: "no-cache" }).then((r) => {
+      Promise.resolve(cedo).then((d) => d || fetch("dados.json", { cache: "no-cache" }).then((r) => {
         if (!r.ok) throw new Error("Não foi possível carregar o catálogo.");
         return r.json();
-      }),
+      })),
       estoqueAoVivo(),
     ])
       .then(([d, vivo]) => {
         definirRegrasClube(vivo?.clube);
+        // o que os clientes mais compram juntos (27/12), junto do estoque; sem resposta, vale a regra por categoria
+        if (d?.config && vivo?.juntos) d.config.juntosDasVendas = vivo.juntos;
         return aplicarEstoqueAoVivo(d, vivo);
       })
       .then(async (d) => {
@@ -181,6 +186,12 @@ function toSettings(c: Raw) {
   return {
     // Desconto progressivo por quantidade (prévia 18/12/2026).
     qtyDiscount: c.descontoQuantidade ?? null,
+    // Compre junto na página do produto (27/12/2026): sem a chave = ligado, com os textos padrão e a regra por categoria.
+    buyTogether: { ...c.compreJunto, juntos: c.juntosDasVendas },
+    // Busca por necessidade (28/12/2026): "insônia", "dor nas juntas". Sem a chave = ligada.
+    searchNeeds: c.busca?.necessidades !== false,
+    // Botão flutuante do WhatsApp (28/12/2026). Sem a chave = escondido (Fernando, 28/12). Os outros links de WhatsApp não dependem dele.
+    whatsappButton: c.botaoWhatsapp?.visivel === true,
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
     // CPF opcional (23/12/2026): sem a chave = desligado.

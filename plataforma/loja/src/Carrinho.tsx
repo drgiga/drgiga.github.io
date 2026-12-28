@@ -12,18 +12,19 @@ import { QueroParticipar, RendePontos, UsarCredito } from "./Clube";
 import { amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
+import { recusadosNoKit } from "./CompreJunto";
 import { api } from "./api";
 import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
-import { esquecerPagamento, iniciarPagamentoOnline, pagamentoAberto, pagamentoJaFeito, servidorPagamento } from "./shim/pagamento-online";
+import { esquecerPagamento, iniciarPagamentoOnline, pagamentoAberto, pagamentoJaFeito, servidorPagamento, empresasPagamento, avisarChegadaPagamento, NOME_EMPRESA, type EmpresasPagamento } from "./shim/pagamento-online";
 import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
 import {
   brl, buildListMessage, type CartLine, COUPON_INFO_KEY, type DeviceOrder, FIELDS, flavorImage, flavorOptions, flavorStock, formatCepDigits,
-  formatCpf, formatPhoneBR, freeShippingTarget, groupCategoryOf, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, PARTNER, pctLabel, type Product,
+  formatCpf, formatPhoneBR, freeShippingTarget, groupCategoryOf, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, NO_SUGGEST_MAINS, PARTNER, pctLabel, type Product,
   QuantityStepper, readDeviceOrders, readSavedCep, savedCepShipping, type SavedCouponInfo, type Settings, SheetShell, ShippingBandsList, useBackLayer,
   useSavedCep, useSheetDismiss, visitPrice, whatsappLinkProps, whatsappUrl, writeSavedCep,
 } from "./comum";
@@ -137,8 +138,6 @@ const COMPLEMENT_HINTS: Record<string, string[]> = {
   snacks: ["proteinas", "snacks"],
   acessorios: ["proteinas", "creatina-aminoacidos"],
 };
-// Nunca sugerimos sozinhos: pré-hormonais e "outros".
-const NO_SUGGEST_MAINS = new Set(["pre-hormonais", "outros"]);
 
 function suggestCompletions(
   products: Product[],
@@ -148,6 +147,7 @@ function suggestCompletions(
   limit = 8,
 ): { product: Product; flavor: string; priceCents: number; unlocksFree: boolean }[] {
   const inCart = new Set(cart.map((l) => l.productId));
+  const recusados = recusadosNoKit(); // o que ele desmarcou no Compre junto não volta aqui em seguida
   const cartProducts = products.filter((p) => inCart.has(p.id));
   const cartMains = new Set(cartProducts.map((p) => mainCategoryOf(p.category) as string));
   const wanted = new Set<string>();
@@ -157,6 +157,7 @@ function suggestCompletions(
     .filter(
       (p) =>
         !inCart.has(p.id) &&
+        !recusados.has(p.id) &&
         // Nada do mesmo tipo do que já está no carrinho (2 creatinas, 2 wheys).
         !cartProducts.some((c) => groupCategoryOf(c.category) === groupCategoryOf(p.category)) &&
         inStorefront(p, settings) &&
@@ -1506,6 +1507,17 @@ export function CartSheet({
   // do PC (varredura de compra, 17/12/2026): o cliente não precisa
   // rolar até o fim do formulário pra achar o ENVIAR.
   const payOnline = PAG_ONLINE && (payment === "pix" || payment === "online");
+  // 28/12 (Fernando): aviso antes do botão quando o pagamento é na página da empresa; e o funil conta quem chegou aqui
+  const [empresas, setEmpresas] = useState<EmpresasPagamento | null>(null);
+  const [payFalhou, setPayFalhou] = useState(false);
+  useEffect(() => {
+    if (!PAG_ONLINE || step !== "pagamento") return;
+    avisarChegadaPagamento();
+    let vivo = true;
+    void empresasPagamento().then((e) => { if (vivo) setEmpresas(e); });
+    return () => { vivo = false; };
+  }, [step]);
+  const empresaFora = payOnline && empresas?.aviso !== false ? NOME_EMPRESA[(payment === "pix" ? empresas?.pix : empresas?.cartao) ?? ""] : undefined;
   const emailOnlineObr = payOnline && emailCfg.requiredOnline;
   const startOnlinePayment = async () => {
     const error = checkoutError();
@@ -1521,6 +1533,7 @@ export function CartSheet({
     }
     if (payBusy) return;
     setFormError("");
+    setPayFalhou(false);
     setPayBusy(true);
     rememberCustomer();
     try {
@@ -1554,11 +1567,18 @@ export function CartSheet({
       setPayBusy(false); // Mercado Pago: o pagamento abriu por cima da loja (nas outras empresas a página já saiu)
     } catch (e: any) {
       setPayBusy(false);
+      setPayFalhou(true); // só agora aparece a saída pelo WhatsApp (Fernando 28/12: no pagamento online, conversa só depois de pagar)
       setFormError(String(e?.message ?? "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp."));
     }
   };
   const payButton = (extraClass = "") => (
     <div className={`flex flex-col items-stretch gap-1.5 ${extraClass}`}>
+      {empresaFora && (
+        <p className="flex items-start justify-center gap-1.5 px-1 text-center text-[12.5px] leading-snug text-neutral-600" data-aviso-pagina-empresa>
+          <Lock size={14} className="mt-[1px] shrink-0 text-[#128c4b]" aria-hidden />
+          <span>Você vai pagar na página segura {empresaFora[0]} <b className="font-semibold text-neutral-800">{empresaFora[1]}</b> e depois volta para cá.</span>
+        </p>
+      )}
       <button
         type="button"
         onClick={() => void startOnlinePayment()}
@@ -1568,9 +1588,9 @@ export function CartSheet({
         {payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
         {payBusy ? "Abrindo pagamento…" : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
       </button>
-      {orderWhatsappUrl && (
-        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
-          ou enviar pelo WhatsApp e pagar depois
+      {orderWhatsappUrl && payFalhou && (
+        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-whatsapp-falha className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
+          Enviar o pedido pelo WhatsApp
         </a>
       )}
     </div>

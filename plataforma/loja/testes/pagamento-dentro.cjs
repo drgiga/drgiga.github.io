@@ -134,8 +134,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(cfg?.payer?.email === "joao@exemplo.com", "e-mail do começo: chega pronto ao cartão do Mercado Pago");
   }, "joao@exemplo.com");
   await caso("pix", async ({ M }) => {
-    const href = await M.locator("a", { hasText: /pagar depois/i }).getAttribute("href");
-    ok(/Maria|Pedido|Chocolate/i.test(decodeURIComponent(href ?? "")), "pagar depois: o WhatsApp leva o pedido inteiro");
+    ok(!(await M.locator("a", { hasText: /WhatsApp/i }).count()), "Pix na tela: sem saída pelo WhatsApp antes de pagar (Fernando 28/12)");
   });
   await caso("cartao", async ({ p, M, s }) => {
     ok(s.pedidos[0]?.paymentMethod === "cartao", "cartão: pedido criado no servidor");

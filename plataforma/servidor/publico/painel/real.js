@@ -10,7 +10,19 @@
   const render = () => { const a = document.activeElement; if (a?.matches?.("#main input,#main textarea,#main select") && !a.matches(BUSCA)) a.blur();
     // uma tela com erro mostra o aviso no lugar dela e não derruba o resto (na abertura, prendia o painel inteiro na capa)
     try { window.__painel.render(); } catch (x) { console.error(x); document.getElementById("main").innerHTML = '<p class="sub" style="padding:18px 16px">Esta tela não abriu. Escolha outra no menu ou toque em Atualizar.</p>'; } };
-  const API = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } })
+  const pedir = (caminho, opc = {}) => fetch(caminho, { credentials: "same-origin", ...opc, headers: { "Content-Type": "application/json", ...(opc.headers || {}) } });
+  // Abertura (28/12): os dados da tela são pedidos todos juntos, e não um depois do outro. Cada resposta vale só para a abertura, pelo número
+  // de vezes indicado; quando a capa sai, o que sobrou é descartado e tudo volta a ser lido na hora.
+  const adiantado = new Map([["eu", 1], ["estado", 2], ["produtos?completo=1", 1], ["pedidos?completo=1", 1], ["recebimentos", 1], ["loja/manutencao", 1], ["config", 1],
+    ["ajustes/reserva", 1], ["integracoes", 1], ["olist2", 1], ["ajustes/limites-pedido", 1], ["ajustes/empresas-pagamento", 1]]
+    .map(([c, vezes]) => { const r = pedir("/api/admin/" + c); r.catch(() => {}); return ["/api/admin/" + c, { r, vezes }]; }));
+  const buscar = (caminho, opc) => {
+    const a = opc.method ? null : adiantado.get(caminho); if (!a) return pedir(caminho, opc);
+    if (!--a.vezes) adiantado.delete(caminho);
+    const largar = () => { if (adiantado.get(caminho) === a) adiantado.delete(caminho); }; // falhou: a próxima leitura pede de novo ao servidor
+    return a.r.then((r) => { if (r.status >= 500) largar(); return r.clone(); }, (e) => { largar(); throw e; }); // cópia: quem usa a mesma resposta não mexe no objeto do outro
+  };
+  const API = (caminho, opc = {}) => buscar(caminho, opc)
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const LOJA = "https://drgiga.github.io/";
@@ -384,11 +396,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
     const k = "r" + p.id;
-    if (p.img && IMG) IMG[k] = LOJA + p.img;
+    if (IMG) p.img ? (IMG[k] = arteDe(p.img)) : delete IMG[k]; // sem foto: não deixa a que foi descartada
     real[p.sku] = { id: p.id, rotulos: p.variacoes.map((v) => v.rotulo) };
     const base = { k, id: p.id, sku: p.sku, cat: p.cat, sub: p.semCat ? "" : p.sub, ex: p.extras || [], marca: p.marca || "", n: p.nome, pr: p.preco, pp: p.preco_promo ?? 0, site: !!p.ativo, dest: p.destaque, desc: p.descricao, real: true };
     if (p.variacoes.length) { base.vh = p.variacoes.filter((v) => !v.ativo).map((v) => v.rotulo); base.v = p.variacoes.map((v) => [v.rotulo, v.estoque ?? 0]); base.ean = p.variacoes.map((v) => v.ean || ""); base.vsku = p.variacoes.map((v) => v.sku || ""); }
     else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
+    // fotos: a primeira é a capa (nos 7 produtos em que a página abria em outra foto, a capa vem para a frente na tela)
+    base.fg = [...new Set([p.img, ...(p.fotos || []), ...p.variacoes.map((v) => v.img)].filter(Boolean))];
+    base.fs = Object.fromEntries(p.variacoes.filter((v) => v.img).map((v) => [v.rotulo, v.img]));
     const ex = prodExtra[p.sku]; if (ex) { if (ex.f) base.f = ex.f; if (ex.chs) base.chs = ex.chs; if (ex.vt) base.vtM = ex.vt; } // ficha do produto (peso, medidas, vídeo...) gravada no painel
     if (base.v) { base.vtAuto = p.tipo || "Sabor"; base.vt = base.vtM || base.vtAuto; }
     return base;
@@ -403,10 +418,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     let est = null;
     try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; est = e; } catch {}
     const r = await API("/api/admin/produtos?completo=1");
+    // a lista relida (mudou um pedido, falhou um estoque) não pode apagar da tela o que ainda não foi publicado
+    const meus = S.pend.length && CFG ? montarProdutos().produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) : [];
     S.produtos = r.itens.map(converter);
     { const cs = r.categorias || []; S.catsLoja = cs.filter((c) => !c.pai).map((c) => { const f = cs.filter((s) => s.pai === c.chave && s.chave !== c.chave), nu = (l) => l.map((s) => [s.chave, s.nome]); return [c.chave, c.nome, f.filter((s) => !s.grupo && !s.marca).map((s) => [s.chave, s.nome, nu(f.filter((t) => t.grupo === s.chave)), s.textoTipos || ""]), nu(f.filter((s) => s.marca))]; }); S.estFora = r.estoqueFora || []; }
     fotoEst = mapaEstoque(); fotoCod = mapaCodigos(); fotoProdEx = JSON.stringify(mapaProdEx());
-    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, fotos: FOTOS_DE(p), ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
+    if (meus.length) { const { fora } = porProdutos(meus); if (fora.length) toast(`Mudou na loja enquanto você editava: ${fora.join(", ")}. Vale o que está na loja.`); }
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
       S.rec = { ...(est.recompra || {}) }; // aviso de recompra: quem já foi chamado, duração corrigida à mão e a mensagem
@@ -663,7 +681,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
   const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
   const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl], cpf: [!!S.ped?.cpf, S.ped?.cpfDica || ""], item: S.ped?.item, estq: S.ped?.estq, dinDir: S.ped?.dinDir, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
-    letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo }, temas: S.temas });
+    letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo }, temas: S.temas, junto: S.junto, busca: S.busca });
   const TEMAS_PADRAO = JSON.parse(JSON.stringify(S.temas.itens)); // temas que existem, desligados (sem config.temas no site)
   /** Onde aceita dinheiro: a mesma regra do servidor (dinheiroOnde em preco.ts). Sem escolha gravada, na entrega só enquanto não há pagamento online. */
   const dinOnde = (p) => { const m = p.metodosAceitos || {}; return { ent: !!m.dinheiro && (p.dinheiroEntrega ?? (!S.pgOnline || !(m.pix || m.cartao))), ret: !!m.dinheiro && p.dinheiroRetirada !== false }; };
@@ -680,30 +698,34 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false, dinDir: c.pagamento?.dinheiroDireto !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     { const de = c.temas?.itens || []; S.temas = { itens: TEMAS_PADRAO.map((p) => { const x = de.find((y) => y.id === p.id); return x ? { ...p, ...x, efeitos: { ...p.efeitos, ...x.efeitos } } : JSON.parse(JSON.stringify(p)); }) }; }
+    { const j = c.compreJunto || {}; S.junto = { ativo: j.ativo !== false, vendas: j.vendas === true, titulos: { treino: "", definicao: "", saude: "", ...j.titulos }, kits: (j.kits || []).map((k) => ({ skus: [...k.skus], ativo: k.ativo !== false })) }; } // sem a chave = ligado, sem kit
+    S.busca = { necessidades: c.busca?.necessidades !== false }; // sem a chave = ligada
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
   // partes que o painel ainda não publica: se mudarem, avisamos em vez de fingir que foram para o site
   // (banners saíram daqui em 24/12: já publicam por montarLoja, e só abrir o editor trocava S.banners e dava aviso falso)
   const OUTROS = { secoes: "seções da página inicial", ofertas: "ofertas", trans: "transportadoras", ped: "pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque e o dinheiro)", msgE: "mensagens de entrega" };
-  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, dinDir: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
+  const outros = () => JSON.stringify(Object.keys(OUTROS).map((k) => (k === "ped" && S.ped ? { ...S.ped, email: 0, emailObr: 0, emailOnl: 0, cpf: 0, cpfDica: 0, item: 0, estq: 0, dinDir: 0, resh: 0, limIp: 0, limTel: 0, limAb: 0, empPix: 0, empCartao: 0, empAviso: 0, limOk: 0, empOk: 0, empProntas: 0 } : S[k] ?? null)));
   let baseOutros = "", fotoResh = "", fotoLim = "", fotoEmp = "", situInt = {};
-  const empTela = () => JSON.stringify({ pix: S.ped.empPix, cartao: S.ped.empCartao });
+  const empTela = () => JSON.stringify({ pix: S.ped.empPix, cartao: S.ped.empCartao, aviso: S.ped.empAviso !== false });
   const limTela = () => JSON.stringify({ ipHora: +S.ped.limIp, telefoneHora: +S.ped.limTel, telefoneAbertos: +S.ped.limAb });
   async function carregarConfig() {
     const nada = () => null;
     const [r, res, int, ol2, lim, emp] = await Promise.all([API("/api/admin/config"), API("/api/admin/ajustes/reserva").catch(nada), API("/api/admin/integracoes").catch(nada), API("/api/admin/olist2").catch(nada), API("/api/admin/ajustes/limites-pedido").catch(nada), API("/api/admin/ajustes/empresas-pagamento").catch(nada)]);
+    API("/api/admin/funil-pagamento").then((f) => { S.funil = f; if (!document.activeElement?.matches?.("input,textarea,select")) render(); }).catch(() => {}); // não segura a abertura nem tira o dedo de um campo
     podePublicar = r.publicar;
     S.pgOnline = !!int?.asaas?.ligado; // antes do aplicarConfig: muda onde o dinheiro vale quando ninguém escolheu
     aplicarConfig(r.config);
     if (res) S.ped.resh = fotoResh = String(res.horas);
     S.ped.limOk = !!lim; S.ped.empOk = !!emp; S.ped.empProntas = emp?.prontas || {};
     if (lim) { S.ped.limIp = String(lim.ipHora); S.ped.limTel = String(lim.telefoneHora); S.ped.limAb = String(lim.telefoneAbertos); fotoLim = limTela(); }
-    if (emp) { S.ped.empPix = emp.pix; S.ped.empCartao = emp.cartao; fotoEmp = empTela(); }
+    if (emp) { S.ped.empPix = emp.pix; S.ped.empCartao = emp.cartao; S.ped.empAviso = emp.aviso !== false; fotoEmp = empTela(); }
     situInt = { int, ol2 };
     S.temOl = !!(ol2?.token || int?.olist?.conectado); S.olEsc = !!int?.olist?.escrita;
   }
   // produtos: mostrar/esconder, promoção e categoria vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
+  const FOTOS_DE = (p) => JSON.stringify([p.fg || [], Object.entries(p.fs || {}).sort(([a], [b]) => (a < b ? -1 : 1))]);
   function montarProdutos() {
     const out = [], naoVao = new Set();
     for (const p of S.produtos || []) {
@@ -722,6 +744,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (p.sub && p.sub !== b.sub) x.categoria = p.sub;
       if (JSON.stringify([...p.ex].sort()) !== JSON.stringify([...b.ex].sort())) x.extras = p.ex; // zero lactose e parecidos
       if ((p.f?.desc || "").trim() && p.f.desc !== b.fdesc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
+      if (FOTOS_DE(p) !== b.fotos) x.fotos = { vistas: b.fotos, g: [...p.fg], sabores: Object.fromEntries((p.v || []).map((v) => [v[0], p.fs[v[0]] || null])) };
       if (Object.keys(x).length > 1) out.push(x);
     }
     return { produtos: out, naoVao: [...naoVao] };
@@ -762,6 +785,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       for (const x of S.temas.itens) if (x.modo === "datas" && !(x.de && x.ate && x.de <= x.ate)) erro("Tema por data: confira o começo e o fim.");
       out.temas = S.temas;
     }
+    if (mudou("junto")) out.compreJunto = { ativo: !!S.junto.ativo, vendas: !!S.junto.vendas, titulos: { ...S.junto.titulos }, kits: S.junto.kits.map((k) => ({ skus: [...k.skus], ativo: !!k.ativo })) };
+    if (mudou("busca")) out.busca = { necessidades: !!S.busca.necessidades };
     montarLoja(out, naoVao, erro);
     return out;
   }
@@ -770,7 +795,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("click", (ev) => { if (publicando && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
   // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa com o estado, rascunho no aparelho, resumo e aviso de "já está no ar" =====
   const PN = window.__painel;
-  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
+  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", busca: "Busca", botaoWhatsapp: "Botão do WhatsApp", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
   const hm = (ms) => { const d = new Date(ms), h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + h; };
   const guarda = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   const le = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -831,6 +856,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           campos(P, y, x, [["frase", `Frase do tema ${n}`]]);
           for (const [e, l] of TEMAS[x.id].ef) if ((y.efeitos?.[e] !== false) !== (x.efeitos[e] !== false)) P.txt(`${n}, ${l.toLowerCase()}: ${sn(x.efeitos[e])}`);
         }
+      } else if (k === "busca") P.txt(`Busca por necessidade: ${sn(d.necessidades)}`);
+      else if (k === "botaoWhatsapp") olho(P, a.visivel === true, d.visivel, "O botão flutuante do WhatsApp");
+      else if (k === "compreJunto") {
+        olho(P, a.ativo !== false, d.ativo, "Compre junto na página do produto");
+        if ((a.vendas === true) !== d.vendas) P.txt(`Sugerir pelo que os clientes compram juntos: ${sn(d.vendas)}`);
+        campos(P, a.titulos || {}, d.titulos, [["treino", "Título de treino", (v) => v || "padrão"], ["definicao", "Título de definição", (v) => v || "padrão"], ["saude", "Título de saúde", (v) => v || "padrão"]]);
+        const nomeKit = (x) => "kit " + x.skus.map((s) => S.produtos.find((p) => p.sku === s)?.n || s).join(" + ");
+        lista(P, a.kits || [], d.kits, { id: (x) => x.skus.join("|"), nome: nomeKit, on: (x) => x.ativo !== false, ver: () => {} });
       } else if (k === "faixaBeneficios") { olho(P, a.visivel !== false, d.visivel, "Faixa de benefícios"); campos(P, a, d, [["textoEntrega", "Entrega"], ["textoPagamento", "Pagamento"], ["textoRetirada", "Retirada"]]); }
       else if (k === "bannersParceria") lista(P, a, d, { id: (x) => x.id, nome: (x) => `parceria "${x.titulo}"`, on: (x) => x.visivel !== false, ver: (y, x) => campos(P, y, x, [["eyebrow", "Texto de cima"], ["titulo", "Título"], ["botao", "Botão"], ["mensagemWhatsapp", "Mensagem do WhatsApp"]]) });
       else if (k === "objetivos") lista(P, a, d, { id: (x) => x.chave, nome: (x) => `objetivo "${x.rotulo}"`, on: () => true, ver: (y, x) => campos(P, y, x, [["rotulo", "Nome"], ["descricao", `Texto de ${x.rotulo}`]]) });
@@ -844,6 +877,17 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         if ("preco_promo" in x) P.de(`Promoção · ${n}`, b.pp > 0 && b.pp < b.pr ? reais(b.pp) : "sem promoção", x.preco_promo ? reais(x.preco_promo) : "sem promoção");
         if ("categoria" in x) P.txt(`${n}: mudou de categoria`);
         if ("extras" in x) for (const [k, l] of (S.catsLoja || []).flatMap((c) => c[3] || [])) if (x.extras.includes(k) !== b.ex.includes(k)) P.txt(x.extras.includes(k) ? `${n}: marcado como ${l}` : `${n}: deixa de ser ${l}`);
+        if ("fotos" in x) {
+          const [ag, as] = JSON.parse(b.fotos), g = x.fotos.g, A = Object.fromEntries(as), nov = g.filter((f) => !ag.includes(f)).length, tir = ag.filter((f) => !g.includes(f)).length, fts = (q, a, d) => `${q} ${q > 1 ? a : d}`;
+          const L = nov ? [fts(nov, "fotos novas", "foto nova")] : [];
+          if (tir) some.push(`${fts(tir, "fotos", "foto")} de ${n}`);
+          if (!ag.length) L.push(`ganha a primeira foto${x.ativo ?? b.site ? " e pode passar a aparecer na loja" : ""}`);
+          else if (ag[0] !== g[0]) L.push("capa nova");
+          if (ag.length && ag.filter((f) => g.includes(f)).join("|") !== g.filter((f) => ag.includes(f)).join("|")) L.push("ordem das fotos");
+          const sb = Object.keys(x.fotos.sabores).filter((s) => (A[s] || null) !== x.fotos.sabores[s]);
+          if (sb.length) L.push(`foto de ${sb.join(", ")}`);
+          if (L.length) P.txt(`${n}: ${L.join("; ")}`);
+        }
         if ("ordem" in x) P.txt(`${n}: ordem dos sabores`);
         for (const s of (x.ocultos || []).filter((s) => !b.vh.includes(s))) some.push(`${n}, sabor ${s}`);
         for (const s of x.ocultos ? b.vh.filter((s) => !x.ocultos.includes(s)) : []) P.txt(`${n}: sabor ${s} volta a aparecer`);
@@ -865,13 +909,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 
   // ---------- rascunho: a mudança não publicada fica guardada neste aparelho (recarregar ou fechar não perde) ----------
   const RASCUNHO = "rl-rascunho-loja"; let quem = "", tRasc = 0;
-  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", dinDir: "pedido em dinheiro direto", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja" };
+  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", dinDir: "pedido em dinheiro direto", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja", junto: "Compre junto", busca: "busca por necessidade" };
   /** true = tudo que está na tela para publicar ficou guardado. */
   function guardarRascunho() {
     clearTimeout(tRasc);
     if (!CFG || !quem || publicando || !S.pend.length) return false;
     const mp = montarProdutos();
-    const r = { v: 1, quem, em: Date.now(), pend: S.pend.slice(-20), baseCfg, agora: fatias(), est: { cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores, temas: S.temas },
+    const r = { v: 1, quem, em: Date.now(), pend: S.pend.slice(-20), baseCfg, agora: fatias(), est: { cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores, temas: S.temas, junto: S.junto, busca: S.busca },
       ped: { email: S.ped.email, emailObr: S.ped.emailObr, emailOnl: S.ped.emailOnl, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq, dinDir: S.ped.dinDir },
       ...(S.lj && baseLj && (MAPA_LJ(S.lj) !== baseLj || RESTO_LJ(S.lj) !== baseLjResto) ? { lj: S.lj, baseLj, baseLjResto } : {}),
       prods: mp.produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) };
@@ -885,6 +929,26 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   for (const ev of ["input", "change", "click"]) document.addEventListener(ev, () => { if (S.pend.length) { clearTimeout(tRasc); tRasc = setTimeout(guardarRascunho, 300); } });
   addEventListener("pagehide", () => guardarRascunho());
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") guardarRascunho(); });
+  /** Põe de volta na lista de produtos as mudanças que ainda não foram publicadas (rascunho, ou lista relida do servidor no meio da edição). */
+  function porProdutos(lista) {
+    const fora = [], igual = (a, b) => JSON.stringify(a) === JSON.stringify(b); let voltou = 0;
+    for (const x of lista) {
+      const p = S.produtos.find((y) => y.sku === x.sku), b = baseProd[x.sku];
+      if (!p || !b || !igual(x.base.fotos === undefined ? { ...b, fotos: undefined } : b, x.base)) { fora.push(p?.n || x.sku); continue; }
+      if (x.fotos?.g.includes("") && Object.keys(x).every((k) => ["id", "sku", "base", "fotos"].includes(k))) continue; // só as fotos, e elas não couberam: nada voltou
+      if ("ativo" in x) p.site = x.ativo;
+      if ("preco_promo" in x) p.pp = x.preco_promo ?? 0;
+      if ("categoria" in x) p.sub = x.categoria;
+      if ("extras" in x) p.ex = x.extras;
+      if ("ocultos" in x) p.vh = x.ocultos;
+      if ("fotos" in x) { // rascunho que não coube no aparelho volta sem as imagens: aí as fotos ficam como estão na loja
+        if (!x.fotos.g.includes("")) { p.fg = x.fotos.g; p.fs = Object.fromEntries(Object.entries(x.fotos.sabores).filter(([, f]) => f)); S.ftCapa(p); }
+      }
+      if ("ordem" in x) { const de = x.ordem.map((n) => p.v.findIndex((v) => v[0] === n)); for (const k of ["v", "ean", "vsku"]) if (Array.isArray(p[k])) p[k] = de.map((i) => p[k][i]); }
+      voltou++;
+    }
+    return { voltou, fora };
+  }
   /** Ao abrir: volta só o que não mudou na loja nesse meio tempo (o que alguém publicou depois vale mais que o rascunho). */
   function voltarRascunho() {
     const r = le(RASCUNHO); if (!r) return;
@@ -907,19 +971,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       else if (!(S.lj && (k === "letreiro" || k === "cores"))) S[k] = r.est[k];
       voltou++;
     }
-    for (const x of r.prods || []) {
-      const p = S.produtos.find((y) => y.sku === x.sku), b = baseProd[x.sku];
-      if (!p || !b || !igual(b, x.base)) { fora.push(p?.n || x.sku); continue; }
-      if ("ativo" in x) p.site = x.ativo;
-      if ("preco_promo" in x) p.pp = x.preco_promo ?? 0;
-      if ("categoria" in x) p.sub = x.categoria;
-      if ("extras" in x) p.ex = x.extras;
-      if ("ocultos" in x) p.vh = x.ocultos;
-      if ("ordem" in x) { const de = x.ordem.map((n) => p.v.findIndex((v) => v[0] === n)); for (const k of ["v", "ean", "vsku"]) if (Array.isArray(p[k])) p[k] = de.map((i) => p[k][i]); }
-      voltou++;
-    }
+    { const v = porProdutos(r.prods || []); voltou += v.voltou; fora.push(...v.fora); }
     if (voltou) { S.pend = r.pend; toast(`Suas mudanças de ${hm(r.em)} voltaram. Falta publicar.`); } else limparRascunho();
-    if (voltou && r.semImagem) alert("A imagem nova era grande demais para ficar guardada neste aparelho. As outras mudanças voltaram; escolha a imagem de novo antes de publicar.");
+    if (r.semImagem) alert(`As imagens novas eram grandes demais para ficar guardadas neste aparelho. ${voltou ? "As outras mudanças voltaram; escolha" : "Escolha"} as imagens de novo antes de publicar.`);
     if (fora.length) alert(`Mudou na loja depois do seu rascunho de ${hm(r.em)}, então vale o que está na loja: ${[...new Set(fora)].join(", ")}. ${voltou ? "O resto do rascunho voltou." : ""}`);
   }
 
@@ -992,7 +1046,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (!podePublicar) return alert("Para publicar no site falta a chave do GitHub (passo a passo no chat). Suas mudanças continuam aqui até você publicar ou descartar.");
     PN.closeSheet(); publicando = true; const bt = document.getElementById("pubGo"); bt.disabled = true; bt.textContent = "Publicando..."; desenharBarra();
     try {
-      await enviarArtes(config);
+      await enviarArtes(config); await enviarFotos(produtos);
       const r = await API("/api/admin/config/publicar", { method: "POST", body: JSON.stringify({ config, produtos, ...(config.cupons ? { cuponsVistos: CFG.cupons || [] } : {}) }) });
       S.pend = []; limparRascunho(); // já foi: se a releitura abaixo falhar, não volta como pendente
       if (r.publicado) comecarEnvio(config, produtos);
@@ -1027,6 +1081,31 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       artesEnviadas[foto] = d; m.logo = foto;
     }
   }
+  // ===== Fotos dos produtos (27/12): a tela fica em painel.tpl.html (fotosSheet). Foto nova é data: até publicar =====
+  // Foto antiga pode estar num pacote (g/N.json#i): o endereço não abre sozinho, precisa baixar o pacote.
+  const pacotes = {}, abertas = {}; // abertas: foto de pacote já baixada, para aparecer na hora
+  S.fotoUrl = (f) => (!f ? "" : f.startsWith("data:") ? f : f.includes("#") ? abertas[f] || "" : arteDe(f));
+  S.fotoPacote = async (f) => {
+    const [arq, i] = f.split("#");
+    const l = await (pacotes[arq] ??= fetch(LOJA + arq).then((r) => { if (!r.ok) throw new Error(); return r.json(); }).catch((e) => { delete pacotes[arq]; throw e; }));
+    if (!l[i]) throw new Error();
+    return (abertas[f] = "data:image/webp;base64," + l[i]);
+  };
+  async function enviarFotos(produtos) {
+    const L = produtos.filter((x) => x.fotos), conta = L.reduce((n, x) => n + x.fotos.g.filter((f) => f.startsWith("data:")).length, 0), bt = document.getElementById("pubGo"); let feitas = 0;
+    for (const x of L) {
+      const { g, sabores } = x.fotos, troca = {};
+      for (const [i, f] of g.entries()) {
+        const nova = f.startsWith("data:");
+        if (!nova && !(f.includes("#") && (!i || Object.values(sabores).includes(f)))) continue; // capa e foto de sabor precisam ser um arquivo
+        if (nova && bt) bt.textContent = `Foto ${++feitas} de ${conta}`;
+        const d = nova ? f : await S.fotoPacote(f).catch(() => { throw Object.assign(new Error("não consegui abrir uma das fotos. Confira a internet e tente de novo."), { status: 1 }); });
+        const { foto } = await API(`/api/admin/produtos/${x.id}/foto`, { method: "POST", body: JSON.stringify({ foto: d }) });
+        artesEnviadas[foto] = d; troca[f] = foto;
+      }
+      x.fotos = { ...x.fotos, g: [...new Set(g.map((f) => troca[f] || f))], sabores: Object.fromEntries(Object.entries(sabores).map(([s, f]) => [s, troca[f] || f])) };
+    }
+  }
   const lerBanner = (b) => ({ id: b.id, t: b.title || "", sub: b.subtitle || "", btn: b.buttonText || "", txt: !!b.showText, dt: b.destinationType || "ofertas",
         dv: b.destinationType === "produto" ? skuDeId(b.destinationValue) : b.destinationValue || "", sab: b.destinationFlavor || "", ini: "", fim: "", on: b.visible !== false, img: "", imgCel: "", _cfg: b });
   // banners do meio da página (23/12). Sem a chave no site, a loja mostra só o Whey 2W: o painel mostra o mesmo.
@@ -1040,13 +1119,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const MAPA_LJ = (lj) => {
     const sec = (t) => lj.home.find((x) => x.tipo === t);
     return JSON.stringify({ m: (sec("explorar")?.cfg.itens || []).map(({ id, t, dt, dv, sab, on, img }) => ({ id, t, dt, dv, sab, on, img })), b: sec("banners") && [sec("banners").cfg.rot, sec("banners").cfg.itens.map(({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }) => ({ id, t, sub, btn, txt, dt, dv, sab, on, ini, fim, img, imgCel }))],
+      z: lj.rod.zap.on,
       mk: sec("marcas") && [sec("marcas").on, sec("marcas").cfg],
       f: sec("beneficios") && [sec("beneficios").on, sec("beneficios").cfg.ent, sec("beneficios").cfg.pag, sec("beneficios").cfg.ret],
       p: sec("parcerias")?.cfg.itens.map(({ id, eb, tit, btn, msg, on, img }) => ({ id, eb, tit, btn, msg, on, img })),
       o: sec("objetivos")?.cfg.itens.map(({ l, d, on, img }) => ({ l, d, on, img })) });
   };
   // o resto do editor, sem as partes que publicam (para saber se mudou algo que ainda não vai)
-  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; else if (s.tipo === "marcas") { s.on = 0; s.cfg = null; } return JSON.stringify(c); };
+  const RESTO_LJ = (lj) => { const c = JSON.parse(JSON.stringify(lj)); delete c.pag; c.cab.letreiro = null; c.tema.cores = null; delete c.rod.zap.on; for (const s of c.home) if (["banners", "beneficios", "parcerias", "objetivos"].includes(s.tipo)) s.cfg = null; else if (s.tipo === "explorar") delete s.cfg.itens; else if (s.tipo === "marcas") { s.on = 0; s.cfg = null; } return JSON.stringify(c); };
   let baseLj = "", baseLjResto = "";
   window.__ljReal = (lj) => {
     if (!CFG) return;
@@ -1056,6 +1136,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       sec("banners").cfg.rot = bc.rotacaoSegundos || 5;
       sec("banners").cfg.itens = bc.banners.map(lerBanner);
     }
+    lj.rod.zap.on = CFG.botaoWhatsapp?.visivel === true; // sem a chave no site = escondido
     const meio = CFG.bannersMeio || MEIO_PADRAO;
     if (sec("explorar")) sec("explorar").cfg.itens = meio.map(lerBanner);
     if (sec("marcas")) {
@@ -1098,6 +1179,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       const s = sec("banners");
       out.bannersCampanha = { ...CFG.bannersCampanha, rotacaoSegundos: +s.cfg.rot, banners: s.cfg.itens.map(gravarBanner) };
     }
+    if (atual.z !== base.z) out.botaoWhatsapp = { visivel: !!lj.rod.zap.on };
     if (JSON.stringify(atual.mk) !== JSON.stringify(base.mk)) {
       const s = sec("marcas"); // seção excluída = carrossel desligado, com a lista guardada
       out.marcas = !s ? { ...(CFG.marcas || MARCAS_PADRAO), carrossel: false } : { carrossel: !!s.on, menu: !!s.cfg.menu, velocidadePxPorSegundo: VEL_MARCA[s.cfg.vel] ?? 45, titulo: s.cfg.tit.trim(), esconder: s.cfg.esc.split(",").map((x) => x.trim()).filter(Boolean),
@@ -1250,7 +1332,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           if (!fotoEmp || empTela() === fotoEmp) return;
           const antes = fotoEmp; fotoEmp = empTela();
           try { await API("/api/admin/ajustes/empresas-pagamento", { method: "PUT", body: fotoEmp }); toast("Salvo: empresa do pagamento online"); }
-          catch (e) { fotoEmp = antes; const a = JSON.parse(antes); S.ped.empPix = a.pix; S.ped.empCartao = a.cartao; render(); throw e; }
+          catch (e) { fotoEmp = antes; const a = JSON.parse(antes); S.ped.empPix = a.pix; S.ped.empCartao = a.cartao; S.ped.empAviso = a.aviso !== false; render(); throw e; }
         });
         await passo(async () => {
           if (!fotoLim || limTela() === fotoLim) return;
@@ -1319,12 +1401,24 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("click", agendar);
   document.addEventListener("change", agendar);
   document.addEventListener("input", (e) => { if (e.target.closest?.("[data-pnota]")) { clearTimeout(tConf); tConf = setTimeout(conferirMudancas, 1200); } });
-  window.__painelReal = { conferirMudancas, espera: () => gravando };
+  window.__painelReal = { conferirMudancas, carregar, espera: () => gravando };
 
   // ===== O que ainda não é de verdade fica escondido (22/12, Fernando: "conserte tudo"). As telas fora do menu estão em NAO_PRONTAS, na prévia =====
   {
     const P = window.__painel, V = P.V;
     const breve = (titulo, txt) => P.ph(titulo, "", ["mais", "Configurar"]) + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">${txt}</p></div>`);
+    // Compre junto > Das vendas: os pares vêm do servidor quando a aba abre; produto que não está mais no catálogo não aparece
+    { const antes = V.junto; let pedindo = false; S.juV = null;
+      V.junto = () => {
+        if (S._juAba === "vendas" && !S.juV && !pedindo) {
+          pedindo = true;
+          API("/api/admin/juntos").then((x) => {
+            const sku = Object.fromEntries(Object.entries(real).map(([k, r]) => [r.id, k]));
+            S.juV = { vendas: x.vendas, pares: x.pares.map(([a, b, n]) => [sku[a], sku[b], n]).filter(([a, b]) => a && b).slice(0, 30) };
+          }).catch(() => { S.juV = { erro: true, pares: [] }; setTimeout(() => { S.juV = null; }, 3000); }).finally(() => { pedindo = false; if (S._juAba === "vendas" && !document.querySelector("#layer .sheet")) P.render(); });
+        }
+        return antes();
+      }; }
     // Venda no balcão (PDV): baixa o estoque mas ainda não cria o pedido, o que deixaria caixa e relatórios errados. Fica guardada.
     if (V.pdv) V.pdv = () => breve("Venda no balcão", "A venda no balcão volta quando passar a registrar o pedido junto com a baixa do estoque. Até lá, lance a venda no Olist.");
     { const st = document.createElement("style"); st.textContent = '[data-go="pdv"],[data-act="scanSim"]{display:none!important}'; document.head.append(st); }
@@ -1857,7 +1951,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
   document.addEventListener("click", (ev) => { if (S.cfgFalhou && ev.target.closest?.('[data-act="novoCupom"],[data-act="novaOferta"]')) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("As configurações da loja não carregaram. Toque em Atualizar e tente de novo."); } }, true);
 
   // Capa de abertura (25/12, vídeo do Fernando): até os dados reais chegarem, a tela de exemplo aparecia como se fosse a loja dele.
-  const abriu = () => { document.body.classList.remove("rl-abrindo"); document.getElementById("rl-abrindo")?.remove(); };
+  const abriu = () => { adiantado.clear(); document.body.classList.remove("rl-abrindo"); document.getElementById("rl-abrindo")?.remove(); };
   const naoAbriu = (msg) => window.__naoAbriu?.(msg);
 
   (async () => {
@@ -1865,7 +1959,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.recs = []; S.cl = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);

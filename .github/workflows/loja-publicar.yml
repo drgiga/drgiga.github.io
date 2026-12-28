@@ -61,10 +61,13 @@ jobs:
           ROOT=$PWD/amostra node $T/estoque-no-envio.cjs || { echo "::error::a conferência do estoque antes do envio falhou: a loja NÃO foi publicada"; exit 1; }
           ROOT=$PWD/amostra node $T/reserva-propria.cjs || { echo "::error::quem volta do pagamento online viu Acabou pelo próprio pedido: a loja NÃO foi publicada"; exit 1; }
           ROOT=$PWD/amostra node $T/pagamento-dentro.cjs || { echo "::error::o pagamento sem sair da loja (Mercado Pago) falhou: a loja NÃO foi publicada"; exit 1; }
+          ROOT=$PWD/amostra node $T/aviso-pagina-empresa.cjs || { echo "::error::o aviso antes do botão de pagar falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/carrinho-apos-envio.cjs amostra || { echo "::error::pedido enviado voltou no carrinho em aparelho lento: a loja NÃO foi publicada"; exit 1; }
           node $T/avisos-de-valor.cjs amostra || { echo "::error::a tela mostra um valor diferente do pedido: a loja NÃO foi publicada"; exit 1; }
           node $T/endereco-categoria.cjs amostra || { echo "::error::endereço da categoria falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/marcas.cjs amostra || { echo "::error::a busca por marcas falhou: a loja NÃO foi publicada"; exit 1; }
+          node $T/compre-junto.cjs amostra || { echo "::error::o Compre junto falhou: a loja NÃO foi publicada"; exit 1; }
+          node $T/busca-banner-zap.cjs amostra || { echo "::error::busca, banner leve ou botão do WhatsApp falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/temas.cjs amostra || { echo "::error::o tema de datas falhou: a loja NÃO foi publicada"; exit 1; }
           (cd oficial/plataforma/servidor && npx vitest run --no-file-parallelism testes/preco.test.ts testes/contas-loja.test.ts testes/clube-loja.test.ts testes/trava-loja.test.ts)
       - name: Gravar na branch do Pages

@@ -15,6 +15,7 @@ import {
 } from "./comum";
 import { PATH_ROUTES, ProductCard, productSlug } from "./cartao";
 import { ProductPage } from "./Produto";
+import { type PedidoAtual } from "./CompreJunto";
 import {
   BestSellersCarousel, type CampaignBanner, CampaignCarousel, CATEGORY_CARD_TINTS, CategoryCarousel, CategoryShowcase, type CategoryShowcaseBanner,
   type CategoryTile, ForYouSection, LaunchesCarousel, TrustStrip,
@@ -78,6 +79,7 @@ export function CatalogView({
   onSearchChange,
   onClearSearch,
   productPage,
+  pedido,
   productNotFound,
   onOpenProduct,
   onBackFromProduct,
@@ -103,6 +105,7 @@ export function CatalogView({
   // o lugar da vitrine sem desmontar esta vista — aba, subcategoria,
   // objetivo e busca ficam guardados pra volta.
   productPage: Product | null;
+  pedido: PedidoAtual;
   productNotFound: boolean;
   onOpenProduct: (product: Product) => void;
   onBackFromProduct: () => void;
@@ -825,9 +828,11 @@ export function CatalogView({
         ? "Catálogo"
         : (subcategoryLabel ?? currentMain?.label ?? "Catálogo");
   const sectionHint = searching
-    ? searchOutcome?.approximate
-      ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
-      : "Toque no produto para escolher o sabor e a quantidade."
+    ? searchOutcome?.need
+      ? `Produtos relacionados a ${searchOutcome.need}. Toque no produto para ver os detalhes.`
+      : searchOutcome?.approximate
+        ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
+        : "Toque no produto para escolher o sabor e a quantidade."
     : currentGoal
       ? `${currentGoal.description} Toque no produto para escolher o sabor e a quantidade.`
       : tab === "geral"
@@ -893,6 +898,7 @@ export function CatalogView({
         onOpenCart={onOpenCart}
         products={active}
         onAddProduct={onAdd}
+        pedido={pedido}
       />
     );
   }
@@ -1795,6 +1801,7 @@ function FavoritesPage({
                     type="button"
                     disabled={unavailable}
                     onClick={() => addAgain(product, item.flavor, item.qty)}
+                    data-comprar
                     aria-label={
                       unavailable
                         ? `${product.name} esgotado`

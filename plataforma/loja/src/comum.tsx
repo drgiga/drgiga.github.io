@@ -376,6 +376,9 @@ export function mainCategoryOf(category: Category): MainCategoryKey {
   return MAIN_BY_CATEGORY.get(category)?.key ?? "outros";
 }
 
+// Nunca sugerimos sozinhos (carrinho e Leve junto): pré-hormonais e "outros".
+export const NO_SUGGEST_MAINS = new Set<string>(["pre-hormonais", "outros"]);
+
 const SUB_BY_CATEGORY = new Map<Category, SubcategoryDef>(
   TAXONOMY.flatMap((main) => main.subcategories.map((sub) => [sub.key, sub] as const)),
 );

@@ -132,7 +132,7 @@ describe("dinheiro: regra e servidor", () => {
         expect(await env.DB.prepare("SELECT usou, aviso FROM clube_pedidos WHERE pedido_id=?").bind(b.j.id).first()).toEqual({ usou: PADRAO.meta, aviso: null }); await apurarClube(env); expect(await saldoDe(env, m)).toBe(0); expect(await abertos(tel)).toEqual([b.j.id]);
       } finally { await salvarRegras(env, { ...PADRAO, modo: "desligado" }, "teste"); }
     });
-    describe("Pix da InfinitePay pago depois de a compra ser refeita (não dá para conferir antes de encerrar)", () => {
+    describe("Pix ou cartão da InfinitePay pago depois de a compra ser refeita (não dá para conferir antes de encerrar)", () => {
       let antes: any; beforeAll(() => { antes = globalThis.fetch; vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).endsWith("/payment_check") ? new Response(JSON.stringify({ success: true, paid: true, paid_amount: 10_000_000, capture_method: "pix" })) : antes(u, i))); }); // o abrir continua valendo
       afterAll(() => { abre = true; vi.stubGlobal("fetch", antes); });
       const ant = (j: any) => ({ id: j.id, c: new URL(j.acompanharUrl).searchParams.get("c")! });
@@ -141,9 +141,9 @@ describe("dinheiro: regra e servidor", () => {
       const notas = async (id: string) => (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(id).all()).results.map((x: any) => x.nota).join("\n");
 
       it("refez em dinheiro, pelo WhatsApp ou de novo pelo site: os dois pedidos avisam a loja, uma vez só", async () => {
-        for (const [i, refaz] of [(p: string, a: any) => mandar({ direct: true, phone: p, anterior: a }), (p: string, a: any) => mandar({ paymentMethod: "pix", phone: p, anterior: a }), (p: string, a: any) => pagar(p, "", { substitui: undefined, anterior: a })].entries()) {
-          const tel = "8194555000" + i, a = await pagar(tel, "", { substitui: undefined }), b = await refaz(tel, ant(a.j)); expect(b.status, JSON.stringify(b.j)).toBe(200);
-          expect(await linha(b.j.id)).toMatchObject({ substitui: a.j.id }); expect((await linha(b.j.id)).aviso ?? "").not.toMatch(/NÃO COBRE/); expect(await notas(b.j.id)).toMatch(new RegExp(`Refaz a compra do pedido nº ${a.j.numero} \\(Pix`));
+        for (const [i, refaz] of [(p: string, a: any) => mandar({ direct: true, phone: p, anterior: a }), (p: string, a: any) => mandar({ paymentMethod: "pix", phone: p, anterior: a }), (p: string, a: any) => pagar(p, "", { substitui: undefined, anterior: a })].entries()) for (const forma of ["pix", "cartao"]) {
+          const tel = (forma === "pix" ? "8194555000" : "8194555010") + i, a = await pagar(tel, "", { substitui: undefined, paymentMethod: forma }), b = await refaz(tel, ant(a.j)); expect(b.status, JSON.stringify(b.j)).toBe(200);
+          expect(await linha(b.j.id)).toMatchObject({ substitui: a.j.id }); expect((await linha(b.j.id)).aviso ?? "").not.toMatch(/NÃO COBRE/); expect(await notas(b.j.id)).toMatch(new RegExp(`Refaz a compra do pedido nº ${a.j.numero} \\(${forma === "pix" ? "Pix" : "cartão"}`));
           await caiu(a.j.id); await caiu(a.j.id); const nb = (await linha(b.j.id)), na = await linha(a.j.id);
           expect(nb.aviso).toMatch(NAO(a.j.numero)); expect(nb.aviso.match(/NÃO COBRE/g).length).toBe(1); expect(na).toMatchObject({ situacao: "expirado", pagamento_status: "pago" }); expect(na.aviso).toMatch(new RegExp(`refez esta compra no pedido nº ${nb.numero}`));
           expect(await notas(a.j.id)).toMatch(/ATENÇÃO/);
