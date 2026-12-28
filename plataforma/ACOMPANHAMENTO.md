@@ -10,6 +10,18 @@ Volta: b4a57579. Migração 0059 (CNPJ). Testes: `loja/testes/rodape-cupom.cjs` 
 - **Cupom:** linha "Tem cupom?" no carrinho, que abre o campo ao tocar. É o mesmo cupom e a mesma conta do pagamento, onde o campo continua. Muda a decisão de 19/12 (só no pagamento), com o ok do Fernando em 28/12.
 - **Falta do Fernando:** confirmar o Instagram, a razão social e a regra de trocas; aprovar os textos de trocas e privacidade.
 
+## Cancelar no painel cancela também no Olist (28/12, pedido do Fernando; DESLIGADO)
+Migração 0060 (só cria uma tabela). Teste: `testes/cancelar-olist.test.ts`. Código: `src/cancelar-olist.ts`, `publico/painel/cancelar.js`.
+- **Desligado por duas chaves:** `CANCELAR_OLIST` no wrangler.toml (sem ela, nada aparece no painel) e o botão em Configurar > Cancelar também no Olist (desligado, em teste, ligado).
+- **Antes de liberar:** ok do Fernando e registrar em CLAUDE.md, seção 3, que esta função também não usa `OLIST_ESCRITA` (que ligaria junto o envio de estoque e de pedido).
+- **O teste é obrigatório:** a documentação do Olist não diz se cancelar a venda devolve o estoque. Em teste, só mexe em venda de cliente com o nome começando por TESTE: cancela, espera até 3 minutos, e só pede o estorno do estoque se o saldo não subir. O resultado fica guardado; sem ele, "ligado" é recusado. Conferir no Olist também se a conta a receber foi cancelada: o painel não mexe em contas.
+- **Produto que já saiu da loja:** a tela pergunta se ele voltou. Se não, o pedido é cancelado aqui e a venda do Olist espera o botão "O produto voltou". Ligado, dá para cancelar também pedido entregue.
+- **Para e avisa, sem insistir:** venda com nota fiscal, valor diferente do que foi mostrado, recusa do Olist ou estoque que não subiu. O estorno nunca é pedido duas vezes.
+- **Conta exata do estoque (correção pedida pelo supervisor):** a conferência só vale se o saldo subir exatamente a quantidade da venda. Se subir em parte ou passar, para e avisa, sem pedir estorno e sem guardar o resultado do teste. Falha de rede não gasta conferência. Limite: outra movimentação de quantidade igual, no mesmo minuto, não dá para distinguir pelo saldo; por isso o teste deve ser com a loja fechada, conferindo no Olist.
+- **Tela velha:** com a função ligada, a rota comum de situação recusa cancelar só aqui um pedido com venda no Olist e pede para atualizar a tela.
+- **Recebimento registrado:** o pedido fica de fora até o recebimento ser desfeito no Financeiro. A tela mostra a data da venda do Olist e destaca nome diferente. Pedido de teste com cancelamento em aberto não é apagado.
+- **Limites:** só acha venda dos últimos 60 dias, ligada ao pedido pela regra da tela Pedidos (a venda aparece na tela antes de confirmar). Produto vendido como kit vai parar em "confira". O dinheiro continua sendo devolvido à mão.
+
 ## Pedidos: excluir vários pedidos de teste de uma vez (28/12, pedido do Fernando)
 Volta: ff0cc913. Sem migração. Testes: `testes/pedido-teste.test.ts`, `testes/painel-excluir-testes.test.ts`.
 - **Aba "Testes"** em Pedidos (só existe quando há pedido de teste) e o botão "Excluir" na barra de selecionados. Antes de excluir, uma janela separa o que sai do que fica.

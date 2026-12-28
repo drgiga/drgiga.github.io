@@ -486,6 +486,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     o.vals.push(["Frete", p.entrega === "retirada" ? "Retirada" : p.frete ? r$(p.frete) : "Grátis"]);
     if (notasPed[p.numero]) o.nota = notasPed[p.numero];
     if (p.vence_em) o.vence = p.vence_em;
+    if (p.canc) o.canc = p.canc; // cancelado aqui, falta resolver no Olist (cancelar.js)
     if (p.teste) { o.teste = true; o.cli = "TESTE · " + o.cli; } // fora de vendas e relatórios
     // para Início e Relatórios
     o._em = Date.parse(p.criado_em); o._forma = p.pagamento_forma; o._retira = p.entrega === "retirada"; o._bairro = end.neighborhood || end.bairro || "";
@@ -536,6 +537,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (ret && (st === 3 || st === 7)) return undefined;
     return { 1: "separando", 2: ret ? "pronto_retirada" : "saiu_entrega", 6: "pronto_retirada", 3: "entregue", 4: "retirado", 5: "cancelado", 7: "postado", 8: "em_transito" }[st];
   }
+  S.recarregarPedidos = async () => { await carregarPedidos().catch(() => {}); await carregar().catch(() => {}); render(); };
   async function mudarSituacao(n, st, extra = {}) {
     const p = S.pedidos.find((x) => x.n === n), para = paraServidor(p, st);
     if (!para) throw new Error("Situação desconhecida.");
