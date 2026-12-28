@@ -1451,6 +1451,7 @@ export function CartSheet({
   const payOnline = PAG_ONLINE && (payment === "pix" || payment === "online");
   // 28/12 (Fernando): aviso antes do botão quando o pagamento é na página da empresa; e o funil conta quem chegou aqui
   const [empresas, setEmpresas] = useState<EmpresasPagamento | null>(null);
+  const [payFalhou, setPayFalhou] = useState(false);
   useEffect(() => {
     if (!PAG_ONLINE || step !== "pagamento") return;
     avisarChegadaPagamento();
@@ -1474,6 +1475,7 @@ export function CartSheet({
     }
     if (payBusy) return;
     setFormError("");
+    setPayFalhou(false);
     setPayBusy(true);
     rememberCustomer();
     try {
@@ -1506,6 +1508,7 @@ export function CartSheet({
       setPayBusy(false); // Mercado Pago: o pagamento abriu por cima da loja (nas outras empresas a página já saiu)
     } catch (e: any) {
       setPayBusy(false);
+      setPayFalhou(true); // só agora aparece a saída pelo WhatsApp (Fernando 28/12: no pagamento online, conversa só depois de pagar)
       setFormError(String(e?.message ?? "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp."));
     }
   };
@@ -1526,9 +1529,9 @@ export function CartSheet({
         {payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
         {payBusy ? "Abrindo pagamento…" : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
       </button>
-      {orderWhatsappUrl && (
-        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
-          ou enviar pelo WhatsApp e pagar depois
+      {orderWhatsappUrl && payFalhou && (
+        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-whatsapp-falha className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
+          Enviar o pedido pelo WhatsApp
         </a>
       )}
     </div>

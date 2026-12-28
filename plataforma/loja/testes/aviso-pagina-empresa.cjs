@@ -23,6 +23,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
       if (/\/api\/pagamento\/empresas$/.test(u)) return r.fulfill({ json: empresas, headers: cors });
       if (/\/api\/funil$/.test(u)) { s.funil++; return r.fulfill({ json: { ok: true }, headers: cors }); }
+      if (/\/api\/pedido$/.test(u)) return r.fulfill({ status: 503, json: { erro: "O pagamento online está fora do ar agora. Mande o pedido pelo WhatsApp." }, headers: cors });
       if (/workers\.dev/.test(u)) return r.fulfill({ json: { ativo: false }, headers: cors });
       return r.abort();
     });
@@ -54,6 +55,14 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(/InfinitePay/.test(await aviso.first().innerText()), "cartão: aviso continua (InfinitePay)");
     if (FOTO) { await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.screenshot({ path: `${FOTO}/aviso-cartao.png` }); }
     ok(s.funil === 1, "funil: trocar a forma não conta de novo");
+    // Fernando 28/12: no pagamento online, WhatsApp só depois de pagar; a saída aparece só se o pagamento não abrir
+    const zap = D.locator("[data-whatsapp-falha]:visible");
+    ok((await zap.count()) === 0 && !/pagar depois/i.test(await D.innerText()), "sem 'enviar pelo WhatsApp e pagar depois' embaixo do botão");
+    await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().click(); await p.waitForTimeout(1200);
+    ok((await zap.count()) >= 1 && /fora do ar/i.test(await D.innerText()), "pagamento não abriu: explica e mostra 'Enviar o pedido pelo WhatsApp'");
+    const href = await zap.first().getAttribute("href");
+    ok(/wa\.me|whatsapp/.test(href ?? "") && !(await zap.first().getAttribute("target")), "WhatsApp da falha: leva o pedido, mesma aba");
+    if (FOTO) { await zap.last().scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.screenshot({ path: `${FOTO}/falha.png` }); }
   });
   await caso("Cartão Asaas", { pix: "infinitepay", cartao: "asaas", aviso: true }, "cartao", async ({ aviso }) => {
     ok(/página segura do Asaas e depois volta/i.test(await aviso.first().innerText()), "cartão no Asaas: aviso com o nome Asaas");
