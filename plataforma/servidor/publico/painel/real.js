@@ -1388,6 +1388,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const fone = (t) => { const d = String(t || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
   const EXTRA_CL = ["tipo", "doc", "ie", "rg", "fant", "fone", "nasc", "sexo", "obs", "vend", "sit", "limite", "marc", "optout", "email", "cep", "end", "num", "comp", "bairro", "cidade", "uf"];
   let estado = {};
+  // cadastro todo em maiúsculas (ou minúsculas) vira nome escrito certo, na tela e na mensagem: "Oi, NATÁLIA!" parecia robô (28/12). Só a leitura: nada muda no Olist.
+  const semGrito = (t) => {
+    const x = String(t || "").replace(/\s+/g, " ").trim();
+    if (!x || (x !== x.toUpperCase() && x !== x.toLowerCase())) return x;
+    return x.toLowerCase().replace(/(^|[\s'’\-(/.])(\p{L}+)/gu, (m, a, p, i) => a + (i && a === " " && /^(d[aeo]s?|e)$/.test(p) ? p : p[0].toUpperCase() + p.slice(1)));
+  };
   function converterCliente(c, agoraMs) {
     const dia = (ms) => Math.floor((ms - 3 * 3600000) / 86400000), dias = (iso) => Math.max(0, dia(agoraMs) - dia(Date.parse(iso))); // dias do calendário, no horário da loja (antes, de manhã, a compra de ontem aparecia como de hoje)
     const e = c.endereco || {};
@@ -1395,8 +1401,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const diretas = c.pedidos.filter((p) => !p.mkt), conta = diretas.length ? diretas : c.pedidos;
     const ult = conta[conta.length - 1];
     const o = {
-      id: c.id, nome: c.nome, fant: "", tipo: "Física", doc: "", ie: "", rg: "", cel: fone(c.telefone), fone: "", email: c.email || "",
-      cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: e.neighborhood || "", cidade: e.city || "", uf: e.state || "",
+      id: c.id, nome: c.olist?.tipo === "Jurídica" ? c.nome : semGrito(c.nome), fant: "", tipo: "Física", doc: "", ie: "", rg: "", cel: fone(c.telefone), fone: "", email: c.email || "",
+      cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: semGrito(e.neighborhood), cidade: semGrito(e.city), uf: e.state || "",
       nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
       ped: conta.length, dias: ult ? dias(ult.em) : null, tot: conta.reduce((a, p) => a + p.total, 0),
       compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em), em: String(p.em || "").slice(0, 10), m: p.mkt || "" }))),

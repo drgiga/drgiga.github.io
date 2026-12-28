@@ -4,6 +4,16 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clientes: correções do teste geral (28/12)
+Pedido do Fernando: testar Clientes como no dia a dia. Só painel (`painel.tpl.html` e `real.js`), sem servidor nem migração. Teste: `servidor/testes/clientes-dia.test.ts`.
+- Busca: acha por telefone colado de qualquer jeito (com 55, sem o 9, sem traço) e por CPF (`clBusca`). Sem resultado dentro de um grupo, oferece procurar em todos. A lupa do topo olha a base inteira e abre a ficha.
+- "Colar telefones": compara o número inteiro. Antes valiam os 4 últimos dígitos e outra pessoa era marcada.
+- Filtro: conta enquanto digita, abre no primeiro toque e o "Ver" fica acima do menu de baixo (`clFxAoVivo`). Bairro e cidade escritos de jeitos diferentes são um só (`clLugares`).
+- Nome de pessoa todo em maiúsculas aparece escrito certo na tela e na mensagem (`semGrito`, só leitura; empresa e Olist não mudam).
+- Aniversariantes com o dia, a partir de hoje; "Quem sumiu" começa por quem sumiu há menos tempo; "há 3 anos" no lugar de "há 1200 dias"; só marketplace sem selo de grupo.
+- Voltar de um grupo devolve a tela no mesmo ponto; tocar em Clientes de novo volta ao começo.
+- Voltar atrás: reverter o commit.
+
 ## Tela de Pedidos nova, em 4 etapas (28/12, desenho aprovado pelo Fernando: "Pode construir")
 Volta: 22a70bd4. Painel e servidor. Migração 0066 (só cria: uma tabela, uma coluna opcional e dois índices). A loja pública não muda. Teste: `testes/pedidos-dia.test.ts` (um dia de loja, com o servidor de verdade).
 - **Lista:** Novos, Separando, Entregar, Concluídos (no computador, colunas). Novos se divide em "Pode separar" e "Esperando pagamento". O que travou sobe em "Resolver agora". Cada cartão mostra os produtos e um botão só, o próximo passo. Testes, marketplace, cancelados, todos, imprimir e exportar (CSV) ficam nos três pontinhos; origem, dentro do filtro.

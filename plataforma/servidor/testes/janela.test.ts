@@ -187,7 +187,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("painel", () => 
     await p.locator("[data-pubok]").click(); await expect.poll(() => pub).toBeTruthy(); expect(Object.keys(pub.config).sort()).toEqual(["janelaDesconto", "rodape"]);
     expect(validarJanelaDesconto(pub.config.janelaDesconto, CUPONS, !!pub.config.rodape.privacidade)).toMatchObject({ ativo: true, segundos: 60, cupom: "PRIMEIRA10", email: true });
     await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").click(); await p.waitForTimeout(400);
-    expect(await main.innerText()).toMatch(/3 clientes · 1 podem receber/); // o "não quer mensagem" que a loja marcou vale mais que o aceite da janela
+    expect(await main.innerText()).toMatch(/3 clientes · 1 pode receber/); // o "não quer mensagem" que a loja marcou vale mais que o aceite da janela
     expect(await p.locator(".rcr", { hasText: "Caio Lima" }).innerText()).toContain("não quer mensagem"); expect(await main.innerText()).toContain("(81) 91111-2222 · Energia"); expect(await p.locator('a[href*="wa.me"]').first().getAttribute("href")).toMatch(/text=Oi!$/);
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel-contatos.png") });
     await p.locator('[data-clv="-2"]').click(); expect(await p.locator("#layer").innerText()).toMatch(/Objetivo\s*Energia[\s\S]*Sim, em 20\/12/); expect(await p.locator("#layer").innerText()).not.toContain("Código no Olist");
