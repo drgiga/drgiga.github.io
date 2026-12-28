@@ -678,6 +678,12 @@ nav.bot .bnew{color:var(--ink2)}nav.bot .bnew span{width:40px;height:30px;border
 .nv-4{display:flex;gap:8px;margin:12px 0 0}.nv-4 .btn{height:42px;font-size:14px;border-radius:11px}.nv-4 .ac{flex:1}.nv-4 .w{color:#128c4a;text-decoration:none}.nv-4 .w:not(.ac){width:44px;padding:0;flex:none}.nv-4 .w .i{width:19px;height:19px}
 .nv-pc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start;margin-top:10px}.nv-col{background:#ececef;border-radius:18px;padding:12px}.nv-col>h2{display:flex;gap:8px;align-items:center;margin:2px 4px 10px;font:700 15px Inter,sans-serif}.nv-col>h2 span{background:#fff;border-radius:9px;padding:1px 9px;font-size:13px}.nv-col .nv-g{margin:12px 4px 8px;font-size:12.5px}.nv-col .nv-c{padding:12px;margin-bottom:8px}.nv-col .nv-4 .btn{height:38px;font-size:13.5px;padding:0 6px}
 @media(min-width:861px){.pcards>.nv-l{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;align-items:start}.pcards>.nv-l .nv-c{margin:0}.nv-pl{margin:0 0 4px;padding:2px 0}}
+/* computador: divisões que aparecem também em monitor claro e de pouco contraste (Fernando, 28/12) */
+@media(min-width:861px){.nv-pc{gap:16px}.nv-col{background:#d5d9e2;box-shadow:0 0 0 1px #9ba3b3 inset;border-radius:14px;padding:0 12px 6px;overflow:hidden;--et:#1e3a8a}.nv-col.k1{--et:#8a4b00}.nv-col.k2{--et:#0f6b36}
+.nv-col>h2{background:var(--et);color:#fff;margin:0 -12px 12px;padding:11px 16px;font-size:16px;justify-content:space-between}.nv-col>h2 span{color:var(--et);font-weight:800;font-size:14px;padding:2px 11px}
+.nv-col .nv-g{color:#30343c}.nv-col .nv-g span{color:#4b515c}.nv-col .nv-g.re{color:#a11a1a}.nv-col .nv-vz{color:#30343c;margin:18px 8px 22px}
+.pcards .nv-c{border-radius:12px;box-shadow:0 0 0 1px #8f97a6 inset,0 2px 4px #1b233826}.nv-col .nv-c{margin-bottom:10px}.pcards .nv-c.re{box-shadow:0 0 0 2px #cf3a30 inset}.pcards .nv-c.on{box-shadow:0 0 0 2px #1d4ed8 inset}.pcards .nv-c:hover{background:#f7f9ff}.nv-col .nv-c .nv-2,.nv-col .nv-2 .i{color:#494d57}
+.nv-top .btn.s,.pcards .btn.s,.nv-top~.pxsearch,.nv-top~.nv-et{box-shadow:0 0 0 1px #8f97a6 inset}.pcards .btn.s:not(.w){background:#eef1f7}.nv-top~.nv-pl button:not(.on){box-shadow:0 0 0 1px #8f97a6 inset}.nv-top~.nv-pl button:not(.on) span{color:#494d57}.nv-vt{background:#d5d9e2;box-shadow:0 0 0 1px #9ba3b3 inset}.nv-vt .on{background:#17171a;color:#fff}}
 .pselrow{display:flex;align-items:center;gap:10px;padding:10px 4px 0;font-weight:600;font-size:14px}.pselrow input{width:22px;height:22px;accent-color:#1d4ed8}
 .pbulk{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:43;margin:0 auto;max-width:460px;background:#17171a;border-radius:18px;display:grid;grid-template-columns:repeat(3,1fr);gap:0;padding:6px;box-shadow:0 12px 32px #0005}.pbulk button{border:0;background:none;color:#fff;font:600 12.5px Inter,sans-serif;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0;border-radius:12px}.pbulk button:disabled{opacity:.4}.pbulk .pbdel{color:#ff9a9f}.pbulk .i{width:20px;height:20px}
 @media(max-width:860px){.pbulk{bottom:calc(66px + env(safe-area-inset-bottom))}body.haspub .pbulk{bottom:calc(130px + env(safe-area-inset-bottom))}}
@@ -1869,7 +1875,7 @@ V.inicio=()=>{const pend=S.pend.length,per=S.iper||'hoje',R=per=='hoje'?rHoje():
 const PET=[['0','Novos'],['1','Separando'],['2','Entregar'],['f','Concluídos']];
 const PVZ={0:'Nenhum pedido novo agora.',1:'Nada separando agora.',2:'Nada para entregar agora.',f:'Nenhum pedido concluído ainda.',5:'Nenhum pedido cancelado.',ts:'Nenhum pedido de teste.',todos:'Nenhum pedido ainda.'};
 const PTT={5:'Cancelados',ts:'Pedidos de teste',todos:'Todos os pedidos'};
-const pLarga=()=>innerWidth>860;
+const pLarga=()=>innerWidth>=1100; // colunas lado a lado só quando cabem; abaixo disso (meia tela, zoom), as etapas em abas
 const pBusca=()=>!!norm(S.pq).trim();
 const pColunas=()=>pLarga()&&['0','1','2'].includes(S.ofil)&&S.oor!='mkt'&&!pBusca();
 // pedido que trava a operação: vai para "Resolver agora"
@@ -1955,7 +1961,7 @@ V.pedidos=()=>{S.pf=S.pf||PF0();S.psel=S.psel||{};if(S.ofil=='ts'&&!S.pedidos.so
  const todos=nS&&on?`<label class="pselrow"><input type="checkbox" data-pselall ${L.every(p=>p.ol||S.psel[p.n])?'checked':''}> Selecionar todos (${nS})</label>`:'';
  const busca=`<div class="pxsearch">${I('search')}<input data-pq value="${esc(S.pq||'')}" placeholder="Nome, telefone ou nº do pedido" aria-label="Buscar pedido" autocomplete="off">${S.pq?`<button class="btn t ic" data-pqx aria-label="Limpar a busca">${I('x','s')}</button>`:''}<button class="btn t ic pfbtn ${nf?'on':''}" data-pfopen aria-label="Filtrar">${I('mais')}${nf?`<span class="pfn">${nf}</span>`:''}</button></div>`;
  const vz=`<p class="nv-vz">${nf||S.ppl||bu?`Nenhum pedido ${bu?'com essa busca':'com esse filtro'}. <button class="btn lk" data-pfclear>Limpar</button>`:mk?'Nenhuma venda de marketplace nos últimos 60 dias.':PVZ[S.ofil]||''}</p>`;
- const corpo=col?`<div class="nv-pc">${PET.slice(0,3).map(([k,l])=>{const X=L.filter(p=>inTab(p,k));return`<section class="nv-col"><h2>${l} <span>${X.length}</span></h2>${X.length?pLista(k,X):`<p class="nv-vz">${nf||S.ppl?'Nenhum com esse filtro.':PVZ[k]}</p>`}</section>`}).join('')}</div>`:L.length?pLista(bu||mk?'todos':S.ofil,L):vz;
+ const corpo=col?`<div class="nv-pc">${PET.slice(0,3).map(([k,l])=>{const X=L.filter(p=>inTab(p,k));return`<section class="nv-col k${k}"><h2>${l} <span>${X.length}</span></h2>${X.length?pLista(k,X):`<p class="nv-vz">${nf||S.ppl?'Nenhum com esse filtro.':PVZ[k]}</p>`}</section>`}).join('')}</div>`:L.length?pLista(bu||mk?'todos':S.ofil,L):vz;
  return topo+(on?'':pseg('pedidos'))+et+(on&&!pc?'':busca)+pfChips()+(pil.length>1?`<div class="nv-pl" role="group" aria-label="Filtrar">${pil.map(([k,l,n])=>`<button class="${(S.ppl||'')==k?'on':''}" data-ppl="${k}">${l}<span>${n}</span></button>`).join('')}</div>`:'')+
  (cz&&!esp&&!on&&!bu?`<button class="nv-av" data-ofil="5">${I('alert','s')}<span>${cz==1?'1 pedido cancelado precisa':cz+' pedidos cancelados precisam'} de você</span>${I('chev','s')}</button>`:'')+todos+`<div class="pcards">${corpo}</div>`+bulkBar()};
 function pMenu(){const n=S.pedidos.filter(p=>p.teste).length,mk=(S.pedOl||[]).filter(p=>p.mkt).length,cz=naFila().filter(p=>p.st==5&&pProb(p)).length,it=(at,ic,t,d='')=>`<button class="am-i" ${at}><span class="ai">${I(ic,'s')}</span><span>${t}${d?`<small>${d}</small>`:''}</span>${I('chev','s')}</button>`;
@@ -1964,7 +1970,7 @@ function pMenu(){const n=S.pedidos.filter(p=>p.teste).length,mk=(S.pedOl||[]).fi
 function pedCsv(){const L=pedVis();if(!L.length)return toast('Nenhum pedido na tela para exportar');
  const c=v=>{v=String(v??'').replace(/\s+/g,' ').trim();if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'},r=[['Número','Data','Cliente','Telefone','Entrega','Pagamento','Pago','Cupom','Itens','Total','Situação','Origem'],...L.map(p=>[p.n,p.data||p.quando,p.cli,p.tel,p.endTxt||p.ent,p.ol?p.pag:pForma(p),p.ol?'':p.pg=='pago'?'Sim':p.pg=='estornado'?'Devolvido':'Não',p.cup||'',p.itens.map(([a,q])=>q+'x '+a).join(' | '),(p.tot/100).toFixed(2).replace('.',','),p.ol?p.sit||STAT[p.st][0]:STAT[stOf(p)][0],p.mkt||(p.ol?OR_L[p.or]:'Site')])];
  const f=new File(['\ufeff'+r.map(l=>l.map(c).join(';')).join('\r\n')],`pedidos-${diaLocal()}.csv`,{type:'text/csv'});
- if(!pLarga()&&navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return closeSheet()}
+ if(innerWidth<=860&&navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return closeSheet()}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);closeSheet();toast(L.length==1?'1 pedido exportado':L.length+' pedidos exportados')}
 
 const isMoto=p=>p.ent.startsWith('Entrega');
