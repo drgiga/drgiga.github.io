@@ -22,7 +22,7 @@ import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLi
 import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
-import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
+import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, apagarPedidosTeste, testeAsaas } from "./pedido-teste";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
@@ -660,6 +660,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
   // pedido de teste (22/12): criar, marcar/desmarcar, apagar (só os de teste)
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
+  if (rota("POST", "/api/admin/pedidos/apagar-testes")(c)) return json(await apagarPedidosTeste(env, (await lerJson(req)).ids, por));
   if (rota("POST", "/api/admin/asaas/teste")(c)) { const b = await lerJson(req); return json(await testeAsaas(env, String(b.forma ?? "pix"), por)); }
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }

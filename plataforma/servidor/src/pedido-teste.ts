@@ -2,7 +2,7 @@
 // aparece em Pedidos com "TESTE" e pode ser apagado. Não reserva nem baixa estoque e nada vai ao Olist.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar } from "./util";
-import { registrarPedidoSite } from "./pedidos";
+import { mudarSituacao, registrarPedidoSite } from "./pedidos";
 
 export async function criarPedidoTeste(env: Env, por: string) {
   const p = await env.DB.prepare("SELECT id, nome, sku, preco, preco_promo FROM produtos WHERE ativo=1 ORDER BY ordem LIMIT 1").first<Raw>();
@@ -41,6 +41,35 @@ export async function apagarPedidoTeste(env: Env, id: string, por: string, estor
   ]);
   await auditar(env, por, "pedido", id, p.pagamento_status === "pago" ? "apagar pedido de teste (pago; estorno confirmado pelo dono)" : "apagar pedido de teste", null, null);
   return { ok: true };
+}
+
+/** Vários pedidos de teste de uma vez (28/12). Cada um é conferido aqui, não na tela: o que não pode sair fica, com o motivo.
+ *  Pago nunca sai em lote (depende do estorno, um por um). Quem ainda segura estoque é cancelado antes, para soltar a reserva. */
+export async function apagarPedidosTeste(env: Env, ids: unknown, por: string) {
+  if (!Array.isArray(ids) || !ids.length || ids.some((i) => !/^DG\d+$/.test(String(i)))) throw new ErroUsuario("Escolha os pedidos de teste.");
+  const L = [...new Set(ids.map(String))];
+  if (L.length > 40) throw new ErroUsuario("No máximo 40 pedidos de cada vez.");
+  const apagados: string[] = [], ficaram: { id: string; numero: number | null; motivo: string }[] = [];
+  for (const id of L) {
+    const p = await env.DB.prepare(`SELECT p.numero, p.teste, p.reserva_ativa, p.controla_estoque, p.pagamento_status, p.olist_pedido_id,
+      EXISTS (SELECT 1 FROM pedido_eventos e WHERE e.pedido_id=p.id AND e.para='separando') AS baixou,
+      EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviando','incerto'))) AS no_olist,
+      EXISTS (SELECT 1 FROM clube_pedidos k WHERE k.pedido_id=p.id AND k.usou>0 AND k.resolvido=0) AS credito
+      FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
+    const motivo = !p ? "já não existe" : !p.teste ? "não está marcado como teste" : p.pagamento_status === "pago" ? "foi pago; depende do estorno, apague um por um"
+      : p.olist_pedido_id || p.no_olist ? "já foi para o Olist; cancele lá antes" : p.controla_estoque && p.baixou ? "já deu baixa no estoque; acerte o estoque e apague um por um"
+      : p.credito ? "usou crédito do clube; cancele antes, para o crédito voltar" : "";
+    if (motivo) { ficaram.push({ id, numero: p?.numero ?? null, motivo }); continue; }
+    try {
+      if (p!.reserva_ativa && p!.controla_estoque) await mudarSituacao(env, id, "cancelado", por, { nota: "Pedido de teste excluído" });
+      await apagarPedidoTeste(env, id, por);
+      apagados.push(id);
+    } catch (e: any) {
+      if (!(e instanceof ErroUsuario)) console.log("apagar teste", id, e?.message);
+      ficaram.push({ id, numero: p!.numero, motivo: e instanceof ErroUsuario ? e.message : "não deu para apagar agora; tente de novo" });
+    }
+  }
+  return { apagados, ficaram };
 }
 
 /** Teste do Asaas pelo painel (22/12): pedido de teste + checkout NO SANDBOX. Clientes não veem nada. */
