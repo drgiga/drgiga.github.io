@@ -39,7 +39,7 @@ export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cart
 export type DadosMp =
   | { forma: "pix"; qr: string; qrImagem: string | null; expiraEm: number }
   | { forma: "cartao"; chavePublica: string; totalCents: number; parcelasMax: number; email: string | null; cpf?: string | null };
-export interface PagamentoDentro { id: string; c: string; totalCents: number; waUrl: string; mp: DadosMp; jaPago?: boolean }
+export interface PagamentoDentro { id: string; c: string; totalCents: number; waUrl: string; mp: DadosMp; jaPago?: boolean; formaPaga?: "pix" | "cartao" | null }
 
 /** Abre o pagamento: vai para a página da empresa (InfinitePay/Asaas) ou chama `dentro` (Mercado Pago, sem sair da loja). */
 export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, forma: "pix" | "cartao", waUrl: string, dentro?: (p: PagamentoDentro) => void): Promise<"saiu" | "dentro"> {
@@ -61,7 +61,9 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   if (anterior && r.status >= 400 && r.status < 500) esquecerPagamento();
   // o pedido anterior deste aparelho já estava pago (26/12): o servidor não cria outro; a loja mostra a confirmação
   if (r.ok && j.jaPago && anterior && dentro) {
-    dentro({ id: j.id, c: anterior.c, totalCents: j.totalCents ?? g0?.totalCents ?? 0, waUrl, mp: g0?.mp ?? { forma: "pix", qr: "", qrImagem: null, expiraEm: 0 }, jaPago: true });
+    // a mensagem e a forma são as do pedido JÁ PAGO (o guardado), não as do carrinho de agora (supervisor 28/12). Forma só se
+    // for certa: na InfinitePay o cliente pode trocar Pix por cartão na página dela.
+    dentro({ id: j.id, c: anterior.c, totalCents: j.totalCents ?? g0?.totalCents ?? 0, waUrl: g0?.waUrl || waUrl, mp: g0?.mp ?? { forma: "pix", qr: "", qrImagem: null, expiraEm: 0 }, jaPago: true, formaPaga: g0?.mp ? g0.mp.forma : null });
     return "dentro";
   }
   if (!r.ok || (!j.checkoutUrl && !(j.mp && dentro))) throw new Error(j.erro || "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp que a loja resolve.");
@@ -78,6 +80,19 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   return "saiu";
 }
 
+/** Depois de pago (Fernando 28/12): o WhatsApp leva o pedido montado, igual ao de antes, com "JÁ PAGO" no começo. */
+export function whatsappPago(waUrl: string, id: string, forma?: string): string {
+  let pedido = "";
+  try { pedido = new URL(waUrl).searchParams.get("text") ?? ""; } catch { /* */ }
+  // forma só quando é certa (Mercado Pago); na página da InfinitePay o cliente pode trocar a forma: aí sai só "JÁ PAGO"
+  const como = forma === "pix" ? " no Pix" : forma === "cartao" ? " no cartão" : "";
+  const topo = `✅ *JÁ PAGO${como}* · pedido ${id} no site`;
+  // o número do pedido é o do servidor (o da loja era provisório) e a forma diz que já foi pago
+  pedido = pedido.replace(/^\*Pedido #[^*]*\*/m, `*Pedido ${id}*`)
+    .replace(/^\*Pagamento:\*.*$/m, `*Pagamento:* ${forma === "pix" ? "Pix, pago no site" : forma === "cartao" ? "Cartão de crédito, pago no site" : "Pago no site"}`);
+  const texto = pedido ? `${topo}\n\n${pedido}` : `Oi! Fiz o pedido ${id} no site e já paguei.`;
+  return /text=/.test(waUrl) ? waUrl.replace(/text=[^&]*/, "text=" + encodeURIComponent(texto)) : waUrl + (waUrl.includes("?") ? "&" : "?") + "text=" + encodeURIComponent(texto);
+}
 export function pagamentoGuardado(): PagamentoGuardado | null {
   try { const v = JSON.parse(localStorage.getItem(CHAVE) ?? "null"); return v && v.id ? v : null; } catch { return null; }
 }
