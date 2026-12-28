@@ -4,6 +4,15 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Janela de desconto por objetivo (28/12, imagens aprovadas pelo Fernando: "Aprovar e construir"; DESLIGADA)
+- Na loja (`loja/src/JanelaDesconto.tsx`, `shim/janela.ts`): depois de 30 s navegando, objetivo > WhatsApp (e e-mail, se quiser) > cupom > página do objetivo. O cupom fica guardado (`drgiga-janela-cupom`) e o carrinho aplica sozinho; cupom digitado ou de parceiro vale antes dele.
+- Não aparece: desligada, com cupom desligado ou vencido, para quem já comprou ou já pegou no aparelho, com item no carrinho, em visita de parceiro, nem com outra janela aberta. Quem fechou vê de novo em 30 dias.
+- Letreiro: com a janela ligada, a frase que mostra o código vira "Primeira compra? Ganhe 10% OFF" (ok do Fernando em 28/12) e abre a janela ao toque. Desligada, o letreiro fica como está.
+- Servidor (`servidor/src/janela.ts`, migração 0062): um contato por celular, com objetivo, e-mail e a data e o texto do aceite. Vira ficha em Clientes; quem já é cliente só ganha o objetivo e o aceite. Sem aceite, a ficha nova não recebe promoção. A resposta da loja é sempre igual. Ninguém confirma o celular: o e-mail aparece à parte ("não confirmado"), o segundo envio não troca o primeiro, e "não quer mensagem" vale mais que o aceite.
+- PARA LIGAR: outro ok do Fernando e a política de privacidade escrita em Loja > Rodapé (um texto só; a janela abre `/#politica-de-privacidade`. Sem ele, o painel e o servidor recusam e a loja não mostra). A política precisa citar a janela: WhatsApp, e-mail opcional, objetivo e aceite.
+- Quando o CRM entrar na oficial: "Contatos que chegaram" passa a abrir o CRM, e o contato novo entra como motivo na fila.
+- Testes: `servidor/testes/janela.test.ts` (servidor, loja no celular e no computador, painel) e o caso novo em `loja/testes/fumaca-config.cjs`.
+
 ## Rodapé da loja e cupom no carrinho (28/12, aprovados pelo Fernando nas imagens)
 Volta: b4a57579. Migração 0059 (CNPJ). Testes: `loja/testes/rodape-cupom.cjs` (na trava), `testes/painel-real.test.ts` (2c e 2l).
 - **Rodapé** no fim da página inicial, das categorias e das outras listas (não na busca nem no produto): logo, WhatsApp na mesma aba, endereço com Como chegar, horário, formas de pagamento e, quando preenchidos, CNPJ, razão social, Instagram, trocas e privacidade. Campo vazio não aparece. Sem a chave `config.rodape` = ligado.
@@ -286,6 +295,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, atalho para a política, tempo navegando, quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.
 - **Rodapé** (28/12): Loja > Rodapé. A política de privacidade mora só ali e abre direto em `/#politica-de-privacidade`, em qualquer página, também com o rodapé desligado; janelas e avisos apontam para esse endereço em vez de repetir o texto. O olho liga e desliga; CNPJ, razão social, Instagram, frase, trocas, privacidade, e o que mostrar (`config.rodape`).
 - **Cupom no carrinho** (28/12): Configurar > Pedido e checkout > "Tem cupom?" no carrinho (`config.pagamento.cupomNoCarrinho`; sem a chave = ligado).
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).

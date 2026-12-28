@@ -1,5 +1,6 @@
 // Carrinho e finalização da compra: a janela que abre no "Seu pedido" (itens, dados, entrega, cupom, pagamento, envio pelo WhatsApp).
 // As contas ficam em contas.ts; o fechamento do pedido, em shim/local-api.ts.
+import { CUPOM_JANELA_KEY } from "./shim/janela";
 import { enviarPedidoAoPainel } from "./shim/painel-pedido";
 import { estoqueDeAgora } from "./shim/local-api";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
@@ -905,6 +906,7 @@ export function CartSheet({
         writeCouponInfo(null);
         try {
           window.localStorage.removeItem("drgiga-cupom");
+          if (window.localStorage.getItem(CUPOM_JANELA_KEY) === data.code) window.localStorage.removeItem(CUPOM_JANELA_KEY);
         } catch {
           // ignore
         }
@@ -924,6 +926,7 @@ export function CartSheet({
     writeCouponInfo(null);
     try {
       window.localStorage.removeItem("drgiga-cupom");
+      window.localStorage.removeItem(CUPOM_JANELA_KEY);
     } catch {
       // ignore
     }
@@ -936,7 +939,7 @@ export function CartSheet({
     if (couponRestoredRef.current) return;
     couponRestoredRef.current = true;
     try {
-      const stored = window.localStorage.getItem("drgiga-cupom") || PARTNER?.code;
+      const stored = window.localStorage.getItem("drgiga-cupom") || PARTNER?.code || window.localStorage.getItem(CUPOM_JANELA_KEY);
       if (stored && items.length > 0) applyCoupon.mutate(stored);
     } catch {
       // Sem armazenamento: segue sem cupom guardado.
@@ -1004,6 +1007,7 @@ export function CartSheet({
       });
       try {
         window.localStorage.setItem("drgiga-carrinho", "[]");
+        window.localStorage.removeItem(CUPOM_JANELA_KEY);
       } catch {
         // Sem armazenamento não há carrinho guardado para limpar.
       }

@@ -1,3 +1,4 @@
+import { janelaDaConfig } from "./janela";
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
 import { temaDeHoje } from "../temas";
@@ -185,6 +186,8 @@ function toSettings(c: Raw) {
     searchNeeds: c.busca?.necessidades !== false,
     // Botão flutuante do WhatsApp (28/12/2026). Sem a chave = escondido (Fernando, 28/12). Os outros links de WhatsApp não dependem dele.
     whatsappButton: c.botaoWhatsapp?.visivel === true,
+    // Janela de desconto por objetivo (28/12/2026). Sem a chave = desligada.
+    discountWindow: janelaDaConfig(c, hojeRecife()),
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
     // CPF opcional (23/12/2026): sem a chave = desligado.

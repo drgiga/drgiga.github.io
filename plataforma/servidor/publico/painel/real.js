@@ -713,8 +713,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const velLabel = (px) => Object.entries(VEL).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0][0];
   const foneLoja = (n) => { const d = String(n || "").replace(/^55/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d; };
   const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl], cpf: [!!S.ped?.cpf, S.ped?.cpfDica || ""], item: S.ped?.item, estq: S.ped?.estq, cupC: S.ped?.cupC, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
-    letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo }, temas: S.temas, junto: S.junto, busca: S.busca });
+    letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo }, temas: S.temas, junto: S.junto, janela: S.janela, busca: S.busca });
   const TEMAS_PADRAO = JSON.parse(JSON.stringify(S.temas.itens)); // temas que existem, desligados (sem config.temas no site)
+  const JANELA_PADRAO = { ...S.janela }; S.lojaUrl = LOJA;
   function aplicarConfig(c) {
     CFG = c;
     // objetivo e "aparece também em" da ficha do produto: a mesma conta da loja (categorias do objetivo + ajuste na mão)
@@ -729,7 +730,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (c.aparencia) S.cores = { ...S.cores, destaque: c.aparencia.corDestaque, comprar: c.aparencia.corBotaoComprar, topo: c.aparencia.corFundoTopo };
     { const de = c.temas?.itens || []; S.temas = { itens: TEMAS_PADRAO.map((p) => { const x = de.find((y) => y.id === p.id); return x ? { ...p, ...x, efeitos: { ...p.efeitos, ...x.efeitos } } : JSON.parse(JSON.stringify(p)); }) }; }
     { const j = c.compreJunto || {}; S.junto = { ativo: j.ativo !== false, vendas: j.vendas === true, titulos: { treino: "", definicao: "", saude: "", ...j.titulos }, kits: (j.kits || []).map((k) => ({ skus: [...k.skus], ativo: k.ativo !== false })) }; } // sem a chave = ligado, sem kit
+    { const j = c.janelaDesconto || {}, prim = (c.cupons || []).find((x) => x.primeira && x.ativo !== false); // sem a chave = desligada, com o cupom de primeira compra da loja
+      S.janela = { ...JANELA_PADRAO, cupom: prim?.codigo || "", ...j, ativo: j.ativo === true, foto: j.foto || "" }; }
     S.busca = { necessidades: c.busca?.necessidades !== false }; // sem a chave = ligada
+    S.polTxt = CFG.rodape?.privacidade || ""; // o texto do ar, enquanto o editor da loja não abriu
     S.lj = undefined; baseLj = ""; // o editor da loja reabre com o que está no site
     baseCfg = fatias(); baseOutros = outros();
   }
@@ -810,6 +814,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       out.temas = S.temas;
     }
     if (mudou("junto")) out.compreJunto = { ativo: !!S.junto.ativo, vendas: !!S.junto.vendas, titulos: { ...S.junto.titulos }, kits: S.junto.kits.map((k) => ({ skus: [...k.skus], ativo: !!k.ativo })) };
+    if (S.janela.ativo && (mudou("janela") || S.polTxt) && !String((S.lj ? S.lj.rod.rodape.priv : S.polTxt) || "").trim()) erro("Para mostrar a janela de desconto, escreva a política de privacidade em Loja > Rodapé."); // também se apagar o texto com ela ligada
+    if (mudou("janela")) {
+      const j = S.janela, cp = S.cupons.find((x) => x.c === j.cupom);
+      if (j.ativo && !j.frase) erro("Janela de desconto: escreva a frase.");
+      if (j.ativo && (!cp || !cp.on)) erro("Janela de desconto: escolha um cupom ligado.");
+      out.janelaDesconto = { ativo: !!j.ativo, segundos: +j.segundos, voltaDias: +j.voltaDias, cupom: j.cupom, frase: j.frase, letreiro: j.letreiro, email: j.email !== false, ...(j.foto ? { foto: j.foto } : {}) };
+    }
     if (mudou("busca")) out.busca = { necessidades: !!S.busca.necessidades };
     montarLoja(out, naoVao, erro);
     return out;
@@ -824,7 +835,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   document.addEventListener("click", (ev) => { if (travas && ev.target.closest && !ev.target.closest("#rl-faixa")) { ev.preventDefault(); ev.stopImmediatePropagation(); toast("Aguarde: publicando no site..."); } }, true);
   // ===== Publicar (24/12, Fernando: "uma forma melhor de fazer isso"): faixa com o estado, rascunho no aparelho, resumo e aviso de "já está no ar" =====
   const PN = window.__painel;
-  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", busca: "Busca", botaoWhatsapp: "Botão do WhatsApp", rodape: "Rodapé", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
+  const ROT = { cupons: "Cupons", frete: "Frete", loja: "Dados da loja", pagamento: "Formas de pagamento", letreiroTopo: "Letreiro", aparencia: "Cores", checkoutEmail: "E-mail no checkout", checkoutCpf: "CPF no checkout", bannersCampanha: "Banners do topo", bannersMeio: "Banners do meio da página", marcas: "Marcas", temas: "Temas da loja", compreJunto: "Compre junto", janelaDesconto: "Janela de desconto", busca: "Busca", botaoWhatsapp: "Botão do WhatsApp", rodape: "Rodapé", faixaBeneficios: "Faixa de benefícios", bannersParceria: "Parcerias", objetivos: "Objetivos" };
   const hm = (ms) => { const d = new Date(ms), h = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + h; };
   const guarda = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   const le = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -885,6 +896,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
           for (const [e, l] of TEMAS[x.id].ef) if ((y.efeitos?.[e] !== false) !== (x.efeitos[e] !== false)) P.txt(`${n}, ${l.toLowerCase()}: ${sn(x.efeitos[e])}`);
         }
       } else if (k === "busca") P.txt(`Busca por necessidade: ${sn(d.necessidades)}`);
+      else if (k === "janelaDesconto") {
+        olho(P, a.ativo === true, d.ativo, "A janela de desconto");
+        const y = { ...JANELA_PADRAO, cupom: "", ...a };
+        campos(P, y, d, [["segundos", "Tempo navegando", (v) => v + " segundos"], ["voltaDias", "Quem fechou vê de novo", (v) => `depois de ${v} dias`], ["cupom", "Cupom da janela"], ["frase", "Frase da janela"], ["letreiro", "Frase do letreiro com a janela ligada"], ["email", "Pedir o e-mail", sn]]);
+        if ((a.foto || "") !== (d.foto || "")) P.txt("Foto nova na janela");
+      }
       else if (k === "rodape") {
         olho(P, a.visivel !== false, d.visivel, "O rodapé");
         campos(P, a, d, [["cnpj", "CNPJ"], ["razaoSocial", "Razão social"], ["instagram", "Instagram"], ["sobre", "Frase sobre a loja"], ["trocas", "Trocas e devoluções"], ["privacidade", "Política de privacidade"],
@@ -941,13 +958,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 
   // ---------- rascunho: a mudança não publicada fica guardada neste aparelho (recarregar ou fechar não perde) ----------
   const RASCUNHO = "rl-rascunho-loja"; let quem = "", tRasc = 0;
-  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", cupC: "cupom no carrinho", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja", junto: "Compre junto", busca: "busca por necessidade" };
+  const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", cupC: "cupom no carrinho", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja", junto: "Compre junto", janela: "Janela de desconto", busca: "busca por necessidade" };
   /** true = tudo que está na tela para publicar ficou guardado. */
   function guardarRascunho() {
     clearTimeout(tRasc);
     if (!CFG || !quem || publicando || !S.pend.length) return false;
     const mp = montarProdutos();
-    const r = { v: 1, quem, em: Date.now(), pend: S.pend.slice(-20), baseCfg, agora: fatias(), est: { cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores, temas: S.temas, junto: S.junto, busca: S.busca },
+    const r = { v: 1, quem, em: Date.now(), pend: S.pend.slice(-20), baseCfg, agora: fatias(), est: { cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag, letreiro: S.letreiro, loja: S.loja, cores: S.cores, temas: S.temas, junto: S.junto, janela: S.janela, busca: S.busca },
       ped: { email: S.ped.email, emailObr: S.ped.emailObr, emailOnl: S.ped.emailOnl, cpf: S.ped.cpf, cpfDica: S.ped.cpfDica, item: S.ped.item, estq: S.ped.estq, cupC: S.ped.cupC },
       ...(S.lj && baseLj && (MAPA_LJ(S.lj) !== baseLj || RESTO_LJ(S.lj) !== baseLjResto) ? { lj: S.lj, baseLj, baseLjResto } : {}),
       prods: mp.produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) };
@@ -1110,6 +1127,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       const { foto } = await API("/api/admin/banners/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
       artesEnviadas[foto] = d; subiu[d] = b[k] = foto;
     }
+    { const j = config.janelaDesconto, d = j?.foto; if (String(d).startsWith("data:")) { const { foto } = await API("/api/admin/banners/foto", { method: "POST", body: JSON.stringify({ foto: d }) }); artesEnviadas[foto] = d; j.foto = foto; } }
     for (const m of config.marcas?.itens ?? []) if (String(m.logo).startsWith("data:")) {
       const d = m.logo, { foto } = await API("/api/admin/banners/foto", { method: "POST", body: JSON.stringify({ foto: d }) });
       artesEnviadas[foto] = d; m.logo = foto;
@@ -1315,7 +1333,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       semItens: conta.filter((p) => !p.itens.length).length, // venda ainda sem itens lidos: não dá para dizer que marca foi
       soMkt: c.pedidos.length && c.pedidos.every((p) => p.mkt) ? ult.mkt : "",
       lendo: c.pedidos.some((p) => p.lendo) && c.pedidos.every((p) => p.mkt || p.lendo), // canal ainda não lido no Olist: espera para saber se é marketplace
-      site: c.site, idO: c.idOlist, optout: false, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
+      site: c.site, idO: c.idOlist, optout: !!c.janela && !c.janela.aceite && String(c.criado_em) >= c.janela.em /* chegou pela janela da loja sem marcar a caixinha: não recebe promoção */, janela: c.janela || null, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
     };
     if (c.olist) Object.assign(o, { // ficha do Olist (22/12)
       doc: c.olist.doc || "", tipo: c.olist.tipo || "Física", fant: c.olist.fant || "", fone: c.olist.fone ? fone(c.olist.fone) : "",
@@ -1324,7 +1342,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const docBr = (d) => (d ? String(d).replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : "");
     if (!o.doc) o.doc = docBr(c.cpf); // CPF opcional informado no site (23/12)
     o.docOutro = docBr(c.cpfOutro);
-    Object.assign(o, (c.idOlist && (estado.clExtra || {})[c.idOlist]) || {}, (estado.clExtra || {})[c.id] || {}); // quem veio do Olist e depois comprou no site muda de número: o que você editou na ficha fica por cima
+    Object.assign(o, (c.janela && (estado.clExtra || {})[-c.janela.id]) || {}, (c.idOlist && (estado.clExtra || {})[c.idOlist]) || {}, (estado.clExtra || {})[c.id] || {}); // quem veio do Olist e depois comprou no site muda de número: o que você editou na ficha fica por cima
     return o;
   }
   const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
@@ -1451,6 +1469,15 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   {
     const P = window.__painel, V = P.V;
     const breve = (titulo, txt) => P.ph(titulo, "", ["mais", "Configurar"]) + P.card("", `<div class="cb" style="padding:18px 16px"><b>Ainda não ligado aos dados reais</b><p class="sub" style="margin:6px 0 0">${txt}</p></div>`);
+    // Janela de desconto: os números do mês vêm do servidor quando a tela abre
+    { const antes = V.janela; let quando = 0;
+      V.janela = () => {
+        if (Date.now() - quando > 60_000) {
+          quando = Date.now();
+          API("/api/admin/janela").then((x) => { S.jnRes = x; S.jnErro = false; }).catch(() => { S.jnErro = true; quando = Date.now() - 55_000; }).finally(() => { if (document.querySelector("[data-jnver]") && !document.querySelector("#layer .sheet") && !document.activeElement?.matches?.("input,textarea,select")) P.render(); });
+        }
+        return antes();
+      }; }
     // Compre junto > Das vendas: os pares vêm do servidor quando a aba abre; produto que não está mais no catálogo não aparece
     { const antes = V.junto; let pedindo = false; S.juV = null;
       V.junto = () => {
