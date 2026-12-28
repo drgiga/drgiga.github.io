@@ -1427,6 +1427,8 @@ export function CartSheet({
         discountCents: appliedCoupon && discountCents > 0 ? discountCents : 0,
         pixDiscountCents: hasCashDiscount(payment) ? pixDiscountCents : 0,
         shippingFeeCents: delivery === "entrega" ? shippingFeeCents : 0,
+        freightToConfirm: delivery === "entrega" && shippingQuote?.status !== "free" && shippingQuote?.status !== "fee",
+        ...(payment === "dinheiro" ? { changeForCents: (changeFor.trim() && inputToCents(changeFor)) || 0 } : {}),
         totalCents: grandTotalCents,
       });
       placeOrder.mutate();

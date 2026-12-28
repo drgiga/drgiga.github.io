@@ -483,7 +483,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.desconto) o.vals.push([p.cupom ? `Desconto (cupom ${p.cupom})` : "Desconto", "− " + r$(p.desconto)]);
     if (p.credito_clube) o.vals.push(["Crédito do clube", "− " + r$(p.credito_clube)]);
     if (p.desconto_pix) o.vals.push(["Desconto Pix/dinheiro", "− " + r$(p.desconto_pix)]);
-    o.vals.push(["Frete", p.entrega === "retirada" ? "Retirada" : p.frete ? r$(p.frete) : "Grátis"]);
+    o.vals.push(["Frete", p.entrega === "retirada" ? "Retirada" : p.frete ? r$(p.frete) : p.frete_a_confirmar ? "A confirmar" : "Grátis"]);
+    if (p.frete_a_confirmar && !p.frete) o.freteConf = true;
+    if (p.pagamento_forma === "dinheiro" && p.troco_para != null) o.troco = p.troco_para;
+    if (p.ref_site) o.ref = p.ref_site;
+    // para a impressão: data completa e o endereço em linhas
+    o.data = new Date(p.criado_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+    if (o.endTxt) o.endL = [[end.street || end.rua, end.number || end.numero].filter(Boolean).join(", "), end.complement || end.complemento, end.neighborhood || end.bairro, [end.city || end.cidade, end.state || end.uf].filter(Boolean).join("/"), end.cep ? "CEP " + end.cep : "", end.reference ? "Ref.: " + end.reference : ""].filter(Boolean);
     if (notasPed[p.numero]) o.nota = notasPed[p.numero];
     if (p.vence_em) o.vence = p.vence_em;
     if (p.canc) o.canc = p.canc; // cancelado aqui, falta resolver no Olist (cancelar.js)
