@@ -561,6 +561,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     depois?.();
     if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? "Situação atualizada." : `${ok} pedidos atualizados.`);
   }
+  // marcar vários como teste, ou voltar um para a fila (28/12); o que o servidor recusar continua como estava e é dito
+  async function marcarTestes(L, teste) {
+    const erros = []; let ok = 0;
+    for (const n of L) try { await API(`/api/admin/pedidos/${pedReal[n]}/teste`, { method: "POST", body: JSON.stringify({ teste }) }); ok++; } catch (e) { if (e.status === 401) return location.reload(); erros.push(`#${n}: ${e.message}`); }
+    if (teste) S.psel = {};
+    await carregarPedidos().catch(() => {}); closeSheet(); render();
+    if (erros.length) alert([`${ok} de ${L.length} feitos.`, ...erros].join("\n")); else toast(!teste ? "Voltou para a fila." : ok === 1 ? "1 pedido foi para Testes." : `${ok} pedidos foram para Testes.`);
+  }
   // vários pedidos de teste de uma vez (28/12): em partes de 40; o servidor confere cada um e diz por que algum ficou
   async function excluirTestes(L) {
     let saiu = 0, erro = ""; const ficou = [];
@@ -579,7 +587,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     alert([feito, ...ficou.map((f) => `${f.numero ? "#" + f.numero : f.id}: ${f.motivo}`), erro && `Parou antes do fim: ${erro}`].filter(Boolean).join("\n"));
   }
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync],[data-pbmark],[data-pbdelgo]");
+    const t = ev.target.closest && ev.target.closest("[data-dost],[data-adv],[data-pbgo],[data-clsync],[data-pbmark],[data-pbdelgo],[data-pbtsgo],[data-tsnao]");
     if (!t) return;
     const d = t.dataset;
     if (d.dost) {
@@ -617,6 +625,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       t.disabled = true;
       API(`/api/admin/pedidos/${pedReal[n]}/teste`, { method: "POST", body: JSON.stringify({ teste: true }) })
         .then(carregarPedidos).then(() => { render(); S.pbDel(); }).catch((x) => { t.disabled = false; alert(x.message); });
+    } else if (d.pbtsgo !== undefined || (d.tsnao && pedReal[d.tsnao])) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      const nao = +d.tsnao || 0, L = nao ? [nao] : (S._pbts || []).filter((n) => pedReal[n]); if (!L.length) return;
+      t.disabled = true; t.textContent = nao ? "Voltando..." : "Marcando...";
+      marcarTestes(L, !nao);
     } else if (d.pbdelgo !== undefined) {
       const L = (S._pbdel || []).filter((n) => pedReal[n]);
       ev.preventDefault(); ev.stopImmediatePropagation();

@@ -19,9 +19,42 @@ export async function criarPedidoTeste(env: Env, por: string) {
   return { id: r.id, numero: r.numero };
 }
 
+/** Por que o pedido `p` não pode virar teste agora ('' = pode). Marcado, ele some da fila e nada mais vai ao Olist nem volta de lá:
+ *  venda viva no Olist ficaria órfã. Venda já cancelada lá não prende (28/12, supervisor). */
+const CANCELADA_LA = `(EXISTS (SELECT 1 FROM olist_cancelamentos x WHERE x.pedido_id=p.id AND x.estado='feito')
+  OR EXISTS (SELECT 1 FROM olist_pedidos q WHERE q.olist_id IN (p.olist_pedido_id, (SELECT v.olist_id FROM olist_envios v WHERE v.pedido_id=p.id)) AND LOWER(COALESCE(q.situacao,'')) LIKE 'cancel%'))`;
+const NAO_MARCA = `(CASE
+  WHEN EXISTS (SELECT 1 FROM olist_cancelamentos x WHERE x.pedido_id=p.id AND x.estado<>'feito') THEN 'cancelando'
+  WHEN EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.estado IN ('enviando','incerto') OR (o.tentou_em IS NOT NULL AND o.estado<>'cancelado')))
+    OR EXISTS (SELECT 1 FROM assistente_propostas a WHERE a.ref=p.id AND a.tipo='pedido' AND a.estado IN ('enviando','incerto')) THEN 'enviando'
+  WHEN (p.olist_pedido_id IS NOT NULL OR EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviado','conferido','divergente')))) AND NOT ${CANCELADA_LA} THEN 'olist'
+  WHEN EXISTS (SELECT 1 FROM assistente_propostas a WHERE a.ref=p.id AND a.tipo='pedido' AND a.estado IN ('feita','divergente')) THEN 'olist'
+  WHEN EXISTS (SELECT 1 FROM clube_pedidos k WHERE k.pedido_id=p.id AND k.usou>0 AND k.resolvido=0) THEN 'credito'
+  ELSE '' END)`;
+const PORQUE: Record<string, string> = {
+  cancelando: "O cancelamento no Olist ainda não terminou. Espere terminar antes de marcar como teste.",
+  enviando: "O envio ao Olist está em andamento ou sem resposta. Resolva o envio antes de marcar como teste.",
+  olist: "Já foi para o Olist; cancele lá antes de marcar como teste.",
+  credito: "Usou crédito do clube; cancele o pedido antes, para o crédito voltar.",
+};
+
 export async function marcarTeste(env: Env, id: string, teste: boolean, por: string) {
-  const r = await env.DB.prepare("UPDATE pedidos SET teste=?, atualizado_em=? WHERE id=?").bind(teste ? 1 : 0, agora(), id).run();
-  if (!r.meta.changes) throw new ErroUsuario("Pedido não encontrado.", 404);
+  if (teste) {
+    // A trava vai dentro da gravação: se o envio pegar a vez um instante antes, nada é marcado; se marcar antes, o envio não acha mais a linha.
+    const [r] = await env.DB.batch([
+      env.DB.prepare(`UPDATE pedidos AS p SET teste=1, atualizado_em=? WHERE p.id=? AND ${NAO_MARCA}=''`).bind(agora(), id),
+      env.DB.prepare(`DELETE FROM olist_envios WHERE pedido_id=? AND estado IN ('fila','parado') AND olist_id IS NULL AND tentou_em IS NULL
+        AND EXISTS (SELECT 1 FROM pedidos p WHERE p.id=olist_envios.pedido_id AND p.teste=1)`).bind(id),
+    ]);
+    if (!r.meta.changes) {
+      const p = await env.DB.prepare(`SELECT ${NAO_MARCA} AS m FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
+      if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+      throw new ErroUsuario(PORQUE[p.m] ?? "O pedido mudou agora. Tente de novo.", 409);
+    }
+  } else {
+    const r = await env.DB.prepare("UPDATE pedidos SET teste=0, atualizado_em=? WHERE id=?").bind(agora(), id).run();
+    if (!r.meta.changes) throw new ErroUsuario("Pedido não encontrado.", 404);
+  }
   await auditar(env, por, "pedido", id, teste ? "marcar como teste" : "desmarcar teste", null, null);
   return { ok: true };
 }

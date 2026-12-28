@@ -8,6 +8,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - O painel tratava "Aprovado" do Olist como "Separando". Na loja, a venda do balcão e a digitada no Olist param em "Aprovado", então a aba só crescia. Agora "Aprovado" e "Faturado" ficam em Concluídos (a etiqueta continua com o nome do Olist). "Preparando envio" segue em Separando.
 - Marketplace não mudou: aprovada ainda falta enviar. Pedido do site também não: segue a situação que a loja marca no painel. Nada é gravado, só muda a aba. Regra em `olSt` (painel.tpl.html). Teste: `painel-real.test.ts`. Volta: 3eeafe1d.
 
+## Testes separados em Pedidos e no Financeiro (28/12, pedido do Fernando)
+Volta: bccce015. Só o painel, sem migração. Teste: `testes/painel-excluir-testes.test.ts`.
+- **Causa:** a aba "Todos" e a conta "a receber" (`aReceber`) incluíam os pedidos com a marca de teste.
+- **Agora:** pedido de teste só aparece na aba Testes (última, com atalho acima da lista) e em Financeiro > "Testes à parte". Fica fora da fila, das contagens, do Início, do sino, de "Receber de quem?" e de todos os totais. O filtro único é `naFila()`; tela nova que lista pedido de cliente deve usar ele.
+- **Marcar vários:** selecionar > Situação > "São testes meus" (ou em Excluir). Mostra a lista e só grava depois de confirmar. O painel não adivinha quem é teste. Engano: abrir o pedido > "Não é teste".
+- **Olist (supervisor, 28/12):** o servidor recusa marcar pedido com venda viva no Olist, envio em andamento ou sem resposta, cancelamento não terminado ou crédito do clube em aberto, e diz o motivo. Só na fila (ou parado sem tentativa), sai da fila na mesma gravação. Testes em `testes/pedido-teste.test.ts`.
+- A busca geral continua achando pedido de teste, escrito "TESTE". A reserva de estoque de um pedido marcado continua até vencer ou ser cancelado.
+
 ## Pedido do site no Olist, com o cliente novo resolvido (28/12, DESLIGADO)
 - Antes, a fila `src/olist-envio.ts` existia, mas nada a chamava. Agora o servidor põe nela, a cada minuto, o pedido pago pelo site ou que a loja passou para Separando, feito depois de ligar.
 - Para funcionar: `PEDIDOS_OLIST="ligado"` no `wrangler.toml` (só com o ok do Fernando) E o botão em Configurar > Pedidos do site no Olist (desligado, em teste, ligado). Não usa `OLIST_ESCRITA`: estoque e promoção seguem à parte.

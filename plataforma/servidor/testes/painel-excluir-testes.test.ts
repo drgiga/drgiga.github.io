@@ -61,4 +61,49 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     expect(await quantos()).toBe(4); expect(erros).toEqual([]);
     if (FOTOS) { await p.setViewportSize({ width: 1280, height: 800 }); await foto("7-pc"); }
   }, 120_000);
+  it("testes ficam à parte em Pedidos e no Financeiro; marcar vários de uma vez e voltar atrás", async () => {
+    await env.DB.prepare("DELETE FROM recebimentos").run(); await env.DB.prepare("DELETE FROM tentativas_login").run();
+    for (const t of ["pedido_itens", "pedido_eventos", "pedidos"]) await env.DB.prepare(`DELETE FROM ${t}`).run();
+    const L: any[] = []; for (let i = 0; i < 7; i++) L.push(await criarPedidoTeste(env, "dono"));
+    const nomes = ["Maria Exemplo", "João Exemplo", "teste 1", "Fernando Teste"], [maria, joao, t1, t2, m1, m2, m3] = L; // m1..m3 já têm a marca
+    for (const [i, x] of [maria, joao, t1, t2].entries()) { await marcarTeste(env, x.id, false, "dono"); await env.DB.prepare("UPDATE pedidos SET nome_pedido=? WHERE id=?").bind(nomes[i], x.id).run(); }
+    await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE id=?").bind(m2.id).run();
+    await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(t2.id).run();
+    const hoje = new Date().toISOString().slice(0, 10); for (const [x, v] of [[joao, 500], [m3, 700]] as const) await env.DB.prepare("INSERT INTO recebimentos (pedido_id, valor, forma, recebido_em, por, criado_em) VALUES (?,?,'Pix',?,'dono','x')").bind(x.id, v, hoje).run();
+    const total = (await env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(maria.id).first()).total, brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\s/g, " ");
+    const r = await worker.fetch(new Request(BASE + "/api/admin/entrar", { method: "POST", headers: J, body: JSON.stringify({ email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env), cookie = r.headers.get("Set-Cookie")!.split(";")[0];
+    const p = await (await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: FOTOS ? 2 : 1 })).newPage(), erros: string[] = [];
+    p.setDefaultTimeout(15000); p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { erros.push(d.message()); d.accept(); });
+    await p.route("**/*", async (rt: any) => {
+      const q = rt.request(), u = new URL(q.url()); if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+      if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : f.endsWith(".html") ? "text/html; charset=utf-8" : "application/octet-stream" }) : rt.fulfill({ status: 404, body: "" }); }
+      const s = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
+      await rt.fulfill({ status: s.status, headers: Object.fromEntries(s.headers), body: Buffer.from(await s.arrayBuffer()) });
+    });
+    const foto = async (n: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, n + ".png") }); } };
+    const conta = (k: string) => p.innerText(`[data-ofil="${k}"] .n`), cartoes = () => p.locator(".pcards [data-psel]").count(), ir = (h: string) => p.evaluate((x: string) => { location.hash = x; }, h);
+    const txt = async (sel: string) => (await p.innerText(sel)).replace(/\s/g, " ");
+    await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector(".tslk");
+    // a fila só tem os sem marca; os marcados estão na aba deles, inclusive o cancelado
+    expect(await conta("todos")).toBe("4"); expect(await conta("0")).toBe("4"); expect(await cartoes()).toBe(4); expect(await p.innerText(".tslk")).toContain("3 pedidos de teste");
+    await expect.poll(() => p.textContent("#bellN")).toBe("4"); await foto("s1-fila");
+    // marcar vários: mostra os nomes, e nada muda antes de confirmar
+    for (const x of [t1, t2]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="st"]'); await foto("s2-situacao"); await p.click('[data-pbst="ts"]'); await p.waitForSelector("[data-pbtsgo]");
+    const s = await p.innerText("#layer .sbody"); expect(s).toContain("teste 1"); expect(s).toContain("Fernando Teste"); expect(s).not.toContain("Maria"); expect(s).toContain("a reserva continua até vencer"); expect(s).toContain("Tem pedido pago na lista"); await foto("s3-conferir");
+    const marcados = async () => (await env.DB.prepare("SELECT id FROM pedidos WHERE teste=1 ORDER BY numero").all()).results.map((x: any) => x.id);
+    expect(await marcados()).toEqual([m1.id, m2.id, m3.id]); await p.click("[data-pbtsgo]"); await expect.poll(marcados).toEqual([t1.id, t2.id, m1.id, m2.id, m3.id]);
+    await expect.poll(() => conta("todos")).toBe("2"); await p.waitForSelector("[data-pbtsgo]", { state: "detached" });
+    await p.click(".tslk"); expect(await cartoes()).toBe(5); await foto("s4-testes");
+    // Financeiro: só Maria e João em aberto e só o recebimento do João; testes numa lista que não soma
+    await ir("#receber"); await p.waitForSelector(".pxhero"); const h = await txt(".pxhero"); expect(h).toContain(brl(total * 2 - 500)); expect(h).toMatch(/2 contas em aberto/); expect(h).toContain("R$ 5,00 recebido"); await foto("s5-financeiro");
+    await p.click("[data-fnpick]"); expect(await p.locator("#layer [data-rcb]").count()).toBe(2); await foto("s6-receber"); await p.click("#layer [data-close]");
+    await p.click('[data-fngo="ts|Testes"]'); await p.waitForSelector(".rclist"); expect(await p.innerText(".rclist .fnft")).toContain("5 contas"); // 3 em aberto (um com entrada; o já pago não deve), 1 cancelado, 1 recebimento
+    const lista = await p.innerText(".rclist"); expect(lista).not.toContain("Maria"); await foto("s7-fin-testes");
+    await p.click("[data-fnhome]"); await p.click('[data-fngo="tudo|"]'); await p.waitForSelector('[data-fnsit="ts"]'); expect(await p.innerText(".rclist")).not.toMatch(/teste/i);
+    // engano: "Não é teste" volta para a fila
+    await ir("#pedidos"); await p.click('[data-ofil="ts"]'); await p.click(`.pcards [data-ped="${t1.numero}"] .pc-c`); await p.waitForSelector("[data-tsnao]"); await foto("s8-ficha"); await p.click("[data-tsnao]");
+    await expect.poll(marcados).toEqual([t2.id, m1.id, m2.id, m3.id]); await expect.poll(() => conta("todos")).toBe("3");
+    expect(erros).toEqual([]);
+    if (FOTOS) { await p.click('[data-ofil="todos"]'); await p.setViewportSize({ width: 1280, height: 800 }); await foto("s9-pc"); }
+  }, 120_000);
 });
