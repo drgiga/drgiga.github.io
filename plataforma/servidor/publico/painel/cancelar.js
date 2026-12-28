@@ -12,6 +12,7 @@
 
   // ---------- o que falta resolver ----------
   const txt = (c) => c.estado === "espera" ? "Espera o produto voltar" : c.estado === "parado" ? "Confira o cancelamento no Olist" : "Cancelando no Olist";
+  S.cancModo = () => D?.modo; // a janela de cancelar do painel muda o texto quando o Olist é cancelado junto
   S.cancTxt = (p) => txt(p.canc);
   const botoes = (id, c) => c.estado === "espera" ? `<button class="btn p" data-cor="${id}|voltou">O produto voltou</button> <button class="btn s" data-cor="${id}|resolvido">Já resolvi no Olist</button>`
     : c.estado === "parado" ? `${c.mexeu ? "" : `<button class="btn s" data-cor="${id}|tentar">Tentar de novo</button> `}<button class="btn s" data-cor="${id}|resolvido">Já resolvi no Olist</button>` : "";

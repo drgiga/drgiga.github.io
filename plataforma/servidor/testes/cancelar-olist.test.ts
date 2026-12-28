@@ -158,7 +158,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () =>
       });
       const foto = async (k: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, k + ".png") }); } };
       await p.goto(BASE + "/painel/#pedidos"); await p.evaluate(() => { (window as any).__painel.S.ofil = "todos"; }); await p.click("[data-pselon]"); for (const x of [a, b, k]) await p.click(`.pcards [data-psel="${x.numero}"]`);
-      await p.waitForTimeout(500); await p.click('[data-pb="st"]'); await p.click('[data-pbst="5"]'); await p.click("[data-pbgo]");
+      await p.waitForTimeout(500); await p.click('[data-pb="st"]'); await p.click('[data-pbst="5"]'); expect(await p.innerText("#layer")).toContain("No próximo passo"); expect(await p.innerText("#layer")).not.toContain("cancele lá também"); await p.click("[data-pbgo]");
       await p.waitForSelector("[data-cogo]"); const t = await p.innerText("#layer .sbody"); expect(t).toContain(`venda ${a.oid - 1000}`); expect(t).toContain("Será cancelada"); expect(t.match(/O nome é diferente/g)?.length).toBe(1); expect(t).toContain("Fica de fora"); expect(await p.innerText("[data-cogo]")).toBe("Cancelar 2");
       expect(await p.isDisabled("[data-cogo]")).toBe(true); expect((await env.DB.prepare("SELECT COUNT(*) n FROM olist_cancelamentos").first()).n).toBe(0);
       await p.click(`[data-cov="${a.id}|0"]`); expect(await p.isDisabled("[data-cogo]")).toBe(false); await foto("c1-conferir"); await p.click("[data-cogo]");

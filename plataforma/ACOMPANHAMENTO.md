@@ -16,6 +16,7 @@ Volta: 22a70bd4. Painel e servidor. Migração 0066 (só cria: uma tabela, uma c
 - **Falta:** o Fernando conferir no iPhone.
 - **Ajustes do Fernando (28/12, 16h10; volta 9c1814fe):** o cartão da lista não mostra mais os produtos (só dentro do pedido). "Cancelar" saiu dos três pontinhos e fica no alto do pedido, ao lado de Imprimir, com confirmação; pedido pago continua pedindo a devolução do dinheiro antes. Com o cancelamento no Olist ligado, vale também para pedido já entregue (o painel pergunta se o produto voltou).
 - **Estoque ao cancelar (regra R2, decidida por ele):** cancelar depois de separado devolve ao site o que o site baixou, uma vez só (`devolverEstoque`, src/pedidos.ts); produto que ainda está com o cliente não volta para a venda. Pedido do WhatsApp nunca mexeu no estoque do site: a janela de cancelar diz isso e lembra de cancelar a venda no Olist. Teste: `servidor.test.ts`.
+- **Com "Cancelar no Olist" ligado** (vale quando ligar), a primeira janela só avisa que o próximo passo mostra a venda e o estoque, sem pedir para cancelar lá. Limite conhecido, sem o Olist: se o saldo já era menor que o pedido na hora de separar, a devolução soma a quantidade inteira.
 
 ## Pedidos: venda aprovada no Olist sai de "Separando" (28/12, pedido do Fernando)
 - O painel tratava "Aprovado" do Olist como "Separando". Na loja, a venda do balcão e a digitada no Olist param em "Aprovado", então a aba só crescia. Agora "Aprovado" e "Faturado" ficam em Concluídos (a etiqueta continua com o nome do Olist). "Preparando envio" segue em Separando.
