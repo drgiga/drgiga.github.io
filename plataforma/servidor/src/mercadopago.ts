@@ -7,7 +7,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro } from "./util";
 import { Est } from "./estado-sync";
-import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { avisarPagoEmDobro, mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
 
 const API = "https://api.mercadopago.com";
 export const TENTATIVAS_CARTAO = 5; // cartões recusados por pedido antes de pedir para falar com a loja
@@ -197,6 +197,7 @@ async function confirmarPagamento(env: Env, pg: Raw) {
       env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), id),
       env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado no Mercado Pago com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "mercadopago", agora()),
     ]);
+    await avisarPagoEmDobro(env, id);
   }
   return { ok: true, pago: true };
 }
