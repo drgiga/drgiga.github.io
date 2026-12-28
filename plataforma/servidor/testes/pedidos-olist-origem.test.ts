@@ -74,6 +74,29 @@ describe("vendas do Olist na tela Pedidos", () => {
   });
 });
 
+describe("vendas de marketplace (28/12)", () => {
+  it("vêm marcadas pelo canal ou, sem canal, pelo formato do número; nunca escondem um pedido do site nem viram PDV", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, canal, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,?,?,'x')");
+    const org = env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, ecommerce, em) VALUES (?,?,?,?,'x')");
+    await env.DB.batch([
+      ins.bind(701, "9001", hoje, "A", 11500, "Aprovado", "81955552222", "Mercado Livre - Conta 1", 1), org.bind(701, "9001", 0, "2000001234567890"),
+      ins.bind(702, "9002", hoje, "A", 11500, "Aprovado", "81955552222", null, 1), org.bind(702, "9002", 0, null),
+      ins.bind(703, "9003", hoje, "B", 5000, "Cancelado", null, null, 2), org.bind(703, "9003", 0, "2000009876543210"),
+      ins.bind(704, "9004", hoje, "C", 5000, "Entregue", null, "Nuvemshop", 1), org.bind(704, "9004", 0, "1550"),
+      ins.bind(705, "9005", hoje, "D", 5000, "Entregue", null, null, 1), org.bind(705, "9005", 1, null),
+    ]);
+    const m = async (site: any[]) => Object.fromEntries((await vendasOlist(env, site)).filter((o) => /^900/.test(o.numero)).map((o) => [o.numero, o.mkt]));
+    expect(await m([])).toEqual({ 9001: "Mercado Livre", 9002: "", 9003: "Mercado Livre", 9004: "", 9005: "" });
+    // mesmo celular e valor: quem some é a venda direta, a do Mercado Livre não é o pedido do site
+    expect(Object.keys(await m([{ numero: 2003, telefone: "81955552222", total: 11500, criado_em: new Date().toISOString(), situacao: "novo" }]))).toEqual(["9001", "9003", "9004", "9005"]);
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id BETWEEN 701 AND 705").run();
+  });
+  it.each([["", "2000001234567890", "Mercado Livre"], [null, "701-1234567-1234567", "Amazon"], [null, "251224ABCD12EF", "Shopee"], [null, "1550", ""], [null, "25122412345678", ""], ["Nuvemshop", "2000001234567890", ""], ["Shopee", null, "Shopee"]])("canal %s, nº %s", async (c, n, r) => {
+    const { marketplaceDaVenda } = await import("../src/olist-v2-clientes");
+    expect(marketplaceDaVenda(c, n)).toBe(r);
+  });
+});
+
 describe("números das observações do Olist", () => {
   it("guarda só os números", async () => {
     const { numerosObs } = await import("../src/olist-v2-clientes");

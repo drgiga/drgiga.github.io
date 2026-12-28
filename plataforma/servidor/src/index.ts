@@ -10,6 +10,7 @@ import { Est } from "./estado-sync";
 import { paginaInstalar } from "./instalar";
 import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, soDono, tirarAcesso } from "./equipe";
 import { limparRegistrosAntigos } from "./retencao";
+import { marketplaceDaVenda } from "./olist-v2-clientes";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
 import { codigoDoDrive } from "./copia-drive";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
@@ -134,7 +135,7 @@ async function pedidosCompletos(env: Env) {
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
 export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
-  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, g.origem, g.ecommerce, g.criado
+  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
   const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
   const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
@@ -145,12 +146,12 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
   // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número.
   const usadas = new Set<number>();
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
-  const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
+  const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
   for (const p of reais) {
     const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3), dp = dia(p.criado_em), fp = f8(p.telefone);
     let melhor: Raw | null = null, nota = Infinity;
-    for (const { o, t, d, f, canc } of ol) {
-      if (usadas.has(o.olist_id)) continue;
+    for (const { o, t, d, f, canc, mkt } of ol) {
+      if (mkt || usadas.has(o.olist_id)) continue; // venda de marketplace nunca é o pedido do site
       const dias = Math.abs(d - dp), fone = f.length === 8 && f === fp;
       const valor = Math.abs(t - v) <= Math.max(500, v * 0.05) || (t < v && v - t <= Number(p.frete ?? 0) + Math.max(500, v * 0.05));
       const numObs = !!o.obs_nums && nums.some((n) => String(o.obs_nums).includes(" " + n + " "));
@@ -164,9 +165,10 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
     if (melhor) usadas.add(melhor.olist_id);
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
-  return r.results.filter((o) => !mesmo(o)).map((o) => ({
+  // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
+  return ol.filter(({ o }) => !mesmo(o)).map(({ o, mkt }) => ({
     olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
-    origem: o.origem === 1 ? "PDV" : "Olist", itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
+    origem: o.origem === 1 ? "PDV" : "Olist", mkt, itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
   }));
 }
 
