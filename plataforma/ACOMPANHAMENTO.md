@@ -11,7 +11,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Também para e pergunta quando há venda parecida lançada à mão, produto sem par ou conta que não fecha.
 - "Em teste" só anda com cliente TESTE e só usa cadastro TESTE. "Ligado" só libera depois de um teste conferido.
 - Tela Pedidos: a venda que saiu daqui fica ligada ao pedido pelo número interno, sem palpite (`vendasOlist`).
-- Conferência do supervisor (28/12): `tentou_em` guarda que a venda pode ter ido, até haver resposta clara, e toda volta procura pelo nº de ligação e pela observação; pedido cancelado aqui com a venda viva lá avisa no painel; o cancelamento no Olist enxerga a venda recém-lançada; frete a confirmar para e pergunta.
+- Conferência do supervisor (28/12): `tentou_em` guarda que a venda pode ter ido, até haver resposta clara, e toda volta procura pelo nº de ligação e pela observação; pedido cancelado aqui com a venda viva lá avisa no painel; o cancelamento no Olist enxerga a venda recém-lançada; frete a confirmar para e pergunta. "Já conferi" numa diferença de valor ou de cliente não cala o aviso de cancelado que vier depois; cadastro criado há pouco por outro pedido fica anotado no envio, para a conferência comparar o cliente.
+- NO AR DESLIGADO desde 28/12 (dda5a343). Com a variável desligada, a linha em Configurar nem aparece.
 - Não provado ainda, só o teste real mostra: se o Olist guarda o nº de ligação sem o id do e-commerce (há reserva pela observação), se a venda "em aberto" baixa o estoque, se gera a conta a receber e se `/contatos` aceita o filtro por e-mail.
 - Testes: `olist-envio.test.ts`, `pedidos-olist-painel.test.ts`. Migração 0063. Volta: f47aa9aa.
 
