@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Abertura do painel mais rápida (28/12, correção interna, visual igual)
+Volta: 296786aa. Sem migração e sem mudança no servidor. Teste: `testes/painel-abertura-rapida.test.ts`.
+- O Fernando notou a demora. Não eram as fotos novas (mesmo tempo antes e depois delas): os dados eram pedidos um depois do outro, e a página (680 KB) era baixada inteira a cada abertura.
+- `real.js`: a lista `adiantado` pede tudo junto ao abrir. Vale só até a capa sair; depois disso toda leitura vai ao servidor. Pedido novo na abertura: pôr nessa lista.
+- `montar-painel.sh`: as imagens do `img.json` (menos a logo) viram arquivos em `publico/painel/img/`, com nome tirado do conteúdo, guardados pelo celular (`_headers`). A pasta é gerada, não vai para o repositório.
+- Celular e rede simulados: internet boa de 1,5 s para 0,9 s; fraca de 4,2 s para 2,1 s. Página de 680 KB para 255 KB. Falta medir no iPhone dele.
+
 ## Defeitos da loja, banner leve e busca por necessidade (28/12, visto e publicado com o ok do Fernando: "Publicar os cinco")
 Volta: c2066c39. Sem migração. Lista que ele aprovou em 27/12 ("Pode"). Teste: `loja/testes/busca-banner-zap.cjs`.
 - **Botão do WhatsApp:** some enquanto houver um COMPRAR embaixo dele e volta sozinho. Botão de compra novo na vitrine precisa do atributo `data-comprar`.
