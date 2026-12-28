@@ -1252,15 +1252,18 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const EXTRA_CL = ["tipo", "doc", "ie", "rg", "fant", "fone", "nasc", "sexo", "obs", "vend", "sit", "limite", "marc", "optout", "email", "cep", "end", "num", "comp", "bairro", "cidade", "uf"];
   let estado = {};
   function converterCliente(c, agoraMs) {
-    const dias = (iso) => Math.max(0, Math.floor((agoraMs - Date.parse(iso)) / 86400000));
+    const dia = (ms) => Math.floor((ms - 3 * 3600000) / 86400000), dias = (iso) => Math.max(0, dia(agoraMs) - dia(Date.parse(iso))); // dias do calendário, no horário da loja (antes, de manhã, a compra de ontem aparecia como de hoje)
     const e = c.endereco || {};
-    const ult = c.pedidos[c.pedidos.length - 1];
+    // compra em marketplace não conta como compra da loja (Fernando, 28/12); quem só tem dessas vai para o grupo à parte, com elas
+    const diretas = c.pedidos.filter((p) => !p.mkt), conta = diretas.length ? diretas : c.pedidos;
+    const ult = conta[conta.length - 1];
     const o = {
       id: c.id, nome: c.nome, fant: "", tipo: "Física", doc: "", ie: "", rg: "", cel: fone(c.telefone), fone: "", email: c.email || "",
       cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: e.neighborhood || "", cidade: e.city || "", uf: e.state || "",
       nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
-      ped: c.pedidos.length, dias: ult ? dias(ult.em) : null, tot: c.pedidos.reduce((a, p) => a + p.total, 0),
+      ped: conta.length, dias: ult ? dias(ult.em) : null, tot: conta.reduce((a, p) => a + p.total, 0),
       compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em), em: String(p.em || "").slice(0, 10), m: p.mkt || "" }))),
+      semItens: conta.filter((p) => !p.itens.length).length, // venda ainda sem itens lidos: não dá para dizer que marca foi
       soMkt: c.pedidos.length && c.pedidos.every((p) => p.mkt) ? ult.mkt : "",
       lendo: c.pedidos.some((p) => p.lendo) && c.pedidos.every((p) => p.mkt || p.lendo), // canal ainda não lido no Olist: espera para saber se é marketplace
       site: c.site, idO: c.idOlist, optout: false, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
@@ -1275,7 +1278,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     Object.assign(o, (c.idOlist && (estado.clExtra || {})[c.idOlist]) || {}, (estado.clExtra || {})[c.id] || {}); // quem veio do Olist e depois comprou no site muda de número: o que você editou na ficha fica por cima
     return o;
   }
-  const fotoClientes = () => JSON.stringify(Object.fromEntries((S.cl || []).filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
+  const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   let pedindoPor = false;
   async function carregarClientes() {
@@ -1292,7 +1295,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const orig = r.itens.map((c) => converterCliente(c, agoraMs));
     baseCl = JSON.parse(JSON.stringify(Object.fromEntries(orig.map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))]))));
     estado.clExtra = extra || {};
-    S.cl = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
+    const todos = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
+    S.cl = todos.filter((c) => !c.soMkt); S.clMkt = todos.filter((c) => c.soMkt);
     idAntigo = Object.fromEntries(r.itens.filter((c) => c.idOlist && (extra || {})[c.idOlist]).map((c) => [c.id, c.idOlist]));
     const novoId = new Map(r.itens.filter((c) => c.idOlist).map((c) => [c.idOlist, c.id]));
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
@@ -1950,7 +1954,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga
     // leitor de código de barras do iPhone já carregado antes de abrir a câmera (Fernando, 22/12: "muito lento")
     if (!("BarcodeDetector" in window)) setTimeout(() => window.__leitorPrep?.().catch(() => {}), 3000);
