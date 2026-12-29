@@ -116,7 +116,7 @@ describe("servidor", () => {
     const poe = (x: any, custo: number) => pede("PUT", `/api/admin/produtos/${x.id}/custo`, { custo }), manda = (l: any[], ck = dono) => pede("POST", "/api/admin/custos/olist", { produtos: l }, ck);
     await poe(A, 4100); await poe(B, 4200); await poe(SAB, 4300); await env.DB.prepare("UPDATE olist_itens SET custo=3900 WHERE codigo=?").bind(SAB.sku + "-" + SAB.variacoes[0].rotulo).run();
     const l = [{ id: A.id, custoVisto: 4100 }, { id: B.id, custoVisto: 4200 }, { id: SAB.id, custoVisto: 4300 }];
-    expect((await manda(l, ana)).s).toBe(403); expect((await manda([])).s).toBe(400); expect((await manda([{ id: 987654, custoVisto: 1 }])).s).toBe(404);
+    expect((await manda(l, ana)).s).toBe(403); for (const x of [[], [null], [{ id: "abc" }]] as any) expect((await manda(x)).s).toBe(400); expect((await manda([{ id: 987654, custoVisto: 1 }])).s).toBe(404);
     expect((await manda([{ id: A.id, custoVisto: 1 }])).j).toMatchObject({ feitos: 0, mudou: 1 }); expect((await um(A.id)).custo.custo).toBe(4100);
     expect((await manda([...l, l[0]])).j).toMatchObject({ feitos: 2, semOlist: 1, mudou: 0 });
     expect((await um(A.id)).custo).toMatchObject({ custo: 5000 }); expect((await um(B.id)).custo).toMatchObject({ custo: 4200, aqui: true }); expect((await um(SAB.id)).variacoes[0].custo.custo).toBe(3900);
@@ -186,14 +186,15 @@ describe.skipIf(!pronto)("no painel", () => {
   });
   it("custos em lote: antes e depois, muito diferente vem desmarcado, sem custo no Olist fica de fora; pela aba e pela seleção", async () => {
     await env.DB.prepare("UPDATE olist_itens SET custo=5200 WHERE codigo=?").bind(C.sku).run(); await env.DB.prepare("UPDATE olist_itens SET custo=9000 WHERE codigo=?").bind(PROMO.sku).run();
-    for (const [x, v] of [[A, 4750], [C, 4990], [PROMO, 4000], [B, 6100]] as any) await pede("PUT", `/api/admin/produtos/${x.id}/custo`, { custo: v });
+    await env.DB.prepare("UPDATE olist_itens SET custo=3900 WHERE codigo=?").bind(SAB.sku + "-" + SAB.variacoes[0].rotulo).run();
+    for (const [x, v] of [[SAB, 4000], [A, 4750], [C, 4990], [PROMO, 4000], [B, 6100]] as any) await pede("PUT", `/api/admin/produtos/${x.id}/custo`, { custo: v });
     const p = await pagina(dono); await lar(p); await p.click("[data-traz]"); await p.click('[data-tzaba="c"]'); await p.waitForSelector("[data-tcok]"); const t = await txt(p); await foto(p, "11-custos");
-    expect(t).toMatch(/R\$ 47,50\s*R\$ 50,00/); expect(t).toContain("Um é muito diferente"); expect(t).toContain("não tem custo no Olist"); expect(await p.isChecked(`[data-tcc="${PROMO.sku}"]`)).toBe(false); expect(await p.$(`[data-tcc="${B.sku}"]`)).toBeNull(); expect(t).toContain("Trazer 2 custos");
+    expect(t).toMatch(/R\$ 47,50\s*R\$ 50,00/); expect(t).toContain("2 vieram desmarcados"); expect(t).toContain(`Só 1 de ${SAB.variacoes.length} sabores tem custo no Olist`); expect(await p.isChecked(`[data-tcc="${SAB.sku}"]`)).toBe(false); expect(t).toContain("não tem custo no Olist"); expect(await p.isChecked(`[data-tcc="${PROMO.sku}"]`)).toBe(false); expect(await p.$(`[data-tcc="${B.sku}"]`)).toBeNull(); expect(t).toContain("Trazer 2 custos");
     await p.uncheck(`[data-tcc="${C.sku}"]`); expect(await p.innerText("[data-tcok]")).toBe("Trazer 1 custo"); await p.click("[data-tcok]"); await p.waitForFunction(() => !document.querySelector("#tzcL"));
     expect((await um(A.id)).custo.custo).toBe(5000); expect((await um(C.id)).custo.custo).toBe(4990); expect((await um(B.id)).custo.custo).toBe(6100); expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
     // pela lista: marca dois e usa Ações
     await p.evaluate((l: string[]) => { const S = (window as any).__painel.S; S.sel = Object.fromEntries(l.map((k) => [k, 1])); }, [C.sku, B.sku]); await p.evaluate(() => { location.hash = "#estoque"; }); await p.waitForTimeout(300); await p.evaluate(() => { location.hash = "#produtos"; }); await p.waitForSelector("[data-selacts]"); await p.click("[data-selacts]"); await foto(p, "12-acoes"); await p.click('[data-ba="cuol"]'); await p.waitForSelector("[data-tcok]"); await foto(p, "13-selecao"); expect(await p.$$eval("[data-tcc]", (l: any[]) => l.length)).toBe(1); await p.click("[data-tcok]"); await p.waitForFunction(() => !document.querySelector("#tzcL"));
-    expect((await um(C.id)).custo.custo).toBe(5200); expect((await um(PROMO.id)).custo.custo).toBe(4000); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390); expect(erros).toEqual([]); await env.DB.prepare("UPDATE produtos SET custo_local=NULL").run();
+    expect((await um(C.id)).custo.custo).toBe(5200); expect((await um(PROMO.id)).custo.custo).toBe(4000); expect((await um(SAB.id)).custo.custo).toBe(4000); expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390); expect(erros).toEqual([]); await env.DB.prepare("UPDATE produtos SET custo_local=NULL").run();
   });
   it("chave geral em Configurar: tudo aqui some com a trava e o botão; convidado não muda", async () => {
     const p = await pagina(dono); await lar(p, "estoque"); await p.waitForSelector("[data-prcen]"); await p.evaluate(() => document.querySelector("[data-prcen]")!.scrollIntoView({ block: "center" })); await foto(p, "8-configurar"); await p.click('[data-prcen="aqui"]'); await foto(p, "9-confirmar"); await p.click("[data-prcenok]"); await p.waitForSelector('[data-prcen="aqui"][aria-pressed="true"]');

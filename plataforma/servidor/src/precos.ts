@@ -73,7 +73,7 @@ export async function salvarCusto(env: Env, id: number, custo: unknown, por: str
 /** Vários produtos voltam ao custo do Olist de uma vez (Fernando, 28/12). Fica de fora quem não tem custo lá, para o número digitado não se perder,
  *  e quem outra tela mudou depois que esta abriu. Mesmo número de consultas para um ou para a loja inteira. */
 export async function custosVoltamAoOlist(env: Env, l: unknown, por: string) {
-  if (!Array.isArray(l) || !l.length || l.length > 2000) throw new ErroUsuario("Escolha pelo menos um produto.");
+  if (!Array.isArray(l) || !l.length || l.length > 2000 || l.some((x) => !Number.isInteger(x?.id))) throw new ErroUsuario("Escolha pelo menos um produto.");
   const par = await pareador(env), custos = custosDoPar(par), vai: number[] = [];
   let semOlist = 0, mudou = 0;
   for (const id of new Set(l.map((x) => Number(x?.id)))) {

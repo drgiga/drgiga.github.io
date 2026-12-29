@@ -426,7 +426,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     base.custo = p.custo?.custo ?? null; base.cmed = p.custo?.medio ?? null;
     base.pl = !!p.precoAqui; base.prOl = p.precoOlist ?? null; base.cl = !!p.custo?.aqui; base.custoOl = p.custo?.olist ?? null; // preço e custo: seguem o Olist ou são daqui (28/12)
     if (base.v) base.vpr = p.variacoes.map((v) => v.preco ?? null);
-    if (base.v) { base.vc = p.variacoes.map((v) => v.custo?.custo ?? null); const c = base.vc.filter((x) => x != null); if (c.length) { base.custo = Math.max(...c); base.cmed = null; } const o = p.variacoes.map((v) => v.custo?.olist).filter((x) => x != null); if (o.length) { base.custoOl = Math.max(...o); base.custoOlV = new Set(o).size > 1; } }
+    if (base.v) { base.vc = p.variacoes.map((v) => v.custo?.custo ?? null); const c = base.vc.filter((x) => x != null); if (c.length) { base.custo = Math.max(...c); base.cmed = null; } const o = p.variacoes.map((v) => v.custo?.olist).filter((x) => x != null); if (o.length) { base.custoOl = Math.max(...o); base.custoOlV = new Set(o).size > 1; base.custoOlF = p.variacoes.length - o.length; } }
     // fotos: a primeira é a capa (nos 7 produtos em que a página abria em outra foto, a capa vem para a frente na tela)
     base.fg = [...new Set([p.img, ...(p.fotos || []), ...p.variacoes.map((v) => v.img)].filter(Boolean))];
     base.fs = Object.fromEntries(p.variacoes.filter((v) => v.img).map((v) => [v.rotulo, v.img]));
@@ -441,7 +441,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   }
   new MutationObserver(() => limparAvisos()).observe(document.getElementById("main"), { childList: true, subtree: true });
   const lePrecos = (x) => { S.prCentral = x?.central || "olist"; S.prLido = x?.lidoEm ? new Date(x.lidoEm).toLocaleString("pt-BR", { timeZone: "America/Recife", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " às ") : ""; };
-  const releCustos = async (L) => { const it = (await API("/api/admin/produtos?completo=1")).itens; for (const p of L) { const n = it.find((x) => x.id === p.id); if (!n) continue; const c = converter(n); for (const k of ["custo", "cmed", "vc", "cl", "custoOl", "custoOlV"]) p[k] = c[k]; } };
+  const releCustos = async (L) => { const it = (await API("/api/admin/produtos?completo=1")).itens; for (const p of L) { const n = it.find((x) => x.id === p.id); if (!n) continue; const c = converter(n); for (const k of ["custo", "cmed", "vc", "cl", "custoOl", "custoOlV", "custoOlF"]) p[k] = c[k]; } };
   S.salvarCusto = async (p, custo) => {
     await API(`/api/admin/produtos/${p.id}/custo`, { method: "PUT", body: JSON.stringify({ custo }) });
     await releCustos([p]);
