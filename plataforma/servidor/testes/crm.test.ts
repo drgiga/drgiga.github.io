@@ -324,6 +324,30 @@ describe.skipIf(!pronto)("no painel", () => {
     const [n] = await Promise.all([ctx.waitForEvent("page"), p.click(".crmh [data-crmat]")]); await n.close(); await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.tipo === "msg")).toMatchObject([{ texto: "Produto acabando", cliente: "101" }]);
     await p.click('[data-recaba="cham"]'); expect(await nomes()).toEqual(["Acaba Logo"]); await p.click('[data-crmg=""]'); expect((await fila())[0]).toBe("Acaba Logo: Ver se o whey chegou");
   });
+  it("comprou uma vez só: entra no fim da fila, uma mensagem só, quem comprou de novo ou há pouco fica fora, e dá para desligar", async () => {
+    await cliente(107, "Uma Antiga", [[200, "ATL17"]]); await cliente(108, "Uma Nova", [[150, "ATL17"]]); await cliente(109, "Duas Vezes", [[150, "ATL17"], [170, "ATL17"]]); await cliente(110, "Faz Tempo", [[400, "ATL17"]]); await abrir();
+    const uma = async () => { await crm(); const b = p.locator('[data-crmg="uma"]'); if (!(await b.count())) return []; await b.click(); const n = await p.$$eval(".crmh .rco b", (l: any[]) => l.map((x) => x.textContent)); return n; };
+    expect((await fila()).map((x: string) => x.split(":")[0])).toEqual(["Acaba Logo", "Outra Pessoa", "Duas Vezes", "Uma Nova", "Uma Antiga"]); expect(await uma()).toEqual(["Uma Nova", "Uma Antiga"]);
+    const u = decodeURIComponent(await chamar("Uma Nova")); expect(u).toContain("o que você achou de "); expect(u).not.toMatch(/[{}]|undefined/); expect(u).toContain("responda SAIR"); await gravou();
+    expect((await listarCrm(env)).itens).toMatchObject([{ tipo: "msg", texto: "Segunda compra", cliente: "108" }]); expect(await uma()).toEqual(["Uma Antiga"]);
+    await env.DB.prepare("UPDATE crm_registros SET criado_em=?").bind(ha(90)).run(); await abrir(); expect(await uma()).toEqual(["Uma Antiga"]); // 90 dias depois não insiste
+    await crm(); await p.click('[data-crmg="uma"]'); await p.click('[data-crmsel="107"]'); await p.click("[data-crmpula]"); await gravou(); expect(await uma()).toEqual([]);
+    await env.DB.prepare("DELETE FROM crm_registros").run(); await abrir(); await crm(); await p.click("[data-crmcfg]"); await p.click("label.sw:has(#crmCu)"); await p.selectOption("#crmCd", "90"); await p.click("[data-crmcfgok]"); await gravou(); await abrir(); expect(await uma()).toEqual([]);
+    await p.click("[data-crmcfg]"); expect([await p.isChecked("#crmCu"), await p.inputValue("#crmCd")]).toEqual([false, "90"]); await fechar();
+    await env.DB.batch([env.DB.prepare("DELETE FROM olist_contatos WHERE olist_id>104"), env.DB.prepare("DELETE FROM olist_pedidos WHERE cliente_codigo IN ('c107','c108','c109','c110')")]); expect(erros).toEqual([]);
+  });
+  it("respostas prontas: um toque abre com o texto certo, fica no histórico sem tirar da fila; cria, muda, ordena e apaga", async () => {
+    await abrir(); await crm(); await p.click('[data-crmsel="101"]'); const nomes = () => p.$$eval("#layer .rsp a", (l: any[]) => l.map((x) => x.textContent)); const pad = await nomes(); expect(pad).toHaveLength(4);
+    const [n] = await Promise.all([ctx.waitForEvent("page"), p.click('#layer .rsp a:has-text("Horário")')]); const u = decodeURIComponent(n.url()); await n.close(); expect(u).toContain("Oi, Acaba!"); expect(u).toContain("Horário: "); expect(u).not.toMatch(/[{}]|undefined/); await gravou();
+    expect((await listarCrm(env)).itens).toMatchObject([{ tipo: "conversa", texto: "Resposta: Horário e endereço", cliente: "101" }]); expect((await fila())[0]).toContain("Acaba Logo");
+    await p.click('[data-crmsel="101"]'); await p.click("#layer [data-rsped]"); await p.click('[data-rspf=""]'); await p.click("[data-rspok]"); expect(await p.$("#rspT.err")).toBeTruthy(); await p.fill("#rspT", "pedir o cep"); await p.click("[data-rspok]"); expect(await p.$("#rspT.err")).toBeTruthy();
+    await p.fill("#rspT", "Chave <b>Pix"); await p.fill("#rspM", "{nome}, a chave é 123 da {loja}"); await p.click("[data-rspok]"); await p.waitForSelector("#layer .etl"); await p.click('[data-rspf="1"]'); await p.click("[data-rspdel]"); await p.waitForSelector("#layer .etl");
+    await p.focus('.etl [data-i="3"] [data-grip]'); await p.keyboard.press("ArrowUp"); await gravou(); const quer = [pad[0], pad[2], "Chave <b>Pix", pad[3]];
+    await abrir(); await ficha("Sem Nada"); expect(await nomes()).toEqual(quer); await p.evaluate(() => { (window as any).__cop = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { (window as any).__cop = t; } } }); });
+    await p.click('#layer .rsp:has-text("Chave") [data-rspcop]'); expect(await p.evaluate(() => (window as any).__cop)).toMatch(/^Sem, a chave é 123 da \S/);
+    expect(await p.evaluate(() => { const l = document.querySelector("#layer .sheet") as any; return [l.scrollWidth - l.clientWidth, document.documentElement.scrollWidth - innerWidth]; })).toEqual([0, 0]);
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.loja.end = ""; P.go("crm"); }); await crm(); await p.click('[data-crmsel="101"]'); expect(await nomes()).toEqual(quer.slice(1)); expect(erros).toEqual([]); // sem endereço no cadastro, a resposta que usa ele não aparece
+  });
   it("resultado: conta a compra uma vez, para a última mensagem, até 7 dias depois", async () => {
     const m = (id: string, c: string, txt: string, d: number) => lemb({ id, tipo: "msg", cliente: c, fone: "", texto: txt, em: ha(d) });
     await api("PUT", "/api/admin/crm", { itens: [m("msg-antes1", "104", "Promoção", 6), m("msg-antes2", "104", "Aniversário", 3), m("msg-outro1", "101", "Promoção", 5)] });
