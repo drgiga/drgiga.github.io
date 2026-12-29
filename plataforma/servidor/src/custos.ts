@@ -27,7 +27,7 @@ export async function pareador(env: Env) {
   const prod = new Map(ps.results.map((p) => [Number(p.id), p]));
   const pai = (id: number) => porCodigo.get(cod(prod.get(Number(id))?.sku));
   return {
-    produto: (id: number) => prod.get(Number(id)), pai,
+    produto: (id: number) => prod.get(Number(id)), pai, sabores: (id: number) => filhos.get(pai(id)?.olist_id) ?? [],
     item(id: number, rotulo: string, sku?: string | null): Raw | undefined {
       const p = pai(id), kids = p ? filhos.get(p.olist_id) ?? [] : [], k = chaveSabor(rotulo);
       return (sku ? porCodigo.get(cod(sku)) : undefined) ?? kids.find((x) => chaveSabor(x.grade) === k) ?? kids.find((x) => String(x.grade ?? "").split(" / ").map(chaveSabor).includes(k));
@@ -39,6 +39,8 @@ export function custosDoPar(par: Awaited<ReturnType<typeof pareador>>) {
   const real = (v: unknown) => (Number(v) > 0 ? Number(v) : null); // zero é "não cadastrado", não um produto de graça
   const valor = (i?: Raw) => { const medio = real(i?.custo_medio), custo = real(i?.custo) ?? medio; return custo == null ? null : { custo, medio }; };
   return {
+    /** Tem custo no Olist, no produto ou em algum sabor. */
+    temOlist: (id: number) => valor(par.pai(id)) != null || real(par.produto(id)?.olist_custo) != null || par.sabores(id).some((i) => valor(i) != null),
     de(id: number, rotulo?: string, sku?: string | null) {
       const p = par.produto(id), aqui = real(p?.custo_local);
       const olist = (rotulo != null ? valor(par.item(id, rotulo, sku)) : null) ?? valor(par.pai(id)) ?? valor({ custo: p?.olist_custo });

@@ -2,9 +2,9 @@
 // Olist direto para o site". Cada produto segue o Olist ou é definido aqui (preco_local / custo_local); a chave geral vale por cima, sem
 // apagar a escolha de cada um. Preço do Olist só chega à loja quando a loja manda trazer e publica: nada muda sozinho. Nada é enviado ao Olist.
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, agora, auditar } from "./util";
+import { ErroUsuario, agora, auditar, auditarVarios } from "./util";
 import { Est } from "./estado-sync";
-import { pareador } from "./custos";
+import { custosDoPar, pareador } from "./custos";
 import { lerPaginasProdutos } from "./olist-v2";
 
 const CHAVE = "precos:central";
@@ -68,4 +68,24 @@ export async function salvarCusto(env: Env, id: number, custo: unknown, por: str
   if (!r.meta.changes) throw new ErroUsuario("Produto não encontrado.", 404);
   await auditar(env, por, "produto", String(id), custo === null ? "custo volta a seguir o Olist" : "custo definido no painel", null, null);
   return { ok: true };
+}
+
+/** Vários produtos voltam ao custo do Olist de uma vez (Fernando, 28/12). Fica de fora quem não tem custo lá, para o número digitado não se perder,
+ *  e quem outra tela mudou depois que esta abriu. Mesmo número de consultas para um ou para a loja inteira. */
+export async function custosVoltamAoOlist(env: Env, l: unknown, por: string) {
+  if (!Array.isArray(l) || !l.length || l.length > 2000) throw new ErroUsuario("Escolha pelo menos um produto.");
+  const par = await pareador(env), custos = custosDoPar(par), vai: number[] = [];
+  let semOlist = 0, mudou = 0;
+  for (const id of new Set(l.map((x) => Number(x?.id)))) {
+    const visto = l.find((x) => Number(x?.id) === id).custoVisto, c = custos.de(id);
+    if (!par.produto(id)) throw new ErroUsuario("Produto não encontrado.", 404);
+    if (!c || !("aqui" in c) || c.custo !== visto) mudou++;
+    else if (!custos.temOlist(id)) semOlist++;
+    else vai.push(id);
+  }
+  if (vai.length) await env.DB.batch([
+    env.DB.prepare("UPDATE produtos SET custo_local=NULL, atualizado_em=? WHERE id IN (SELECT value FROM json_each(?))").bind(agora(), JSON.stringify(vai)),
+    auditarVarios(env, por, "produto", vai.map((id) => ({ chave: id, acao: "custo volta a seguir o Olist", antes: null, depois: null }))),
+  ]);
+  return { ok: true, feitos: vai.length, semOlist, mudou };
 }

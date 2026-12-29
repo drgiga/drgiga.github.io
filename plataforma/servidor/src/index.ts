@@ -8,7 +8,7 @@ import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, ma
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { paginaInstalar } from "./instalar";
-import { centralPrecos, lerPrecosAgora, mudarCentralPrecos, precosDoOlist, precosDoPar, salvarCusto, validarPreco } from "./precos";
+import { centralPrecos, lerPrecosAgora, custosVoltamAoOlist, mudarCentralPrecos, precosDoOlist, precosDoPar, salvarCusto, validarPreco } from "./precos";
 import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, mudarVerCusto, soDono, tirarAcesso } from "./equipe";
 import { custosDoPar, devolverCusto, estadoSemCusto, pareador, podeVerCusto } from "./custos";
 import { limparRegistrosAntigos } from "./retencao";
@@ -514,6 +514,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mcu && req.method === "PUT") {
     if (!(await podeVerCusto(env, a))) throw new ErroUsuario("Você não tem acesso ao preço de custo. Quem libera é o dono, em Equipe e login.", 403);
     return json(await salvarCusto(env, Number(mcu[1]), (await lerJson(req)).custo ?? null, por));
+  }
+  if (rota("POST", "/api/admin/custos/olist")(c)) {
+    if (!(await podeVerCusto(env, a))) throw new ErroUsuario("Você não tem acesso ao preço de custo. Quem libera é o dono, em Equipe e login.", 403);
+    return json(await custosVoltamAoOlist(env, (await lerJson(req, 200_000)).produtos, por));
   }
   if (rota("PUT", "/api/admin/precos/central")(c)) { soDono(a, "muda quem define os preços"); return json(await mudarCentralPrecos(env, (await lerJson(req)).central, por)); }
   if (rota("POST", "/api/admin/precos/ler")(c)) return json(await lerPrecosAgora(env, String((await lerJson(req)).inicio ?? "")));

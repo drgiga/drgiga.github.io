@@ -14,8 +14,9 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Publicação em lote: a loja inteira cabe em uma chamada, e a que falha volta tudo de uma vez (`auditarVarios`, `mudarPromocoes`). Preço que muda 30% ou mais ganha um aviso em "Conferir e publicar".
 - Limite conhecido: dois aparelhos publicando o mesmo preço no mesmo instante, vale o último.
 - **Rever antes de ligar `OLIST_ESCRITA`:** mudar a promoção manda ao Olist também o preço normal do produto, mesmo o "definido aqui". E a sincronização v3, se voltar, traz preço sozinha.
-- Testes: `precos.test.ts` (18), mais `custos.test.ts`. Código: `src/precos.ts`, `pareador` em `src/custos.ts`.
-- **Próximo:** voltar o custo de vários produtos para o do Olist de uma vez (pedido em 28/12, mostrar a tela antes). Parado, para depois de uns dias de uso: receber o "Enviar preços para o e-commerce" do Olist (integração "API do ERP", vista na conta em 28/12, não instalada; instalar só com o ok do Fernando).
+- Testes: `precos.test.ts` (20), mais `custos.test.ts`. Código: `src/precos.ts`, `pareador` em `src/custos.ts`.
+- **Trazer custos do Olist, vários de uma vez (28/12, NÃO publicado, esperando o ok da tela):** aba Custos em "Preços do Olist", ou marcar na lista > Ações > Trazer custos do Olist. Mostra antes e depois, desmarca diferença de 30% ou mais, deixa de fora quem não tem custo no Olist, exige a permissão de custo e vale na hora. `custosVoltamAoOlist` em `src/precos.ts`.
+- Parado, para depois de uns dias de uso: receber o "Enviar preços para o e-commerce" do Olist (integração "API do ERP", vista na conta em 28/12, não instalada; instalar só com o ok do Fernando).
 
 ## Custo no cadastro do produto, com permissão por pessoa (28/12, Fernando: "eu preciso ter acesso ao custo nos cadastros dos produtos")
 - Gerenciar > Produtos > produto: quadro "Custo" com o custo do Olist, custo médio (se for outro), preço no Pix e quanto sobra, antes de imposto, taxas e frete. Sabores com custo diferente aparecem um a um. Só leitura: o custo se muda no Olist.
