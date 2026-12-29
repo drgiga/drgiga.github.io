@@ -26,7 +26,7 @@ async function pedido(nome: string, fone: string) {
   }
   return p;
 }
-let depositosFechado = "", estoqueFechado = false;
+let depositosFechado = "", estoqueFechado = false, olistFora = false;
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", CHAVE_CRIPTO: "k".repeat(48), OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" }));
   await importar(env, JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), "teste");
@@ -37,6 +37,7 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = new URL(String(url)), m = init?.method ?? "GET", c = u.pathname.replace("/public-api/v3", ""), id = Number(c.match(/\/(\d+)$/)?.[1]);
     if (u.hostname !== "api.tiny.com.br") return new Response("{}", { status: 404 });
+    if (olistFora) return new Response("{}", { status: 403 });
     if (m === "POST") {
       const b = JSON.parse(init.body); escritas.push(c);
       if (c === "/contatos") { const x = { id: 100 + contatos.length, ...b }; contatos.push(x); return Response.json({ id: x.id }); }
@@ -77,10 +78,48 @@ describe("depósitos quando a lista do Olist não vem", () => {
   });
   it("nem assim: a tela recebe o motivo, e nada foi gravado no Olist", async () => {
     estoqueFechado = true; depositosFechado = "recusa"; expect((await chamar("GET", "pedidos-olist/opcoes"))).toMatchObject({ depositos: [], falhaDepositos: expect.stringMatching(/403/) });
-    depositosFechado = "vazia"; expect((await chamar("GET", "pedidos-olist/opcoes"))).toMatchObject({ depositos: [], falhaDepositos: "a lista veio vazia" }); expect(escritas).toEqual([]);
+    depositosFechado = "sem-nome"; expect((await chamar("GET", "pedidos-olist/opcoes"))).toMatchObject({ depositos: [], falhaDepositos: "a lista veio vazia" }); depositosFechado = "vazia"; expect((await chamar("GET", "pedidos-olist/opcoes"))).toMatchObject({ depositos: [], falhaDepositos: "a lista veio vazia" }); expect(escritas).toEqual([]);
+  });
+});
+// 29/12, Fernando: "tem que ir quase instantâneo pro Olist"
+describe("logo no Separar", () => {
+  const separar = async (id: string, situacao = "separando") => { const espera: Promise<unknown>[] = []; const r = await worker.fetch(new Request(`${BASE}/api/admin/pedidos/${id}/situacao`, { method: "POST", headers: { ...J, Cookie: cookie }, body: JSON.stringify({ para: situacao }) }), env, { waitUntil: (p: Promise<unknown>) => { espera.push(p); } } as any); return { r, espera }; };
+  const modo = (m: string) => env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES ('olist:pedidos',?,'x') ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").bind(JSON.stringify({ modo: m, desde: "2026-01-01T00:00:00.000Z", vendedor: 2, deposito: 3, formas: { pix: 6, cartao: 7, dinheiro: 5 } })).run();
+  const novo = async (nome: string, fone: string) => { const p = await pedido(nome, fone); await env.DB.prepare("UPDATE pedidos SET situacao='novo' WHERE id=?").bind(p.id).run(); return p; };
+  afterAll(async () => { olistFora = false; await env.DB.prepare("DELETE FROM estado_sync WHERE chave='olist:pedidos'").run(); await env.DB.prepare("DELETE FROM olist_envios").run(); escritas = []; contatos.splice(1); vendas.splice(0); });
+  it("a venda sai sem esperar o minuto, uma vez só mesmo com a fila rodando junto", async () => {
+    await modo("teste"); const p = await novo("TESTE Logo", "81970000001"), n = vendas.length, { r, espera } = await separar(p.id);
+    expect(r.status).toBe(200); await Promise.all([...espera, enviarPedidosOlist(env), enviarPedidosOlist(env)]); await minuto();
+    expect(vendas.length).toBe(n + 1); expect(await envio(p.id)).toMatchObject({ estado: "conferido" });
+  });
+  it("Olist fora do ar: o Separar dá certo do mesmo jeito, e a fila manda depois", async () => {
+    olistFora = true; const p = await novo("TESTE Fora", "81970000002"), n = vendas.length, { r, espera } = await separar(p.id); expect(r.status).toBe(200); await Promise.all(espera);
+    expect((await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(p.id).first()).situacao).toBe("separando"); expect(vendas.length).toBe(n);
+    olistFora = false; await minuto(); expect(vendas.length).toBe(n + 1);
+  });
+  it("em teste, cliente de verdade não vai; desligado, ninguém vai", async () => {
+    const n = vendas.length, a = await novo("Maria Real", "81970000003"); await Promise.all((await separar(a.id)).espera); expect(await envio(a.id)).toBeNull();
+    await modo("desligado"); const b = await novo("TESTE Desligado", "81970000004"); await Promise.all((await separar(b.id)).espera); expect(await envio(b.id)).toBeNull(); expect(vendas.length).toBe(n);
   });
 });
 describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () => {
+  it("abre na hora, com as listas do Olist chegando depois, e o motivo comprido cabe na linha (iPhone, 29/12)", async () => {
+    const a = await pedido("TESTE Comprido", "81960000001"); await env.DB.prepare("INSERT INTO olist_envios (pedido_id, ref, estado, erro, proxima_em, criado_em) VALUES (?,?,'fila',?,'2099-01-01','2099-01-01')").bind(a.id, a.id, 'Olist POST /pedidos → 400: Ocorreram erros de validação [{"campo":"pagamento.formaRecebimento.identificador.comprido","mensagem":"Não permite"}]').run();
+    const { chromium } = createRequire(import.meta.url)("playwright"), nav = await chromium.launch();
+    try {
+      const p = await (await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: FOTOS ? 2 : 1 })).newPage(); p.setDefaultTimeout(10000); let soltar = () => {}; const presa = new Promise<void>((ok) => { soltar = ok; }); let leituras = 0;
+      await p.route("**/*", async (rt: any) => {
+        const q = rt.request(), u = new URL(q.url()); if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+        if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : f.endsWith(".html") ? "text/html; charset=utf-8" : "application/octet-stream" }) : rt.fulfill({ status: 404, body: "" }); }
+        if (u.pathname.endsWith("/pedidos-olist/opcoes")) { leituras++; await presa; }
+        const s = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env); return rt.fulfill({ status: s.status, body: Buffer.from(await s.arrayBuffer()), contentType: s.headers.get("Content-Type") ?? "application/json" });
+      });
+      await p.goto(BASE + "/painel/#mais"); await p.click("div[data-enabrir]"); await p.waitForSelector("text=Buscando as opções no Olist"); await p.waitForSelector("text=TESTE Comprido"); expect(await p.$$("[data-encampo]")).toEqual([]);
+      const dentro = await p.evaluate(() => { const r = [...document.querySelectorAll(".sbody .r")].find((x) => x.textContent!.includes("TESTE Comprido"))!, s = r.querySelector("small")!, b = r.querySelector(".bd")!.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(s); const t = [...g.getClientRects()]; return { largura: Math.max(...t.map((x) => x.right)) <= innerWidth, coberto: t.some((x) => x.right > b.left + 1 && x.left < b.right && x.bottom > b.top && x.top < b.bottom) }; });
+      expect(dentro).toEqual({ largura: true, coberto: false }); if (FOTOS) await p.screenshot({ path: join(FOTOS, "e0-na-hora.png") });
+      soltar(); await p.waitForSelector("[data-encampo]"); await p.click("[data-close]"); await p.click("div[data-enabrir]"); await p.waitForSelector("[data-encampo]"); expect(leituras).toBe(1);
+    } finally { await nav.close(); await env.DB.prepare("DELETE FROM olist_envios WHERE pedido_id=?").bind(a.id).run(); await env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE id=?").bind(a.id).run(); }
+  }, 60_000);
   it("configura, põe em teste, escolhe o cliente em dúvida e libera o ligado", async () => {
     const { chromium } = createRequire(import.meta.url)("playwright"), nav = await chromium.launch();
     try {

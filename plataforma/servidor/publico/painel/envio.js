@@ -7,7 +7,7 @@
   const API = (c, m = "GET", b) => fetch("/api/admin/" + c, { method: m, credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...(b ? { body: JSON.stringify(b) } : {}) })
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.erro || "Não deu certo. Tente de novo."), { status: r.status }); return j; });
   const NOME = { desligado: "Desligado", teste: "Em teste", ligado: "Ligado" }, FORMA = { pix: "Pix", cartao: "Cartão", dinheiro: "Dinheiro" };
-  let D = null, O = null, quem = null;
+  let D = null, O = null, lendo = false, quem = null; // O: opções do Olist, lidas uma vez por visita
 
   // ---------- no pedido ----------
   const para = (e) => e.estado === "parado" || e.estado === "divergente";
@@ -36,12 +36,12 @@
   const lista = (rot, campo, l, atual) => `<label class="f">${rot}<select class="in" data-encampo="${campo}"><option value="">Escolha</option>${l.map((x) => `<option value="${Number(x.id)}" ${Number(x.id) === atual ? "selected" : ""}>${esc(x.nome || x.id)}</option>`).join("")}</select></label>`;
   function tela() {
     const p = O?.palpite, v = (k) => D[k] ?? p?.[k] ?? null, f = (k) => D.formas[k] ?? p?.formas?.[k] ?? null;
-    const l = D.itens.map((x) => `<div class="r" style="flex-wrap:wrap"><div class="t"><b>Pedido #${x.numero} · ${esc(x.nome || "Cliente")}</b><small>${x.erro ? esc(x.erro) : x.contato_criado ? "Cliente cadastrado agora" : ""}</small></div><span class="bd ${x.estado === "conferido" ? "ok" : para(x) ? "er" : "wa"}">${x.estado === "cancelado" ? "Cancelado" : esc(txt({ ...x, numero: x.olist_numero }))}</span>${para(x) || recusado(x) ? `<div style="width:100%;margin-top:8px">${botoes(x.pedido_id, x)}</div>` : ""}</div>`).join("");
+    const l = D.itens.map((x) => `<div class="r" style="flex-wrap:wrap"><div class="t" style="min-width:0"><b>Pedido #${x.numero} · ${esc(x.nome || "Cliente")}</b><small style="overflow-wrap:anywhere">${x.erro ? esc(x.erro) : x.contato_criado ? "Cliente cadastrado agora" : ""}</small></div><span class="bd ${x.estado === "conferido" ? "ok" : para(x) ? "er" : "wa"}">${x.estado === "cancelado" ? "Cancelado" : esc(txt({ ...x, numero: x.olist_numero }))}</span>${para(x) || recusado(x) ? `<div style="width:100%;margin-top:8px">${botoes(x.pedido_id, x)}</div>` : ""}</div>`).join("");
     P.sheet("Pedidos do site no Olist", `<div class="sbody"><p class="sub">O pedido pago pelo site, ou que você passar para Separando, vira uma venda no Olist, com cliente, produtos, desconto, frete e pagamento. Vale para os pedidos feitos depois de ligar.</p>
 <div role="group" aria-label="Pedidos do site no Olist" style="display:flex;gap:6px">${Object.keys(NOME).map((m) => `<button class="btn ${D.modo === m ? "p" : "s"}" style="flex:1;padding-left:4px;padding-right:4px" data-enmodo="${m}" aria-pressed="${D.modo === m}">${NOME[m]}</button>`).join("")}</div>
 <p class="tiny" style="margin:8px 0 16px">Em teste, só vai pedido de cliente com o nome começando por TESTE. ${D.provado ? "O teste já foi feito e a venda chegou certa." : "Só dá para ligar depois de um teste que deu certo."}</p>
 <b class="rl-pt" style="display:block">Cliente</b><p class="tiny" style="margin:2px 0 16px">Procuro no Olist pelo CPF, celular e e-mail. Se existe, uso o cadastro. Se não existe, crio. Na dúvida, o pedido para e você escolhe.</p>
-<b class="rl-pt" style="display:block;margin-bottom:6px">Como a venda entra no Olist</b>${O ? lista("Vendedor", "vendedor", O.vendedores, v("vendedor")) + lista("Depósito de onde sai", "deposito", O.depositos, v("deposito")) + (O.falhaDepositos ? `<p class="tiny" style="margin:-6px 0 14px">Não consegui ler os depósitos do Olist agora. Feche e abra de novo. Motivo: ${esc(O.falhaDepositos)}.</p>` : "") + Object.keys(FORMA).map((k) => lista(FORMA[k], "formas." + k, O.formas, f(k))).join("") + '<button class="btn s" data-ensalvar>Salvar</button>' : '<p class="tiny">Não consegui ler as opções do Olist agora. Feche e abra de novo.</p>'}
+<b class="rl-pt" style="display:block;margin-bottom:6px">Como a venda entra no Olist</b>${O ? lista("Vendedor", "vendedor", O.vendedores, v("vendedor")) + lista("Depósito de onde sai", "deposito", O.depositos, v("deposito")) + (O.falhaDepositos ? `<p class="tiny" style="margin:-6px 0 14px">Não consegui ler os depósitos do Olist agora. Feche e abra de novo. Motivo: ${esc(O.falhaDepositos)}.</p>` : "") + Object.keys(FORMA).map((k) => lista(FORMA[k], "formas." + k, O.formas, f(k))).join("") + '<button class="btn s" data-ensalvar>Salvar</button>' : `<p class="tiny" data-enopc>${lendo ? "Buscando as opções no Olist. Leva alguns segundos." : "Não consegui ler as opções do Olist agora. Feche e abra de novo."}</p>`}
 ${l ? `<b class="rl-pt" style="display:block;margin-top:18px">Últimos pedidos</b><div class="rows">${l}</div>` : ""}</div>`, '<span style="flex:1"></span><button class="btn s" data-close>Fechar</button>');
   }
   function campos() {
@@ -50,7 +50,12 @@ ${l ? `<b class="rl-pt" style="display:block;margin-top:18px">Últimos pedidos</
     return b;
   }
   const AC = {
-    enabrir: async () => { [D, O] = await Promise.all([API("pedidos-olist"), API("pedidos-olist/opcoes").catch(() => null)]); tela(); },
+    // abre na hora com o que é nosso; as listas do Olist, mais lentas, entram em seguida
+    enabrir: async () => {
+      D = await API("pedidos-olist"); if (O?.falhaDepositos) O = null; const ler = !O && !lendo; if (ler) lendo = true; tela(); if (!ler) return;
+      try { O = await API("pedidos-olist/opcoes"); } catch { O = null; } finally { lendo = false; }
+      if (document.querySelector("[data-enopc]")) { const y = document.querySelector(".sbody").scrollTop; tela(); document.querySelector(".sbody").scrollTop = y; }
+    },
     ensalvar: async () => { D = await API("pedidos-olist", "PUT", campos()); tela(); toast("Salvo."); },
     enmodo: async (b) => {
       const m = b.dataset.enmodo; if (m === D.modo) return;
