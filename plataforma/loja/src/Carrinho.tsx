@@ -3,11 +3,12 @@
 import { CUPOM_JANELA_KEY } from "./shim/janela";
 import { enviarPedidoAoPainel } from "./shim/painel-pedido";
 import { estoqueDeAgora } from "./shim/local-api";
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   ArrowRight, Banknote, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, CreditCard, MapPin, MessageCircle, Package, Plus,
-  QrCode, Share2, ShoppingCart, Store, TicketPercent, Trash2, TriangleAlert, Truck, X, ShieldCheck, Lock,
+  QrCode, Loader2, Share2, ShoppingCart, Store, TicketPercent, Trash2, TriangleAlert, Truck, X, ShieldCheck, Lock,
 } from "lucide-react";
 import { QueroParticipar, RendeCarrinho, RendePontos, UsarCredito } from "./Clube";
 import { amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube } from "./shim/clube";
@@ -19,7 +20,7 @@ import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
-import { iniciarPagamentoOnline, servidorPagamento, empresasPagamento, avisarChegadaPagamento, avisarFinalizarWhatsapp, NOME_EMPRESA, type EmpresasPagamento } from "./shim/pagamento-online";
+import { iniciarPagamentoOnline, servidorPagamento, empresasPagamento, avisarChegadaPagamento, avisarFinalizarWhatsapp, pararPagamento, PagamentoParado, NOME_EMPRESA, type EmpresasPagamento } from "./shim/pagamento-online";
 import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
@@ -541,6 +542,19 @@ export function CartSheet({
   );
   const [formError, setFormError] = useState("");
   const [payBusy, setPayBusy] = useState(false);
+  // demorou demais (servidor sem responder): depois de 20 s o aviso oferece tentar de novo ou cancelar (supervisor 29/12);
+  // enquanto espera, o Esc do computador não fecha o carrinho por trás
+  const [payDemorando, setPayDemorando] = useState(false), [payVez, setPayVez] = useState(0);
+  useEffect(() => {
+    setPayDemorando(false);
+    if (!payBusy) return;
+    const t = setTimeout(() => setPayDemorando(true), 20_000);
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); } };
+    addEventListener("keydown", esc, true);
+    return () => { clearTimeout(t); removeEventListener("keydown", esc, true); };
+  }, [payBusy, payVez]);
+  // voltou da página de pagamento pelo botão do celular (a página volta da memória): tira o aviso "abrindo o pagamento"
+  useEffect(() => { const f = (e: PageTransitionEvent) => { if (e.persisted) setPayBusy(false); }; addEventListener("pageshow", f); return () => removeEventListener("pageshow", f); }, []);
   // Fernando 22/12: com pagamento online, cartão presencial só na retirada (na entrega o cartão é online).
   // Depois (22/12 04h19): só "Cartão de crédito" (online), sem cartão presencial em nenhuma modalidade.
   useEffect(() => {
@@ -1480,7 +1494,7 @@ export function CartSheet({
   useEffect(() => { if (step === "pagamento" && payOnline) avisarChegadaPagamento(); }, [step, payOnline]); // só com Pix ou cartão escolhido
   const empresaFora = payOnline && empresas?.aviso !== false ? NOME_EMPRESA[(payment === "pix" ? empresas?.pix : empresas?.cartao) ?? ""] : undefined;
   const emailOnlineObr = payOnline && emailCfg.requiredOnline;
-  const startOnlinePayment = async () => {
+  const startOnlinePayment = async (deNovo = false) => {
     const error = checkoutError();
     if (error) {
       showFieldError(error);
@@ -1492,13 +1506,14 @@ export function CartSheet({
       setTimeout(() => { const el = document.getElementById("co-email-pag"); el?.scrollIntoView({ block: "center", behavior: "smooth" }); (el as HTMLInputElement | null)?.focus(); }, 50);
       return;
     }
-    if (payBusy) return;
+    if (payBusy && !deNovo) return;
     setFormError("");
     setPayFalhou(false);
     setPayBusy(true);
+    setPayVez((n) => n + 1);
     rememberCustomer();
     try {
-      await iniciarPagamentoOnline(
+      const foi = await iniciarPagamentoOnline(
         {
           name: name.trim(),
           phone: phone.trim(),
@@ -1524,8 +1539,11 @@ export function CartSheet({
         orderWhatsappUrl ?? "",
         abrirPagamentoDentro,
       );
-      setPayBusy(false); // Mercado Pago: o pagamento abriu por cima da loja (nas outras empresas a página já saiu)
+      // Mercado Pago: o pagamento abriu por cima da loja. Na InfinitePay a página dela ainda está carregando: o aviso fica
+      // até a troca de página (supervisor 29/12); se o cliente voltar pelo botão do celular, o pageshow tira
+      if (foi === "dentro") setPayBusy(false);
     } catch (e: any) {
+      if (e instanceof PagamentoParado) return; // o cliente tocou em "Tentar de novo" ou "Cancelar": quem cuida é o botão
       setPayBusy(false);
       setPayFalhou(true); // só agora aparece a saída pelo WhatsApp (Fernando 28/12: no pagamento online, conversa só depois de pagar)
       setFormError(String(e?.message ?? "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp."));
@@ -1545,8 +1563,8 @@ export function CartSheet({
         disabled={payBusy}
         className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#00a651] font-display text-base font-extrabold uppercase text-white"
       >
-        {payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
-        {payBusy ? "Abrindo pagamento…" : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
+        {payBusy ? <Loader2 size={19} className="animate-spin" aria-hidden /> : payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
+        {payBusy ? (payment === "pix" ? "Gerando o Pix…" : "Abrindo pagamento…") : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
       </button>
       {orderWhatsappUrl && payFalhou && (
         <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-whatsapp-falha className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
@@ -2377,6 +2395,26 @@ export function CartSheet({
 
   return (
     <SheetShell label="Pedido" onClose={onClose} sheetStyle={sheetStyle} wide={hasAside} side>
+        {/* Fernando 29/12: depois de tocar em pagar, a tela parecia travada. Aviso por cima de tudo na hora do toque, que também
+            impede tocar de novo ou sair sem querer enquanto o pagamento abre */}
+        {payBusy && createPortal(
+        <div role="status" aria-live="polite" data-abrindo-pagamento style={{ zIndex: 2147483000 }} className="fixed inset-0 flex items-center justify-center bg-black/45 px-6">
+        <div className="flex w-full max-w-[320px] flex-col items-center gap-3 rounded-2xl bg-white px-6 py-7 text-center shadow-xl">
+          <Loader2 size={40} className="animate-spin text-[#00a651]" aria-hidden />
+          <p className="font-display text-[17px] font-extrabold text-neutral-900">{payment === "pix" ? "Gerando seu Pix…" : "Abrindo o pagamento…"}</p>
+          {payDemorando ? (
+            <>
+              <p className="text-[13.5px] leading-snug text-neutral-600">Está demorando mais que o normal. Se tocar em tentar de novo, não sai pedido repetido.</p>
+              <button type="button" data-pagar-de-novo onClick={() => { pararPagamento(); setPayDemorando(false); void startOnlinePayment(true); }} className="mt-1 min-h-12 w-full rounded-full bg-[#00a651] font-display text-[15px] font-extrabold uppercase text-white">Tentar de novo</button>
+              <button type="button" onClick={() => { pararPagamento(); setPayBusy(false); setPayFalhou(true); setFormError("O pagamento não abriu. Tente de novo ou envie o pedido pelo WhatsApp."); }} className="min-h-11 w-full rounded-full border-2 border-neutral-300 text-[14px] font-bold text-neutral-700">Cancelar</button>
+            </>
+          ) : (
+            <p className="text-[13.5px] leading-snug text-neutral-600">Leva só alguns segundos. Não feche nem saia desta tela.</p>
+          )}
+        </div>
+        </div>,
+          document.body,
+        )}
         <div className="shrink-0 border-b border-[var(--border)] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex items-center justify-between gap-2.5">
             <h2 className="flex min-w-0 flex-1 items-center gap-2 font-display text-[17px] font-black leading-tight">
