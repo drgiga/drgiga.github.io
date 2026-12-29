@@ -62,6 +62,7 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - Cancelar a venda feita direto no Olist (**DESLIGADO**, mesmo botão "Cancelar também no Olist"): entra em `olist_cancelamentos` como `OL` + id, com as mesmas travas. Marketplace fica fora. Desligado, o botão explica e leva ao Olist.
 - Conta a receber: em aberto, sai junto (`estornar-contas`, conferido depois). Já recebida, toda ou em parte, ou com nota fiscal: não mexe em nada e diz o que fazer. Para "Ligado" falta um teste com venda APROVADA de cliente TESTE e conta em aberto; quem ligou antes disso não perde nada, porque nunca foi ligado.
 - Migração 0083 (só acrescenta colunas). Testes: `cancelar-olist.test.ts`, `pedidos-dia.test.ts`, regressão R26.
+- Selecionar mais fácil (29/12, pedido do Fernando; só entra com o ok dele na imagem): sai o botão "Selecionar"; a caixinha fica sempre no cartão, a do alto da coluna marca a etapa, e a barra de ações aparece embaixo sem mover a tela. Venda do Olist não tem caixinha e a ficha dela diz "Editar no Olist". Regressão R27.
 - **Controles do painel:** Configurar > Cancelar também no Olist (desligado, em teste, ligado).
 
 ## Preço e custo com ou sem o Olist (28/12, Fernando: "Eu quero as duas opções"; NO AR desde 28/12 23h12, 0cc74cf9)

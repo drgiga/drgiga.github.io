@@ -106,7 +106,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     await etapa(p, "1"); expect(await p.innerText(".pcards")).toMatch(/Resolver agora[\s\S]*Ana Exemplo[\s\S]*Pagamento devolvido/); await p.click(`.pcard button[data-ped="${c.numero}"]`);
     expect(await p.innerText("#layer .st-h")).toMatch(/Pagamento devolvido[\s\S]*Devolvido hoje[\s\S]*Não entregue antes de resolver/); await foto(p, "d10-estornou");
     // em vários de uma vez também não anda
-    await p.click("#layer [data-close]"); await p.click("[data-pselon]"); await p.click(`[data-psel="${c.numero}"]`); await p.click('[data-pb="st"]'); await p.click('[data-pbst="next"]'); expect(await p.innerText("#layer")).toContain("resolva antes"); await p.click("#layer [data-close]"); await p.click('[data-pb="clear"]');
+    await p.click("#layer [data-close]"); await p.click(`[data-psel="${c.numero}"]`); await p.click('[data-pb="st"]'); await p.click('[data-pbst="next"]'); expect(await p.innerText("#layer")).toContain("resolva antes"); await p.click("#layer [data-close]"); await p.click('[data-pb="clear"]');
     await p.click(`.pcard button[data-ped="${c.numero}"]`); await p.click(`[data-pdev="${c.numero}|cob"]`); await p.click(`[data-pdok="${c.numero}|cob"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pendente"); await p.waitForSelector(`#layer .st-f [data-rcb="${c.numero}"]`);
     await p.click(`#layer .st-f [data-rcb="${c.numero}"]`); await p.click(`[data-rcbok="${c.numero}"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pago");
     // pago: cancelar pede a devolução antes; depois de anotada, o cancelamento passa e o dinheiro sai do Financeiro
