@@ -10,7 +10,7 @@ import { importar } from "../src/catalogo";
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 let env: any, worker: any;
 const chamadas: { url: string; chave: string; body: any }[] = [];
-let pagoValor = 0, resposta = "", asaasFora: false | number = false;
+let recusarCliente = false, pagoValor = 0, resposta = "", asaasFora: false | number = false;
 const asaasPagos = new Map<string, string>(); // página de cobrança (checkout) -> status do pagamento no Asaas
 const cancelados: string[] = [];
 beforeAll(async () => {
@@ -29,6 +29,7 @@ beforeAll(async () => {
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "ilegivel") return new Response("<html>ok</html>");
     if (u === "https://api.checkout.infinitepay.io/payment_check" && resposta === "parcial") return new Response(JSON.stringify({ success: true, paid: true, amount: 100, paid_amount: 100, capture_method: "pix" }));
     if (u === "https://api.checkout.infinitepay.io/payment_check") return new Response(JSON.stringify({ success: true, paid: pagoValor > 0, amount: pagoValor, paid_amount: pagoValor, capture_method: "pix" }));
+    if (u === "https://api.checkout.infinitepay.io/links" && recusarCliente && JSON.parse(init.body).customer) { chamadas.push({ url: u, chave: init.headers["X-Api-Key"], body: JSON.parse(init.body) }); return new Response(JSON.stringify({ message: "invalid phone" }), { status: 422 }); }
     if (u === "https://api.checkout.infinitepay.io/links") { chamadas.push({ url: u, chave: init.headers["X-Api-Key"], body: JSON.parse(init.body) }); return new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/drgiga/p" })); }
     throw new Error("rede inesperada: " + u);
   });
@@ -53,6 +54,26 @@ describe("Asaas conta real", () => {
     expect(L.url).toBe("https://api.checkout.infinitepay.io/links");
     expect(L.body.order_nsu).toBe(o.id);
     expect(L.body.items[0].price).toBe(o.totalCents + o.pixDiscountCents);
+  });
+  it("InfinitePay: nome, e-mail e WhatsApp vão preenchidos (28/12); dado inválido fica de fora", async () => {
+    await req("/api/pedido", { name: "Maria Silva", phone: "(81) 91234-0099", email: "maria@exemplo.com", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)!.body.customer).toEqual({ name: "Maria Silva", email: "maria@exemplo.com", phone_number: "+5581912340099" });
+    await req("/api/pedido", { name: "Jo", phone: "81912340098", email: "sem-arroba", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+    expect(chamadas.at(-1)!.body.customer).toEqual({ name: "Jo", phone_number: "+5581912340098" });
+  });
+  it("InfinitePay recusa o cliente: tenta uma vez sem ele e o link abre", async () => {
+    recusarCliente = true;
+    try {
+      const antes = chamadas.length;
+      const r = await req("/api/pedido", { name: "Maria", phone: "81912340097", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] });
+      const o: any = await r.json();
+      expect(r.status, JSON.stringify(o)).toBe(200);
+      expect(o.checkoutUrl).toBe("https://checkout.infinitepay.io/drgiga/p");
+      const ls = chamadas.slice(antes);
+      expect(ls.length).toBe(2);
+      expect(ls[0].body.customer).toBeTruthy();
+      expect(ls[1].body.customer).toBeUndefined();
+    } finally { recusarCliente = false; }
   });
   it("página de teste com ASAAS_ENV=producao: conta REAL (compra pequena e estorno), volta para a página de teste; no sandbox, sandbox", async () => {
     const r = await req("/api/pedido/teste", { name: "Teste", phone: "81912340003", delivery: "retirada", paymentMethod: "cartao", items: [{ productId: prod().id, qty: 1 }] });
@@ -258,6 +279,37 @@ describe("Asaas e InfinitePay: segurança antes de ligar (26/12)", () => {
       expect(r.status).toBe(503);
     } finally { env.ASAAS_ENV = "producao"; }
   });
+  it("devolvido no painel (InfinitePay): a mesma transação não volta a pago nem derruba o pagamento novo; outra transação vale", async () => {
+    await env.KV.delete("ajuste:empresasPagamento");
+    const { marcarDevolvido, cobrarDeNovo, registrarRecebimento } = await import("../src/financeiro"), { conferirInfinitePay } = await import("../src/infinitepay");
+    await env.DB.prepare("UPDATE produtos SET estoque=estoque+5 WHERE id=?").bind(prod().id).run(); // o que este teste gasta
+    const o: any = await (await req("/api/pedido", { name: "C", phone: "81912340071", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
+    const st = async () => (await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status, conf = (tx: string, estorno = false) => conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: tx, slug: "s", estorno });
+    pagoValor = o.totalCents; await conf("tx-dev"); expect(await st()).toBe("pago");
+    await marcarDevolvido(env, o.id, "t"); await conf("tx-dev"); expect(await st()).toBe("estornado");
+    await cobrarDeNovo(env, o.id, "t"); await conf("tx-dev"); expect(await st()).toBe("pendente");
+    await registrarRecebimento(env, { pedidoId: o.id, valor: o.totalCents, forma: "Dinheiro" }, "t"); pagoValor = 0; await conf("tx-dev", true); expect(await st()).toBe("pago");
+    const n = (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(o.id).all()).results.map((x: any) => x.nota).join("|"); expect(n).not.toMatch(/ATENÇÃO|não deu para confirmar/);
+    await marcarDevolvido(env, o.id, "t"); await cobrarDeNovo(env, o.id, "t"); pagoValor = o.totalCents; await conf("tx-novo"); expect(await st()).toBe("pago");
+  });
+  it("devolvido no painel (Asaas): pago ou estorno atrasado da mesma página não muda o pedido; página ainda não paga continua valendo", async () => {
+    const { marcarDevolvido, cobrarDeNovo, registrarRecebimento } = await import("../src/financeiro"), { pagoNoAsaas } = await import("../src/asaas");
+    await env.DB.prepare("UPDATE produtos SET estoque=estoque+5 WHERE id=?").bind(prod().id).run(); // o que este teste gasta
+    let ev = 0;
+    const novo = async (tel: string) => { await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "asaas", cartao: "asaas" })); const o: any = await (await req("/api/pedido", { name: "C", phone: tel, delivery: "retirada", paymentMethod: "cartao", installments: 3, online: true, items: [{ productId: prod().id, qty: 1 }] })).json(); return { ...o, chk: (await env.DB.prepare("SELECT asaas_checkout_id AS c FROM pedidos WHERE id=?").bind(o.id).first()).c }; };
+    const avisa = async (event: string, corpo: any) => (await (await req("/api/asaas/webhook", { id: "dev" + ++ev, event, ...corpo }, { "asaas-access-token": "senha-real" })).json()).resultado;
+    const st = async (id: string) => (await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(id).first()).pagamento_status;
+    const o = await novo("81912340072"), pago = { checkout: { id: o.chk } }, est = { payment: { id: "pay_velho", externalReference: o.id } }, cheio = (id: string) => env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(id).first().then((x: any) => x.total);
+    expect(await avisa("CHECKOUT_PAID", pago)).toBe("pago"); await marcarDevolvido(env, o.id, "t");
+    expect(await avisa("CHECKOUT_PAID", pago)).toBe("ja_devolvido"); expect(await st(o.id)).toBe("estornado"); asaasPagos.set(o.chk, "CONFIRMED"); expect(await pagoNoAsaas(env, o.id)).toBe("nao");
+    await cobrarDeNovo(env, o.id, "t"); await registrarRecebimento(env, { pedidoId: o.id, valor: await cheio(o.id), forma: "Dinheiro" }, "t"); expect(await avisa("PAYMENT_REFUNDED", est)).toBe("ja_devolvido"); expect(await st(o.id)).toBe("pago");
+    // estorno avisado pelo próprio Asaas: repetido depois de cobrar de novo, também não derruba
+    const b = await novo("81912340073"), estB = { payment: { id: "pay_b", externalReference: b.id } }; await avisa("CHECKOUT_PAID", { checkout: { id: b.chk } }); expect(await avisa("PAYMENT_REFUNDED", estB)).toBe("estornado");
+    await cobrarDeNovo(env, b.id, "t"); await registrarRecebimento(env, { pedidoId: b.id, valor: await cheio(b.id), forma: "Dinheiro" }, "t"); expect(await avisa("PAYMENT_REFUNDED", estB)).toBe("ja_devolvido"); expect(await st(b.id)).toBe("pago");
+    // o dinheiro da loja foi devolvido e a página do Asaas nunca tinha sido paga: se pagar agora, vale
+    const c = await novo("81912340074"); await registrarRecebimento(env, { pedidoId: c.id, valor: await cheio(c.id), forma: "Dinheiro" }, "t"); await marcarDevolvido(env, c.id, "t"); await cobrarDeNovo(env, c.id, "t");
+    expect(await avisa("CHECKOUT_PAID", { checkout: { id: c.chk } })).toMatch(/^pago/); expect(await st(c.id)).toBe("pago"); await env.KV.delete("ajuste:empresasPagamento");
+  });
   it("estorno da InfinitePay: só marca estornado quando a própria InfinitePay diz que não está mais pago", async () => {
     await env.KV.delete("ajuste:empresasPagamento");
     const o: any = await (await req("/api/pedido", { name: "C", phone: "81912340051", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] })).json();
@@ -288,5 +340,24 @@ describe("Asaas e InfinitePay: segurança antes de ligar (26/12)", () => {
     const r = await conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: "tx-est", slug: "s", estorno: true });
     expect(r).toMatchObject({ estornado: true });
     expect((await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(o.id).first()).pagamento_status).toBe("estornado");
+  });
+});
+describe("servidor novo antes da migração 0066 (28/12)", () => {
+  // a subida publica o servidor mesmo quando a migração fica para depois (limite diário do banco grátis)
+  it("sem a tabela e sem a coluna: recebimento, conferências, Devolvi e Cobrar de novo funcionam; outro erro do banco não é engolido", async () => {
+    const { marcarDevolvido, cobrarDeNovo, registrarRecebimento } = await import("../src/financeiro"), { conferirInfinitePay } = await import("../src/infinitepay"), { semA0066, jaDevolvido } = await import("../src/devolvidos");
+    for (const q of ["DROP TABLE pagamentos_devolvidos", "DROP INDEX recebimentos_chave", "ALTER TABLE recebimentos DROP COLUMN chave", "UPDATE produtos SET estoque=estoque+5"]) await env.DB.prepare(q).run();
+    const novo = async (tel: string, emp: string) => { await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: emp, cartao: emp })); const r = await req("/api/pedido", { name: "C", phone: tel, delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] }), o: any = await r.json(); expect(r.status, JSON.stringify(o)).toBe(200); return o; };
+    const p = async (id: string) => env.DB.prepare("SELECT pagamento_status AS st, asaas_pagamento_id AS ref, asaas_checkout_id AS chk FROM pedidos WHERE id=?").bind(id).first() as any;
+    const o = await novo("81912340081", "infinitepay"); resposta = ""; pagoValor = o.totalCents;
+    await conferirInfinitePay(env, { order_nsu: o.id, transaction_nsu: "tx-sem", slug: "s" }); expect((await p(o.id)).st).toBe("pago");
+    expect(await marcarDevolvido(env, o.id, "t")).toEqual({ ok: true }); expect(await p(o.id)).toMatchObject({ st: "estornado", ref: "ip:tx-sem" });
+    expect(await cobrarDeNovo(env, o.id, "t")).toEqual({ ok: true });
+    const rec = (valor: number) => registrarRecebimento(env, { pedidoId: o.id, valor, forma: "Dinheiro", chave: "p1" }, "t");
+    expect(await rec(o.totalCents)).toMatchObject({ ok: true }); expect((await p(o.id)).st).toBe("pago"); await expect(rec(o.totalCents)).rejects.toThrow("já está pago"); // a trava pelo valor continua
+    const a = await novo("81912340082", "asaas"), w = await req("/api/asaas/webhook", { id: "sem66", event: "CHECKOUT_PAID", checkout: { id: (await p(a.id)).chk } }, { "asaas-access-token": "senha-real" }); expect((await w.json()).resultado).toBe("pago");
+    await env.KV.delete("ajuste:empresasPagamento");
+    for (const m of ["no such table: pedidos", "no such column: total", "UNIQUE constraint failed: recebimentos.chave", "D1_ERROR: too many requests"]) expect(semA0066(new Error(m)), m).toBe(false);
+    await expect(jaDevolvido({ DB: { prepare: () => { throw new Error("D1_ERROR: fora do ar"); } } } as any, "ip:x")).rejects.toThrow("fora do ar");
   });
 });

@@ -12,7 +12,7 @@ const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json")
 let env: any, worker: any;
 const criados: { body: any; idem: string; auth: string }[] = [];
 const pagamentos = new Map<string, any>(); // o "Mercado Pago" de mentira
-let cartaoStatus = "approved", cartaoDetalhe = "accredited", cartaoValorPago = 0, leituraFora = false, perderResposta = false;
+let cartaoStatus = "approved", cartaoDetalhe = "accredited", cartaoValorPago = 0, leituraFora = false, perderResposta = false, pixLento = false, comLimite = false;
 beforeAll(async () => {
   ({ env } = await ambiente({ INFINITEPAY_API_KEY: "inchk_x", MERCADOPAGO_ACCESS_TOKEN: "APP_USR-segredo", MERCADOPAGO_PUBLIC_KEY: "APP_USR-publica", MERCADOPAGO_WEBHOOK_SECRET: "assinatura", PAGAMENTO_ONLINE: "ligado" }));
   await importar(env, dados, "teste");
@@ -22,6 +22,8 @@ beforeAll(async () => {
     const u = String(url);
     if (u === "https://api.mercadopago.com/v1/payments" && init?.method === "POST") {
       const body = JSON.parse(init.body);
+      if (body.payment_method_id === "pix") comLimite = !!init.signal;
+      if (pixLento && body.payment_method_id === "pix") throw new DOMException("passou do tempo", "TimeoutError"); // o limite de 15 s estourou
       criados.push({ body, idem: init.headers["X-Idempotency-Key"], auth: init.headers.Authorization });
       const id = String(1000 + criados.length);
       const pix = body.payment_method_id === "pix";
@@ -34,6 +36,7 @@ beforeAll(async () => {
     const busca = u.match(/^https:\/\/api\.mercadopago\.com\/v1\/payments\/search\?external_reference=(DG\d+)&status=approved/);
     if (busca) return new Response(JSON.stringify({ results: [...pagamentos.values()].filter((x) => x.external_reference === busca[1] && x.status === "approved") }));
     const m = u.match(/^https:\/\/api\.mercadopago\.com\/v1\/payments\/(\d+)$/);
+    if (m && init?.method === "PUT") { const pg = pagamentos.get(m[1]); if (!pg || pg.status !== "pending") return new Response("{}", { status: 400 }); pg.status = JSON.parse(init.body).status; return new Response(JSON.stringify(pg)); }
     if (m) return pagamentos.has(m[1]) ? new Response(JSON.stringify(pagamentos.get(m[1]))) : new Response("{}", { status: 404 });
     throw new Error("rede inesperada: " + u);
   });
@@ -181,6 +184,23 @@ describe("Mercado Pago dentro da loja", () => {
     expect(ev.length).toBe(1);
     expect((ev[0] as any).nota).toContain(p2);
   });
+  it("devolvido no painel: conferência ou estorno atrasado do mesmo pagamento não muda nada; pagamento novo entra sem 'DUAS VEZES'", async () => {
+    const { marcarDevolvido, cobrarDeNovo, registrarRecebimento } = await import("../src/financeiro");
+    await env.DB.prepare("UPDATE produtos SET estoque=estoque+5 WHERE id=?").bind(prod().id).run(); // o que este teste gasta
+    const o = await pedido("pix", "81955550071"), velho = [...pagamentos.keys()].at(-1)!, notas = async () => (await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(o.id).all()).results.map((x: any) => x.nota).join("|");
+    pagamentos.get(velho).status = "approved"; await aviso(velho); expect((await situacao(o.id)).pagamento_status).toBe("pago");
+    await marcarDevolvido(env, o.id, "t"); expect((await aviso(velho)).status).toBe(200); expect((await situacao(o.id)).pagamento_status).toBe("estornado"); expect(await notas()).not.toContain("ATENÇÃO");
+    // cobrou de novo e recebeu em dinheiro: o aviso do estorno antigo não derruba
+    await cobrarDeNovo(env, o.id, "t"); await aviso(velho); expect((await situacao(o.id)).pagamento_status).toBe("pendente");
+    const total = (await env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(o.id).first()).total; await registrarRecebimento(env, { pedidoId: o.id, valor: total, forma: "Dinheiro" }, "t");
+    pagamentos.get(velho).status = "refunded"; await aviso(velho); expect((await situacao(o.id)).pagamento_status).toBe("pago");
+    // devolveu também o dinheiro e o cliente pagou por um Pix novo: vale, sem falar em cobrança dupla
+    await marcarDevolvido(env, o.id, "t"); await cobrarDeNovo(env, o.id, "t"); pagamentos.set("99071", { ...pagamentos.get(velho), id: 99071, status: "approved" }); await aviso("99071");
+    expect(await situacao(o.id)).toMatchObject({ pagamento_status: "pago", asaas_pagamento_id: "mp:99071" }); expect(await notas()).not.toContain("DUAS VEZES");
+    // estorno avisado pelo próprio Mercado Pago, cobrado de novo e pago: o mesmo aviso repetido também não derruba
+    pagamentos.get("99071").status = "refunded"; await aviso("99071"); expect((await situacao(o.id)).pagamento_status).toBe("estornado");
+    await cobrarDeNovo(env, o.id, "t"); await registrarRecebimento(env, { pedidoId: o.id, valor: total, forma: "Dinheiro" }, "t"); await aviso("99071"); expect((await situacao(o.id)).pagamento_status).toBe("pago");
+  });
   it("aviso com o Mercado Pago fora: responde 5xx para ele mandar de novo", async () => {
     const o = await pedido("pix", "81955550014");
     const pid = [...pagamentos.keys()].at(-1)!;
@@ -222,6 +242,38 @@ describe("Mercado Pago dentro da loja", () => {
     expect(o.mp).toBeUndefined();
     const n: any = await env.DB.prepare("SELECT COUNT(*) n FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone LIKE '%955550018'").first();
     expect(n.n).toBe(1);
+  });
+  it("refez o pedido sem ter pago: o Pix antigo é cancelado no Mercado Pago (o código copiado no banco para de valer)", async () => {
+    const velho = await pedido("pix", "81955550031");
+    const pid = [...pagamentos.keys()].at(-1)!;
+    const r = await req("/api/pedido", { name: "Maria Silva", phone: "81955550031", delivery: "retirada", paymentMethod: "pix", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    expect(r.status).toBe(200);
+    expect(pagamentos.get(pid).status).toBe("cancelled");
+    expect((await situacao(velho.id)).situacao).toBe("expirado");
+    const ev: any = await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=? AND nota LIKE 'Pix antigo cancelado%'").bind(velho.id).first();
+    expect(ev).toBeTruthy();
+  });
+  it("Mercado Pago não responde a tempo no Pix: pedido encerrado e a mesma chave do site pode tentar de novo", async () => {
+    const corpo = { name: "Maria Silva", phone: "81955550041", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] };
+    pixLento = true;
+    const r1 = await req("/api/pedido", corpo, { "Idempotency-Key": "dg-lento-12345678" });
+    pixLento = false;
+    expect(r1.status).toBe(502);
+    expect(comLimite).toBe(true);
+    const r2 = await req("/api/pedido", corpo, { "Idempotency-Key": "dg-lento-12345678" });
+    const o: any = await r2.json();
+    expect(r2.status, JSON.stringify(o)).toBe(200);
+    expect(o.mp?.forma).toBe("pix");
+  });
+  it("refez o pedido e o Mercado Pago recusou cancelar o Pix antigo: o pedido novo sai normal", async () => {
+    const velho = await pedido("pix", "81955550032");
+    const pid = [...pagamentos.keys()].at(-1)!;
+    pagamentos.get(pid).status = "in_process"; // não é mais "pending": o PUT de mentira recusa
+    const r = await req("/api/pedido", { name: "Maria Silva", phone: "81955550032", delivery: "retirada", paymentMethod: "pix", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    const o: any = await r.json();
+    expect(r.status, JSON.stringify(o)).toBe(200);
+    expect(o.mp?.forma).toBe("pix");
+    expect((await situacao(velho.id)).situacao).toBe("expirado");
   });
   it("tentar de novo com o pedido velho já marcado pago (aviso chegou): também não cria outro", async () => {
     const velho = await pedido("pix", "81955550022");

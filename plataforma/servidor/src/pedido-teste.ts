@@ -19,9 +19,42 @@ export async function criarPedidoTeste(env: Env, por: string) {
   return { id: r.id, numero: r.numero };
 }
 
+/** Por que o pedido `p` não pode virar teste agora ('' = pode). Marcado, ele some da fila e nada mais vai ao Olist nem volta de lá:
+ *  venda viva no Olist ficaria órfã. Venda já cancelada lá não prende (28/12, supervisor). */
+const CANCELADA_LA = `(EXISTS (SELECT 1 FROM olist_cancelamentos x WHERE x.pedido_id=p.id AND x.estado='feito')
+  OR EXISTS (SELECT 1 FROM olist_pedidos q WHERE q.olist_id IN (p.olist_pedido_id, (SELECT v.olist_id FROM olist_envios v WHERE v.pedido_id=p.id)) AND LOWER(COALESCE(q.situacao,'')) LIKE 'cancel%'))`;
+const NAO_MARCA = `(CASE
+  WHEN EXISTS (SELECT 1 FROM olist_cancelamentos x WHERE x.pedido_id=p.id AND x.estado<>'feito') THEN 'cancelando'
+  WHEN EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.estado IN ('enviando','incerto') OR (o.tentou_em IS NOT NULL AND o.estado<>'cancelado')))
+    OR EXISTS (SELECT 1 FROM assistente_propostas a WHERE a.ref=p.id AND a.tipo='pedido' AND a.estado IN ('enviando','incerto')) THEN 'enviando'
+  WHEN (p.olist_pedido_id IS NOT NULL OR EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviado','conferido','divergente')))) AND NOT ${CANCELADA_LA} THEN 'olist'
+  WHEN EXISTS (SELECT 1 FROM assistente_propostas a WHERE a.ref=p.id AND a.tipo='pedido' AND a.estado IN ('feita','divergente')) THEN 'olist'
+  WHEN EXISTS (SELECT 1 FROM clube_pedidos k WHERE k.pedido_id=p.id AND k.usou>0 AND k.resolvido=0) THEN 'credito'
+  ELSE '' END)`;
+const PORQUE: Record<string, string> = {
+  cancelando: "O cancelamento no Olist ainda não terminou. Espere terminar antes de marcar como teste.",
+  enviando: "O envio ao Olist está em andamento ou sem resposta. Resolva o envio antes de marcar como teste.",
+  olist: "Já foi para o Olist; cancele lá antes de marcar como teste.",
+  credito: "Usou crédito do clube; cancele o pedido antes, para o crédito voltar.",
+};
+
 export async function marcarTeste(env: Env, id: string, teste: boolean, por: string) {
-  const r = await env.DB.prepare("UPDATE pedidos SET teste=?, atualizado_em=? WHERE id=?").bind(teste ? 1 : 0, agora(), id).run();
-  if (!r.meta.changes) throw new ErroUsuario("Pedido não encontrado.", 404);
+  if (teste) {
+    // A trava vai dentro da gravação: se o envio pegar a vez um instante antes, nada é marcado; se marcar antes, o envio não acha mais a linha.
+    const [r] = await env.DB.batch([
+      env.DB.prepare(`UPDATE pedidos AS p SET teste=1, atualizado_em=? WHERE p.id=? AND ${NAO_MARCA}=''`).bind(agora(), id),
+      env.DB.prepare(`DELETE FROM olist_envios WHERE pedido_id=? AND estado IN ('fila','parado') AND olist_id IS NULL AND tentou_em IS NULL
+        AND EXISTS (SELECT 1 FROM pedidos p WHERE p.id=olist_envios.pedido_id AND p.teste=1)`).bind(id),
+    ]);
+    if (!r.meta.changes) {
+      const p = await env.DB.prepare(`SELECT ${NAO_MARCA} AS m FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
+      if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+      throw new ErroUsuario(PORQUE[p.m] ?? "O pedido mudou agora. Tente de novo.", 409);
+    }
+  } else {
+    const r = await env.DB.prepare("UPDATE pedidos SET teste=0, atualizado_em=? WHERE id=?").bind(agora(), id).run();
+    if (!r.meta.changes) throw new ErroUsuario("Pedido não encontrado.", 404);
+  }
   await auditar(env, por, "pedido", id, teste ? "marcar como teste" : "desmarcar teste", null, null);
   return { ok: true };
 }
@@ -31,6 +64,7 @@ export async function apagarPedidoTeste(env: Env, id: string, por: string, estor
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   if (!p.teste) throw new ErroUsuario("Só pedido de teste pode ser apagado. Marque como teste antes.", 409);
   if (p.reserva_ativa && p.controla_estoque) throw new ErroUsuario("Este pedido ainda segura estoque. Cancele antes de apagar.", 409);
+  if (await env.DB.prepare("SELECT 1 FROM olist_cancelamentos WHERE pedido_id=? AND estado<>'feito'").bind(id).first()) throw new ErroUsuario("O cancelamento deste pedido no Olist ainda não terminou. Resolva antes de apagar.", 409);
   // teste com dinheiro de verdade (26/12, Pix real): só sai depois que o dono confirma que já devolveu o valor
   if (p.pagamento_status === "pago" && !estornoConfirmado) throw new ErroUsuario("Este pedido de teste foi pago de verdade. Devolva o valor (estorno) no app da empresa de pagamento antes de apagar.", 409, "estorno");
   await env.DB.batch([
@@ -54,14 +88,15 @@ export async function apagarPedidosTeste(env: Env, ids: unknown, por: string) {
     const p = await env.DB.prepare(`SELECT p.numero, p.teste, p.reserva_ativa, p.controla_estoque, p.pagamento_status, p.situacao, p.olist_pedido_id,
       EXISTS (SELECT 1 FROM recebimentos r WHERE r.pedido_id=p.id AND r.desfeito_em IS NULL) AS recebido,
       EXISTS (SELECT 1 FROM pedido_eventos e WHERE e.pedido_id=p.id AND e.para='separando') AS baixou,
-      EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviando','incerto'))) AS no_olist,
+      EXISTS (SELECT 1 FROM olist_envios o WHERE o.pedido_id=p.id AND (o.olist_id IS NOT NULL OR o.estado IN ('enviando','incerto')))
+        OR EXISTS (SELECT 1 FROM olist_cancelamentos x WHERE x.pedido_id=p.id AND x.estado<>'feito') AS no_olist,
       EXISTS (SELECT 1 FROM clube_pedidos k WHERE k.pedido_id=p.id AND k.usou>0 AND k.resolvido=0) AS credito
       FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
     const motivo = !p ? "já não existe" : !p.teste ? "não está marcado como teste" : p.pagamento_status === "pago" ? "foi pago; depende do estorno, apague um por um"
       // o aviso de um Pix ou cartão pago logo depois não acharia mais o pedido, e o dinheiro entraria sem registro
       : p.situacao === "aguardando_pagamento" ? "ainda espera o pagamento; cancele antes ou espere vencer"
       : p.recebido ? "tem recebimento registrado; desfaça antes no Financeiro"
-      : p.olist_pedido_id || p.no_olist ? "já foi para o Olist; cancele lá antes" : p.controla_estoque && p.baixou ? "já deu baixa no estoque; acerte o estoque e apague um por um"
+      : p.olist_pedido_id || p.no_olist ? "já foi para o Olist; cancele lá antes" : p.controla_estoque && p.baixou && p.situacao !== "cancelado" ? "já deu baixa no estoque; acerte o estoque e apague um por um"
       : p.credito ? "usou crédito do clube; cancele antes, para o crédito voltar" : "";
     if (motivo) { ficaram.push({ id, numero: p?.numero ?? null, motivo }); continue; }
     try {

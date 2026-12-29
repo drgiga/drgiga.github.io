@@ -7,6 +7,7 @@ import { ambiente } from "./ambiente";
 import { importar } from "../src/catalogo";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, apagarPedidosTeste, testeAsaas } from "../src/pedido-teste";
 import { clientesCompletos } from "../src/financeiro";
+import { andarEnvio, enfileirarPedido } from "../src/olist-envio";
 import { conferirOlistV2 } from "../src/olist-v2";
 
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
@@ -123,5 +124,65 @@ describe("teste do Asaas pelo painel (sandbox)", () => {
     expect(urlUsada).toContain("api-sandbox.asaas.com"); expect(chaveUsada).toBe("chave-falsa");
     env.ASAAS_ENV = "sandbox"; delete env.ASAAS_API_KEY_PRODUCAO;
     vi.unstubAllGlobals();
+  });
+});
+
+describe("marcar como teste não deixa venda órfã no Olist (28/12)", () => {
+  const T = "2026-12-28T10:00:00.000Z";
+  const novo = async () => { await env.DB.prepare("DELETE FROM tentativas_login").run(); const { id } = await criarPedidoTeste(env, "dono"); await marcarTeste(env, id, false, "dono"); return id; };
+  const envio = (id: string, estado: string, olistId: number | null = null, tentou: string | null = null) =>
+    env.DB.prepare("INSERT INTO olist_envios (pedido_id, ref, estado, olist_id, tentou_em, proxima_em, criado_em) VALUES (?,?,?,?,?,?,?)").bind(id, id, estado, olistId, tentou, T, T).run();
+  const cancelamento = (id: string, olistId: number, estado: string) =>
+    env.DB.prepare("INSERT INTO olist_cancelamentos (pedido_id, olist_id, valor, estado, proxima_em, por, criado_em) VALUES (?,?,1,?,?,'dono',?)").bind(id, olistId, estado, T, T).run();
+  const teste = async (id: string) => (await env.DB.prepare("SELECT teste FROM pedidos WHERE id=?").bind(id).first()).teste;
+  const linha = async (id: string) => (await env.DB.prepare("SELECT estado FROM olist_envios WHERE pedido_id=?").bind(id).first())?.estado ?? null;
+
+  it("recusa, com o motivo, o que já foi, está indo ou pode ter ido; nada muda", async () => {
+    const casos: [string, number | null, string | null, RegExp][] = [
+      ["enviado", 9001, null, /cancele lá antes/], ["conferido", 9002, null, /cancele lá antes/], ["divergente", 9003, null, /cancele lá antes/],
+      ["conferido", null, null, /cancele lá antes/], // "já lancei à mão": sem o número da venda
+      ["enviando", null, null, /em andamento/], ["incerto", null, T, /em andamento/], ["parado", null, T, /em andamento/], ["fila", null, T, /em andamento/],
+    ];
+    for (const [estado, olistId, tentou, motivo] of casos) {
+      const id = await novo(); await envio(id, estado, olistId, tentou);
+      await expect(marcarTeste(env, id, true, "dono")).rejects.toThrow(motivo);
+      expect([await teste(id), await linha(id)]).toEqual([0, estado]);
+    }
+    const ligado = await novo(); await env.DB.prepare("UPDATE pedidos SET olist_pedido_id=9010 WHERE id=?").bind(ligado).run();
+    await expect(marcarTeste(env, ligado, true, "dono")).rejects.toThrow(/cancele lá antes/);
+    await expect(marcarTeste(env, "DG999999", true, "dono")).rejects.toThrow(/não encontrado/);
+  });
+  it("na fila ou parado sem tentativa: marca e sai da fila; 'Não é teste' deixa entrar de novo", async () => {
+    for (const estado of ["fila", "parado"]) {
+      const id = await novo(); await envio(id, estado);
+      await marcarTeste(env, id, true, "dono");
+      expect([await teste(id), await linha(id)]).toEqual([1, null]);
+      expect(await enfileirarPedido(env, id)).toBe(false);
+      await marcarTeste(env, id, false, "dono"); expect(await enfileirarPedido(env, id)).toBe(true);
+    }
+  });
+  it("corrida com o envio: quem marca antes faz o envio parar, sem falar com o Olist", async () => {
+    const id = await novo(); await envio(id, "fila");
+    const e = await env.DB.prepare("SELECT * FROM olist_envios WHERE pedido_id=?").bind(id).first(); // o envio leu a linha...
+    await marcarTeste(env, id, true, "dono"); // ...e a loja marcou antes de ele pegar a vez
+    const rede = vi.spyOn(globalThis, "fetch");
+    expect(await andarEnvio(env, e)).toBe("ocupado"); expect(rede).not.toHaveBeenCalled(); rede.mockRestore();
+    expect(await teste(id)).toBe(1);
+  });
+  it("cancelamento no Olist: enquanto não termina recusa; terminado, marca", async () => {
+    const id = await novo(); await envio(id, "conferido", 9020); await cancelamento(id, 9020, "conferindo");
+    await expect(marcarTeste(env, id, true, "dono")).rejects.toThrow(/não terminou/); expect(await teste(id)).toBe(0);
+    await env.DB.prepare("UPDATE olist_cancelamentos SET estado='feito' WHERE pedido_id=?").bind(id).run();
+    await marcarTeste(env, id, true, "dono"); expect(await teste(id)).toBe(1);
+  });
+  it("crédito do clube em aberto e venda lançada pelo Claude também recusam", async () => {
+    const id = await novo();
+    await env.DB.prepare("INSERT INTO clube_pedidos (pedido_id, usou, em) VALUES (?,100,?)").bind(id, T).run();
+    await expect(marcarTeste(env, id, true, "dono")).rejects.toThrow(/crédito do clube/);
+    await env.DB.prepare("UPDATE clube_pedidos SET resolvido=1 WHERE pedido_id=?").bind(id).run(); await marcarTeste(env, id, true, "dono");
+    const c = await novo(), prop = (estado: string) => env.DB.prepare("INSERT OR REPLACE INTO assistente_propostas (id, tipo, estado, ref, corpo, resumo, criado_em) VALUES ('p1','pedido',?,?,'{}','{}',?)").bind(estado, c, T).run();
+    await prop("enviando"); await expect(marcarTeste(env, c, true, "dono")).rejects.toThrow(/em andamento/);
+    await prop("feita"); await expect(marcarTeste(env, c, true, "dono")).rejects.toThrow(/cancele lá antes/);
+    await prop("cancelada"); await marcarTeste(env, c, true, "dono"); expect(await teste(c)).toBe(1);
   });
 });

@@ -81,7 +81,7 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
       await p.waitForTimeout(300);
       if (cen.cupom) {
         const t = dlg.locator("summary:visible,button:visible", { hasText: /Tem cupom/i }).first(); if (await t.count()) await t.click();
-        await dlg.locator('input[placeholder="Ex.: PRIMEIRA10"]').fill(cen.cupom);
+        await dlg.locator('#coupon-pagamento').fill(cen.cupom);
         await dlg.locator('button[aria-label="Aplicar cupom de desconto"]').click(); await p.waitForTimeout(900);
       }
       await dlg.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click(); await p.waitForTimeout(1500);

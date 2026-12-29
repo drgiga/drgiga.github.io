@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
-import { expirarReservas } from "../src/pedidos";
+import { expirarReservas, mudarSituacao } from "../src/pedidos";
 
 const RAIZ = resolve(__dirname, "../../..");
 const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
@@ -107,6 +107,19 @@ describe("situação do pedido", () => {
     const det = await chamar("GET", `/api/admin/pedidos/${id}`);
     expect(det.corpo.eventos.map((e: any) => e.para)).toEqual(["novo", "separando", "postado"]);
   });
+  it("cancelar depois de separado devolve o estoque uma vez só, mesmo com dois toques; com o cliente, espera", async () => {
+    const sit = (id: string, para: string) => chamar("POST", `/api/admin/pedidos/${id}/situacao`, { para });
+    const antes = await reservado(comSabor.id, saborOk.l);
+    const a = (await chamar("POST", "/api/pedido", pedidoBase({ phone: "81955558811" }))).corpo.id;
+    expect((await sit(a, "separando")).status).toBe(200); expect((await reservado(comSabor.id, saborOk.l)).estoque).toBe(antes.estoque - 2);
+    await Promise.all([sit(a, "cancelado"), sit(a, "cancelado")]); await sit(a, "cancelado");
+    expect(await reservado(comSabor.id, saborOk.l)).toEqual(antes);
+    await env.DB.prepare("UPDATE pedidos SET teste=1 WHERE id=?").bind(a).run(); // já devolveu: sai na exclusão em lote
+    expect((await chamar("POST", "/api/admin/pedidos/apagar-testes", { ids: [a] })).corpo).toEqual({ apagados: [a], ficaram: [] });
+    const b = (await chamar("POST", "/api/pedido", pedidoBase({ phone: "81955558812" }))).corpo.id; await sit(b, "separando"); await sit(b, "saiu_entrega");
+    await mudarSituacao(env, b, "cancelado", "loja", { devolucao: true, foraDaLoja: true });
+    expect((await reservado(comSabor.id, saborOk.l)).estoque).toBe(antes.estoque - 2);
+  });
 });
 
 describe("pagamento online (Asaas sandbox simulado)", () => {
@@ -127,6 +140,9 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
     // cupom de primeira compra não vale mais para esse telefone
     const de_novo = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81977778888", couponCode: "PRIMEIRA10" }));
     expect(de_novo.corpo.erro).toMatch(/primeira compra/);
+    // o mesmo WhatsApp escrito com 55 na frente também não pega o cupom de novo (últimos 8 números, 29/12)
+    const com55 = await chamar("POST", "/api/pedido", pedidoBase({ phone: "5581977778888", couponCode: "PRIMEIRA10" }));
+    expect(com55.corpo.erro).toMatch(/primeira compra/);
   });
   it("pagamento não feito no prazo expira e devolve o estoque", async () => {
     const r = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81966665555", online: true, paymentMethod: "cartao" }));
@@ -141,13 +157,16 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
 describe("empresa do pagamento online (26/12)", () => {
   it("o painel lê e muda; empresa fora da lista é barrada; fica no histórico", async () => {
     const g = (await chamar("GET", "/api/admin/ajustes/empresas-pagamento")).corpo;
-    expect(g).toMatchObject({ pix: "infinitepay", aviso: true, opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "infinitepay" } }); // 28/12: tudo pela InfinitePay
+    expect(g).toMatchObject({ pix: "infinitepay", aviso: true, zap: true, opcoes: ["infinitepay", "asaas", "mercadopago"], padrao: { pix: "infinitepay", cartao: "infinitepay" } }); // 28/12: tudo pela InfinitePay
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { cartao: "mercadopago" })).status).toBe(400);
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { pix: "asaas", cartao: "asaas" })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas", aviso: true });
     // aviso antes do botão (28/12): o painel desliga; a loja lê sem login
     expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { aviso: false })).corpo).toMatchObject({ ok: true, pix: "asaas", cartao: "asaas", aviso: false });
     const pub = await worker.fetch(new Request("https://srv/api/pagamento/empresas"), env);
-    expect(await pub.json()).toEqual({ pix: "asaas", cartao: "asaas", aviso: false });
+    expect(await pub.json()).toEqual({ pix: "asaas", cartao: "asaas", aviso: false, zap: true });
+    // 28/12: "Prefiro finalizar pelo WhatsApp" embaixo do Pagar, ligado sem a chave; o painel desliga
+    expect((await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { zap: false })).corpo).toMatchObject({ ok: true, aviso: false, zap: false });
+    await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { zap: true });
     await chamar("PUT", "/api/admin/ajustes/empresas-pagamento", { aviso: true });
     // sem a chave da InfinitePay neste teste: não deixa escolher (todo pedido daria erro)
     expect(g.prontas).toEqual({ infinitepay: false, asaas: true, mercadopago: false });
@@ -162,7 +181,7 @@ describe("funil do pagamento online (28/12)", () => {
   it("conta quem chegou ao pagamento (só etapa conhecida), quem abriu e quem pagou; teste fica fora", async () => {
     const antes = (await chamar("GET", "/api/admin/funil-pagamento")).corpo;
     const enviar = (etapa: string) => worker.fetch(new Request("https://srv/api/funil", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://drgiga.github.io" }, body: JSON.stringify({ etapa }) }), env);
-    await enviar("pagamento"); await enviar("pagamento"); await enviar("outra");
+    await enviar("pagamento"); await enviar("pagamento"); await enviar("outra"); await enviar("whatsapp");
     const o = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81933339999", online: true, paymentMethod: "cartao" }));
     expect(o.status, JSON.stringify(o.corpo)).toBe(200);
     await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(o.corpo.id).run();
@@ -171,12 +190,13 @@ describe("funil do pagamento online (28/12)", () => {
       expect(f[k].chegaram - antes[k].chegaram).toBe(2);
       expect(f[k].abriram - antes[k].abriram).toBe(1);
       expect(f[k].pagaram - antes[k].pagaram).toBe(1);
+      expect(f[k].whatsapp - antes[k].whatsapp).toBe(1); // "Prefiro finalizar pelo WhatsApp" conta à parte
     }
     expect((await worker.fetch(new Request("https://srv/api/admin/funil-pagamento"), env)).status).toBe(401);
-    // no máximo 20 por hora por rede
+    // no máximo 20 por hora por rede (as duas contagens juntas)
     for (let i = 0; i < 25; i++) await enviar("pagamento");
     const g = (await chamar("GET", "/api/admin/funil-pagamento")).corpo;
-    expect(g.semana.chegaram - antes.semana.chegaram).toBe(20);
+    expect(g.semana.chegaram - antes.semana.chegaram + g.semana.whatsapp - antes.semana.whatsapp).toBe(20);
     await env.DB.prepare("UPDATE pedidos SET pagamento_status='pendente' WHERE id=?").bind(o.corpo.id).run();
   });
 });

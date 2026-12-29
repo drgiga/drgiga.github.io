@@ -11,7 +11,9 @@ export const soDono = (a: Admin, o = "mexe na equipe") => { if (a.papel && a.pap
 export async function listarEquipe(env: Env) {
   const r = await env.DB.prepare(`SELECT a.id, a.nome, a.email, a.papel, a.ativo, a.senha_hash='convite' AS nova, c.expira_em AS convite, (SELECT MAX(s.criado_em) FROM sessoes s WHERE s.admin_id=a.id) AS entrou
     FROM admins a LEFT JOIN convites c ON c.admin_id=a.id AND c.expira_em>? WHERE a.ativo=1 OR c.admin_id IS NOT NULL OR a.senha_hash='convite' ORDER BY a.papel='dono' DESC, a.id`).bind(agora()).all<Raw>();
-  return { pessoas: r.results.map((x) => ({ ...x, ativo: !!x.ativo, nova: !!x.nova })) };
+  // à parte: sem a migração 0080 a equipe continua abrindo
+  const v = await env.DB.prepare("SELECT id FROM admins WHERE ver_custo=1").all<{ id: number }>().catch(() => null), ve = new Set(v?.results.map((x) => x.id));
+  return { pessoas: r.results.map((x) => ({ ...x, ativo: !!x.ativo, nova: !!x.nova, verCusto: x.papel === "dono" || ve.has(x.id) })) };
 }
 
 async function pessoa(env: Env, id: unknown) {
@@ -39,7 +41,10 @@ export async function convidar(env: Env, b: Raw, por: string, origem: string) {
   if (ja) await env.DB.prepare("UPDATE admins SET nome=?, papel='completo', senha_hash='convite' WHERE id=?").bind(nome, ja.id).run();
   else await env.DB.prepare("INSERT INTO admins (email, nome, senha_hash, papel, ativo, criado_em) VALUES (?,?,'convite','completo',0,?)").bind(email, nome, agora()).run();
   const id = (await env.DB.prepare("SELECT id FROM admins WHERE email=?").bind(email).first<{ id: number }>())!.id;
-  await auditar(env, por, "equipe", String(id), "convidar", null, { nome, email });
+  // o preço de custo só aparece se o dono marcou neste convite; quem volta não herda a permissão antiga
+  await env.DB.prepare("UPDATE admins SET ver_custo=? WHERE id=?").bind(b.verCusto === true ? 1 : 0, id).run()
+    .catch((e) => { if (b.verCusto === true || !/no such column/i.test(String(e))) throw e; }); // sem a 0080 ninguém vê o custo, e o convite segue
+  await auditar(env, por, "equipe", String(id), "convidar", null, { nome, email, verCusto: b.verCusto === true });
   return criarLink(env, id, origem);
 }
 
@@ -49,6 +54,14 @@ export async function linkNovo(env: Env, id: unknown, por: string, origem: strin
   if (!a.ativo && a.senha_hash !== "convite") throw new ErroUsuario("Essa pessoa saiu da equipe. Convide de novo.", 409);
   await auditar(env, por, "equipe", String(a.id), "link novo", null, null);
   return criarLink(env, a.id, origem);
+}
+
+/** Liberar ou não o preço de custo para uma pessoa. Vale na próxima vez que o painel dela buscar os produtos. */
+export async function mudarVerCusto(env: Env, id: unknown, ver: boolean, por: string) {
+  const a = await pessoa(env, id);
+  await env.DB.prepare("UPDATE admins SET ver_custo=? WHERE id=?").bind(ver ? 1 : 0, a.id).run();
+  await auditar(env, por, "equipe", String(a.id), ver ? "liberar o custo" : "tirar o custo", null, { nome: a.nome });
+  return listarEquipe(env);
 }
 
 /** Tira o acesso na hora: sai de todos os aparelhos, para de receber avisos e o convite aberto deixa de valer. O nome fica no histórico. */
@@ -99,7 +112,7 @@ button,.b{display:block;box-sizing:border-box;text-align:center;text-decoration:
 <script>
 const $=(i)=>document.getElementById(i),convite=location.hash.slice(1),erro=(t)=>{$("msg").textContent=t;$("msg").hidden=!t};
 const manda=async(b)=>{let r,j;try{r=await fetch("/api/convite",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({convite,...b})});j=await r.json()}catch{throw new Error("Sem conexão com o servidor. Tente de novo.")}if(!r.ok)throw new Error(j.erro||"Não deu certo. Tente de novo.");return j};
-manda({}).then((j)=>{$("sub").textContent="Oi, "+j.nome.split(" ")[0]+"! Seu e-mail para entrar é "+j.email+". Agora escolha uma senha só sua.";$("email").value=j.email;$("f").hidden=false}).catch((e)=>{$("sub").textContent="";erro(e.message)});
+manda({}).then((j)=>{$("sub").textContent="Oi, "+j.nome.split(" ")[0]+"! Seu e-mail para entrar é "+j.email+". Ele não muda por aqui: se estiver errado, peça outro convite. Agora escolha uma senha só sua.";$("email").value=j.email;$("f").hidden=false}).catch((e)=>{$("sub").textContent="";erro(e.message)});
 $("ver").onchange=()=>{$("s1").type=$("s2").type=$("ver").checked?"text":"password"};
 $("f").onsubmit=async(e)=>{e.preventDefault();erro("");if($("s1").value!==$("s2").value)return erro("As duas senhas não são iguais.");$("bt").disabled=true;
  try{await manda({senha:$("s1").value});$("f").hidden=true;$("tit").textContent="Senha criada";$("sub").textContent="Entre no painel com o seu e-mail e a senha nova.";$("ir").hidden=false;history.replaceState(null,"","/convite")}catch(x){erro(x.message)}$("bt").disabled=false};

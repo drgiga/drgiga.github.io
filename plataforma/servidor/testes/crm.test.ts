@@ -119,7 +119,7 @@ describe("aviso do lembrete", () => {
 });
 
 const abrir = async (c = "") => { await p.goto(BASE + "/painel/" + c); await p.waitForFunction(() => (window as any).__painel?.S.cl?.length >= 4 && (window as any).__avisosPode); };
-const clientes = async () => { await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = P.S.clQ = ""; P.go("clientes"); }); await p.waitForSelector(".pxhero"); };
+const clientes = async () => { await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = P.S.clQ = ""; P.go("clientes"); }); await p.waitForSelector(".cnres"); };
 const ficha = async (nome: string) => { await p.evaluate(() => (window as any).__painel.closeSheet()); await clientes(); await p.fill("#clQ", nome); await p.click(".rclist .rco"); await p.waitForSelector(".crmtb"); };
 const gravou = async () => { await p.waitForTimeout(700); await p.evaluate(() => (window as any).__painelReal.espera()); };
 const crm = async (aba = "") => { await p.evaluate((a: string) => { const P = (window as any).__painel; P.closeSheet(); P.S.crmG = P.S.recAba = ""; P.S.crmAba = a; P.S.crmSel = null; P.S.crmQ = ""; P.go("crm"); }, aba); await p.waitForSelector(".crmtabs"); };
@@ -294,7 +294,7 @@ describe.skipIf(!pronto)("no painel", () => {
     let falha = true; await p.route("**/api/admin/clientes", (rt: any) => (falha ? rt.abort() : rt.fallback()));
     await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__avisosPode); await crm(); let t = await p.textContent("main"); expect(t).toContain("Não consegui carregar os clientes"); expect(t).not.toMatch(/Carregando|Carrinhos abandonados|Ninguém/);
     await p.evaluate(() => (window as any).__painel.go("clientes")); t = await p.textContent("main"); expect(t).toContain("Não consegui carregar os clientes"); expect(t).not.toContain("Carrinhos abandonados");
-    falha = false; await p.click("[data-cldenovo]"); await p.waitForSelector(".pxhero"); expect(await fila()).toHaveLength(2); await p.unroute("**/api/admin/clientes");
+    falha = false; await p.click("[data-cltenta]"); await p.waitForSelector(".cnres"); expect(await fila()).toHaveLength(2); await p.unroute("**/api/admin/clientes");
   });
   const cols = () => p.$$eval("[data-negver]", (l: any[]) => l.map((x) => x.textContent.trim())), gravadas = async () => (await api("GET", "/api/admin/crm")).j.etapas?.map((e: any) => e.n);
   it("etapas: cria, renomeia, ordena, e ao apagar pergunta para onde vão os clientes", async () => {

@@ -88,6 +88,21 @@ function extrasDaPesquisa(env: Env, p: Raw) {
     .bind(limpaGtin(p.gtin), centavos(p.preco), centavos(p.preco_custo), centavos(p.preco_custo_medio), Number(p.id));
 }
 
+/** Uma página da releitura de preço, custo e código de barras; false = a volta já está completa. */
+async function lerPaginaProdutos(env: Env) {
+  if ((await Est.get(env, "olist2:extra")) === "feito") return false;
+  const r = await paginaPesquisa(env, "produtos.pesquisa", "olist2:extraLista", { situacao: "A" });
+  const st = r.itens.filter((x) => x?.produto?.id).map(({ produto: p }) => extrasDaPesquisa(env, p));
+  if (st.length) await env.DB.batch(st);
+  if (r.fim) { await Est.put(env, "olist2:extra", "feito"); await Est.put(env, "olist2:extraEm", agora()); }
+  return true;
+}
+/** Só essas páginas, a pedido da tela "Trazer preços do Olist". No limite do Olist, para e avisa. */
+export async function lerPaginasProdutos(env: Env, max: number) {
+  try { for (let i = 0; i < max; i++) if (!(await lerPaginaProdutos(env))) break; return { espera: false }; }
+  catch (e) { if (e instanceof OlistLimite) return { espera: true }; throw e; }
+}
+
 /**
  * Complemento (22/12, só leitura): código de barras, custo e categoria de TODOS os itens, inclusive os já lidos antes disso.
  * 1) a pesquisa de produtos de novo (poucas páginas: traz gtin/preço/custo de pais, filhos e simples);
@@ -106,13 +121,7 @@ export async function passoComplementoOlist(env: Env, max: number) {
     await Est.put(env, "olist2:catVolta", agora());
   }
   while (chamadas < max) {
-    if ((await Est.get(env, "olist2:extra")) !== "feito") {
-      const r = await paginaPesquisa(env, "produtos.pesquisa", "olist2:extraLista", { situacao: "A" }); chamadas++;
-      const st = r.itens.filter((x) => x?.produto?.id).map(({ produto: p }) => extrasDaPesquisa(env, p));
-      if (st.length) await env.DB.batch(st);
-      if (r.fim) { await Est.put(env, "olist2:extra", "feito"); await Est.put(env, "olist2:extraEm", agora()); }
-      continue;
-    }
+    if (await lerPaginaProdutos(env)) { chamadas++; continue; }
     const it = await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo IN ('N','P') AND cat_ok=0 LIMIT 1").first<Raw>();
     if (!it) break;
     const r = await v2(env, "produto.obter", { id: it.olist_id }); chamadas++;
@@ -311,7 +320,7 @@ async function gravarReleitura(env: Env, lidos: { id: number; saldo: number; res
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-const chaveSabor = (s: unknown) => norm(s).replace(/ /g, "");
+export const chaveSabor = (s: unknown) => norm(s).replace(/ /g, "");
 
 /** Compara o estoque do Olist (lido) com o do painel. Não muda nada. */
 export async function conferirOlistV2(env: Env) {

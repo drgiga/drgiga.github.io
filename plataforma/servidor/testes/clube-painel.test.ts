@@ -62,4 +62,18 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("tela Clube", ()
     const { p, erros, foto } = await abrir(1280); await p.click('#side [data-go="clube"]'); await p.waitForSelector("[data-cbmodo]"); await foto("p8-pc");
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); expect(erros).toEqual([]);
   }, 60_000);
+  it("quem entrou no clube sem marcar promoções nasce em Não querem mensagem, e a loja pode religar", async () => {
+    const cli = (n: number, nome: string) => env.DB.prepare("INSERT INTO clientes (telefone, nome, criado_em) VALUES (?,?,'2026-01-01T00:00:00.000Z')").bind("8194444000" + n, nome);
+    const mem = (n: number, promo: string | null) => env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, origem, promo_em, aceite_em, criado_em) VALUES ('M',?,?,?,?,'site',?,'2026-12-10T12:00:00.000Z','x')").bind("8194444000" + n, "0000000000" + n, "tkn" + n, "CDX" + n, promo);
+    const jan = (n: number, aceite: string | null) => env.DB.prepare("INSERT INTO janela_contatos (telefone, objetivo, cupom, aceite_em, criado_em, atualizado_em) VALUES (?,'energia','X',?,'2026-12-01T12:00:00.000Z','x')").bind("8194444000" + n, aceite);
+    await env.DB.batch([cli(1, "Sem Clube"), cli(2, "Nao Marcou"), cli(3, "Marcou"), cli(4, "Janela Depois"), cli(5, "Janela Antes"), mem(2, null), mem(3, "2026-12-10T12:00:00.000Z"), mem(4, null), mem(5, null), mem(6, "2026-12-10T12:00:00.000Z"), jan(4, "2026-12-20T12:00:00.000Z"), jan(5, "2026-12-01T12:00:00.000Z"), jan(6, null)]);
+    const fora = (p: any) => p.evaluate(() => Object.fromEntries((window as any).__painel.S.cl.filter((c: any) => /^\(81\) 94444/.test(c.cel)).map((c: any) => [c.nome, c.optout])));
+    const { p, erros } = await abrir(390); await expect.poll(async () => Object.keys(await fora(p)).length).toBe(6);
+    expect(await fora(p)).toEqual({ "Sem Clube": false, "Nao Marcou": true, Marcou: false, "Janela Depois": false, "Janela Antes": true, "Contato do site": false });
+    // a loja religa na ficha: vale o que ela marcou, também depois de reabrir
+    const id = (await env.DB.prepare("SELECT id FROM clientes WHERE nome='Nao Marcou'").first()).id;
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "optout"; P.go("clientes"); }); await p.locator(`[data-clv="${id}"]`).first().click(); await p.click(`[data-crmaba="${id}|dados"]`); await p.waitForSelector(`[data-clopt="${id}"]`, { state: "attached" }); expect(await p.locator("#layer").innerText()).toContain("sem o aceite de ofertas");
+    await p.locator(`[data-clopt="${id}"]`).dispatchEvent("click"); await expect.poll(async () => JSON.stringify((await env.DB.prepare("SELECT * FROM painel_estado WHERE chave='clExtra'").first().catch(() => null)) ?? {})).toContain("optout");
+    const b = await abrir(390); await expect.poll(async () => (await fora(b.p))["Nao Marcou"]).toBe(false); expect([...erros, ...b.erros]).toEqual([]);
+  }, 60_000);
 });
