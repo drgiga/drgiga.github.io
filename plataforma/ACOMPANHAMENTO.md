@@ -47,6 +47,17 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
 - Falta: Fernando testar no iPhone (aviso do lembrete, telas).
 
+## Pedidos no computador: 4 colunas, ficha na lateral, menu de ações e cancelar em toda etapa (29/12, imagens aprovadas pelo Fernando: "Pode")
+- Quadro: Novos, Separando, Entregar e Concluídos lado a lado (a partir de 1240 px de janela; abaixo disso, três colunas e o botão Concluídos). Soma de cada etapa no alto, busca ao lado do título. Concluídos mostra os últimos 8 e "Ver todos"; não entra na seleção, na impressão nem na conta dos filtros. No celular nada mudou no quadro.
+- Venda do Olist parada há 2 dias ou mais em Novos, Separando ou Entregar avisa no cartão, com "Resolver no Olist".
+- Ficha na lateral (1100 px ou mais): o quadro continua à vista e rola; tocar em outro cartão troca a ficha. O que abre a partir dela aparece ao lado.
+- "Ações do pedido" (três pontinhos): comprovante em texto (WhatsApp, e-mail, copiar), últimas compras, mudar etapa, data prevista (`pedidos.prevista_em`, só a loja vê), rastreio, anotação, pagamento, imprimir, cancelar. Mapa, entregador e WhatsApp continuam na ficha.
+- Cancelar em toda etapa: se já saiu da loja, pergunta se o produto voltou. Voltou = o estoque do site volta; não voltou = não volta. Pedido pago segue pedindo antes "Devolvi o dinheiro". Em vários de uma vez, os que já saíram ficam de fora.
+- Cancelar a venda feita direto no Olist (**DESLIGADO**, mesmo botão "Cancelar também no Olist"): entra em `olist_cancelamentos` como `OL` + id, com as mesmas travas. Marketplace fica fora. Desligado, o botão explica e leva ao Olist.
+- Conta a receber: em aberto, sai junto (`estornar-contas`, conferido depois). Já recebida, toda ou em parte, ou com nota fiscal: não mexe em nada e diz o que fazer. Para "Ligado" falta um teste com venda APROVADA de cliente TESTE e conta em aberto; quem ligou antes disso não perde nada, porque nunca foi ligado.
+- Migração 0083 (só acrescenta colunas). Testes: `cancelar-olist.test.ts`, `pedidos-dia.test.ts`, regressão R26.
+- **Controles do painel:** Configurar > Cancelar também no Olist (desligado, em teste, ligado).
+
 ## Preço e custo com ou sem o Olist (28/12, Fernando: "Eu quero as duas opções"; NO AR desde 28/12 23h12, 0cc74cf9)
 - **Preço no painel:** Gerenciar > Produtos > produto > Mudar preço (um ou vários, em R$ ou %). Vai para a loja no Publicar, com antes e depois. O produto fica "Definir aqui" (`preco_local=1`) e o Olist não troca mais. "Seguir o Olist" volta ao preço de lá.
 - **Trazer preços do Olist:** botão em Gerenciar > Produtos e em Configurar > Estoque e integração. Relê o Olist na hora, mostra antes e depois, desmarca o que mudou 30% ou mais, deixa de fora os "Definir aqui" (a linha Byopure já é) e só muda a loja no Publicar. A promoção continua, e sai se ficar igual ou maior que o preço novo.
