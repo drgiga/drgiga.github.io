@@ -67,7 +67,8 @@ export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; 
 export function contexto(env: Env): Contexto {
   return {
     hoje: hojeRecife(),
-    jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
+    // últimos 8 números, como o aviso do painel: o mesmo WhatsApp com ou sem o 9 ou o 55 conta como o mesmo (29/12)
+    jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE substr(c.telefone,-8)=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(String(tel).replace(/\D/g, "").slice(-8)).first()),
     usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
     coordsCep: async (cep) => { const l = await linhaDoCep(env, cep); return l?.lat != null ? { lat: l.lat, lng: l.lng! } : null; },
   };
