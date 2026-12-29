@@ -2,7 +2,7 @@ import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d
 import { porcoesDaLoja } from "./recompra";
 import { apurarJuntos, juntosDaLoja, juntosDoPainel } from "./junto";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
-import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago } from "./mercadopago";
+import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago, cancelarPixMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
 import { Est } from "./estado-sync";
@@ -297,6 +297,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
             throw e;
           }
           await cancelarCheckoutAsaas(env, velho.id); // a página antiga não aceita mais pagamento
+          await cancelarPixMercadoPago(env, velho.id); // e o Pix antigo, já copiado no banco, também não
         }
       }
     }

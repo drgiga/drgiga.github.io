@@ -34,6 +34,7 @@ beforeAll(async () => {
     const busca = u.match(/^https:\/\/api\.mercadopago\.com\/v1\/payments\/search\?external_reference=(DG\d+)&status=approved/);
     if (busca) return new Response(JSON.stringify({ results: [...pagamentos.values()].filter((x) => x.external_reference === busca[1] && x.status === "approved") }));
     const m = u.match(/^https:\/\/api\.mercadopago\.com\/v1\/payments\/(\d+)$/);
+    if (m && init?.method === "PUT") { const pg = pagamentos.get(m[1]); if (!pg || pg.status !== "pending") return new Response("{}", { status: 400 }); pg.status = JSON.parse(init.body).status; return new Response(JSON.stringify(pg)); }
     if (m) return pagamentos.has(m[1]) ? new Response(JSON.stringify(pagamentos.get(m[1]))) : new Response("{}", { status: 404 });
     throw new Error("rede inesperada: " + u);
   });
@@ -239,6 +240,26 @@ describe("Mercado Pago dentro da loja", () => {
     expect(o.mp).toBeUndefined();
     const n: any = await env.DB.prepare("SELECT COUNT(*) n FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone LIKE '%955550018'").first();
     expect(n.n).toBe(1);
+  });
+  it("refez o pedido sem ter pago: o Pix antigo é cancelado no Mercado Pago (o código copiado no banco para de valer)", async () => {
+    const velho = await pedido("pix", "81955550031");
+    const pid = [...pagamentos.keys()].at(-1)!;
+    const r = await req("/api/pedido", { name: "Maria Silva", phone: "81955550031", delivery: "retirada", paymentMethod: "pix", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    expect(r.status).toBe(200);
+    expect(pagamentos.get(pid).status).toBe("cancelled");
+    expect((await situacao(velho.id)).situacao).toBe("expirado");
+    const ev: any = await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=? AND nota LIKE 'Pix antigo cancelado%'").bind(velho.id).first();
+    expect(ev).toBeTruthy();
+  });
+  it("refez o pedido e o Mercado Pago recusou cancelar o Pix antigo: o pedido novo sai normal", async () => {
+    const velho = await pedido("pix", "81955550032");
+    const pid = [...pagamentos.keys()].at(-1)!;
+    pagamentos.get(pid).status = "in_process"; // não é mais "pending": o PUT de mentira recusa
+    const r = await req("/api/pedido", { name: "Maria Silva", phone: "81955550032", delivery: "retirada", paymentMethod: "pix", online: true, anterior: { id: velho.id, c: velho.c }, items: [{ productId: prod().id, qty: 1 }] });
+    const o: any = await r.json();
+    expect(r.status, JSON.stringify(o)).toBe(200);
+    expect(o.mp?.forma).toBe("pix");
+    expect((await situacao(velho.id)).situacao).toBe("expirado");
   });
   it("tentar de novo com o pedido velho já marcado pago (aviso chegou): também não cria outro", async () => {
     const velho = await pedido("pix", "81955550022");
