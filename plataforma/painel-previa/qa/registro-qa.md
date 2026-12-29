@@ -29,6 +29,8 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 | QA-16 | 28/12 | Botão Mapa abria outro bairro (Candeias caiu na Várzea) | O link levava só o texto; há ruas de mesmo nome nos dois bairros e o Google ignora o CEP do texto (reproduzido) | Ficha do pedido, página do entregador | O link leva o ponto da rua, pelo CEP (`src/mapa.ts`) | `entrega.test.ts`, `pedidos-dia.test.ts` |
 | QA-17 | 29/12 | Pedido entregue, retirado ou na rua perdia o botão Cancelar | A situação só permitia cancelar antes de sair da loja, a não ser com o Olist ligado | Pedido que volta para a loja | Cancela em toda etapa, perguntando se o produto voltou | R26, `cancelar-olist.test.ts` | Corrigido |
 | QA-18 | 29/12 | (antes de publicar) botão vermelho travado parecia liberado | Sem estilo próprio quando desabilitado | Todas as janelas com botão vermelho | Fica apagado; com impedimento, nem aparece | `pedidos-dia.test.ts` | Corrigido |
+| QA-19 | 29/12 | (antes de publicar) pedido com parte já recebida cancelava sem aviso, e o recebimento ficava ativo | Só o caminho do Olist conferia o recebimento; a mudança de situação não | Cancelar um pedido, vários de uma vez e a tela antiga aberta | O servidor barra e a janela diz o valor e leva ao Financeiro | `pedidos-dia.test.ts` | Corrigido |
+| QA-20 | 29/12 | (antes de publicar) sem a migração nova, a lista de Pedidos não abria | A coluna nova estava na consulta principal | Subida em que a migração falha | Sai só a coluna que falta | `painel-impressao.test.ts` | Corrigido |
 
 ## Falsos positivos conhecidos da varredura
 - "Produtos", "Todos", "Em oferta" em Produtos aparecem como "NOTHING": aba já ativa, ou todos os produtos de exemplo estão em oferta (a lista não muda).

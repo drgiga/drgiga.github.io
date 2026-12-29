@@ -8,7 +8,7 @@
 // Produto que ainda está com o cliente: o pedido é cancelado aqui e a venda do Olist espera o dono dizer que ele voltou.
 import { olist, OlistIncerto } from "./olist";
 import { Est } from "./estado-sync";
-import { mudarSituacao } from "./pedidos";
+import { mudarSituacao, TEM_RECEBIMENTO } from "./pedidos";
 import { ErroUsuario, agora, auditar } from "./util";
 import type { Env, Raw } from "./tipos";
 
@@ -91,7 +91,7 @@ export async function cancelarPedido(env: Env, id: string, b: Raw, venda: Raw | 
   if ((venda?.olist_id ?? null) !== (b.olistId ?? null)) throw new ErroUsuario("A venda do Olist ligada a este pedido mudou. Atualize a tela e confira.", 409);
   const p = await env.DB.prepare(`SELECT p.situacao, ${RECEBIDO} AS recebido FROM pedidos p WHERE p.id=?`).bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
-  if (p.recebido > 0) throw new ErroUsuario("Este pedido tem recebimento registrado. Devolva o dinheiro e desfaça o recebimento no Financeiro antes de cancelar.", 409);
+  if (p.recebido > 0) throw new ErroUsuario(TEM_RECEBIMENTO, 409);
   const fora = FORA.includes(p.situacao);
   if (fora && typeof b.voltou !== "boolean") throw new ErroUsuario("Diga se o produto já voltou para a loja.", 400, "voltou");
   const espera = fora && !b.voltou, t = agora();

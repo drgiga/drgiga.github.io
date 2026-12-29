@@ -267,6 +267,7 @@ function devolverEstoque(env: Env, id: string, de: string, itens: Raw[]): D1Prep
 }
 const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
 
+export const TEM_RECEBIMENTO = "Este pedido tem recebimento registrado. Devolva o dinheiro e desfaça o recebimento no Financeiro antes de cancelar.";
 export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean; devolucao?: boolean; foraDaLoja?: boolean } = {}) {
   const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
@@ -280,6 +281,8 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   if (!sistema && !devolucao && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
   if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
   if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Devolva o dinheiro ao cliente e marque \"Devolvi o dinheiro\" no pedido antes de cancelar.", 409);
+  // parte já recebida: cancelar deixaria dinheiro ativo em pedido cancelado (29/12)
+  if (para === "cancelado" && (await env.DB.prepare("SELECT COALESCE(SUM(valor),0) AS v FROM recebimentos WHERE pedido_id=? AND desfeito_em IS NULL").bind(id).first<{ v: number }>())!.v > 0) throw new ErroUsuario(TEM_RECEBIMENTO, 409);
   const t = agora();
   const st: D1PreparedStatement[] = [];
   const baixou = EM_ANDAMENTO.includes(de);
