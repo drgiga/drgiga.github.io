@@ -23,6 +23,9 @@ for k, u in _j.loads(_t).items():
     (_d / nome).write_bytes(dados); _novo[k] = "/painel/img/" + nome
 assert h.count(_t) == 1
 h = h.replace(_t, _j.dumps(_novo))
+# Linhas que são só comentário ficam na fonte e não vão para o ar (29/12): a página estava no limite de 1 MB do teste de abertura.
+import re as _re
+h = _re.sub(r"(?m)^[ \t]*/\*(?:(?!\*/)[\s\S])*\*/[ \t]*\n", "", h); h = _re.sub(r"(?m)^[ \t]*// [^\n]*\n", "", h)
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
