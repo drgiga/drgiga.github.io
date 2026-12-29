@@ -53,10 +53,12 @@ describe("dinheiro: regra e servidor", () => {
     expect((await linha((await mandar({ direct: true, unconfirmed: true, delivery: "entrega", freightToConfirm: true })).j.id)).aviso).toMatch(/^Confirme com o cliente: .*\nCombine o frete: /);
     expect((await linha((await mandar({ direct: true, paymentMethod: "pix" })).j.id)).direto).toBe(0); // só dinheiro vai direto
   });
-  it("a migração 0047 ficou para a subida seguinte: o pedido entra do mesmo jeito", async () => {
+  it("a migração 0047 ficou para a subida seguinte: o direto é recusado (a loja oferece o WhatsApp) e o resto entra, também refeito e repetido", async () => {
     const a = await ambiente(), antes = env; try {
-      env = a.env; await importar(env, DADOS, "teste"); await env.DB.prepare("ALTER TABLE pedidos DROP COLUMN direto").run();
-      for (const x of [{ paymentMethod: "pix" }, { direct: true, changeForCents: 5000 }]) { const r = await mandar(x); expect(r.status, JSON.stringify(r.j)).toBe(200); expect((await linha(r.j.id)).situacao).toBe("novo"); }
+      env = a.env; await importar(env, DADOS, "teste"); await env.DB.prepare("DROP INDEX idx_pedidos_substitui").run(); for (const c of ["direto", "substitui"]) await env.DB.prepare(`ALTER TABLE pedidos DROP COLUMN ${c}`).run();
+      const tel = "81955550099"; expect((await mandar({ direct: true, phone: tel })).status).toBe(503); expect(await quantos()).toBe(0);
+      const troca = { paymentMethod: "pix", phone: tel, substitui: [{ ref: String(ref), phone: tel }] }, r = await mandar({ ...troca, ref: "555001" }); expect(r.status, JSON.stringify(r.j)).toBe(200);
+      expect((await mandar({ ...troca, ref: "555001" })).j).toMatchObject({ id: r.j.id, repetido: true }); expect((await mandar({ ref: "555001", phone: tel, direct: true, unconfirmed: true })).j).toMatchObject({ id: r.j.id, repetido: true }); expect(await quantos()).toBe(1);
     } finally { env = antes; await a.fim(); }
   }, 30_000);
   it("onde a loja não recebe em dinheiro, o direto é recusado; o que já foi pelo WhatsApp entra com aviso", async () => {

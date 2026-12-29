@@ -271,7 +271,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
     if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
   }
-  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id), (id) => Promise.all([cancelarCheckoutAsaas(env, id), cancelarPixMercadoPago(env, id)]))); }
+  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id), async (id) => c.depois(Promise.all([cancelarCheckoutAsaas(env, id), cancelarPixMercadoPago(env, id)]).catch((e) => console.log("fechar pagamento antigo", id, String(e)))))); }
   if (rota("POST", "/api/pedido")(c)) {
     await recusarSeManutencao(env);
     if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);

@@ -337,9 +337,12 @@ export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise
  * Só vale para pedido direto (sem WhatsApp), com número e telefone, das últimas 2 horas. O antigo só sai DEPOIS que o novo está
  * garantido (gravado e, se for pago pelo site, com a página de pagamento aberta): se o novo falhar, a loja não perde a venda.
  */
+/** A migração 0047 ainda não entrou no banco (a subida pula migrações quando ele está no limite diário). */
+const semColuna = (e: unknown) => /no such column/i.test(String(e));
 export type Troca = { antigos: { ref: string; tel: string }[]; creditos: CreditoSolto[] };
 const doSite = (env: Env, x: { ref: string; tel: string }) => env.DB.prepare("SELECT p.id, p.numero, p.situacao, p.pagamento_status FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=? AND p.direto=1 AND p.criado_em>?")
-  .bind(x.ref, x.tel, new Date(Date.now() - 2 * 3600_000).toISOString()).first<Raw>();
+  .bind(x.ref, x.tel, new Date(Date.now() - 2 * 3600_000).toISOString()).first<Raw>()
+  .catch((e: unknown) => { if (semColuna(e)) return null; throw e; });
 const antigosDe = (lista: unknown) => (Array.isArray(lista) ? lista.slice(0, 3) : []).map((x) => ({ ref: String(x?.ref ?? "").replace(/\D/g, "").slice(0, 12), tel: soDigitos(x?.phone) }))
   .filter((x) => x.ref && x.tel.length >= 10 && x.tel.length <= 13);
 const refsTrocadas = (lista: unknown) => antigosDe(lista).map((x) => x.ref);
@@ -440,6 +443,8 @@ const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currenc
  * Se a loja não recebe em dinheiro ali, recusa: a tela do cliente oferece o WhatsApp.
  */
 async function conferirDireto(env: Env, b: Raw, entrega: "entrega" | "retirada", tel: string, ip: string): Promise<string> {
+  // sem as colunas da 0047 a compra refeita não cancelaria este pedido: a loja oferece o WhatsApp até a migração entrar
+  await env.DB.prepare("SELECT direto, substitui FROM pedidos LIMIT 0").all().catch((e: unknown) => { throw semColuna(e) ? new ErroUsuario("Não deu para receber o pedido direto agora. Mande pelo WhatsApp.", 503) : e; });
   await limitarPedidos(env, ip, tel);
   const pag = await env.DB.prepare("SELECT valor FROM config WHERE chave='pagamento'").first<{ valor: string }>();
   if (pag && !dinheiroOnde(JSON.parse(pag.valor), !!contexto(env).pagamentoOnline)[entrega]) throw new ErroUsuario(`A loja não recebe em dinheiro na ${entrega}. Mande o pedido pelo WhatsApp.`, 400, "paymentMethod");
@@ -480,7 +485,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
   const repetido = await registrado();
   if (repetido) {
     // gravou, mas a resposta demorou e a tela do cliente desistiu
-    if (b.direct === true && b.unconfirmed === true) await env.DB.prepare("UPDATE pedidos SET aviso=REPLACE(aviso,?,?) WHERE id=? AND direto=1 AND situacao='novo'").bind(AVISO_DIRETO, AVISO_ERRO, repetido.id).run();
+    if (b.direct === true && b.unconfirmed === true) await env.DB.prepare("UPDATE pedidos SET aviso=REPLACE(aviso,?,?) WHERE id=? AND direto=1 AND situacao='novo'").bind(AVISO_DIRETO, AVISO_ERRO, repetido.id).run().catch((e: unknown) => console.log("aviso do pedido repetido", String(e))); // o pedido já está gravado
     return repetido;
   }
   const direto = b.direct === true && forma === "dinheiro";
@@ -520,7 +525,6 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
   const troca = await prepararTroca(env, b.substitui, valores.clube > 0);
   const encerrar = ant && !ant.pago && !ant.duvida && !ant.encerrado ? ant : null;
   if (encerrar && valores.clube > 0) { const c = await soltarCredito(env, encerrar.id); if (c) troca.creditos.push(c); }
-  let comDireto = true; // a migração 0047 pode entrar depois do código: sem a coluna, o pedido fica gravado do mesmo jeito
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {
@@ -529,7 +533,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
           reserva_expira_em, reserva_ativa, controla_estoque, ref_site, aviso, nome_pedido, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?,?,?)`)
           .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, digitado, baseCupom,
             valores.pix, valores.frete, valores.total, obs, ref, aviso, nome, t, t),
-        ...(direto && comDireto ? [env.DB.prepare("UPDATE pedidos SET direto=1 WHERE id=?").bind(id)] : []),
+        ...(direto ? [env.DB.prepare("UPDATE pedidos SET direto=1 WHERE id=?").bind(id)] : []),
         env.DB.prepare("INSERT INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(`site:${ref}:${tel}`, id, t),
         ...itens.map((i: Raw, k: number) => env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)")
           .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),
@@ -552,7 +556,6 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
       // o mesmo pedido chegou duas vezes ao mesmo tempo: só um grava, os outros recebem o que ficou
       if (/UNIQUE constraint failed: pedido_chaves/.test(String(e?.message))) { const r = await registrado(); if (r) return r; }
       if (/UNIQUE constraint failed: pedidos\.(numero|id)/.test(String(e?.message)) && tentativa < TENTATIVAS_NUMERO) continue;
-      if (comDireto && /no such column: direto/i.test(String(e?.message))) { comDireto = false; continue; }
       await desfazerTroca(env, troca, null);
       throw e;
     }
