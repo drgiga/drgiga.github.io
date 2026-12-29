@@ -40,7 +40,7 @@ export function avisarFinalizarWhatsapp() {
   fetch(base + "/api/funil", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etapa: "whatsapp" }), keepalive: true }).catch(() => {});
 }
 
-export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number; itens?: { productId: number; flavor: string; qty: number }[]; mp?: DadosMp }
+export interface PagamentoGuardado { id: string; c: string; forma: "pix" | "cartao"; totalCents: number; waUrl: string; em: number; itens?: { productId: number; flavor: string; qty: number }[]; mp?: DadosMp; ass?: string }
 
 /** Pagamento dentro da loja (Mercado Pago): o que o servidor devolve em `mp`. */
 export type DadosMp =
@@ -56,6 +56,13 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   // tentando de novo depois de voltar sem pagar: manda o pedido aberto deste aparelho para o servidor encerrar antes
   // (devolve a reserva; senão a última unidade fica presa no próprio pedido). Só o pedido real, com reserva.
   const g0 = pagamentoGuardado();
+  // 28/12 (Pix de teste do Fernando): copiou o código, foi ao banco, voltou e tocou em pagar de novo: nascia outro pedido e
+  // outro QR. Mesmo carrinho, mesma forma e o Pix ainda no prazo: reabre o MESMO Pix (o código que ele já copiou continua valendo).
+  const ass = JSON.stringify([corpo.items ?? null, corpo.expectedTotalCents ?? null, corpo.delivery ?? null, corpo.cep ?? null, corpo.couponCode ?? null, forma]);
+  if (dentro && forma === "pix" && g0?.mp?.forma === "pix" && g0.ass === ass && g0.c && g0.mp.expiraEm - Date.now() > 120_000) {
+    const sit = await situacaoPedido(g0.id, g0.c);
+    if (sit?.situacao === "aguardando_pagamento" && sit.pagamento !== "pago") { dentro({ id: g0.id, c: g0.c, totalCents: g0.totalCents, waUrl: g0.waUrl, mp: g0.mp }); return "dentro"; }
+  }
   const anterior = rota() === "/api/pedido" && g0?.itens && g0.c && Date.now() - g0.em < RESERVA_MS ? { id: g0.id, c: g0.c } : undefined;
   let r: Response;
   try {
@@ -79,7 +86,7 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   // que volta sem pagar (25/12). A página de teste não reserva, então não guarda.
   const itens = rota() === "/api/pedido" && Array.isArray(corpo.items) ? (corpo.items as PagamentoGuardado["itens"]) : undefined;
   // mp: guardado para a loja retomar o pagamento (QR do Pix ou campos do cartão) se a página recarregar (26/12)
-  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now(), itens, ...(j.mp ? { mp: j.mp } : {}) };
+  const g: PagamentoGuardado = { id: j.id, c, forma, totalCents: j.totalCents ?? 0, waUrl, em: Date.now(), itens, ...(j.mp ? { mp: j.mp } : {}), ass };
   try { localStorage.setItem(CHAVE, JSON.stringify(g)); } catch { /* sem armazenamento: só não mostra o status depois */ }
   if (j.mp && dentro) { dentro({ id: j.id, c, totalCents: j.totalCents ?? 0, waUrl, mp: j.mp }); return "dentro"; }
   // Mesma aba (regra da loja: nada abre em aba nova).
