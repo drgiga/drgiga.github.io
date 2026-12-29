@@ -30,7 +30,7 @@ Ajustes internos, testes, refatorações seguras e melhorias do painel: fazer se
 ## 3. Segurança
 - Chaves e tokens (Olist, Asaas, GitHub, Cloudflare) NUNCA no código, no chat ou no navegador. Só em segredos da Cloudflare/GitHub.
 - Asaas: usar chave NOVA. A conta é a mesma do Vendizap: nunca regerar/apagar a chave dele nem mexer no webhook dele.
-- Olist: leitura livre; escrita (pedido, estoque) só com `OLIST_ESCRITA=ligado` e ok do Fernando. Nunca alterar dados reais em teste.
+- Olist: leitura livre; escrita só com a variável própria e ok do Fernando: `PEDIDOS_OLIST` (pedido do site e cadastro do cliente; ainda precisa do botão do painel), `CANCELAR_OLIST` (cancelamento; idem) e `OLIST_ESCRITA` (ajuste de estoque e promoção). `OLIST_ESCRITA` segue desligada. `PEDIDOS_OLIST` e `CANCELAR_OLIST` foram liberadas em 28/12 só para UM pedido TESTE, com a loja fechada (ok do Fernando no cartão de 28/12, 13h33 Recife): os botões do painel ficam em "Em teste", e "Ligado" precisa de outro ok dele. Nunca alterar dados reais em teste.
   Única exceção (Fernando, 27/12): "Claude no Olist" (`src/assistente.ts`, contatos e pedidos) não usa essa variável; vale o botão do dono no painel, que nasce desligado, e o ok dele a cada gravação.
 - Nenhuma transação financeira real antes de testar no sandbox (`ASAAS_ENV=sandbox`, `PAGAMENTO_ONLINE=desligado` por padrão).
 - Nunca remover produto do catálogo sem permissão (mesmo irregular).

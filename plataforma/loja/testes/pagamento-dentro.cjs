@@ -27,17 +27,26 @@ const SDK = `window.MercadoPago = function (chave, o) { window.__mpChave = chave
   setTimeout(() => cfg.callbacks.onReady(), 50);
   return { unmount() { el.innerHTML = ''; } };
 } }); };`;
-let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
+let falhou = 0, atrasoProx = 0, modoProx = ""; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
 (async () => {
   const b = await chromium.launch();
   const caso = async (forma, fn, emailInicio) => {
     const c = await b.newContext({ ...devices["iPhone 13"], ...(FOTO ? { deviceScaleFactor: 2 } : {}) }), erros = [], s = { pedidos: [], cartoes: [], consultas: 0, pagoApos: 3, conferir: 0, qr: process.env.QR_PNG && fs.existsSync(process.env.QR_PNG) ? fs.readFileSync(process.env.QR_PNG, "utf8").trim() : null };
+    s.atraso = atrasoProx; atrasoProx = 0; s.modo = modoProx; modoProx = ""; s.chaves = [];
     await c.route((u) => u.hostname !== "localhost", async (r) => {
       const u = r.request().url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+      // página da empresa ainda sem responder: o Chromium daqui troca de página na hora mesmo com resposta lenta, então a
+      // navegação fica parada (204 mantém a página), como o celular faz enquanto a página de fora não chega
+      if (u.startsWith("https://pagar.fora.test/")) return r.fulfill({ status: 204, body: "" });
       if (u.startsWith("https://sdk.mercadopago.com/js/v2")) return r.fulfill({ body: SDK, contentType: "text/javascript" });
       if (/srv\.workers\.dev\/api\/pedido$/.test(u)) {
         const corpo = JSON.parse(r.request().postData()); s.pedidos.push(corpo);
+        s.chaves.push(r.request().headers()["idempotency-key"]);
+        if (s.atraso && (s.modo !== "demora" || s.pedidos.length === 1)) await new Promise((ok) => setTimeout(ok, s.atraso)); // servidor lento: o aviso de espera aparece
+        if (s.modo === "ocupado" && s.pedidos.length <= 2) return r.fulfill({ status: 409, json: { erro: "Seu pedido já está sendo registrado. Aguarde alguns segundos." }, headers: cors });
+        if (s.modo === "fora") return r.fulfill({ json: { id: "DG2001", numero: 2001, situacao: "aguardando_pagamento", checkoutUrl: "https://pagar.fora.test/fora-lenta", acompanharUrl: "https://drgiga.github.io/acompanhar/?c=cccccccccccccccccccccccc" }, headers: cors }).catch(() => {});
+        if (s.modo === "demora" && s.pedidos.length === 1) return r.fulfill({ status: 504, json: {}, headers: cors }).catch(() => {}); // o 1º nunca chega (a loja já desistiu dele)
         if (s.jaPagoNaProxima && corpo.anterior) return r.fulfill({ json: { id: corpo.anterior.id, jaPago: true, totalCents: 23740 }, headers: cors });
         const total = 23740;
         const mp = forma === "pix" ? { forma: "pix", qr: "00020126580014BR.GOV.BCB.PIX0136teste", qrImagem: "data:image/png;base64," + (s.qr ?? QR), expiraEm: Date.now() + 60 * 60_000 } : { forma: "cartao", chavePublica: "APP_USR-publica", totalCents: 24990, parcelasMax: 3, email: corpo.email || null, cpf: "12345678909" };
@@ -76,12 +85,66 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     if (FOTO && forma === "pix") { await campoEmail.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${FOTO}/email-no-pagamento.png` }); }
     await campoEmail.fill("maria@exemplo.com"); await p.waitForTimeout(200);
     ok(await campoEmail.isVisible(), forma + ": o campo não some enquanto digita");
-    await pagar(); await p.waitForTimeout(1500);
+    if (s.modo === "demora") {
+      await pagar(); await p.waitForTimeout(19000);
+      s.cedo = await p.locator("[data-pagar-de-novo]").count();
+      await p.waitForTimeout(2000);
+      s.viuDeNovo = await p.locator("[data-pagar-de-novo]").isVisible();
+      if (FOTO) await p.screenshot({ path: `${FOTO}/demorando-${forma}.png` });
+      await p.keyboard.press("Escape"); s.escFechou = !(await D.count());
+      await p.locator("[data-pagar-de-novo]").click(); await p.waitForTimeout(1500);
+    } else if (s.modo === "fora") {
+      // toque sem esperar a troca de página (o click do Playwright espera a navegação)
+      await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().evaluate((b) => setTimeout(() => b.click(), 0)); await p.waitForTimeout(1500);
+      s.avisoAntesDeTrocar = await p.locator("[data-abrindo-pagamento]").isVisible() && !/fora-lenta/.test(p.url());
+      return fn({ p, M: null, s }).then(async () => { await c.close(); });
+    } else if (s.atraso) {
+      const bt = await D.locator("button:visible", { hasText: forma === "pix" ? /Pagar com Pix/i : /Pagar no cartão/i }).last().boundingBox();
+      await pagar(); await p.waitForTimeout(250);
+      s.viuAviso = await p.locator("[data-abrindo-pagamento]").isVisible();
+      if (FOTO) await p.screenshot({ path: `${FOTO}/abrindo-${forma}.png` });
+      await p.mouse.click(bt.x + bt.width / 2, bt.y + bt.height / 2); await p.mouse.click(30, 120); // cliente impaciente toca de novo
+      await p.waitForTimeout(s.atraso + 1500);
+    } else if (s.modo === "ocupado") {
+      await pagar(); await p.waitForTimeout(4000);
+      s.avisoNoMeio = await p.locator("[data-abrindo-pagamento]").isVisible();
+      await p.waitForTimeout(4500);
+    } else { await pagar(); await p.waitForTimeout(1500); }
     const M = p.locator('[role=dialog][aria-label="Pagamento"]');
     await fn({ p, M, s });
     ok(p.url().startsWith("http://localhost:8097"), forma + ": o cliente não saiu da loja");
     ok(!erros.length, forma + ": sem erro de JavaScript " + erros.join("|")); await c.close();
   };
+  // supervisor 29/12: cartão pela InfinitePay (página de fora lenta): o aviso fica até a página trocar
+  atrasoProx = 300; modoProx = "fora";
+  await caso("cartao", async ({ p, s }) => {
+    ok(s.avisoAntesDeTrocar, "fora: o aviso continua enquanto a página da empresa carrega");
+    ok(s.pedidos.length === 1, "fora: um pedido só");
+  });
+  // supervisor 29/12: o 1º pedido ainda sendo criado (409): a loja espera e pergunta de novo com a MESMA chave
+  modoProx = "ocupado";
+  await caso("pix", async ({ p, M, s }) => {
+    ok(s.avisoNoMeio, "ocupado: o aviso continua enquanto espera");
+    ok(s.chaves.length === 3 && new Set(s.chaves).size === 1, "ocupado: pergunta de novo com a mesma chave " + s.chaves.length);
+    ok(await M.isVisible(), "ocupado: depois o Pix abre");
+  });
+  // servidor sem responder: depois de 20 s, "Tentar de novo" com a MESMA chave (o 1º pedido pode ter nascido)
+  atrasoProx = 30000; modoProx = "demora";
+  await caso("pix", async ({ p, M, s }) => {
+    ok(!s.cedo && s.viuDeNovo, "demora: \"Tentar de novo\" só aparece perto de 20 s");
+    ok(!s.escFechou, "demora: Esc não fecha o carrinho por trás do aviso");
+    ok(s.chaves.length === 2 && s.chaves[0] === s.chaves[1], "demora: a nova tentativa usa a mesma chave " + s.chaves.join(" "));
+    ok(await M.isVisible(), "demora: na nova tentativa o Pix abre");
+  });
+  // Fernando 29/12: depois de tocar em pagar, a tela parecia travada. Agora aparece o aviso na hora e um 2º toque não faz nada
+  for (const f of ["pix", "cartao"]) {
+    atrasoProx = 2500;
+    await caso(f, async ({ p, M, s }) => {
+      ok(s.viuAviso, f + ": aviso \"abrindo\" aparece na hora do toque");
+      ok(s.pedidos.length === 1, f + ": tocar de novo durante a espera não faz outro pedido (" + s.pedidos.length + ")");
+      ok(await M.isVisible() && !(await p.locator("[data-abrindo-pagamento]").count()), f + ": o pagamento abre e o aviso some");
+    });
+  }
   await caso("pix", async ({ p, M, s }) => {
     ok(s.pedidos.length === 1 && s.pedidos[0].paymentMethod === "pix", "pix: pedido criado no servidor");
     ok(s.pedidos[0]?.email === "maria@exemplo.com", "pix: e-mail vai no pedido");
@@ -93,6 +156,9 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(/Pagamento confirmado!/i.test(await M.innerText()), "pix: muda sozinho para confirmado");
     ok(await p.evaluate(() => !localStorage.getItem("drgiga-pagamento")), "pix: esquece o pagamento guardado depois de pago");
     if (FOTO) await p.screenshot({ path: `${FOTO}/pix-confirmado.png` });
+    // Fernando 29/12: depois de pago, o X leva para a página inicial (não volta à página do produto)
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(2000);
+    ok(new URL(p.url()).pathname === "/" && !new URL(p.url()).hash && !(await M.count()), "pago: o X leva para a página inicial " + p.url());
   });
   await caso("pix", async ({ p, M, s }) => {
     // a página recarrega com o Pix aberto (o iPhone pode fazer isso na volta do app do banco)
@@ -118,14 +184,29 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "fechou no X e pagou: a confirmação aparece sozinha");
   });
   await caso("pix", async ({ p, M, s }) => {
-    // fechou no X sem ver a confirmação, o Pix foi pago e ele toca em pagar de novo: não cria outro, mostra confirmado
+    // 28/12 (Pix de teste do Fernando): copiou o código, saiu para o banco, voltou e tocou em pagar de novo: nascia outro pedido.
+    // Agora reabre o MESMO Pix (mesmo pedido e mesmo código), sem pedido novo.
     s.pagoApos = 1e9;
+    const codigo = await M.locator("#drgiga-pix-codigo").inputValue();
     await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
-    s.jaPagoNaProxima = true;
     await p.locator("[role=dialog]").locator("button:visible", { hasText: /Pagar com Pix/i }).last().click(); await p.waitForTimeout(1200);
-    ok(s.pedidos.at(-1)?.anterior?.id === "DG2001", "pagar de novo: manda o pedido anterior");
-    ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "pagar de novo com o anterior já pago: mostra confirmado, sem outro QR");
-    ok(!(await M.getByAltText("QR Code do Pix").count()), "pagar de novo com o anterior já pago: nenhum QR novo");
+    ok(s.pedidos.length === 1, "pagar de novo com o Pix ainda aberto: nenhum pedido novo (" + s.pedidos.length + ")");
+    ok((await M.locator("#drgiga-pix-codigo").inputValue().catch(() => "")) === codigo, "pagar de novo: o mesmo código Pix volta na tela");
+    // mudou a observação: aí é outro pedido (com a observação nova) e o anterior vai junto para o servidor encerrar e cancelar o Pix velho
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
+    await p.locator("#co-notes").fill("Deixar com o porteiro"); await p.waitForTimeout(200);
+    await p.locator("[role=dialog]").locator("button:visible", { hasText: /Pagar com Pix/i }).last().click(); await p.waitForTimeout(1200);
+    ok(s.pedidos.length === 2 && s.pedidos[1].note === "Deixar com o porteiro" && s.pedidos[1].anterior?.id === "DG2001", "mudou a observação: pedido novo com ela, levando o anterior para encerrar");
+  });
+  await caso("pix", async ({ p, M, s }) => {
+    // recarregou (o iPhone pode recarregar na volta do banco), fechou o QR que reabriu e tocou em pagar: o mesmo Pix
+    s.pagoApos = 1e9;
+    const codigo = await M.locator("#drgiga-pix-codigo").inputValue();
+    await p.reload(); await p.waitForTimeout(2500);
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
+    await p.locator("[role=dialog]").locator("button:visible", { hasText: /Pagar com Pix/i }).last().click().catch(() => {}); await p.waitForTimeout(1200);
+    const naTela = await M.locator("#drgiga-pix-codigo").inputValue().catch(() => "");
+    ok(s.pedidos.length === 1 && (naTela === codigo || !(await p.locator("button:visible", { hasText: /Pagar com Pix/i }).count())), "recarregou e tocou em pagar: um pedido só, o mesmo código (" + s.pedidos.length + ")");
   });
   await caso("cartao", async ({ p }) => {
     const cfg = await p.evaluate(() => window.__mpCfg);

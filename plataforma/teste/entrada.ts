@@ -111,7 +111,7 @@ export default {
     if (p === "/dados.json") return new Response(await dadosDaLoja(env), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache" } });
     if (p === "/api/estoque" || p === "/api/admin/juntos") await vendasDeExemplo(env);
     if (["/api/admin/crm", "/api/admin/clientes", "/api/admin/estado"].includes(p) && req.method === "GET") await crmDeExemplo(env).catch((e) => console.log("exemplos do CRM", e)); // sem eles, o CRM só abre vazio
-    if (p.startsWith("/api/") || p === "/instalar") return servidor.fetch(req, env, ctx);
+    if (p.startsWith("/api/") || p === "/instalar" || p === "/convite") return servidor.fetch(req, env, ctx);
     const foto = /^\/(v|banners|parceiros)\/[^/]+$/.test(p) ? await fotoPublicada(env, p.slice(1)) : null;
     if (foto) return foto;
     // igual ao GitHub Pages: endereço sem arquivo abre o 404.html, que é a própria loja

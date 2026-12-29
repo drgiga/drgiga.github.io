@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { createRequire } from "node:module";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { createHash } from "node:crypto";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { linhasDaCopia } from "../src/copia";
@@ -58,8 +59,17 @@ describe("servidor", () => {
   });
   it("conta do Olist e empresa que recebe o pagamento: só o dono muda", async () => {
     const c = await convida(); await pede("POST", "/api/convite", { convite: c.token, senha: SENHA }); const ana = (await entrar("ana@exemplo.com", SENHA)).ck;
-    for (const [m, u, b] of [["GET", "olist/conectar"], ["POST", "olist2/auto", { ligado: true }], ["PUT", "ajustes/empresas-pagamento", { pix: "asaas" }]] as any) expect((await pede(m, "/api/admin/" + u, b, ana)).s, u).toBe(403);
+    for (const [m, u, b] of [["GET", "olist/conectar"], ["POST", "olist2/auto", { ligado: true }], ["PUT", "ajustes/empresas-pagamento", { pix: "asaas" }], ["PUT", "clube/regras", {}], ["POST", "olist2/escrita", {}], ["GET", "olist2/aviso"],
+      ["GET", "assistente"], ["PUT", "assistente", { ligado: true }], ["POST", "assistente/chave", {}], ["PUT", "pedidos-olist", {}], ["PUT", "cancelar-olist", { modo: "ligado" }]] as any) expect((await pede(m, "/api/admin/" + u, b, ana)).s, u).toBe(403);
     expect((await pede("GET", "/api/admin/ajustes/empresas-pagamento", undefined, ana)).s).toBe(200); expect((await pede("POST", "/api/admin/olist2/auto", { ligado: false }, dono)).s).toBe(200); expect((await pede("PUT", "/api/admin/ajustes/empresas-pagamento", {}, dono)).s).toBe(200);
+  });
+  it("WhatsApp da loja, para onde vão os pedidos: só o dono muda; o resto dos dados a pessoa muda", async () => {
+    const c = await convida(); await pede("POST", "/api/convite", { convite: c.token, senha: SENHA }); const ana = (await entrar("ana@exemplo.com", SENHA)).ck;
+    const loja = { nome: "Loja Exemplo", whatsappNumero: "5581900000001", horarioFuncionamento: "Seg a sex", enderecoRetirada: "Rua Um, 1", retiradaAtiva: true }; env.GITHUB_TOKEN = "simulado";
+    await env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('loja',?,'x') ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").bind(JSON.stringify(loja)).run();
+    const manda = (l: any, ck: string) => pede("POST", "/api/admin/config/publicar", { config: { loja: l } }, ck), numero = async () => JSON.parse((await env.DB.prepare("SELECT valor FROM config WHERE chave='loja'").first()).valor).whatsappNumero;
+    const r = await manda({ ...loja, whatsappNumero: "5581900000002" }, ana); expect([r.s, r.j.erro]).toEqual([403, "Só o dono muda o WhatsApp da loja."]); expect(await numero()).toBe("5581900000001");
+    expect((await manda({ ...loja, horarioFuncionamento: "Todo dia" }, ana)).s).not.toBe(403); expect((await manda({ ...loja, whatsappNumero: "5581900000002" }, dono)).s).not.toBe(403); delete env.GITHUB_TOKEN; // passam da trava; publicar de verdade tem os testes dele
   });
   it("de outro site não cria senha", async () => { const c = await convida(); expect((await pede("POST", "/api/convite", { convite: c.token, senha: SENHA }, "", { Origin: "https://outro.site" })).s).toBe(403); });
   it("só o dono mexe na equipe; a pessoa convidada não vira dono nem muda o dono", async () => {
@@ -108,14 +118,23 @@ describe.skipIf(!pronto)("no painel", () => {
     });
     return p;
   }
+  it("cada arquivo do painel sai com a versão dele: mudou o arquivo, o painel aberto percebe", () => {
+    const l = [...readFileSync(resolve(PUB, "painel/index.html"), "utf8").matchAll(/<script src="\/painel\/([\w-]+\.js)\?v=(\w+)"/g)]; expect(l.map((m) => m[1])).toEqual(expect.arrayContaining(["real.js", "equipe.js", "envio.js"]));
+    for (const [, f, v] of l) expect(v, f).toBe(createHash("sha256").update(readFileSync(resolve(PUB, "painel", f))).digest("hex").slice(0, 8));
+  });
   it("do convite ao painel, com o nome de quem entrou", async () => {
     const d = await pagina(dono); await d.goto(BASE + "/painel/#acesso"); await d.waitForSelector("[data-eqnova]"); expect(await d.textContent("#euAv")).toBe("DL");
     await d.click("[data-eqnova]"); await d.click("[data-eqcriar]"); await d.waitForSelector("#eqX:has-text(\"Digite o nome\")");
     await d.fill("#eqN", "Ana <b>Lima"); await d.fill("#eqE", "Ana@Exemplo.com"); await d.click("[data-eqcriar]"); await d.waitForSelector("#eqL"); const link = await d.inputValue("#eqL");
+    const zap = new URL((await d.getAttribute('.sheet a[href*="wa.me"]', "href"))!); expect(zap.searchParams.get("text")).toBe(`Oi, Ana! Crie sua senha do painel da loja por este link. Ele vale 24 horas: ${link}`); expect(zap.pathname).toBe("/"); // sem número: a pessoa escolhe o contato no WhatsApp
     const a = await pagina(""); await a.goto(link); await a.waitForSelector("#f:not([hidden])"); expect(await a.textContent("#sub")).toContain("ana@exemplo.com");
     await a.fill("#s1", SENHA); await a.fill("#s2", "outra-coisa-aqui"); await a.click("#bt"); await a.waitForSelector("#msg:has-text(\"não são iguais\")"); await a.fill("#s2", SENHA); await a.click("#bt"); await a.waitForSelector("#ir:not([hidden])"); expect(a.url()).not.toContain("#");
     await a.click("#ir"); await a.fill("#rl-e", "ana@exemplo.com"); await a.fill("#rl-s", SENHA); await a.click("#rl-login form > button"); await a.waitForFunction(() => (window as any).__painel?.S.eu?.papel === "completo" && (window as any).__avisosPode);
     expect(await a.textContent("#main")).toContain(", Ana"); await a.goto(BASE + "/painel/#acesso"); await a.waitForSelector("text=Seu login"); expect(await a.$("[data-eqnova]")).toBeNull();
+    for (const [t, sub] of [["inicio"], ["pedidos"], ["receber"], ["clientes"], ["parceiros"], ["clube"], ["relatorios"], ["vitrine"], ["produtos"], ["compartilhar"], ["mais"], ["mais", "estoque"], ["mais", "pagamento"], ["mais", "pedido"], ["mais", "loja"]]) { // convidada: toda tela abre, nada de erro
+      await a.evaluate(([t, sub]: any) => (window as any).__painel.go(t, sub ?? ""), [t, sub]); await a.waitForTimeout(250); expect((await a.textContent("#main")).length, t + (sub ?? "")).toBeGreaterThan(30); expect(await a.$("#rl-login"), t).toBeNull(); }
+    await a.evaluate(() => (window as any).__painel.go("mais", "loja")); expect(await a.getAttribute('[data-loja="zap"]', "readonly")).not.toBeNull(); expect(await a.getAttribute('[data-loja="hor"]', "readonly")).toBeNull();
+    expect(erros).toEqual([]); await a.goto(BASE + "/painel/#acesso");
     await d.reload(); await d.waitForSelector("[data-eqver]"); expect(await d.textContent("#main")).toContain("Ana <b>Lima"); expect(await d.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await d.click("[data-eqver]"); await d.click("[data-eqtirar]"); await d.click("[data-eqtirarok]"); await d.waitForFunction(() => !document.querySelector("[data-eqver]")); expect((await equipe())).toHaveLength(1);
     await a.reload(); await a.waitForSelector("#rl-login"); // quem perdeu o acesso volta para o login

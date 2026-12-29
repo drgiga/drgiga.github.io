@@ -1,3 +1,4 @@
+import { janelaDaConfig } from "./janela";
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
 import { temaDeHoje } from "../temas";
@@ -185,6 +186,8 @@ function toSettings(c: Raw) {
     searchNeeds: c.busca?.necessidades !== false,
     // Botão flutuante do WhatsApp (28/12/2026). Sem a chave = escondido (Fernando, 28/12). Os outros links de WhatsApp não dependem dele.
     whatsappButton: c.botaoWhatsapp?.visivel === true,
+    // Janela de desconto por objetivo (28/12/2026). Sem a chave = desligada.
+    discountWindow: janelaDaConfig(c, hojeRecife()),
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
     // CPF opcional (23/12/2026): sem a chave = desligado.
@@ -194,6 +197,9 @@ function toSettings(c: Raw) {
     // Conferir o estoque antes do envio (painel: Configurar > Pedido e checkout; sem a chave = ligado).
     stockCheck: c.pagamento?.conferirEstoque !== false,
     cartReminder: c.carrinhoEspera ?? null,
+    // Rodapé (config.rodape) e campo de cupom no carrinho (config.pagamento.cupomNoCarrinho): sem a chave = ligados (aprovado em 28/12).
+    footer: c.rodape ?? {},
+    couponInCart: c.pagamento?.cupomNoCarrinho !== false,
     whatsappNumber: loja.whatsappNumero ?? "",
     asaasPaymentLink: loja.asaasLinkPagamento ?? "",
     publicStoreUrl: loja.urlPublicaLoja ?? "",

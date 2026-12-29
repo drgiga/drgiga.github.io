@@ -28,7 +28,7 @@ Nenhuma chave vai no chat: o Fernando cola direto no painel da Cloudflare (Worke
 - [ ] [C] Conferir no Olist real: precoUnitario da entrada (usamos o custo do Olist) e como tirar promoção (desde 21/12 mandamos precoPromocional null, como na documentação oficial; F-020). Conferir também a tela de lançamentos "incertos" (F-019).
 - [ ] [F] Desligar a gravação de estoque do outro projeto quando este assumir (KV dono:estoque=plataforma).
 - [ ] [C] Cadastrar SKU/EAN por sabor a partir do Olist (hoje o site não tem).
-- [ ] [F] Autorizar envio de pedidos ao Olist (OLIST_ESCRITA=ligado) depois de testar com um pedido de teste combinado.
+- [ ] [F] Autorizar envio de pedidos ao Olist (PEDIDOS_OLIST=ligado e o botão do painel; não usa OLIST_ESCRITA) depois de testar com um pedido de teste combinado.
 - [ ] [F] (Opcional, plano com webhooks) Instalar o app Webhooks no Olist e apontar estoque/vendas para /api/olist/webhook/<segredo>.
 
 ## Etapa 3 — Pagamento online (Asaas)

@@ -6,6 +6,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, soDigitos, tokenAleatorio, auditar } from "./util";
 import { SITUACOES, mudarSituacao, contexto } from "./pedidos";
+import { linkMapa } from "./mapa";
 import { eventosRastreio, linkRastreio } from "./rastreio";
 
 const DIAS_LINK_ENTREGADOR = 3;          // o link do motoboy vence 3 dias depois de criado
@@ -214,7 +215,7 @@ export async function verEntrega(env: Env, tok: string) {
     numero: e.numero, situacao: e.situacao, nomeSituacao: SITUACOES[e.situacao]?.nome ?? e.situacao, entregador: e.entregador_nome,
     cliente: { nome: e.nome, telefone: e.telefone, whatsapp: e.telefone ? `https://wa.me/${soDigitos(e.telefone).length >= 12 ? soDigitos(e.telefone) : "55" + soDigitos(e.telefone)}` : null },
     endereco: linha || null, referencia: a.reference || null, cep: a.cep || null,
-    mapa: linha ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([linha, a.cep].filter(Boolean).join(" "))}` : null,
+    mapa: await linkMapa(env, a),
     itens, cobrar, saiuEm: e.saiu_em, entregueEm: e.entregue_em,
     pode: { sair: ANTES_DE_SAIR.includes(e.situacao), entregar: [...ANTES_DE_SAIR, "saiu_entrega"].includes(e.situacao), naoEntregue: e.situacao === "saiu_entrega" },
   };

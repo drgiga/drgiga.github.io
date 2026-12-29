@@ -13,7 +13,7 @@
   const tipoDe = (p) => (p.pg === "pago" ? "pago" : p._forma === "dinheiro" ? "dinheiro" : "whatsapp");
   S.avisa = (p) => p.sitS !== "aguardando_pagamento" && (sit?.tipos?.[tipoDe(p)] ?? true);
   window.__sino = () => {
-    const n = pronto ? (S.pedidos || []).filter((p) => p.real && stOf(p) === 0 && S.avisa(p)).length : 0, e = $("#bellN");
+    const n = pronto ? (S.pedidos || []).filter((p) => p.real && !p.teste && stOf(p) === 0 && S.avisa(p)).length : 0, e = $("#bellN");
     if (e) { const t = n ? String(n) : ""; if (e.textContent !== t) e.textContent = t; e.style.display = n ? "" : "none"; }
     if (pronto && navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   };
