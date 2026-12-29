@@ -34,5 +34,9 @@ jobs:
           URL=$(grep -oE 'https://drgiga-loja\.[a-z0-9.-]+\.workers\.dev' /tmp/deploy.txt | head -1); [ -n "$URL" ] || { echo "::error::endereço não encontrado"; exit 1; }
           for i in $(seq 20); do C=$(curl -sS -o /tmp/i.html -w '%{http_code}' "$URL/" || echo 000); echo "tentativa $i: $C"; [ "$C" = 200 ] && break; sleep 6; done
           grep -q 'app.js?v=' /tmp/i.html || { echo "::error::a loja não abriu"; exit 1; }
-          for f in app.js dados.json app.css; do curl -fsS "$URL/$f" | cmp - <(curl -fsS "https://drgiga.github.io/$f") || { echo "::error::$f diferente da loja"; exit 1; }; done
+          # logo depois de subir, um ponto da Cloudflare já responde e outro ainda não: insiste em cada arquivo por até 1 minuto
+          for f in app.js dados.json app.css; do
+            ok=""; for i in $(seq 10); do curl -fsS "$URL/$f" -o /tmp/a && curl -fsS "https://drgiga.github.io/$f" -o /tmp/b && cmp /tmp/a /tmp/b && { ok=1; break; }; sleep 6; done
+            [ "$ok" ] || { echo "::error::$f diferente da loja"; exit 1; }
+          done
           echo "Loja pelo endereço novo: $URL" >> $GITHUB_STEP_SUMMARY

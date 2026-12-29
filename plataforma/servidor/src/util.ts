@@ -14,6 +14,9 @@ export function json(body: unknown, status = 200, extra: Record<string, string> 
   });
 }
 
+/** Onde a loja está publicada, para o servidor ler os arquivos dela sem passar pelo domínio do cliente. */
+export const siteArquivos = (env: Env) => (env.SITE_ARQUIVOS || env.SITE_URL).replace(/\/+$/, "");
+
 export function cors(env: Env, req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") ?? "";
   const ok = env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean).includes(origin);

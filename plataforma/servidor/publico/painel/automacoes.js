@@ -60,5 +60,5 @@ const st=document.createElement('style');st.textContent=`.aug{display:grid;grid-
 .aum{background:#f3f3f1;border-radius:14px;overflow:hidden;text-align:center;box-shadow:0 0 0 1px var(--line)}.aumc{background:#fff;text-align:left;padding:14px 16px;border-bottom:1px solid var(--line)}.aumc b{display:block;font-size:15.5px;overflow-wrap:anywhere}.aumc small{color:var(--ink2)}.aumx{background:#fff;margin:14px;border-radius:14px;overflow:hidden}.auml{background:#000;padding:14px}.auml img{height:46px;display:block;margin:auto}.aumx p{font-size:15px;line-height:1.55;margin:18px 16px;overflow-wrap:anywhere}.aumf{width:150px;height:150px;object-fit:contain;display:block;margin:0 auto 6px}.aumn,.aump{display:block;margin:0 16px;line-height:1.35}.aump{color:#d90429;font-size:21px;margin:6px 0 16px}.aumb{display:block;background:#00a651;color:#fff;font-weight:700;padding:14px;border-radius:12px;margin:0 16px 18px}.aum>small{display:block;color:#66666c;line-height:1.6;padding:0 16px 16px}
 @media(max-width:860px){.aug{grid-template-columns:1fr}}`;document.head.append(st);
 Object.assign(AUTOM,{tela:autoTela,clica,quem:autoQuem});
-if(S.crmAba=='auto')render();
+if(document.querySelector('.crmtabs'))render(); // CRM já na tela quando este arquivo chegou
 })();

@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "../src/site-no-ar";
+import { linhaDoCep } from "../src/pedidos";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste", pronto = existsSync(resolve(PUB, "painel/index.html"));
@@ -62,3 +63,13 @@ it.skipIf(!pronto)("o painel mostra o aviso no celular e no PC, sem estourar a l
   }
   await nav.close();
 }, 60_000);
+
+it("domínio próprio: o servidor lê os arquivos onde a loja está publicada, não no endereço do cliente", async () => {
+  const lidos: string[] = [], antes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (u: any) => { lidos.push(String(u)); return antes(u); });
+  const novo = { ...env, SITE_URL: "https://loja-propria.com.br", SITE_ARQUIVOS: "https://drgiga.github.io/" };
+  noAr = branch; await conferirSiteNoAr(novo); await linhaDoCep(novo, "99990000");
+  vi.stubGlobal("fetch", antes);
+  expect(lidos.some((u) => u.startsWith("https://drgiga.github.io/dados.json"))).toBe(true); expect(lidos).toContain("https://drgiga.github.io/cep/99b.json");
+  expect(lidos.filter((u) => u.includes("loja-propria"))).toEqual([]);
+});
