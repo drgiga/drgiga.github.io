@@ -7,7 +7,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro } from "./util";
 import { Est } from "./estado-sync";
-import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { avisarPagoEmDobro, mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
 import { jaDevolvido } from "./devolvidos";
 
 const API = "https://api.mercadopago.com";
@@ -28,7 +28,7 @@ function nomes(nome: string) {
 async function mp(env: Env, metodo: "GET" | "POST" | "PUT", caminho: string, corpo?: Raw, idem?: string) {
   const h: Record<string, string> = { Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`, "Content-Type": "application/json" };
   if (idem) h["X-Idempotency-Key"] = idem;
-  const r = await fetch(API + caminho, { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined });
+  const r = await fetch(API + caminho, { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined, ...(metodo === "PUT" ? { signal: AbortSignal.timeout(5000) } : {}) }); // cancelar o Pix antigo: o cliente está esperando a confirmação do pedido
   const out: Raw = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, out };
 }
@@ -211,6 +211,7 @@ async function confirmarPagamento(env: Env, pg: Raw) {
       env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), id),
       env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado no Mercado Pago com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "mercadopago", agora()),
     ]);
+    await avisarPagoEmDobro(env, id);
   }
   return { ok: true, pago: true };
 }

@@ -69,12 +69,15 @@ export function conferirAtraso(segundos: unknown, agora = Date.now()): string | 
 
 /** Cupom de primeira compra: a loja só sabe do aparelho. Aqui olha o telefone (8 últimos números) nos pedidos do site.
  *  Conta só compra feita pelo site (Fernando, 25/12): quem compra na loja física é convidado a estrear no site com o cupom.
+ *  Pagamento aberto e não pago não é compra (28/12), nem o pedido que este refaz (`mesmaCompra`: id do online, números do site em dinheiro).
  *  Só avisa; o desconto fica como o cliente viu. Rodar antes de gravar o pedido novo. */
-export async function conferirPrimeiraCompra(env: Env, cupom: Raw | null, telefone: string): Promise<string | null> {
+export async function conferirPrimeiraCompra(env: Env, cupom: Raw | null, telefone: string, mesmaCompra: { id?: string; refs?: string[] } = {}): Promise<string | null> {
   if (!cupom?.primeira) return null;
+  const refs = mesmaCompra.refs ?? [];
   try {
     const v = await env.DB.prepare(`SELECT p.numero, substr(datetime(p.criado_em,'-3 hours'),1,10) AS dia FROM pedidos p JOIN clientes c ON c.id=p.cliente_id
-      WHERE substr(c.telefone,-8)=? AND p.teste=0 AND p.situacao NOT IN ('cancelado','expirado') ORDER BY p.criado_em LIMIT 1`).bind(soDigitos(telefone).slice(-8)).first<{ numero: number; dia: string }>();
+      WHERE substr(c.telefone,-8)=? AND p.teste=0 AND p.situacao NOT IN ('cancelado','expirado','aguardando_pagamento') AND p.id<>?
+        ${refs.length ? `AND NOT (p.direto=1 AND p.ref_site IN (${refs.map(() => "?").join(",")}))` : ""} ORDER BY p.criado_em LIMIT 1`).bind(soDigitos(telefone).slice(-8), mesmaCompra.id ?? "", ...refs).first<{ numero: number; dia: string }>();
     if (!v) return null;
     return `Confira o cupom: ${cupom.codigo} é só para a primeira compra pelo site, e este WhatsApp já comprou pelo site em ${String(v.dia ?? "").split("-").reverse().join("/")} (pedido nº ${v.numero}). Você decide se mantém o desconto.`;
   } catch (e) { console.log("conferir primeira compra", String(e).slice(0, 200)); return null; }
