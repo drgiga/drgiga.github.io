@@ -4,6 +4,9 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## CRM ao lado do WhatsApp Web, extensão do Chrome (28/12, pedido do Fernando)
+Barra lateral do Chrome que abre o próprio painel em `/painel/?barra=1#crm`: fila, busca, ficha, mensagem com Copiar, anotar, lembrar, negociações e resultado. Não lê nem envia no WhatsApp, e não tem permissão sobre ele. Guia, limites e como instalar: `extensao-crm/LEIA-ME.md`. Fora do modo barra o painel não muda, a não ser o `_headers`, que agora impede outro site de abrir o painel dentro dele. Controles: os mesmos de Ajustar o CRM (botão com o nome da pessoa, no topo da barra). Testes: "barra ao lado do WhatsApp" em `testes/crm.test.ts` e `testes/extensao-crm.test.ts`. Volta: 85698d69. **Por enquanto só no painel de teste.**
+
 ## CRM: respostas prontas e quem comprou uma vez só (29/12, ok do Fernando por voz)
 - Respostas prontas na mensagem do cliente e na ficha: tocar no nome abre o WhatsApp com o texto, o ícone ao lado copia. Contam como conversa: não entram no descanso nem tiram da fila. Guardadas em `S.rec.respostas`; sem a chave, valem quatro de fábrica. Resposta que usa endereço ou horário não preenchido não aparece.
 - Motivo novo na mesma fila (`crmFila`, grupo `uma`, no fim): comprou uma vez, há mais de 45 dias e até um ano. Uma mensagem por cliente ("Segunda compra"), 7 dias de descanso, limite por dia, "Agora não" tira por 60 dias. Nada é enviado sozinho. Entra sozinho no Resultado.
@@ -246,7 +249,8 @@ Volta: 93464a2f. Sem migração. Teste: `servidor/testes/endereco.test.ts`. Sobe
 - `plataforma/endereco`: um servidor pequeno e separado (`drgiga-loja`) que mostra a loja publicada no GitHub Pages em drgigasuplementos.com.br, com o cadeado da Cloudflare. Só leitura, sem segredo e sem banco. www e http vão para o endereço oficial.
 - Por que assim, e não o domínio direto no GitHub Pages: lá o endereço antigo passa a redirecionar na hora, e o cadeado pode levar até 24 h. Aqui o endereço novo é testado inteiro com a loja atual aberta, e a volta não depende do DNS.
 - O domínio é ligado na Cloudflare (Workers > drgiga-loja > Domains & Routes), depois de apagar os dois registros A da loja antiga. O DNS não está no código.
-- Faltam: `ALLOWED_ORIGINS` com o domínio (só depois de apagar os A, que apontam para servidor de terceiros), `ABERTO = "sim"`, `SITE_URL` e os endereços fixos da loja e do painel, e mandar quem abre drgiga.github.io para o novo.
+- 29/12: os dois registros A da loja antiga saíram do DNS. `ALLOWED_ORIGINS` aceita também o domínio, para testar pedido nele antes da mudança. `SITE_ARQUIVOS` (novo) é de onde o servidor lê dados.json, cep e descrições, e fica no Pages; `SITE_URL` passa a ser só o endereço que o cliente vê. No painel, `LOJA` são os arquivos e `LINK` são os links para mandar. Nada muda no uso: os valores ainda são os mesmos.
+- Faltam: `ABERTO = "sim"`, `SITE_URL` e os endereços fixos da loja e do painel, e mandar quem abre drgiga.github.io para o novo.
 
 ## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; LIGADO em 29/12 com o e-mail da loja)
 Volta: b23f53a7. Sem migração. Teste: `testes/senha-email.test.ts`.

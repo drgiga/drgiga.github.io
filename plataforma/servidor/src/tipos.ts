@@ -2,7 +2,8 @@ export interface Env {
   DB: D1Database;
   KV: KVNamespace;
   // variáveis (wrangler.toml)
-  SITE_URL: string;
+  SITE_URL: string;               // endereço que o cliente vê (links, volta do pagamento)
+  SITE_ARQUIVOS?: string;         // de onde o servidor lê os arquivos publicados da loja (dados.json, cep, descrições); vazio = SITE_URL
   TESTE_URL?: string; // loja de teste (plataforma/teste); vazio = o painel não mostra o botão
   ALLOWED_ORIGINS: string;
   ASAAS_ENV: string;              // sandbox | producao

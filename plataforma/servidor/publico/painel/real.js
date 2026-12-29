@@ -25,7 +25,8 @@
   const API = (caminho, opc = {}) => buscar(caminho, opc)
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const LOJA = "https://drgiga.github.io/";
+  const LOJA = "https://drgiga.github.io/"; // arquivos publicados da loja (fotos, listas)
+  const LINK = "https://drgiga.github.io/"; // endereço que o cliente abre (links para mandar)
   const PDV_OLIST = "https://erp.olist.com/pdv";
   try { if (localStorage.getItem("rl-pdv")) S.pdvLink = PDV_OLIST; } catch { /* sem guardar */ }
   S.real = true; // as telas da prévia usam para não mostrar exemplo nem botão que só existe na prévia
@@ -835,7 +836,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const fatias = () => JSON.stringify({ email: [S.ped?.email, S.ped?.emailObr, S.ped?.emailOnl], cpf: [!!S.ped?.cpf, S.ped?.cpfDica || ""], item: S.ped?.item, estq: S.ped?.estq, cupC: S.ped?.cupC, cupons: S.cupons, faixas: S.faixas, retirada: S.retirada, pix: S.pix, parc: S.parc, pag: S.pag,
     letreiro: S.letreiro && { on: S.letreiro.on, vel: S.letreiro.vel, msgs: (S.letreiro.msgs || []).map((m) => (typeof m === "string" ? m : m.t)) }, loja: S.loja, cores: S.cores && { destaque: S.cores.destaque, comprar: S.cores.comprar, topo: S.cores.topo }, temas: S.temas, junto: S.junto, janela: S.janela, busca: S.busca });
   const TEMAS_PADRAO = JSON.parse(JSON.stringify(S.temas.itens)); // temas que existem, desligados (sem config.temas no site)
-  const JANELA_PADRAO = { ...S.janela }; S.lojaUrl = LOJA;
+  const JANELA_PADRAO = { ...S.janela }; S.lojaUrl = LINK;
   function aplicarConfig(c) {
     CFG = c;
     // objetivo e "aparece também em" da ficha do produto: a mesma conta da loja (categorias do objetivo + ajuste na mão)
@@ -1775,7 +1776,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       return (n === t ? `, só na linha ${m}` : `, em ${n} dos ${t} produtos da linha ${m}`) + prop;
     };
     // cli = link único para clientes antigos (Fernando, 22/12): mesma página e desconto, sem crédito para ninguém
-    const linkDe = (cod) => LOJA + (cupomDe(cod)?.pagina?.tipo === "cli" ? "?cliente=" : "?nutri=") + encodeURIComponent(cod);
+    const linkDe = (cod) => LINK + (cupomDe(cod)?.pagina?.tipo === "cli" ? "?cliente=" : "?nutri=") + encodeURIComponent(cod);
     // código difícil de adivinhar: quem não recebeu o link não acerta digitando no carrinho
     const codigoNovo = () => "PARCEIRO" + [...crypto.getRandomValues(new Uint8Array(4))].map((n) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[n % 32]).join("");
     const maiorPct = (c) => { const v = c.skus.map((k) => c.pcts?.[k] ?? c.valor), m = Math.max(...v); return (Math.min(...v) < m ? "até " : "") + pct(m); };
@@ -2171,7 +2172,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
       rpzero: () => { const k = document.getElementById("rpForm").dataset.chave; esquecer(k); if (k[0] === "e") formulario(Number(k.slice(1))); else AC[k === "cli" ? "rpcli" : "rpnovo"](); },
       rptodos: () => { const cx = [...document.querySelectorAll(".rl-pi:not([hidden]) [data-rpsku]")], on = cx.some((x) => !x.checked); for (const x of cx) x.checked = on; mexeu = true; contar(); guardarRascunho(); },
       rpfoto: () => document.getElementById("rpFi").click(), rpfotox: () => { Object.assign(F, { atual: null, img: null, site: null, txt: null }); redesenharBloco(); guardarRascunho(); },
-      rpzap: (v) => { const p = achar(v), c = cupomDe(p.cupom); location.href = "https://wa.me/?text=" + encodeURIComponent(!c.pagina ? `Oi! Use o cupom ${p.cupom} e ganhe ${c.tipo === "percent" ? pct(c.valor) : reais(c.valor)} de desconto em ${LOJA}` : `Oi! Esta é a página da linha ${c.pagina.marca} com o seu desconto de ${maiorPct(c)} já aplicado: ${linkDe(p.cupom)}`); },
+      rpzap: (v) => { const p = achar(v), c = cupomDe(p.cupom); location.href = "https://wa.me/?text=" + encodeURIComponent(!c.pagina ? `Oi! Use o cupom ${p.cupom} e ganhe ${c.tipo === "percent" ? pct(c.valor) : reais(c.valor)} de desconto em ${LINK}` : `Oi! Esta é a página da linha ${c.pagina.marca} com o seu desconto de ${maiorPct(c)} já aplicado: ${linkDe(p.cupom)}`); },
       rpac: async (v) => {
         const [id, acao] = v.split("/"), p = achar(id), prim = p.nome.split(/\s+/)[0];
         if (acao === "mandar") {
@@ -2213,10 +2214,9 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     }, true);
   }
   // ===== Site no ar / em manutenção (aprovado pelo Fernando, 22/12): grava no servidor; a loja segue em até 1 minuto =====
-  const SITE = "https://drgiga.github.io/";
   async function carregarManutencao() {
     const r = await API("/api/admin/loja/manutencao");
-    S.lojaSt = r.ligada ? "manut" : "aberta"; S.lojaVer = SITE + "?ver=" + encodeURIComponent(r.ver);
+    S.lojaSt = r.ligada ? "manut" : "aberta"; S.lojaVer = LINK + "?ver=" + encodeURIComponent(r.ver);
   }
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest?.("[data-lstok]"); if (!b) return;
@@ -2226,7 +2226,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     b.disabled = true;
     try {
       const r = await API("/api/admin/loja/manutencao", { method: "POST", body: JSON.stringify({ ligar, confirmacao: conf }) });
-      S.lojaSt = r.ligada ? "manut" : "aberta"; S.lojaVer = SITE + "?ver=" + encodeURIComponent(r.ver);
+      S.lojaSt = r.ligada ? "manut" : "aberta"; S.lojaVer = LINK + "?ver=" + encodeURIComponent(r.ver);
       window.__painel.closeSheet(); render();
       toast(r.ligada ? "Site em manutenção. Sai do ar em até 1 minuto." : "Site no ar de novo. Volta em até 1 minuto.");
     } catch (e) { if (e.status === 401) return location.reload(); b.disabled = false; toast("Não mudou: " + e.message); }
