@@ -72,7 +72,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("tela Clube", ()
     expect(await fora(p)).toEqual({ "Sem Clube": false, "Nao Marcou": true, Marcou: false, "Janela Depois": false, "Janela Antes": true, "Contato do site": false });
     // a loja religa na ficha: vale o que ela marcou, também depois de reabrir
     const id = (await env.DB.prepare("SELECT id FROM clientes WHERE nome='Nao Marcou'").first()).id;
-    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "optout"; P.go("clientes"); }); await p.locator(`[data-clv="${id}"]`).first().click(); await p.waitForSelector(`[data-clopt="${id}"]`, { state: "attached" }); expect(await p.locator("#layer").innerText()).toContain("sem o aceite de ofertas");
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "optout"; P.go("clientes"); }); await p.locator(`[data-clv="${id}"]`).first().click(); await p.click(`[data-crmaba="${id}|dados"]`); await p.waitForSelector(`[data-clopt="${id}"]`, { state: "attached" }); expect(await p.locator("#layer").innerText()).toContain("sem o aceite de ofertas");
     await p.locator(`[data-clopt="${id}"]`).dispatchEvent("click"); await expect.poll(async () => JSON.stringify((await env.DB.prepare("SELECT * FROM painel_estado WHERE chave='clExtra'").first().catch(() => null)) ?? {})).toContain("optout");
     const b = await abrir(390); await expect.poll(async () => (await fora(b.p))["Nao Marcou"]).toBe(false); expect([...erros, ...b.erros]).toEqual([]);
   }, 60_000);

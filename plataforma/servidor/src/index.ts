@@ -27,6 +27,7 @@ import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookiePar
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, apagarPedidosTeste, testeAsaas } from "./pedido-teste";
+import { avisarLembretes, listarCrm, salvarCrm } from "./crm";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
@@ -491,6 +492,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
   if (rota("GET", "/api/admin/janela")(c)) return json(await resultadoJanela(env));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
+  if (rota("GET", "/api/admin/crm")(c)) return json(await listarCrm(env));
+  if (rota("PUT", "/api/admin/crm")(c)) return json(await salvarCrm(env, await lerJson(req, 210_000), por));
   if (rota("GET", "/api/admin/recompra/porcoes")(c)) return json(await porcoesDaLoja(env));
   if (rota("GET", "/api/admin/juntos")(c)) return json(await juntosDoPainel(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
@@ -930,6 +933,7 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+    if (ev.cron === "* * * * *") ctx.waitUntil(avisarLembretes(env).then(() => {}, (e) => console.log("lembretes", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
     if (ev.cron === "* * * * *" && pedidosOlistExiste(env)) ctx.waitUntil(vendasNoOlist(env));

@@ -108,7 +108,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await casa(); const y = () => ev(() => document.querySelector("#rol")!.scrollTop || scrollY);
     await p.locator('.cng [data-clmodo="nunca"]').scrollIntoViewIfNeeded(); const antes = await y(); expect(antes).toBeGreaterThan(100);
     await p.click('.cng [data-clmodo="nunca"]'); await p.click(".clmh .back"); expect(Math.abs((await y()) - antes)).toBeLessThan(3);
-    await p.click('.cng [data-clmodo="top"]'); await p.click('#bot [data-go="clientes"]'); expect(await p.locator(".cnres").count()).toBe(1);
+    await p.click('.cng [data-clmodo="top"]'); await p.click('.ptiles [data-go="clientes"]'); expect(await p.locator(".cnres").count()).toBe(1);
   });
   it("entrada: resumo certo, quem comprou por último primeiro, grupos e listas com a contagem", async () => {
     await casa(); expect(await p.locator(".cnres").innerText()).toMatch(/5\s+clientes[\s\S]*2\s+compraram em 90 dias/);
@@ -127,7 +127,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await p.setViewportSize({ width: 390, height: 844 });
   });
   it("Produto acabando e Mandar promoção abrem; base sem compras não mostra bloco vazio; carrinhos só quando existem", async () => {
-    await casa(); await p.click(".cnac [data-recgo]"); expect(await ev(() => (window as any).__painel.S.clModo)).toBe("rec");
+    await casa(); await p.click(".cnac [data-recgo]"); expect(await ev(() => [location.hash, (window as any).__painel.S.crmG])).toEqual(["#crm", "rec"]); // a lista mora no CRM
     await casa(); await p.click(".cnac [data-clpromo]"); expect(await p.locator(".sheet").innerText()).toContain("Mandar promoção para quem?");
     await casa(); expect(await p.locator('.cnac [data-clmodo="carr"]').count()).toBe(0);
     await ev(() => { const P = (window as any).__painel; (window as any).__cl = P.S.cl; P.S.cl = P.S.cl.filter((c: any) => !c.ped); P.render(); }); expect(await p.locator(".rclist").count()).toBe(0); expect(await p.locator("#main").innerText()).not.toContain("Compraram por último");
@@ -156,8 +156,8 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await q.goto(BASE + "/painel/"); await q.waitForFunction(() => (window as any).__painel?.S.clEst === "abrindo" && !document.body.classList.contains("rl-abrindo"));
     const t = () => q.locator("#main").innerText(); await q.evaluate(() => (window as any).__painel.go("clientes"));
     expect(await t()).toContain("Carregando clientes..."); expect(await t()).not.toMatch(/\b0\b/);
-    await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = "rec"; P.render(); }); expect(await t()).toContain("Carregando clientes...");
+    await q.evaluate(() => { const P = (window as any).__painel; P.go("crm"); }); expect(await t()).toContain("Carregando clientes...");
     modo = "ok"; solta(); await q.click("[data-cltenta]"); await expect.poll(() => q.evaluate(() => (window as any).__painel.S.clEst)).toBe("");
-    await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.render(); }); expect(await t()).toMatch(/5\s+clientes/); await q.close();
+    await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.go("clientes"); }); expect(await t()).toMatch(/5\s+clientes/); await q.close();
   });
 });
