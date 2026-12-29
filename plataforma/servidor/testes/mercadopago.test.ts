@@ -12,7 +12,7 @@ const dados = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json")
 let env: any, worker: any;
 const criados: { body: any; idem: string; auth: string }[] = [];
 const pagamentos = new Map<string, any>(); // o "Mercado Pago" de mentira
-let cartaoStatus = "approved", cartaoDetalhe = "accredited", cartaoValorPago = 0, leituraFora = false, perderResposta = false;
+let cartaoStatus = "approved", cartaoDetalhe = "accredited", cartaoValorPago = 0, leituraFora = false, perderResposta = false, pixLento = false, comLimite = false;
 beforeAll(async () => {
   ({ env } = await ambiente({ INFINITEPAY_API_KEY: "inchk_x", MERCADOPAGO_ACCESS_TOKEN: "APP_USR-segredo", MERCADOPAGO_PUBLIC_KEY: "APP_USR-publica", MERCADOPAGO_WEBHOOK_SECRET: "assinatura", PAGAMENTO_ONLINE: "ligado" }));
   await importar(env, dados, "teste");
@@ -22,6 +22,8 @@ beforeAll(async () => {
     const u = String(url);
     if (u === "https://api.mercadopago.com/v1/payments" && init?.method === "POST") {
       const body = JSON.parse(init.body);
+      if (body.payment_method_id === "pix") comLimite = !!init.signal;
+      if (pixLento && body.payment_method_id === "pix") throw new DOMException("passou do tempo", "TimeoutError"); // o limite de 15 s estourou
       criados.push({ body, idem: init.headers["X-Idempotency-Key"], auth: init.headers.Authorization });
       const id = String(1000 + criados.length);
       const pix = body.payment_method_id === "pix";
@@ -250,6 +252,18 @@ describe("Mercado Pago dentro da loja", () => {
     expect((await situacao(velho.id)).situacao).toBe("expirado");
     const ev: any = await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=? AND nota LIKE 'Pix antigo cancelado%'").bind(velho.id).first();
     expect(ev).toBeTruthy();
+  });
+  it("Mercado Pago não responde a tempo no Pix: pedido encerrado e a mesma chave do site pode tentar de novo", async () => {
+    const corpo = { name: "Maria Silva", phone: "81955550041", delivery: "retirada", paymentMethod: "pix", online: true, items: [{ productId: prod().id, qty: 1 }] };
+    pixLento = true;
+    const r1 = await req("/api/pedido", corpo, { "Idempotency-Key": "dg-lento-12345678" });
+    pixLento = false;
+    expect(r1.status).toBe(502);
+    expect(comLimite).toBe(true);
+    const r2 = await req("/api/pedido", corpo, { "Idempotency-Key": "dg-lento-12345678" });
+    const o: any = await r2.json();
+    expect(r2.status, JSON.stringify(o)).toBe(200);
+    expect(o.mp?.forma).toBe("pix");
   });
   it("refez o pedido e o Mercado Pago recusou cancelar o Pix antigo: o pedido novo sai normal", async () => {
     const velho = await pedido("pix", "81955550032");

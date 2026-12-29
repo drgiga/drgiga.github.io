@@ -272,61 +272,67 @@ async function publicas(c: Ctx): Promise<Response | null> {
   }
   if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip)); }
   if (rota("POST", "/api/pedido")(c)) {
-    await recusarSeManutencao(env);
-    if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
-    const inp = await lerJson(req);
-    const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
-    const repetido = await respostaRepetida(env, chave);
-    if (repetido) return json(repetido);
-    // Tentou de novo (voltou da página de pagamento sem pagar): encerra antes o pedido aberto DESTE aparelho, que devolve
-    // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
-    const ant = inp.anterior;
-    if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
-      const velho = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
-      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) {
-        // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
-        const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNaEmpresa(env, velho.id) : "nao";
-        if (mpVelho === "analise") throw new ErroUsuario("O seu pagamento anterior está em análise no Asaas. Espere alguns minutos: se for aprovado, o pedido é confirmado sozinho.", 409);
-        if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
-        if (velho.pagamento_status === "pago" || mpVelho === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
-        if (velho.situacao === "aguardando_pagamento") {
-          try { await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" }); } catch (e) {
-            // o aviso do pagamento chegou no mesmo instante e marcou pago: responde "já pago" em vez de erro
-            const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(velho.id).first<Raw>();
-            if (agoraPed?.pagamento_status === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
-            throw e;
+    // termina de criar o pedido mesmo se o celular desistir da chamada ("Tentar de novo"); senão a chave ficaria
+    // gravada sem resposta e o servidor responderia "sendo registrado" para sempre (supervisor 29/12)
+    const feito = (async (): Promise<Response> => {
+      await recusarSeManutencao(env);
+      if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
+      const inp = await lerJson(req);
+      const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
+      const repetido = await respostaRepetida(env, chave);
+      if (repetido) return json(repetido);
+      // Tentou de novo (voltou da página de pagamento sem pagar): encerra antes o pedido aberto DESTE aparelho, que devolve
+      // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
+      const ant = inp.anterior;
+      if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
+        const velho = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
+        if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) {
+          // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
+          const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNaEmpresa(env, velho.id) : "nao";
+          if (mpVelho === "analise") throw new ErroUsuario("O seu pagamento anterior está em análise no Asaas. Espere alguns minutos: se for aprovado, o pedido é confirmado sozinho.", 409);
+          if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
+          if (velho.pagamento_status === "pago" || mpVelho === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
+          if (velho.situacao === "aguardando_pagamento") {
+            try { await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" }); } catch (e) {
+              // o aviso do pagamento chegou no mesmo instante e marcou pago: responde "já pago" em vez de erro
+              const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(velho.id).first<Raw>();
+              if (agoraPed?.pagamento_status === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
+              throw e;
+            }
+            // a página antiga não aceita mais pagamento, e o Pix antigo, já copiado no banco, também não. Roda por trás:
+            // o pedido velho já está encerrado e o cliente não espera por isso (Fernando 29/12: abrir o pagamento mais rápido)
+            await c.depois(Promise.all([cancelarCheckoutAsaas(env, velho.id), cancelarPixMercadoPago(env, velho.id)]).then(() => {}, (e) => console.log("cancelar anterior", e)));
           }
-          // a página antiga não aceita mais pagamento, e o Pix antigo, já copiado no banco, também não. Roda por trás:
-          // o pedido velho já está encerrado e o cliente não espera por isso (Fernando 29/12: abrir o pagamento mais rápido)
-          await c.depois(Promise.all([cancelarCheckoutAsaas(env, velho.id), cancelarPixMercadoPago(env, velho.id)]).then(() => {}, (e) => console.log("cancelar anterior", e)));
         }
       }
-    }
-    await limitarPedidos(env, c.ip, inp.phone);
-    const p = await criarPedido(env, inp, chave);
-    let checkoutUrl: string | null = null, mp: Raw = null; // mp: pagamento dentro da loja (Mercado Pago)
-    if (p.situacao === "aguardando_pagamento") {
-      try {
-        const cfg = await configChave(env, "pagamento");
-        const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
-        // empresa de cada forma escolhida no painel (padrão: tudo pela InfinitePay, Fernando 26/12)
-        const emp = await empresasPagamento(env), semJuros = cfg?.condicoes?.parcelasSemJurosMaximas ?? 3;
-        const cartao = inp.paymentMethod === "cartao", empresa = cartao ? emp.cartao : emp.pix;
-        const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
-        if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
-        else checkoutUrl = empresa === "infinitepay"
-          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
-          : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
-      } catch (e) {
-        await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
-        if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
-        throw e;
+      await limitarPedidos(env, c.ip, inp.phone);
+      const p = await criarPedido(env, inp, chave);
+      let checkoutUrl: string | null = null, mp: Raw = null; // mp: pagamento dentro da loja (Mercado Pago)
+      if (p.situacao === "aguardando_pagamento") {
+        try {
+          const cfg = await configChave(env, "pagamento");
+          const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
+          // empresa de cada forma escolhida no painel (padrão: tudo pela InfinitePay, Fernando 26/12)
+          const emp = await empresasPagamento(env), semJuros = cfg?.condicoes?.parcelasSemJurosMaximas ?? 3;
+          const cartao = inp.paymentMethod === "cartao", empresa = cartao ? emp.cartao : emp.pix;
+          const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
+          if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
+          else checkoutUrl = empresa === "infinitepay"
+            ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
+            : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
+        } catch (e) {
+          await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
+          if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
+          throw e;
+        }
       }
-    }
-    const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
-    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...(mp ? { mp } : {}), ...p.calc };
-    await guardarResposta(env, chave, resposta);
-    return json(resposta);
+      const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
+      const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...(mp ? { mp } : {}), ...p.calc };
+      await guardarResposta(env, chave, resposta);
+      return json(resposta);
+    })();
+    c.depois(feito.catch(() => {}));
+    return await feito;
   }
   // Teste final de pagamento (22/12): página escondida drgiga.github.io/teste-pagamento/, igual à loja. Pedido marcado
   // como teste (fora de vendas/relatórios, sem reservar estoque), cartão no sandbox do Asaas, ou na CONTA REAL com ASAAS_ENV="producao"

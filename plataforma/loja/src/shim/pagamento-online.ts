@@ -62,8 +62,10 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   // só o resumo fica no aparelho: o pedido inteiro tem nome, endereço e CPF (supervisor 29/12, igual à thread do dinheiro)
   const ass = await resumo(JSON.stringify([corpo, forma]));
   // "Tentar de novo" depois de o servidor não responder: a MESMA chave, porque o 1º pedido pode ter nascido (supervisor 29/12)
-  const chave = tentativa && ass && tentativa.ass === ass && Date.now() - tentativa.em < 15 * 60_000 ? tentativa.chave : `dg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  tentativa = ass ? { ass, chave, em: Date.now() } : null;
+  // até 3 min contados da 1ª tentativa (não renova a cada toque): se o servidor travou com a chave, depois disso sai outra
+  const reusa = !!(tentativa && ass && tentativa.ass === ass && Date.now() - tentativa.em < 3 * 60_000);
+  const chave = reusa ? tentativa!.chave : `dg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  if (!reusa) tentativa = ass ? { ass, chave, em: Date.now() } : null;
   const ctrl = (controle = new AbortController());
   if (dentro && ass && forma === "pix" && g0?.mp?.forma === "pix" && g0.ass === ass && g0.c && g0.mp.expiraEm - Date.now() > 120_000) {
     const sit = await situacaoPedido(g0.id, g0.c);
