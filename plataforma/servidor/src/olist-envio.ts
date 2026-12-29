@@ -258,6 +258,13 @@ async function anotarEnviado(env: Env, id: string, olistId: number, numero: stri
   await marcar(env, id, { estado: "enviado", olist_id: olistId, olist_numero: numero, enviado_em: agora(), proxima_em: agora(), erro: null, duvida: null, tentou_em: null });
 }
 
+/** O motivo em palavras, sem o código em volta: 'Olist POST /x → 400: Erro [{"campo":"a","mensagem":"Falta b"}]' vira "Falta b.". */
+function motivoOlist(err: any) {
+  const m = String(err?.message ?? err), l = [...m.matchAll(/"mensagem":"((?:[^"\\]|\\.)*)"/g)].map((x) => { try { return txt(JSON.parse(`"${x[1]}"`)); } catch { return ""; } }).filter(Boolean);
+  const s = l.length ? [...new Set(l)].join(". ") : m.replace(/^.*?→ \d+: /, "").replace(/\s*(\[|\{|"").*$/s, "");
+  return (s || "Sem motivo informado").slice(0, 200).replace(/\.?$/, ".");
+}
+
 /** Leva um pedido um passo adiante. Pega a vez no banco: duas execuções ao mesmo tempo não mandam o mesmo pedido. */
 export async function andarEnvio(env: Env, e: Raw, vendas?: Vendas): Promise<string> {
   // "enviando" vencido = o servidor caiu no meio de um envio: é incerto, não é "não enviado"
@@ -292,7 +299,9 @@ export async function andarEnvio(env: Env, e: Raw, vendas?: Vendas): Promise<str
     return "enviado";
   } catch (err: any) {
     const msg = String(err?.message ?? err).slice(0, 300), n = Number(e.tentativas) + 1;
-    if (saiu && /^Olist POST .* → 4\d\d/.test(msg) && !(err instanceof OlistIncerto)) await marcar(env, e.pedido_id, { tentou_em: null }); // recusa clara: nada foi gravado
+    if (saiu && /^Olist POST .* → 4\d\d/.test(msg) && !(err instanceof OlistIncerto)) await marcar(env, e.pedido_id, { tentou_em: talvezJaFoi ? e.tentou_em ?? agora() : null }); // recusa clara: esta não gravou; uma anterior, sem resposta, ainda pode ter gravado
+    // recusa do Olist aos dados da venda: insistir dá no mesmo. Para, mostra o motivo e espera a loja (29/12)
+    if (/^Olist POST \/pedidos → (400|422):/.test(msg)) { await marcar(env, e.pedido_id, { estado: "parado", tentativas: n, erro: "O Olist não aceitou a venda. " + motivoOlist(err), duvida: "outro" }); return "parado"; }
     if (err instanceof PedidoCancelado) { await marcar(env, e.pedido_id, { estado: "cancelado", erro: null, duvida: null }); return "cancelado"; }
     if (err instanceof PrecisaDecidir) { await marcar(env, e.pedido_id, { estado: "parado", erro: msg, duvida: err.duvida }); return "parado"; }
     if (e.estado === "enviado") { await marcar(env, e.pedido_id, { proxima_em: daqui(60), erro: msg }); return "enviado"; }

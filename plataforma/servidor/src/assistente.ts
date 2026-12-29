@@ -143,11 +143,9 @@ async function depositosDe(env: Env, l: Raw) {
   const achados = new Map<number, Raw>();
   // três produtos com saldo: um só pode não ter passado por todos os depósitos
   const prods = (await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo<>'P' AND saldo>0 ORDER BY saldo DESC, olist_id LIMIT 3").all<Raw>()).results;
-  for (const p of prods) {
-    try { for (const x of ((await olist(env, "GET", `/estoque/${p.olist_id}`))?.depositos ?? []) as Raw[]) if (bom(x)) achados.set(Number(x.id), { id: Number(x.id), nome: txt(x.nome) }); }
-    catch { /* este não abriu: o próximo pode abrir */ }
-  }
-  return achados.size ? [...achados.values()] : l;
+  const lidos = await Promise.all(prods.map((p) => olist(env, "GET", `/estoque/${p.olist_id}`).then((e) => (e?.depositos ?? []) as Raw[], () => [] as Raw[]))); // um que não abre não atrapalha os outros
+  for (const x of lidos.flat()) if (bom(x)) achados.set(Number(x.id), { id: Number(x.id), nome: txt(x.nome) });
+  return achados.size ? [...achados.values()] : Array.isArray(l) ? [] : l; // lista sem nomes não serve: vazia, a tela diz o motivo
 }
 async function vendedoresDasVendas(env: Env) {
   const l = ((await olist(env, "GET", `/pedidos?dataInicial=${hojeLoja(-60)}&dataFinal=${hojeLoja()}&limit=100&orderBy=desc`))?.itens ?? []) as Raw[];

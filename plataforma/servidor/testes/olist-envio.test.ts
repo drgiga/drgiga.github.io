@@ -44,6 +44,8 @@ beforeAll(async () => {
       posts++; const s = sorte();
       if (s === "limite") return new Response("{}", { status: 429 });
       if (JSON.parse(init.body).pagamento.parcelas) return Response.json({ mensagem: "Ocorreram erros de validação", detalhes: [{ campo: "pagamento.formaRecebimento.id", mensagem: "Forma de recebimento não permite o envio de parcelas" }] }, { status: 400 }); // visto no Olist de verdade em 29/12
+      if (s === "fechado") return Response.json({ mensagem: "sem permissão" }, { status: 403 });
+      if (s === "recusa-campo") return Response.json({ mensagem: "Ocorreram erros de validação", detalhes: [{ campo: "a", mensagem: "Forma \"X\" não aceita" }, { campo: "b", mensagem: "Falta o vendedor." }] }, { status: 400 });
       if (s === "recusa") return Response.json({ mensagem: "inválido" }, { status: 400 });
       if (s === "caiu-antes") throw new TypeError("conexão caiu");
       const b = JSON.parse(init.body), novo = { id: 9000 + erp.length, numeroPedido: String(7900 + erp.length), situacao: 0, ecommerce: semLigacao ? null : b.ecommerce, observacoes: b.observacoes, cliente: { id: b.idContato }, itens: b.itens, corpo: b, valorTotalPedido: b.itens.reduce((x: number, i: any) => x + i.quantidade * i.valorUnitario, 0) - b.valorDesconto + b.valorFrete };
@@ -85,12 +87,22 @@ describe("pedido do site -> Olist", () => {
     expect(erp.filter((p) => p.ecommerce?.numeroPedidoEcommerce === id).length).toBe(1);
   });
   it("recusado e na fila: 'Tentar agora' adianta a vez, manda uma vez só, e não mexe em pedido que segue normal ou sem resposta", async () => {
-    sorte = () => "recusa"; const id = await pedido(); await enviarPedidosOlist(env); expect(await envio(id)).toMatchObject({ estado: "fila", tentou_em: null, erro: expect.stringMatching(/400/) });
+    sorte = () => "fechado"; const id = await pedido(); await enviarPedidosOlist(env); expect(await envio(id)).toMatchObject({ estado: "fila", tentou_em: null, erro: expect.stringMatching(/403/) });
     sorte = () => "ok"; const n = posts; await enviarPedidosOlist(env); expect(posts).toBe(n); // ainda esperando a vez
     expect(await resolverEnvio(env, id, "tentar")).toBe(true); expect(await resolverEnvio(env, id, "tentar")).toBe(false);
     await enviarPedidosOlist(env); await jaPode(); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("conferido"); expect(posts).toBe(n + 1); expect(await resolverEnvio(env, id, "tentar")).toBe(false);
     for (const x of ["incerto", "enviando", "enviado"]) { await env.DB.prepare("UPDATE olist_envios SET estado=?, erro='x' WHERE pedido_id=?").bind(x, id).run(); expect(await resolverEnvio(env, id, "tentar")).toBe(false); }
     await env.DB.prepare("UPDATE olist_envios SET estado='conferido', erro=NULL WHERE pedido_id=?").bind(id).run();
+  });
+  it("recusa dos dados da venda: para na primeira, com o motivo em palavras, e só volta quando a loja manda", async () => {
+    sorte = () => "recusa-campo"; const id = await pedido(), n = posts; await enviarPedidosOlist(env); await jaPode(); await enviarPedidosOlist(env); expect(posts).toBe(n + 1);
+    expect(await envio(id)).toMatchObject({ estado: "parado", duvida: "outro", tentou_em: null, erro: 'O Olist não aceitou a venda. Forma "X" não aceita. Falta o vendedor.' });
+    sorte = () => "ok"; expect(await resolverEnvio(env, id, "tentar")).toBe(true); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("conferido"); expect(posts).toBe(n + 2);
+  });
+  it("sem resposta e depois recusado: Tentar de novo ainda procura a venda que pode ter ido antes, e não manda outra", async () => {
+    semLigacao = true; sorte = () => "caiu-depois"; const id = await pedido({ frete: 733 }); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("incerto"); const venda = erp.pop(); // o Olist ainda não mostra a venda
+    sorte = () => "recusa"; for (let k = 0; k < 4; k++) { await jaPode(); await enviarPedidosOlist(env); } expect(await envio(id)).toMatchObject({ estado: "parado", tentou_em: expect.any(String) });
+    erp.push(venda); sorte = () => "ok"; const n = posts; await resolverEnvio(env, id, "tentar"); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("conferido"); expect(posts).toBe(n); semLigacao = false;
   });
   it("Pix, cartão em 3x e dinheiro: nenhum manda parcelas, e o cartão guarda o 3x na observação", async () => {
     for (const [forma, id33] of [["pix", 33], ["cartao", 34], ["dinheiro", 35]] as [string, number][]) {
@@ -202,7 +214,7 @@ describe("pedido do site -> Olist", () => {
       leituraFalha = () => true; for (let k = 0; k < 40 && (await envio(id)).estado !== "parado"; k++) await mandar(id); expect(await envio(id)).toMatchObject({ estado: "parado", tentou_em: expect.any(String) });
       leituraFalha = () => false; expect(await resolverEnvio(env, id, "tentar")).toBe(true); expect((await mandar(id, 5)).estado).toBe("conferido"); expect(posts).toBe(np + 1); semLigacao = false;
     }
-    sorte = () => "recusa"; const r = await pedido({ frete: 813 }); expect(await mandar(r)).toMatchObject({ estado: "fila", tentou_em: null }); sorte = () => "ok"; expect((await mandar(r)).estado).toBe("conferido");
+    sorte = () => "recusa"; const r = await pedido({ frete: 813 }); expect(await mandar(r)).toMatchObject({ estado: "parado", tentou_em: null, erro: "O Olist não aceitou a venda. inválido." }); sorte = () => "ok"; await resolverEnvio(env, r, "tentar"); expect((await mandar(r)).estado).toBe("conferido");
   }, 60_000);
   it("cancelado aqui com a venda viva no Olist: avisa, na conferência ou depois, até a loja dizer que viu", async () => {
     const cancela = (id: string) => env.DB.prepare("UPDATE pedidos SET situacao='cancelado' WHERE id=?").bind(id).run(), aviso = { estado: "divergente", duvida: "cancelado", erro: expect.stringMatching(/continua no Olist/) };
@@ -241,8 +253,9 @@ describe("pedido do site -> Olist", () => {
     leituraFalha = () => r() < 0.15;
     sorte = () => { const x = r(); return x < 0.4 ? "ok" : x < 0.55 ? "caiu-depois" : x < 0.7 ? "502-depois" : x < 0.85 ? "caiu-antes" : "recusa"; };
     const ids: string[] = []; for (let k = 0; k < TOTAL; k++) ids.push(await pedido({ frete: 600 + k })); // valores diferentes, como na loja
-    for (let v = 0; v < 60; v++) { await jaPode(); await enviarPedidosOlist(env, 500); if (!(await env.DB.prepare("SELECT 1 FROM olist_envios WHERE estado NOT IN ('conferido','parado') LIMIT 1").first())) break; }
-    leituraFalha = () => false;
+    let paradas = 0; const tentar = async () => { for (const p of (await env.DB.prepare("SELECT pedido_id, erro FROM olist_envios WHERE estado='parado' AND pedido_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all()).results as any[]) { paradas++; expect(p.erro).toMatch(/não aceitou a venda|Muitas tentativas|já chegou/); await resolverEnvio(env, p.pedido_id, "tentar"); } }; // a loja toca em "Tentar de novo"
+    for (let v = 0; v < 60; v++) { await tentar(); await jaPode(); await enviarPedidosOlist(env, 500); if (!(await env.DB.prepare("SELECT 1 FROM olist_envios WHERE estado<>'conferido' AND pedido_id IN (SELECT value FROM json_each(?)) LIMIT 1").bind(JSON.stringify(ids)).first())) break; }
+    expect(paradas).toBeGreaterThan(0); leituraFalha = () => false;
     const cont = new Map<string, number>(); for (const p of erp) if (p.ecommerce) cont.set(p.ecommerce.numeroPedidoEcommerce, (cont.get(p.ecommerce.numeroPedidoEcommerce) ?? 0) + 1);
     expect(ids.filter((i) => cont.get(i) !== 1)).toEqual([]);
     const l = (await env.DB.prepare("SELECT estado, COUNT(*) n FROM olist_envios WHERE pedido_id IN (SELECT value FROM json_each(?)) GROUP BY estado").bind(JSON.stringify(ids)).all()).results; expect(l).toEqual([{ estado: "conferido", n: TOTAL }]);
