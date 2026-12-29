@@ -371,13 +371,33 @@ describe.skipIf(!pronto)("no painel", () => {
       await p.click("[data-crmcfg]"); await p.click("label.sw:has(#crmCp)"); await p.click("[data-crmcfgok]"); await abrir(); expect(await p.textContent("#side .on")).toContain("Início");
     } finally { await p.setViewportSize({ width: 390, height: 844 }); }
   });
+  it("barra ao lado do WhatsApp: busca, ficha na tela, copia mensagem e número, só o Enviei registra, e nenhum link abre o WhatsApp", async () => {
+    await p.setViewportSize({ width: 370, height: 860 });
+    try {
+      await p.goto(BASE + "/painel/?barra=1#crm"); await p.waitForSelector("#main [data-crmsel]", { timeout: 20_000 });
+      await p.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { (window as any).__cop = t; } } }); });
+      const cop = () => p.evaluate(() => (window as any).__cop), zap = () => p.$$eval("a[href*='wa.me']", (L: any[]) => L.filter((a) => a.offsetParent).length), msgs = async () => (await listarCrm(env)).itens.filter((x: any) => x.tipo === "msg").length;
+      for (const s of [".top", "nav.bot", "#rl-faixa"]) expect(await p.isVisible(s), s).toBe(false);
+      await p.fill("#crmBq", "80000101"); await p.click('#main [data-crmsel="101"]'); expect(await p.$("#layer .sheet")).toBeNull(); expect(await p.textContent("#main .crmct")).toContain("Acaba Logo"); expect(await p.inputValue("#crmBq")).toBe("");
+      await p.click("[data-barnum]"); expect(await cop()).toBe("+5581980000101"); expect(await zap()).toBe(0);
+      await p.click("#main [data-crmcop]"); await p.waitForSelector(".crmcop"); expect(await cop()).toContain("Acaba"); expect(await msgs()).toBe(0);
+      await p.click("[data-crmcopok]"); await gravou(); expect(await msgs()).toBe(1);
+      await p.click('#main .rsp:has-text("Pedir o CEP")'); expect(await cop()).toMatch(/^Oi, Acaba! .*CEP/); expect(await msgs()).toBe(1); // resposta pronta: na barra só copia
+      await p.click("[data-crmnota]"); await p.fill("#crmT", "Só chocolate"); await p.click("[data-crmnotaok]"); await gravou(); expect(await p.textContent("#main .brk")).toContain("Só chocolate"); expect(await p.$("#layer .sheet")).toBeNull();
+      await p.click("#main [data-clv]"); expect(await zap()).toBe(0); await p.click("#layer [data-close]");
+      await p.click("[data-barfila]"); expect(await p.isVisible("#main .crmmt2")).toBe(true);
+      for (const a of ["neg", "res", ""]) { await p.click(`.crmtabs [data-crmtab="${a}"]`); expect(await p.evaluate(() => document.querySelector("#main")!.scrollWidth - document.querySelector("#main")!.clientWidth), a).toBeLessThanOrEqual(0); expect(await zap()).toBe(0); }
+      expect(await p.$('[data-crmtab="auto"]')).toBeNull(); // a barra é só para atender
+      await p.click("[data-barmenu]"); expect(await p.textContent("#layer")).toContain("não lê as conversas"); expect(erros).toEqual([]);
+    } finally { await p.setViewportSize({ width: 390, height: 844 }); }
+  });
   it("tocar no aviso do celular abre o lembrete", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb()] }); await abrir("?lembrete=lembrete-1"); await p.waitForSelector("[data-crmfeito]"); expect(await p.textContent(".sheet")).toContain("Ver se o whey chegou");
   });
   it("automações: nenhuma liga nem manda nada; a conta usa clientes de verdade, o ajuste fica salvo e aparece na mensagem", async () => {
     await abrir(); await crm("auto"); expect(await p.$$eval(".auo b", (l: any[]) => l.map((x) => x.textContent))).toEqual(["Produto acabando", "Depois da primeira compra", "Boas-vindas", "Trazer de volta", "Aniversário"]);
     for (const k of ["rec", "uma", "boas", "volta", "aniv"]) { await p.click(`label.sw:has([data-autolig="${k}"])`); expect(await p.isChecked(`[data-autolig="${k}"]`)).toBe(false); }
-    const quem = (f: string, d: number) => p.evaluate(([f, d]: any) => (window as any).__qa.autoQuem(f, d).map((c: any) => c.nome).sort(), [f, d]);
+    const quem = (f: string, d: number) => p.evaluate(([f, d]: any) => (window as any).__painel.AUTOM.quem(f, d).map((c: any) => c.nome).sort(), [f, d]);
     // comprou uma vez ontem: faz 15 dias daqui a 14. Quem não tem compra, aceite ou aniversário não entra em nada
     expect(await quem("uma", 15)).toEqual(["Comprou Ontem"]); expect(await quem("boas", 1)).toEqual([]); expect(await quem("aniv", 0)).toEqual([]);
     await p.evaluate(() => { const L = (window as any).__painel.S.cl, c = (n: string) => L.find((x: any) => x.nome === n), em = new Date().toISOString(), h = new Date(Date.now() + 5 * 864e5).toISOString().slice(5, 10);

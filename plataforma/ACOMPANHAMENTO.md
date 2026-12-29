@@ -5,12 +5,16 @@ Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJ
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
 ## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
+Código em `servidor/publico/painel/automacoes.js`, fora da página por causa do limite de 1 MB. Não aparece na barra do WhatsApp nem na prévia solta.
 Volta: reverter o commit. Sem migração. Teste: "automações" em `testes/crm.test.ts`. Só o painel; servidor e loja não mudam.
 - CRM > Automações: Produto acabando, Depois da primeira compra, Boas-vindas, Trazer de volta e Aniversário. Cada um com quando, cupom, assunto, mensagem e "Como o cliente vê". Mostra quantos clientes entrariam em 30 dias e o gasto estimado.
 - **As chaves não ligam** e não há código de envio. Falta a conta num serviço de e-mail de promoções (ok do Fernando antes): o Email Sending da Cloudflare só aceita aviso de serviço, então `mandarEmail` NÃO pode mandar promoção.
 - **Controles:** tudo em painel_estado > recompra > cfg.auto (`{rec:{d,cup,as,tx},...,lim}`). Cupom de primeira compra só aparece em Boas-vindas.
 - **Quem pode receber:** só quem marcou a caixinha da janela de desconto e deixou e-mail. O aceite do clube fala só de WhatsApp, não vale para e-mail. O e-mail da janela não é confirmado: confirmar antes do primeiro envio.
 - **Quando o envio for feito:** gravar em `crm_registros` (tipo msg), seguir o descanso de 7 dias, parar na compra, pôr em Atender quem não comprou em 7 dias, respeitar "não quer mensagem", limite por mês e link de sair.
+
+## CRM ao lado do WhatsApp Web, extensão do Chrome (28/12, pedido do Fernando)
+Barra lateral do Chrome que abre o próprio painel em `/painel/?barra=1#crm`: fila, busca, ficha, mensagem com Copiar, anotar, lembrar, negociações e resultado. Não lê nem envia no WhatsApp, e não tem permissão sobre ele. Guia, limites e como instalar: `extensao-crm/LEIA-ME.md`. Fora do modo barra o painel não muda, a não ser o `_headers`, que agora impede outro site de abrir o painel dentro dele. Controles: os mesmos de Ajustar o CRM (botão com o nome da pessoa, no topo da barra). Testes: "barra ao lado do WhatsApp" em `testes/crm.test.ts` e `testes/extensao-crm.test.ts`. Volta: 85698d69. **Por enquanto só no painel de teste.**
 
 ## CRM: respostas prontas e quem comprou uma vez só (29/12, ok do Fernando por voz)
 - Respostas prontas na mensagem do cliente e na ficha: tocar no nome abre o WhatsApp com o texto, o ícone ao lado copia. Contam como conversa: não entram no descanso nem tiram da fila. Guardadas em `S.rec.respostas`; sem a chave, valem quatro de fábrica. Resposta que usa endereço ou horário não preenchido não aparece.

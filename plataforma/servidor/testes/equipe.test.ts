@@ -119,7 +119,7 @@ describe.skipIf(!pronto)("no painel", () => {
     return p;
   }
   it("cada arquivo do painel sai com a versão dele: mudou o arquivo, o painel aberto percebe", () => {
-    const l = [...readFileSync(resolve(PUB, "painel/index.html"), "utf8").matchAll(/<script src="\/painel\/([\w-]+\.js)\?v=(\w+)"/g)]; expect(l.map((m) => m[1])).toEqual(expect.arrayContaining(["real.js", "equipe.js", "envio.js"]));
+    const l = [...readFileSync(resolve(PUB, "painel/index.html"), "utf8").matchAll(/<script src="\/painel\/([\w-]+\.js)\?v=(\w+)"/g)]; expect(l.map((m) => m[1])).toEqual(expect.arrayContaining(["real.js", "equipe.js", "envio.js", "automacoes.js"]));
     for (const [, f, v] of l) expect(v, f).toBe(createHash("sha256").update(readFileSync(resolve(PUB, "painel", f))).digest("hex").slice(0, 8));
   });
   it("do convite ao painel, com o nome de quem entrou", async () => {
