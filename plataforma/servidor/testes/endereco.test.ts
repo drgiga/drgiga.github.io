@@ -24,6 +24,12 @@ describe("endereço próprio da loja", () => {
     const js = 'const a="https://loja.github.io/"', r = await atender(new Request("https://loja.com.br/app.js"), env, com(new Response(js, { headers: { "Content-Type": "application/javascript" } })).buscar);
     expect(await r.text()).toBe(js);
   });
+  it("pedaço de arquivo (Range) só para foto e vídeo, nunca para página", async () => {
+    for (const [f, v] of [["/c/1.webp", "bytes=0-9"], ["/", null], ["/index.html", null], ["/produto/x/", null]] as const) {
+      const o = com(html("x")); await atender(new Request("https://loja.com.br" + f, { headers: { Range: "bytes=0-9" } }), env, o.buscar);
+      expect(o.visto[0].init.headers.get("range")).toBe(v);
+    }
+  });
   it("produto sem página abre a loja (404 com o corpo) e 304 volta sem corpo", async () => {
     const r = await atender(new Request("https://loja.com.br/produto/novo/"), env, com(html("loja", 404)).buscar);
     expect([r.status, await r.text()]).toEqual([404, "loja"]);

@@ -19,7 +19,8 @@ export async function atender(req: Request, env: Env, buscar: typeof fetch = fet
 
   // só o que muda a resposta do arquivo: cookies e cabeçalhos do cliente não saem daqui
   const pedido = new Headers();
-  for (const h of ["accept", "if-none-match", "if-modified-since", "range"]) { const v = req.headers.get(h); if (v) pedido.set(h, v); }
+  const arquivo = /\.(?!html$|xml$|txt$)[a-z0-9]+$/i.test(url.pathname); // página é reescrita inteira: pedaço dela não vale
+  for (const h of ["accept", "if-none-match", "if-modified-since", ...(arquivo ? ["range"] : [])]) { const v = req.headers.get(h); if (v) pedido.set(h, v); }
   let r: Response;
   try { r = await buscar(env.ORIGEM + url.pathname + url.search, { method: req.method, headers: pedido, redirect: "manual" }); }
   catch { return new Response("A loja não respondeu. Atualize a página em um minuto.", { status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } }); }
