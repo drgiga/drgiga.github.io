@@ -4,7 +4,7 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
-## Preço e custo com ou sem o Olist (28/12, Fernando: "Eu quero as duas opções"; ok dele às 22h32, esperando a conferência final para publicar)
+## Preço e custo com ou sem o Olist (28/12, Fernando: "Eu quero as duas opções"; NO AR desde 28/12 23h12, 0cc74cf9)
 - **Preço no painel:** Gerenciar > Produtos > produto > Mudar preço (um ou vários, em R$ ou %). Vai para a loja no Publicar, com antes e depois. O produto fica "Definir aqui" (`preco_local=1`) e o Olist não troca mais. "Seguir o Olist" volta ao preço de lá.
 - **Trazer preços do Olist:** botão em Gerenciar > Produtos e em Configurar > Estoque e integração. Relê o Olist na hora, mostra antes e depois, desmarca o que mudou 30% ou mais, deixa de fora os "Definir aqui" (a linha Byopure já é) e só muda a loja no Publicar. A promoção continua, e sai se ficar igual ou maior que o preço novo.
 - **Custo no painel:** ficha do produto > Mudar custo (`custo_local`, migração 0081). Grava na hora, vale para todos os sabores, exige a permissão de custo, não vai para a loja nem com o número para o histórico.
@@ -15,7 +15,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Limite conhecido: dois aparelhos publicando o mesmo preço no mesmo instante, vale o último.
 - **Rever antes de ligar `OLIST_ESCRITA`:** mudar a promoção manda ao Olist também o preço normal do produto, mesmo o "definido aqui". E a sincronização v3, se voltar, traz preço sozinha. O plano grátis aceita 50 chamadas externas por execução: mandar 50 promoções e publicar no GitHub na mesma chamada passa disso (baixar o lote ou deixar o envio só para o cron).
 - Testes: `precos.test.ts` (20), mais `custos.test.ts`. Código: `src/precos.ts`, `pareador` em `src/custos.ts`.
-- **Trazer custos do Olist, vários de uma vez (28/12, NÃO publicado, esperando o ok da tela):** aba Custos em "Preços do Olist", ou marcar na lista > Ações > Trazer custos do Olist. Mostra antes e depois, desmarca diferença de 30% ou mais, deixa de fora quem não tem custo no Olist, exige a permissão de custo e vale na hora. `custosVoltamAoOlist` em `src/precos.ts`.
+- **Trazer custos do Olist, vários de uma vez (28/12, ok do Fernando no cartão às 23h26):** aba Custos em "Preços do Olist", ou marcar na lista > Ações > Trazer custos do Olist. Mostra antes e depois, desmarca diferença de 30% ou mais, deixa de fora quem não tem custo no Olist, exige a permissão de custo e vale na hora. `custosVoltamAoOlist` em `src/precos.ts`.
 - Parado, para depois de uns dias de uso: receber o "Enviar preços para o e-commerce" do Olist (integração "API do ERP", vista na conta em 28/12, não instalada; instalar só com o ok do Fernando).
 
 ## Custo no cadastro do produto, com permissão por pessoa (28/12, Fernando: "eu preciso ter acesso ao custo nos cadastros dos produtos")
