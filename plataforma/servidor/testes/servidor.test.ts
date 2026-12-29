@@ -140,6 +140,9 @@ describe("pagamento online (Asaas sandbox simulado)", () => {
     // cupom de primeira compra não vale mais para esse telefone
     const de_novo = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81977778888", couponCode: "PRIMEIRA10" }));
     expect(de_novo.corpo.erro).toMatch(/primeira compra/);
+    // o mesmo WhatsApp escrito com 55 na frente também não pega o cupom de novo (últimos 8 números, 29/12)
+    const com55 = await chamar("POST", "/api/pedido", pedidoBase({ phone: "5581977778888", couponCode: "PRIMEIRA10" }));
+    expect(com55.corpo.erro).toMatch(/primeira compra/);
   });
   it("pagamento não feito no prazo expira e devolve o estoque", async () => {
     const r = await chamar("POST", "/api/pedido", pedidoBase({ phone: "81966665555", online: true, paymentMethod: "cartao" }));
