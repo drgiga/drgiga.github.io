@@ -130,6 +130,23 @@ describe.skipIf(!existsSync(APP))("loja", () => {
     expect(t.envios.map((e) => e[0])).toEqual(["viu", "contato"]); expect(t.erros).toEqual([]); await t.fechar();
   }, 60_000);
 
+  // o teclado do iPhone só encolhe o visualViewport; aqui ele é simulado (o de verdade só se vê no aparelho)
+  for (const [nome, alto, desce] of [["iPhone 13", 390, 0], ["iPhone 13", 390, 120], ["iPhone SE", 270, 60]] as const) it(`teclado aberto: o botão do cupom fica à vista (${nome}, ${alto} px visíveis, tela ${desce} px abaixo)`, async () => {
+    const t = await abrir({ opt: devices[nome] }), { p, jan } = t; await t.passa(7); await jan.waitFor(); await jan.getByText("Ganho de Massa").click();
+    const botao = jan.getByText("Liberar meu cupom"), teclado = async (h: number | null, topo = 0) => { await p.evaluate(([a, b]) => { const v = window.visualViewport!; for (const [k, x] of [["height", a], ["offsetTop", b]] as const) if (a === null) delete (v as any)[k]; else Object.defineProperty(v, k, { value: x, configurable: true }); v.dispatchEvent(new Event("resize")); }, [h, topo]); await t.passa(0.1); };
+    const antes = await jan.boundingBox();
+    for (const id of ["#jd-fone", "#jd-email"]) {
+      await jan.locator(id).focus(); await teclado(alto, desce);
+      const b = (await botao.boundingBox())!, c = (await jan.locator(id).boundingBox())!;
+      expect(b.y).toBeGreaterThanOrEqual(desce); expect(b.y + b.height).toBeLessThanOrEqual(desce + alto); // botão inteiro acima do teclado
+      expect(c.y).toBeGreaterThanOrEqual(desce); expect(c.y + c.height).toBeLessThanOrEqual(b.y); // e o campo em uso não fica atrás dele
+      await t.foto(`teclado-${nome}-${alto}-${desce}-${id.slice(4)}`);
+    }
+    await jan.locator("#jd-fone").pressSequentially("81955554444"); await botao.click(); await jan.getByText("Pronto, o cupom é seu!").waitFor(); await teclado(null);
+    expect(await p.locator(".jd-tec").count()).toBe(0); expect(antes!.y + antes!.height).toBe(devices[nome].viewport.height); const d = (await jan.boundingBox())!; expect(d.y + d.height).toBe(devices[nome].viewport.height);
+    expect(t.erros).toEqual([]); await t.fechar();
+  }, 60_000);
+
   it("fechou: só volta depois dos 30 dias, e o Voltar do celular fecha a janela", async () => {
     const t = await abrir(); await t.passa(7); await t.jan.waitFor(); await t.p.goBack(); await t.passa(1); expect(await t.jan.count()).toBe(0); expect(t.p.url()).toContain(LOJA);
     await t.passa(30); expect(await t.jan.count()).toBe(0); await t.p.reload(); await t.passa(10); expect(await t.jan.count()).toBe(0);

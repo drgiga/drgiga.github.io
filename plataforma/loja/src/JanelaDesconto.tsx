@@ -59,6 +59,8 @@ const CSS = `
 .jd-k input{flex:none;width:24px;height:24px;margin:0;accent-color:#0b0b0b}
 .jd-b{width:100%;margin-top:16px;min-height:54px;padding:8px 14px;border-radius:14px;background:var(--button);color:#fff;font-weight:900;font-size:17px}
 .jd-b:active{transform:scale(.98)}.jd-b:disabled{opacity:.65}
+/* teclado aberto: a janela cabe na parte visível e o botão fica preso acima do teclado */
+.jd-tec{inset:auto 0 auto 0;animation:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}.jd-tec .jd-w{max-height:100%}.jd-tec .jd-b{position:sticky;bottom:10px;z-index:2;box-shadow:0 0 0 10px #fff}
 .jd-t{font-size:13px;line-height:1.4;color:#5b5b61;text-align:center;margin:11px 0 0}.jd-t a{text-decoration:underline;display:inline-block;padding:6px 8px}
 .jd-cp{width:100%;border:2px dashed #0b0b0b;border-radius:16px;padding:15px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .jd-cp b{font-size:27px;font-weight:900;letter-spacing:.3px;overflow-wrap:anywhere;text-align:left;user-select:text}.jd-cp span{flex:none;font-weight:800;font-size:15px;text-decoration:underline;text-underline-offset:3px}
@@ -139,6 +141,27 @@ function Janela({ c, goals, onFechar, onPegou, onObjetivo }: { c: Config; goals:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { caixa.current?.focus({ preventScroll: true }); caixa.current?.scrollTo(0, 0); }, [goal, pronto]);
+  // Teclado do celular (Fernando no iPhone, 29/12): ele cobre a tela sem encolher a página, e o botão do cupom sumia atrás.
+  // A janela passa a ocupar só a parte visível (visualViewport), com o campo em uso no alto. Fechou o teclado: tudo volta ao normal.
+  useEffect(() => {
+    const vv = window.visualViewport, w = caixa.current, fundo = w?.parentElement;
+    if (!vv || !w || !fundo) return;
+    let quadro = 0;
+    const ajustar = () => {
+      const campo = document.activeElement, digita = campo instanceof HTMLInputElement && campo.type !== "checkbox" && w.contains(campo);
+      const aberto = (digita || fundo.classList.contains("jd-tec")) && vv.scale < 1.05 && vv.height < document.documentElement.clientHeight - 120;
+      fundo.classList.toggle("jd-tec", aberto);
+      fundo.style.top = aberto ? `${vv.offsetTop}px` : ""; fundo.style.height = aberto ? `${vv.height}px` : "";
+      return aberto && digita ? campo : null;
+    };
+    const mudou = () => { cancelAnimationFrame(quadro); quadro = requestAnimationFrame(() => {
+      const campo = ajustar(), alto = campo?.labels?.[0] ?? campo;
+      if (alto) w.scrollTop += alto.getBoundingClientRect().top - w.getBoundingClientRect().top - 14;
+    }); };
+    const rolou = () => { ajustar(); }; // rolagem do dedo: acompanha a tela sem puxar o campo de volta
+    vv.addEventListener("resize", mudou); vv.addEventListener("scroll", rolou); w.addEventListener("focusin", mudou); w.addEventListener("focusout", mudou);
+    return () => { cancelAnimationFrame(quadro); vv.removeEventListener("resize", mudou); vv.removeEventListener("scroll", rolou); w.removeEventListener("focusin", mudou); w.removeEventListener("focusout", mudou); };
+  }, []);
 
   const enviar = async (e: FormEvent) => {
     e.preventDefault();

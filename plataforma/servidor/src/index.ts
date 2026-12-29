@@ -878,6 +878,10 @@ async function painel(c: Ctx): Promise<Response | null> {
 // cache por isolate do estoque público (cada visita à loja lia ~1.100 linhas do banco)
 let cacheEstoque: { t: number; corpo: Raw } | null = null;
 
+/** Pago ou passado para Separando: a venda vai ao Olist logo depois da resposta (29/12, Fernando: "quase instantâneo"). É a mesma
+ *  fila de cada minuto, que pega a vez no banco: os dois juntos não mandam duas vezes. Falha aqui não chega ao pedido; a fila tenta de novo. */
+const logoAoOlist = (env: Env, ctx: ExecutionContext) => { if (pedidosOlistExiste(env)) ctx.waitUntil(enviarPedidosOlist(env, 2, () => vendaDosPedidos(env)).then(() => {}, (e) => console.log("pedidos olist", e))); };
+
 export default {
   async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -895,6 +899,7 @@ export default {
       const pub = await publicas(c);
       // entrou pedido ou aviso de pagamento: avisa o celular da loja depois de responder (a cada minuto confere de novo)
       if (pub && ctx && req.method === "POST" && /^\/api\/(pedido|infinitepay|asaas|mercadopago)(\/|$)/.test(url.pathname)) ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+      if (pub && ctx && pub.status < 400 && req.method === "POST" && /^\/api\/(infinitepay|asaas|mercadopago)(\/|$)/.test(url.pathname)) logoAoOlist(env, ctx);
       if (pub) { for (const [k, v] of Object.entries(h)) pub.headers.set(k, v); return pub; }
       if (url.pathname.startsWith("/api/assistente/")) return await portaAssistente(env, req, url); // chave própria, sem CORS: não é para navegador
       if (url.pathname.startsWith("/api/admin/")) {
@@ -904,6 +909,7 @@ export default {
         const origem = req.headers.get("Origin");
         if (req.method !== "GET" && origem && origem !== url.origin && !env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).includes(origem)) return json({ erro: "Origem não permitida." }, 403, h);
         const r = await painel(c);
+        if (r && ctx && r.status < 400 && req.method === "POST" && /^\/api\/admin\/pedidos\/DG\d+\/(situacao|envio-olist)$/.test(url.pathname)) logoAoOlist(env, ctx);
         if (r) { for (const [k, v] of Object.entries(h)) r.headers.set(k, v); return r; }
       }
       return json({ erro: "Não encontrado." }, 404, h);
