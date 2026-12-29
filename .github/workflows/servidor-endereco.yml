@@ -1,0 +1,36 @@
+# Sobe só o "drgiga-loja", que mostra a loja no domínio próprio (plataforma/endereco). Não toca na loja, no servidor, no banco nem no DNS.
+name: Endereço próprio da loja
+on:
+  workflow_dispatch:
+  push:
+    branches: [oficial]
+    paths: ["plataforma/endereco/**", ".github/workflows/servidor-endereco.yml"]
+permissions:
+  contents: read
+concurrency: endereco-loja
+jobs:
+  subir:
+    if: github.ref == 'refs/heads/oficial'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd plataforma/servidor && npm ci --no-audit --no-fund && npx vitest run testes/endereco.test.ts
+      - name: Trava do nome (a chave da Cloudflare alcança o servidor de verdade)
+        run: |
+          [ "$(grep -cE '^[[:space:]]*name[[:space:]]*=' plataforma/endereco/wrangler.toml)" = 1 ] && grep -qxF 'name = "drgiga-loja"' plataforma/endereco/wrangler.toml || { echo "::error::nome errado no wrangler.toml"; exit 1; }
+      - name: Subir
+        working-directory: plataforma/endereco
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: ../servidor/node_modules/.bin/wrangler deploy -c wrangler.toml | tee /tmp/deploy.txt
+      - name: Conferir no ar
+        run: |
+          URL=$(grep -oE 'https://drgiga-loja\.[a-z0-9.-]+\.workers\.dev' /tmp/deploy.txt | head -1); [ -n "$URL" ] || { echo "::error::endereço não encontrado"; exit 1; }
+          for i in $(seq 20); do C=$(curl -sS -o /tmp/i.html -w '%{http_code}' "$URL/" || echo 000); echo "tentativa $i: $C"; [ "$C" = 200 ] && break; sleep 6; done
+          grep -q 'app.js?v=' /tmp/i.html || { echo "::error::a loja não abriu"; exit 1; }
+          for f in app.js dados.json app.css; do curl -fsS "$URL/$f" | cmp - <(curl -fsS "https://drgiga.github.io/$f") || { echo "::error::$f diferente da loja"; exit 1; }; done
+          echo "Loja pelo endereço novo: $URL" >> $GITHUB_STEP_SUMMARY
