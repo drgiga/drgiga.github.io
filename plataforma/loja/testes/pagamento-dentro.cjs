@@ -27,19 +27,25 @@ const SDK = `window.MercadoPago = function (chave, o) { window.__mpChave = chave
   setTimeout(() => cfg.callbacks.onReady(), 50);
   return { unmount() { el.innerHTML = ''; } };
 } }); };`;
-let falhou = 0, atrasoProx = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
+let falhou = 0, atrasoProx = 0, modoProx = ""; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
 (async () => {
   const b = await chromium.launch();
   const caso = async (forma, fn, emailInicio) => {
     const c = await b.newContext({ ...devices["iPhone 13"], ...(FOTO ? { deviceScaleFactor: 2 } : {}) }), erros = [], s = { pedidos: [], cartoes: [], consultas: 0, pagoApos: 3, conferir: 0, qr: process.env.QR_PNG && fs.existsSync(process.env.QR_PNG) ? fs.readFileSync(process.env.QR_PNG, "utf8").trim() : null };
-    s.atraso = atrasoProx; atrasoProx = 0;
+    s.atraso = atrasoProx; atrasoProx = 0; s.modo = modoProx; modoProx = ""; s.chaves = [];
     await c.route((u) => u.hostname !== "localhost", async (r) => {
       const u = r.request().url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+      // página da empresa ainda sem responder: o Chromium daqui troca de página na hora mesmo com resposta lenta, então a
+      // navegação fica parada (204 mantém a página), como o celular faz enquanto a página de fora não chega
+      if (u.startsWith("https://pagar.fora.test/")) return r.fulfill({ status: 204, body: "" });
       if (u.startsWith("https://sdk.mercadopago.com/js/v2")) return r.fulfill({ body: SDK, contentType: "text/javascript" });
       if (/srv\.workers\.dev\/api\/pedido$/.test(u)) {
         const corpo = JSON.parse(r.request().postData()); s.pedidos.push(corpo);
-        if (s.atraso) await new Promise((ok) => setTimeout(ok, s.atraso)); // servidor lento: o aviso de espera aparece
+        s.chaves.push(r.request().headers()["idempotency-key"]);
+        if (s.atraso && (s.modo !== "demora" || s.pedidos.length === 1)) await new Promise((ok) => setTimeout(ok, s.atraso)); // servidor lento: o aviso de espera aparece
+        if (s.modo === "fora") return r.fulfill({ json: { id: "DG2001", numero: 2001, situacao: "aguardando_pagamento", checkoutUrl: "https://pagar.fora.test/fora-lenta", acompanharUrl: "https://drgiga.github.io/acompanhar/?c=cccccccccccccccccccccccc" }, headers: cors }).catch(() => {});
+        if (s.modo === "demora" && s.pedidos.length === 1) return r.fulfill({ status: 504, json: {}, headers: cors }).catch(() => {}); // o 1º nunca chega (a loja já desistiu dele)
         if (s.jaPagoNaProxima && corpo.anterior) return r.fulfill({ json: { id: corpo.anterior.id, jaPago: true, totalCents: 23740 }, headers: cors });
         const total = 23740;
         const mp = forma === "pix" ? { forma: "pix", qr: "00020126580014BR.GOV.BCB.PIX0136teste", qrImagem: "data:image/png;base64," + (s.qr ?? QR), expiraEm: Date.now() + 60 * 60_000 } : { forma: "cartao", chavePublica: "APP_USR-publica", totalCents: 24990, parcelasMax: 3, email: corpo.email || null, cpf: "12345678909" };
@@ -78,7 +84,20 @@ let falhou = 0, atrasoProx = 0; const ok = (c, m) => { if (!c) falhou++; console
     if (FOTO && forma === "pix") { await campoEmail.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${FOTO}/email-no-pagamento.png` }); }
     await campoEmail.fill("maria@exemplo.com"); await p.waitForTimeout(200);
     ok(await campoEmail.isVisible(), forma + ": o campo não some enquanto digita");
-    if (s.atraso) {
+    if (s.modo === "demora") {
+      await pagar(); await p.waitForTimeout(19000);
+      s.cedo = await p.locator("[data-pagar-de-novo]").count();
+      await p.waitForTimeout(2000);
+      s.viuDeNovo = await p.locator("[data-pagar-de-novo]").isVisible();
+      if (FOTO) await p.screenshot({ path: `${FOTO}/demorando-${forma}.png` });
+      await p.keyboard.press("Escape"); s.escFechou = !(await D.count());
+      await p.locator("[data-pagar-de-novo]").click(); await p.waitForTimeout(1500);
+    } else if (s.modo === "fora") {
+      // toque sem esperar a troca de página (o click do Playwright espera a navegação)
+      await D.locator("button:visible", { hasText: /Pagar no cartão/i }).last().evaluate((b) => setTimeout(() => b.click(), 0)); await p.waitForTimeout(1500);
+      s.avisoAntesDeTrocar = await p.locator("[data-abrindo-pagamento]").isVisible() && !/fora-lenta/.test(p.url());
+      return fn({ p, M: null, s }).then(async () => { await c.close(); });
+    } else if (s.atraso) {
       const bt = await D.locator("button:visible", { hasText: forma === "pix" ? /Pagar com Pix/i : /Pagar no cartão/i }).last().boundingBox();
       await pagar(); await p.waitForTimeout(250);
       s.viuAviso = await p.locator("[data-abrindo-pagamento]").isVisible();
@@ -91,6 +110,20 @@ let falhou = 0, atrasoProx = 0; const ok = (c, m) => { if (!c) falhou++; console
     ok(p.url().startsWith("http://localhost:8097"), forma + ": o cliente não saiu da loja");
     ok(!erros.length, forma + ": sem erro de JavaScript " + erros.join("|")); await c.close();
   };
+  // supervisor 29/12: cartão pela InfinitePay (página de fora lenta): o aviso fica até a página trocar
+  atrasoProx = 300; modoProx = "fora";
+  await caso("cartao", async ({ p, s }) => {
+    ok(s.avisoAntesDeTrocar, "fora: o aviso continua enquanto a página da empresa carrega");
+    ok(s.pedidos.length === 1, "fora: um pedido só");
+  });
+  // servidor sem responder: depois de 20 s, "Tentar de novo" com a MESMA chave (o 1º pedido pode ter nascido)
+  atrasoProx = 30000; modoProx = "demora";
+  await caso("pix", async ({ p, M, s }) => {
+    ok(!s.cedo && s.viuDeNovo, "demora: \"Tentar de novo\" só aparece perto de 20 s");
+    ok(!s.escFechou, "demora: Esc não fecha o carrinho por trás do aviso");
+    ok(s.chaves.length === 2 && s.chaves[0] === s.chaves[1], "demora: a nova tentativa usa a mesma chave " + s.chaves.join(" "));
+    ok(await M.isVisible(), "demora: na nova tentativa o Pix abre");
+  });
   // Fernando 29/12: depois de tocar em pagar, a tela parecia travada. Agora aparece o aviso na hora e um 2º toque não faz nada
   for (const f of ["pix", "cartao"]) {
     atrasoProx = 2500;

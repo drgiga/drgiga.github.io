@@ -52,7 +52,6 @@ export interface PagamentoDentro { id: string; c: string; totalCents: number; wa
 export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, forma: "pix" | "cartao", waUrl: string, dentro?: (p: PagamentoDentro) => void): Promise<"saiu" | "dentro"> {
   const base = servidorPagamento();
   if (!base) throw new Error("Pagamento online indisponível. Envie o pedido pelo WhatsApp.");
-  const chave = `dg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   // tentando de novo depois de voltar sem pagar: manda o pedido aberto deste aparelho para o servidor encerrar antes
   // (devolve a reserva; senão a última unidade fica presa no próprio pedido). Só o pedido real, com reserva.
   const g0 = pagamentoGuardado();
@@ -60,18 +59,25 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   // outro QR. Mesmo carrinho, mesma forma e o Pix ainda no prazo: reabre o MESMO Pix (o código que ele já copiou continua valendo).
   // assinatura do pedido INTEIRO (itens, valores, nome, contato, endereço, observação...): mudou qualquer coisa, é pedido novo (com o
   // anterior, que o servidor encerra e cujo Pix ele cancela); só ir ao banco e voltar não muda nada (supervisor 28/12)
-  const ass = JSON.stringify([corpo, forma]);
-  if (dentro && forma === "pix" && g0?.mp?.forma === "pix" && g0.ass === ass && g0.c && g0.mp.expiraEm - Date.now() > 120_000) {
+  // só o resumo fica no aparelho: o pedido inteiro tem nome, endereço e CPF (supervisor 29/12, igual à thread do dinheiro)
+  const ass = await resumo(JSON.stringify([corpo, forma]));
+  // "Tentar de novo" depois de o servidor não responder: a MESMA chave, porque o 1º pedido pode ter nascido (supervisor 29/12)
+  const chave = tentativa && ass && tentativa.ass === ass && Date.now() - tentativa.em < 15 * 60_000 ? tentativa.chave : `dg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  tentativa = ass ? { ass, chave, em: Date.now() } : null;
+  if (dentro && ass && forma === "pix" && g0?.mp?.forma === "pix" && g0.ass === ass && g0.c && g0.mp.expiraEm - Date.now() > 120_000) {
     const sit = await situacaoPedido(g0.id, g0.c);
     if (sit?.situacao === "aguardando_pagamento" && sit.pagamento !== "pago") { dentro({ id: g0.id, c: g0.c, totalCents: g0.totalCents, waUrl: g0.waUrl, mp: g0.mp }); return "dentro"; }
   }
   const anterior = rota() === "/api/pedido" && g0?.itens && g0.c && Date.now() - g0.em < RESERVA_MS ? { id: g0.id, c: g0.c } : undefined;
   let r: Response;
+  const ctrl = (controle = new AbortController());
   try {
-    r = await fetch(base + rota(), { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": chave }, body: JSON.stringify({ ...corpo, online: true, ...(anterior ? { anterior } : {}) }) });
+    r = await fetch(base + rota(), { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": chave }, body: JSON.stringify({ ...corpo, online: true, ...(anterior ? { anterior } : {}) }), signal: ctrl.signal });
   } catch {
+    if (ctrl.signal.aborted) throw new PagamentoParado();
     throw new Error("Sem conexão com o pagamento agora. Tente de novo ou envie o pedido pelo WhatsApp.");
   }
+  tentativa = null; // o servidor respondeu: a próxima tentativa é um pedido novo, como antes
   const j: any = await r.json().catch(() => ({}));
   // o servidor já encerrou o pedido anterior (devolveu a reserva) antes de recusar o novo: a loja para de somá-la
   if (anterior && r.status >= 400 && r.status < 500) esquecerPagamento();
@@ -94,6 +100,15 @@ export async function iniciarPagamentoOnline(corpo: Record<string, unknown>, for
   // Mesma aba (regra da loja: nada abre em aba nova).
   location.href = j.checkoutUrl;
   return "saiu";
+}
+
+let tentativa: { ass: string; chave: string; em: number } | null = null;
+let controle: AbortController | null = null;
+/** O cliente desistiu de esperar ("Está demorando"): para a espera; a chave fica para a próxima tentativa. */
+export class PagamentoParado extends Error { constructor() { super("parado"); } }
+export function pararPagamento() { controle?.abort(); }
+async function resumo(t: string): Promise<string | undefined> {
+  try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join(""); } catch { return undefined; }
 }
 
 /** Depois de pago (Fernando 28/12): o WhatsApp leva o pedido montado, igual ao de antes, com "JÁ PAGO" no começo. */
