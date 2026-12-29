@@ -229,6 +229,13 @@ Volta: 246948af. Sem migração. Nada muda para o cliente enquanto o clube estiv
 - **Carrinho:** "Ganhe até R$ X em pontos nesta compra", calculado pelo preço no Pix (o menor), sem frete; some com cupom. **Pagamento:** "Esta compra rende N pontos, que valem R$ X", com a mesma conta. As duas dizem que o crédito sai a cada meta cheia (200 pontos), para não prometer mais do que dá para usar.
 - **Regra do Fernando:** nunca usar estrela vermelha. O símbolo do clube é uma carteira.
 
+## Endereço próprio da loja (29/12, pedido do Fernando; ainda SEM cliente, mudança marcada para a madrugada de 30/12 com o ok dele na hora)
+Volta: 93464a2f. Sem migração. Teste: `servidor/testes/endereco.test.ts`. Sobe pelo `servidor-endereco.yml`.
+- `plataforma/endereco`: um servidor pequeno e separado (`drgiga-loja`) que mostra a loja publicada no GitHub Pages em drgigasuplementos.com.br, com o cadeado da Cloudflare. Só leitura, sem segredo e sem banco. www e http vão para o endereço oficial.
+- Por que assim, e não o domínio direto no GitHub Pages: lá o endereço antigo passa a redirecionar na hora, e o cadeado pode levar até 24 h. Aqui o endereço novo é testado inteiro com a loja atual aberta, e a volta não depende do DNS.
+- O domínio é ligado na Cloudflare (Workers > drgiga-loja > Domains & Routes), depois de apagar os dois registros A da loja antiga. O DNS não está no código.
+- Faltam: `ALLOWED_ORIGINS` com o domínio (só depois de apagar os A, que apontam para servidor de terceiros), `ABERTO = "sim"`, `SITE_URL` e os endereços fixos da loja e do painel, e mandar quem abre drgiga.github.io para o novo.
+
 ## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; LIGADO em 29/12 com o e-mail da loja)
 Volta: b23f53a7. Sem migração. Teste: `testes/senha-email.test.ts`.
 - Em "Esqueci minha senha", a pessoa digita o e-mail, recebe um link e cria a senha nova. Vale 30 minutos e uma vez só; os aparelhos dela saem do painel. O código de instalação continua como reserva, num link logo abaixo.
