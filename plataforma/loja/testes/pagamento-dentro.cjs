@@ -27,17 +27,19 @@ const SDK = `window.MercadoPago = function (chave, o) { window.__mpChave = chave
   setTimeout(() => cfg.callbacks.onReady(), 50);
   return { unmount() { el.innerHTML = ''; } };
 } }); };`;
-let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
+let falhou = 0, atrasoProx = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   " : "FALHA", m); };
 (async () => {
   const b = await chromium.launch();
   const caso = async (forma, fn, emailInicio) => {
     const c = await b.newContext({ ...devices["iPhone 13"], ...(FOTO ? { deviceScaleFactor: 2 } : {}) }), erros = [], s = { pedidos: [], cartoes: [], consultas: 0, pagoApos: 3, conferir: 0, qr: process.env.QR_PNG && fs.existsSync(process.env.QR_PNG) ? fs.readFileSync(process.env.QR_PNG, "utf8").trim() : null };
+    s.atraso = atrasoProx; atrasoProx = 0;
     await c.route((u) => u.hostname !== "localhost", async (r) => {
       const u = r.request().url(), cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
       if (u.startsWith("https://sdk.mercadopago.com/js/v2")) return r.fulfill({ body: SDK, contentType: "text/javascript" });
       if (/srv\.workers\.dev\/api\/pedido$/.test(u)) {
         const corpo = JSON.parse(r.request().postData()); s.pedidos.push(corpo);
+        if (s.atraso) await new Promise((ok) => setTimeout(ok, s.atraso)); // servidor lento: o aviso de espera aparece
         if (s.jaPagoNaProxima && corpo.anterior) return r.fulfill({ json: { id: corpo.anterior.id, jaPago: true, totalCents: 23740 }, headers: cors });
         const total = 23740;
         const mp = forma === "pix" ? { forma: "pix", qr: "00020126580014BR.GOV.BCB.PIX0136teste", qrImagem: "data:image/png;base64," + (s.qr ?? QR), expiraEm: Date.now() + 60 * 60_000 } : { forma: "cartao", chavePublica: "APP_USR-publica", totalCents: 24990, parcelasMax: 3, email: corpo.email || null, cpf: "12345678909" };
@@ -76,12 +78,28 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     if (FOTO && forma === "pix") { await campoEmail.scrollIntoViewIfNeeded(); await p.screenshot({ path: `${FOTO}/email-no-pagamento.png` }); }
     await campoEmail.fill("maria@exemplo.com"); await p.waitForTimeout(200);
     ok(await campoEmail.isVisible(), forma + ": o campo não some enquanto digita");
-    await pagar(); await p.waitForTimeout(1500);
+    if (s.atraso) {
+      const bt = await D.locator("button:visible", { hasText: forma === "pix" ? /Pagar com Pix/i : /Pagar no cartão/i }).last().boundingBox();
+      await pagar(); await p.waitForTimeout(250);
+      s.viuAviso = await p.locator("[data-abrindo-pagamento]").isVisible();
+      if (FOTO) await p.screenshot({ path: `${FOTO}/abrindo-${forma}.png` });
+      await p.mouse.click(bt.x + bt.width / 2, bt.y + bt.height / 2); await p.mouse.click(30, 120); // cliente impaciente toca de novo
+      await p.waitForTimeout(s.atraso + 1500);
+    } else { await pagar(); await p.waitForTimeout(1500); }
     const M = p.locator('[role=dialog][aria-label="Pagamento"]');
     await fn({ p, M, s });
     ok(p.url().startsWith("http://localhost:8097"), forma + ": o cliente não saiu da loja");
     ok(!erros.length, forma + ": sem erro de JavaScript " + erros.join("|")); await c.close();
   };
+  // Fernando 29/12: depois de tocar em pagar, a tela parecia travada. Agora aparece o aviso na hora e um 2º toque não faz nada
+  for (const f of ["pix", "cartao"]) {
+    atrasoProx = 2500;
+    await caso(f, async ({ p, M, s }) => {
+      ok(s.viuAviso, f + ": aviso \"abrindo\" aparece na hora do toque");
+      ok(s.pedidos.length === 1, f + ": tocar de novo durante a espera não faz outro pedido (" + s.pedidos.length + ")");
+      ok(await M.isVisible() && !(await p.locator("[data-abrindo-pagamento]").count()), f + ": o pagamento abre e o aviso some");
+    });
+  }
   await caso("pix", async ({ p, M, s }) => {
     ok(s.pedidos.length === 1 && s.pedidos[0].paymentMethod === "pix", "pix: pedido criado no servidor");
     ok(s.pedidos[0]?.email === "maria@exemplo.com", "pix: e-mail vai no pedido");
@@ -93,6 +111,9 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(/Pagamento confirmado!/i.test(await M.innerText()), "pix: muda sozinho para confirmado");
     ok(await p.evaluate(() => !localStorage.getItem("drgiga-pagamento")), "pix: esquece o pagamento guardado depois de pago");
     if (FOTO) await p.screenshot({ path: `${FOTO}/pix-confirmado.png` });
+    // Fernando 29/12: depois de pago, o X leva para a página inicial (não volta à página do produto)
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(2000);
+    ok(new URL(p.url()).pathname === "/" && !new URL(p.url()).hash && !(await M.count()), "pago: o X leva para a página inicial " + p.url());
   });
   await caso("pix", async ({ p, M, s }) => {
     // a página recarrega com o Pix aberto (o iPhone pode fazer isso na volta do app do banco)

@@ -66,9 +66,7 @@ export async function criarPixMercadoPago(env: Env, origem: string, p: PedidoMp)
     console.log("mercadopago pix erro", r.status, JSON.stringify(r.out).slice(0, 400));
     throw new ErroUsuario("O Pix online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.", 502);
   }
-  await Est.put(env, `mp:pix:${p.id}`, String(r.out.id));
-  await Est.put(env, `mp:usou:${p.id}`, "1");
-  await evento(env, p.id, `Pix Mercado Pago criado (${reais(p.total).toFixed(2)})`);
+  await Promise.all([Est.put(env, `mp:pix:${p.id}`, String(r.out.id)), Est.put(env, `mp:usou:${p.id}`, "1"), evento(env, p.id, `Pix Mercado Pago criado (${reais(p.total).toFixed(2)})`)]);
   return { forma: "pix" as const, qr: String(td.qr_code), qrImagem: td.qr_code_base64 ? `data:image/png;base64,${td.qr_code_base64}` : null, expiraEm: Date.now() + RESERVA_ONLINE_MIN * 60_000 };
 }
 

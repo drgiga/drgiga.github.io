@@ -3,11 +3,12 @@
 import { CUPOM_JANELA_KEY } from "./shim/janela";
 import { enviarPedidoAoPainel } from "./shim/painel-pedido";
 import { estoqueDeAgora } from "./shim/local-api";
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   ArrowRight, Banknote, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, CreditCard, MapPin, MessageCircle, Package, Plus,
-  QrCode, Share2, ShoppingCart, Store, TicketPercent, Trash2, TriangleAlert, Truck, X, ShieldCheck, Lock,
+  QrCode, Loader2, Share2, ShoppingCart, Store, TicketPercent, Trash2, TriangleAlert, Truck, X, ShieldCheck, Lock,
 } from "lucide-react";
 import { QueroParticipar, RendeCarrinho, RendePontos, UsarCredito } from "./Clube";
 import { amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube } from "./shim/clube";
@@ -541,6 +542,8 @@ export function CartSheet({
   );
   const [formError, setFormError] = useState("");
   const [payBusy, setPayBusy] = useState(false);
+  // voltou da página de pagamento pelo botão do celular (a página volta da memória): tira o aviso "abrindo o pagamento"
+  useEffect(() => { const f = (e: PageTransitionEvent) => { if (e.persisted) setPayBusy(false); }; addEventListener("pageshow", f); return () => removeEventListener("pageshow", f); }, []);
   // Fernando 22/12: com pagamento online, cartão presencial só na retirada (na entrega o cartão é online).
   // Depois (22/12 04h19): só "Cartão de crédito" (online), sem cartão presencial em nenhuma modalidade.
   useEffect(() => {
@@ -1545,8 +1548,8 @@ export function CartSheet({
         disabled={payBusy}
         className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#00a651] font-display text-base font-extrabold uppercase text-white"
       >
-        {payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
-        {payBusy ? "Abrindo pagamento…" : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
+        {payBusy ? <Loader2 size={19} className="animate-spin" aria-hidden /> : payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
+        {payBusy ? (payment === "pix" ? "Gerando o Pix…" : "Abrindo pagamento…") : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
       </button>
       {orderWhatsappUrl && payFalhou && (
         <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-whatsapp-falha className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
@@ -2377,6 +2380,18 @@ export function CartSheet({
 
   return (
     <SheetShell label="Pedido" onClose={onClose} sheetStyle={sheetStyle} wide={hasAside} side>
+        {/* Fernando 29/12: depois de tocar em pagar, a tela parecia travada. Aviso por cima de tudo na hora do toque, que também
+            impede tocar de novo ou sair sem querer enquanto o pagamento abre */}
+        {payBusy && createPortal(
+        <div role="status" aria-live="polite" data-abrindo-pagamento style={{ zIndex: 2147483000 }} className="fixed inset-0 flex items-center justify-center bg-black/45 px-6">
+        <div className="flex w-full max-w-[320px] flex-col items-center gap-3 rounded-2xl bg-white px-6 py-7 text-center shadow-xl">
+          <Loader2 size={40} className="animate-spin text-[#00a651]" aria-hidden />
+          <p className="font-display text-[17px] font-extrabold text-neutral-900">{payment === "pix" ? "Gerando seu Pix…" : "Abrindo o pagamento…"}</p>
+          <p className="text-[13.5px] leading-snug text-neutral-600">Leva só alguns segundos. Não feche nem saia desta tela.</p>
+        </div>
+        </div>,
+          document.body,
+        )}
         <div className="shrink-0 border-b border-[var(--border)] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex items-center justify-between gap-2.5">
             <h2 className="flex min-w-0 flex-1 items-center gap-2 font-display text-[17px] font-black leading-tight">

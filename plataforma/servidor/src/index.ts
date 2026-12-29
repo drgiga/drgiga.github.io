@@ -296,8 +296,9 @@ async function publicas(c: Ctx): Promise<Response | null> {
             if (agoraPed?.pagamento_status === "pago") return json({ id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` });
             throw e;
           }
-          await cancelarCheckoutAsaas(env, velho.id); // a página antiga não aceita mais pagamento
-          await cancelarPixMercadoPago(env, velho.id); // e o Pix antigo, já copiado no banco, também não
+          // a página antiga não aceita mais pagamento, e o Pix antigo, já copiado no banco, também não. Roda por trás:
+          // o pedido velho já está encerrado e o cliente não espera por isso (Fernando 29/12: abrir o pagamento mais rápido)
+          await c.depois(Promise.all([cancelarCheckoutAsaas(env, velho.id), cancelarPixMercadoPago(env, velho.id)]).then(() => {}, (e) => console.log("cancelar anterior", e)));
         }
       }
     }
