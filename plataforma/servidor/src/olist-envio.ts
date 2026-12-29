@@ -37,10 +37,15 @@ export async function cfgPedidosOlist(env: Env): Promise<Cfg> {
   return { modo: pedidosOlistExiste(env) && MODOS.includes(v.modo) ? v.modo : "desligado", desde: v.desde ?? null, provado: v.provado === true, aprovar: v.aprovar === "manual" ? "manual" : "pago", aprovarDesde: v.aprovarDesde ?? null, provadoAprovar: v.provadoAprovar === true, vendedor: id(v.vendedor), deposito: id(v.deposito),
     formas: { pix: id(v.formas?.pix), cartao: id(v.formas?.cartao), dinheiro: id(v.formas?.dinheiro) } };
 }
+/** Lista com a aprovação de cada venda (0082). Sem a tabela ainda (a subida tolera migração que falha), a tela abre igual, sem essa parte. */
+async function comAprovacoes(env: Env, sql: (tab: string) => string): Promise<Raw[]> {
+  try { return (await env.DB.prepare(sql("olist_aprovacoes")).all<Raw>()).results; }
+  catch (e) { if (!/no such table: olist_aprovacoes/.test(String(e))) throw e; return (await env.DB.prepare(sql("(SELECT NULL AS pedido_id, NULL AS estado, NULL AS erro, NULL AS fim)")).all<Raw>()).results; }
+}
 export async function situacaoPedidosOlist(env: Env) {
   if (!pedidosOlistExiste(env)) return { existe: false };
-  const itens = (await env.DB.prepare(`SELECT e.pedido_id, p.numero, p.total, COALESCE(p.nome_pedido, c.nome) AS nome, e.estado, e.duvida, e.erro, e.olist_numero, e.contato_criado, e.tentou_em IS NOT NULL AS tentou, p.situacao, e.criado_em, a.estado AS ap_estado, a.erro AS ap_erro
-    FROM olist_envios e JOIN pedidos p ON p.id=e.pedido_id LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN olist_aprovacoes a ON a.pedido_id=e.pedido_id ORDER BY (e.estado IN ('parado','divergente') OR a.estado IN ('parado','desfeito')) DESC, e.criado_em DESC LIMIT 30`).all<Raw>()).results;
+  const itens = (await comAprovacoes(env, (tab) => `SELECT e.pedido_id, p.numero, p.total, COALESCE(p.nome_pedido, c.nome) AS nome, e.estado, e.duvida, e.erro, e.olist_numero, e.contato_criado, e.tentou_em IS NOT NULL AS tentou, p.situacao, e.criado_em, a.estado AS ap_estado, a.erro AS ap_erro, a.fim AS ap_fim
+    FROM olist_envios e JOIN pedidos p ON p.id=e.pedido_id LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN ${tab} a ON a.pedido_id=e.pedido_id ORDER BY (e.estado IN ('parado','divergente') OR a.estado IN ('parado','desfeito')) DESC, e.criado_em DESC LIMIT 30`));
   return { existe: true, ...(await cfgPedidosOlist(env)), itens };
 }
 export async function mudarPedidosOlist(env: Env, b: Raw, por: string) {
@@ -60,7 +65,7 @@ export async function mudarPedidosOlist(env: Env, b: Raw, por: string) {
   }
   if (novo.modo !== "desligado" && (!novo.vendedor || !novo.deposito || FORMAS.some((f) => !novo.formas[f]))) throw new ErroUsuario("Escolha antes o vendedor, o depósito e as formas de pagamento.", 409);
   if (novo.modo === "ligado" && !novo.provado) throw new ErroUsuario("Faça primeiro o teste com um pedido de cliente TESTE.", 409);
-  if (novo.modo === "ligado" && novo.aprovar === "pago" && !novo.provadoAprovar) throw new ErroUsuario("Faça primeiro um teste de venda paga, com um pedido de cliente TESTE.", 409);
+  if (novo.modo === "ligado" && novo.aprovar === "pago" && !novo.provadoAprovar) throw new ErroUsuario("Faça primeiro um teste de venda paga, com um pedido de cliente TESTE no Pix ou no cartão.", 409);
   // só vale para pedido feito daqui para a frente: o que veio antes a loja já lançou à mão
   if (novo.modo !== antes.modo && novo.modo !== "desligado") novo.desde = agora();
   await Est.put(env, CHAVE, JSON.stringify(novo));
@@ -393,8 +398,8 @@ export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, p
 /** Situação do envio para a tela Pedidos. */
 export async function enviosDosPedidos(env: Env): Promise<Map<string, Raw>> {
   if (!pedidosOlistExiste(env)) return new Map();
-  const r = (await env.DB.prepare("SELECT e.pedido_id, e.estado, e.erro, e.duvida, e.olist_numero, e.tentou_em, a.estado AS ap, a.erro AS ap_erro FROM olist_envios e LEFT JOIN olist_aprovacoes a ON a.pedido_id=e.pedido_id WHERE e.estado<>'cancelado'").all<Raw>()).results;
-  return new Map(r.map((x) => [x.pedido_id, { numero: x.olist_numero, estado: x.estado, erro: x.erro, duvida: x.duvida, tentou: !!x.tentou_em, ap: x.ap, apErro: x.ap_erro }]));
+  const r = await comAprovacoes(env, (tab) => `SELECT e.pedido_id, e.estado, e.erro, e.duvida, e.olist_numero, e.tentou_em, a.estado AS ap, a.erro AS ap_erro, a.fim AS ap_fim FROM olist_envios e LEFT JOIN ${tab} a ON a.pedido_id=e.pedido_id WHERE e.estado<>'cancelado'`);
+  return new Map(r.map((x) => [x.pedido_id, { numero: x.olist_numero, estado: x.estado, erro: x.erro, duvida: x.duvida, tentou: !!x.tentou_em, ap: x.ap, apErro: x.ap_erro, apFim: x.ap_fim }]));
 }
 
 /** O que a loja desconta por conta própria: itens de pedidos que o estoque lido do Olist ainda não mostra.

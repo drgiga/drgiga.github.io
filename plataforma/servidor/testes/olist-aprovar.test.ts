@@ -2,12 +2,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
-import { mudarPedidosOlist, cfgPedidosOlist } from "../src/olist-envio";
+import { mudarPedidosOlist, cfgPedidosOlist, enviosDosPedidos, situacaoPedidosOlist } from "../src/olist-envio";
 import { aprovarVendasOlist, resolverAprovacao } from "../src/olist-aprovar";
 import { registrarRecebimento, desfazerRecebimento, marcarDevolvido } from "../src/financeiro";
 
 let env: any, fim: any, n = 0; const vendas = new Map<number, any>(), contas = new Map<number, any>(); let gravou: string[] = [];
-let criaConta: (v: any) => any[] = () => [], baixa = "ok", put = "ok", ignoraFiltro = false, atraso = 0;
+let criaConta: (v: any) => any[] = () => [], baixa = "ok", put = "ok", ignoraFiltro = false, atraso = 0, chamadas = 0;
 const CFG = { modo: "ligado", desde: "2026-12-01T00:00:00.000Z", provado: true, provadoAprovar: true, vendedor: 1, deposito: 3, formas: { pix: 6, cartao: 7, dinheiro: 5 } };
 const config = (o: any = {}) => env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES ('olist:pedidos',?,'x') ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").bind(JSON.stringify({ ...CFG, ...o })).run();
 const linha = (id: string) => env.DB.prepare("SELECT * FROM olist_aprovacoes WHERE pedido_id=?").bind(id).first();
@@ -27,7 +27,7 @@ beforeAll(async () => {
   await env.DB.prepare("INSERT INTO clientes (id, telefone, nome, criado_em) VALUES (1,'81999990001','Maria','x')").run();
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = new URL(String(url)), m = init?.method ?? "GET", c = u.pathname.replace("/public-api/v3", ""), id = Number(c.match(/\/(\d+)/)?.[1]);
-    if (m !== "GET") gravou.push(`${m} ${c}`);
+    chamadas++; if (m !== "GET") gravou.push(`${m} ${c}`);
     if (m === "PUT" && /\/situacao$/.test(c)) {
       if (put === "recusa") return Response.json({ mensagem: "x", detalhes: [{ campo: "situacao", mensagem: "Não pode aprovar" }] }, { status: 400 });
       const v = vendas.get(id); if (put !== "ignora") { v.situacao = JSON.parse(init.body).situacao; for (const x of criaConta(v)) contas.set(x.id, x); } return new Response(null, { status: 204 });
@@ -92,7 +92,7 @@ describe("aprovar quando o dinheiro entrar", () => {
     put = "recusa"; const a = await venda(); await minuto(); expect(await linha(a.id)).toMatchObject({ estado: "parado", erro: "O Olist não aceitou aprovar a venda. Não pode aprovar." });
     put = "ok"; baixa = "recusa"; await resolverAprovacao(env, a.id, "tentar", "loja"); await minuto(2); expect(await linha(a.id)).toMatchObject({ estado: "parado", baixou_em: null, erro: expect.stringMatching(/não aceitou a baixa da conta. Informe a conta/) });
     baixa = "ok"; await resolverAprovacao(env, a.id, "tentar", "loja"); await minuto(2); expect((await linha(a.id)).estado).toBe("feito");
-    put = "ignora"; const b = await venda(); await minuto(); expect((await linha(b.id)).erro).toMatch(/não aprovou/); await expect(resolverAprovacao(env, a.id, "tentar", "loja")).rejects.toThrow(/já mudou/); await expect(resolverAprovacao(env, a.id, "x", "loja")).rejects.toThrow(/desconhecida/);
+    put = "ignora"; const b = await venda(); await minuto(2); expect((await linha(b.id)).erro).toMatch(/não aprovou/); await expect(resolverAprovacao(env, a.id, "tentar", "loja")).rejects.toThrow(/já mudou/); await expect(resolverAprovacao(env, a.id, "x", "loja")).rejects.toThrow(/desconhecida/);
   });
   it("venda cancelada, incompleta ou com outro valor no Olist: para sem gravar", async () => { for (const o of [{ sit: 2 }, { sit: 8 }, { valor: 1 }]) { const v = await venda(o); await minuto(); expect((await linha(v.id)).estado).toBe("parado"); } expect(gravou).toEqual([]); });
   it("dinheiro devolvido ou recebimento desfeito depois: avisa a loja, não mexe lá; pagou de novo, confere outra vez", async () => {
@@ -100,6 +100,29 @@ describe("aprovar quando o dinheiro entrar", () => {
     await resolverAprovacao(env, a.id, "resolvido", "loja"); expect(await linha(a.id)).toBeNull(); await minuto(2); expect(await linha(a.id)).toBeNull();
     const b = await venda({ pago: false }), r = await registrarRecebimento(env, { pedidoId: b.id, valor: b.total, forma: "Pix" }, "loja"); await minuto(2); await desfazerRecebimento(env, r.id, "loja"); gravou = []; await minuto(); expect((await linha(b.id)).estado).toBe("desfeito"); expect(gravou).toEqual([]);
     await resolverAprovacao(env, b.id, "resolvido", "loja"); await pagar(b.id); await minuto(2); expect((await linha(b.id)).estado).toBe("feito"); expect(gravou).toEqual([]); // a conta já estava recebida
+  });
+  it("passa do 50º pedido: 60 pagos aprovam todos, e um novo entra depois", async () => {
+    for (let k = 0; k < 60; k++) await venda(); await minuto(70); expect((await env.DB.prepare("SELECT COUNT(*) q FROM olist_aprovacoes WHERE estado='feito'").first()).q).toBe(60);
+    const v = await venda(); await minuto(2); expect((await linha(v.id)).estado).toBe("feito"); expect(gravou.length).toBe(122);
+  }, 60_000);
+  it("venda enviada há mais de 60 dias não é relida", async () => { const v = await venda({ enviadoEm: new Date(Date.now() - 61 * 864e5).toISOString() }); await minuto(); expect(await linha(v.id)).toBeNull(); });
+  it("diz como terminou, e devolvido com a venda parada pede uma vez só", async () => {
+    const a = await venda(); await minuto(2); expect((await linha(a.id)).fim).toBe("recebida"); criaConta = () => []; const b = await venda(); await minuto(4); expect((await linha(b.id)).fim).toBe("sem_conta"); criaConta = umaConta;
+    baixa = "recusa"; const c = await venda(), d = await venda(); await minuto(4); await resolverAprovacao(env, c.id, "resolvido", "loja"); expect(await linha(c.id)).toMatchObject({ estado: "feito", fim: "loja" });
+    await marcarDevolvido(env, d.id, "loja"); await minuto(); expect((await linha(d.id)).estado).toBe("parado"); await resolverAprovacao(env, d.id, "resolvido", "loja"); await minuto(3); expect(await linha(d.id)).toBeNull();
+  });
+  it("cada venda cabe em poucas chamadas ao Olist", async () => { chamadas = 0; await venda(); await aprovarVendasOlist(env); expect(chamadas).toBeLessThanOrEqual(8); chamadas = 0; for (let k = 0; k < 6; k++) await venda(); await aprovarVendasOlist(env); expect(chamadas).toBeLessThanOrEqual(9); });
+  it("sem a tabela da 0082: a tela Pedidos e a configuração abrem do mesmo jeito", async () => {
+    const v = await venda(); await env.DB.prepare("ALTER TABLE olist_aprovacoes RENAME TO guardada").run();
+    try { expect((await enviosDosPedidos(env)).get(v.id)).toMatchObject({ estado: "conferido", ap: null }); expect(((await situacaoPedidosOlist(env)) as any).itens[0]).toMatchObject({ pedido_id: v.id, ap_estado: null }); }
+    finally { await env.DB.prepare("ALTER TABLE guardada RENAME TO olist_aprovacoes").run(); }
+  });
+  it("a prova só vale com uma baixa nossa no Pix ou no cartão", async () => {
+    await config({ modo: "teste", provadoAprovar: false }); const provou = async () => (await cfgPedidosOlist(env)).provadoAprovar;
+    criaConta = () => []; await venda({ nome: "TESTE A" }); await minuto(4); expect(await provou()).toBe(false); criaConta = umaConta;
+    await venda({ nome: "TESTE B", forma: "dinheiro" }); await minuto(2); expect(await provou()).toBe(false);
+    criaConta = (v) => [{ ...umaConta(v)[0], situacao: "pago", saldo: 0 }]; await venda({ nome: "TESTE C" }); await minuto(2); expect(await provou()).toBe(false); criaConta = umaConta;
+    await venda({ nome: "TESTE D", forma: "cartao" }); await minuto(2); expect(await provou()).toBe(true);
   });
   it("Ligado só depois de um TESTE pago de ponta a ponta; mudar para manual e voltar não pega venda antiga", async () => {
     await config({ modo: "teste", provadoAprovar: false }); await expect(mudarPedidosOlist(env, { modo: "ligado" }, "dono")).rejects.toThrow(/venda paga/);

@@ -41,6 +41,7 @@ beforeAll(async () => {
     const u = new URL(String(url)), m = init?.method ?? "GET", c = u.pathname.replace("/public-api/v3", ""), id = Number(c.match(/\/(\d+)$/)?.[1]);
     if (u.hostname !== "api.tiny.com.br") return new Response("{}", { status: 404 });
     if (olistFora) return new Response("{}", { status: 403 });
+    if (m === "POST" && /^\/contas-receber\/\d+\/baixar$/.test(c)) { vendas.find((x) => x.id === Number(c.split("/")[2])).recebida = true; return new Response(null, { status: 204 }); }
     if (m === "POST") {
       const b = JSON.parse(init.body); escritas.push(c);
       if (c === "/contatos") { const x = { id: 100 + contatos.length, ...b }; contatos.push(x); return Response.json({ id: x.id }); }
@@ -48,7 +49,7 @@ beforeAll(async () => {
       vendas.push(v); return Response.json({ id: v.id, numeroPedido: v.numeroPedido });
     }
     if (m === "PUT" && /^\/pedidos\/\d+\/situacao$/.test(c)) { const v = vendas.find((x) => x.id === Number(c.split("/")[2])); aprovou.push(v.id); if (aprovarFechado) return Response.json({ mensagem: "x", detalhes: [{ campo: "situacao", mensagem: "Venda sem permissão de aprovação" }] }, { status: 400 }); v.situacao = 3; return new Response(null, { status: 204 }); }
-    if (c === "/contas-receber") { const v = vendas.find((x) => x.id === Number(u.searchParams.get("idVenda"))); return Response.json({ itens: v?.situacao === 3 ? [{ id: v.id, situacao: "pago", valor: v.valorTotalPedido, cliente: v.cliente }] : [] }); }
+    if (c === "/contas-receber") { const v = vendas.find((x) => x.id === Number(u.searchParams.get("idVenda"))); return Response.json({ itens: v?.situacao === 3 ? [{ id: v.id, situacao: v.recebida ? "pago" : "aberto", valor: v.valorTotalPedido, cliente: v.cliente }] : [] }); }
     if (m !== "GET") { escritas.push(c); return new Response("{}", { status: 400 }); }
     if (c === "/vendedores") return Response.json({ itens: [{ id: 1, situacao: "A", contato: { nome: "FERNANDO" } }, { id: 2, situacao: "B", contato: { nome: "SITE DR GIGA" } }] });
     if (c === "/depositos" && depositosFechado) return depositosFechado === "recusa" ? Response.json({ mensagem: "sem permissão" }, { status: 403 }) : Response.json({ itens: depositosFechado === "sem-nome" ? [{ id: 3 }] : [] });
@@ -147,7 +148,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () =>
       await p.click('[data-enmodo="teste"]'); await p.waitForSelector('[data-enmodo="teste"][aria-pressed="true"]');
       const a = await pedido("TESTE Novo", "81980000009"); await minuto(); expect(await envio(a.id)).toMatchObject({ estado: "conferido", contato_criado: 1 }); expect(escritas).toEqual(["/contatos", "/pedidos"]);
       await p.click("[data-close]"); await p.click("div[data-enabrir]"); await p.waitForSelector("text=Falta um teste de venda paga"); await p.click('[data-enmodo="ligado"]'); await p.waitForSelector("text=Faça primeiro um teste de venda paga"); expect(aprovou).toEqual([]);
-      expect((await pagar(a.id)).s).toBe(200); await aprovarVendasOlist(env); expect(aprovou.length).toBe(1); await p.click("[data-close]"); await p.click("div[data-enabrir]"); await p.waitForSelector("text=Aprovada e recebida no Olist"); await p.waitForSelector("text=O teste já foi feito"); await p.click('[data-enmodo="ligado"]'); await p.waitForSelector('[data-enmodo="ligado"][aria-pressed="true"]'); expect(perg[1]).toMatch(/venda de verdade/); await p.evaluate(() => { document.querySelector("[data-enaprovar]")!.scrollIntoView({ block: "center" }); }); await foto("e5-aprovar"); expect(await p.$eval("[data-enaprovar]", (x: any) => x.value)).toBe("pago");
+      expect((await pagar(a.id)).s).toBe(200); await aprovarVendasOlist(env); expect(aprovou.length).toBe(1); await p.click("[data-close]"); await p.click("div[data-enabrir]"); await p.waitForSelector("text=No Olist: aprovada e recebida"); await p.waitForSelector("text=O teste já foi feito"); await p.click('[data-enmodo="ligado"]'); await p.waitForSelector('[data-enmodo="ligado"][aria-pressed="true"]'); expect(perg[1]).toMatch(/venda de verdade/); await p.evaluate(() => { document.querySelector("[data-enaprovar]")!.scrollIntoView({ block: "center" }); }); await foto("e5-aprovar"); expect(await p.$eval("[data-enaprovar]", (x: any) => x.value)).toBe("pago");
       const b = await pedido("Beatriz Nova", "81980000001"); await minuto(); expect(await envio(b.id)).toMatchObject({ estado: "parado", duvida: "cliente" }); expect(escritas.length).toBe(2);
       await p.goto(BASE + "/painel/?r=1#pedidos"); await p.click('.nv-et [data-ofil="1"]:has(em)'); await p.waitForSelector(`.pcards [data-ped="${b.numero}"]`); expect(await p.innerText(".pcards")).toContain("Escolha o cliente no Olist"); await p.click(`.pcards [data-ped="${b.numero}"] .pc-c`);
       await p.waitForSelector(`[data-encli="${b.id}"]`); await foto("e2-pedido"); await p.click(`[data-encli="${b.id}"]`); await p.waitForSelector("text=Carlos Antigo"); await foto("e3-cliente");
