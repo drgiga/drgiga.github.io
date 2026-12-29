@@ -24,6 +24,7 @@ for k, u in _j.loads(_t).items():
 assert h.count(_t) == 1
 h = h.replace(_t, _j.dumps(_novo))
 # Linhas que são só comentário ficam na fonte e não vão para o ar (29/12): a página estava no limite de 1 MB do teste de abertura.
+# É por linha e não entende o código: em texto de várias linhas (entre crases), nunca comece uma linha com "// " ou "/*", porque ela some do painel sem aviso.
 import re as _re
 h = _re.sub(r"(?m)^[ \t]*/\*(?:(?!\*/)[\s\S])*\*/[ \t]*\n", "", h); h = _re.sub(r"(?m)^[ \t]*// [^\n]*\n", "", h)
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
