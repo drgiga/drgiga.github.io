@@ -35,8 +35,7 @@ export async function pareador(env: Env) {
   };
 }
 /** Custo de cada produto e de cada sabor, em centavos: { custo, medio } ou null. Definido no painel (custo_local), vale ele, e o do Olist vai em "olist". */
-export async function custosDoPainel(env: Env) {
-  const par = await pareador(env);
+export function custosDoPar(par: Awaited<ReturnType<typeof pareador>>) {
   const real = (v: unknown) => (Number(v) > 0 ? Number(v) : null); // zero é "não cadastrado", não um produto de graça
   const valor = (i?: Raw) => { const medio = real(i?.custo_medio), custo = real(i?.custo) ?? medio; return custo == null ? null : { custo, medio }; };
   return {

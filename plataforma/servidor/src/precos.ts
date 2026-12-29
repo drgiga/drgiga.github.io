@@ -25,8 +25,8 @@ export async function mudarCentralPrecos(env: Env, para: unknown, por: string) {
 }
 
 /** Preço de cada produto no Olist (última leitura), em centavos; "varios" = os sabores têm preços diferentes lá; null = sem preço ou sem par. */
-export async function precosDoOlist(env: Env) {
-  const par = await pareador(env);
+export const precosDoOlist = async (env: Env) => precosDoPar(await pareador(env));
+export function precosDoPar(par: Awaited<ReturnType<typeof pareador>>) {
   return (id: number, sabores: { rotulo: string; sku?: string | null }[] = []): number | "varios" | null => {
     const pr = (i?: Raw) => (Number(i?.preco) > 0 ? Number(i!.preco) : null);
     const l = [...new Set(sabores.map((s) => pr(par.item(id, s.rotulo, s.sku))).filter((x): x is number => x != null))];

@@ -954,7 +954,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
 
   // ---------- resumo: o que muda na loja, em português, com o que some em destaque ----------
   function resumir(config, produtos) {
-    const some = [], partes = [];
+    const some = [], forte = [], partes = [];
     const parte = (t) => { const L = []; partes.push({ t, L }); return { de: (r, a, d) => L.push({ r, a, d }), txt: (d) => L.push({ d }), n: () => L.length }; };
     const sn = (v) => (v ? "ligado" : "desligado");
     const campos = (P, a, d, lista) => { for (const [k, r, f = (x) => x || "(vazio)"] of lista) if (JSON.stringify(a?.[k]) !== JSON.stringify(d?.[k]) && f(a?.[k]) !== f(d?.[k])) P.de(r, f(a?.[k]), f(d?.[k])); };
@@ -1035,7 +1035,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       for (const x of produtos) {
         const p = S.produtos.find((y) => real[y.sku]?.id === x.id), b = baseProd[p.sku], n = p.n;
         if ("ativo" in x) olho(P, b.site, x.ativo, n);
-        if ("preco" in x) P.de(`Preço · ${n}`, reais(b.pr), reais(x.preco));
+        if ("preco" in x) {
+          P.de(`Preço · ${n}`, reais(b.pr), reais(x.preco));
+          const m = Math.round(((x.preco - b.pr) / b.pr) * 100); // 12,99 no lugar de 119,99
+          if (Math.abs(m) >= 30) forte.push(`${n}: de ${reais(b.pr)} para ${reais(x.preco)} (${m > 0 ? "+" : "−"}${Math.abs(m)}%)`);
+        }
         if ("precoDe" in x && (x.precoDe === "aqui") !== b.pl) P.txt(x.precoDe === "aqui" ? `${n}: preço definido aqui, o Olist não troca` : `${n}: preço volta a seguir o Olist`);
         if ("preco_promo" in x) P.de(`Promoção · ${n}`, b.pp > 0 && b.pp < b.pr ? reais(b.pp) : "sem promoção", x.preco_promo ? reais(x.preco_promo) : "sem promoção");
         if ("categoria" in x) P.txt(`${n}: mudou de categoria`);
@@ -1056,15 +1060,16 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         for (const s of x.ocultos ? b.vh.filter((s) => !x.ocultos.includes(s)) : []) P.txt(`${n}: sabor ${s} volta a aparecer`);
       }
     }
-    return { some, partes: partes.filter((x) => x.L.length) };
+    return { some, forte, partes: partes.filter((x) => x.L.length) };
   }
   const maiusc = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  function telaResumo({ some, partes }, naoVao) {
+  function telaResumo({ some, forte, partes }, naoVao) {
+    const aviso = (t, L) => (L.length ? `<div class="rl-some" role="alert"><b>${t}</b><ul>${L.slice(0, 12).map((s) => `<li>${esc(maiusc(s))}</li>`).join("")}${L.length > 12 ? `<li>e mais ${L.length - 12}</li>` : ""}</ul></div>` : "");
     const MAX = 60; let n = 0;
     const linha = (l) => (n++ >= MAX ? "" : l.r ? `<p><small>${esc(maiusc(l.r))}</small><del>${esc(l.a)}</del><br><ins>${esc(l.d)}</ins></p>` : `<p>${esc(maiusc(l.d))}</p>`);
     const corpo = partes.map((x) => `<div class="rl-mud"><h3>${esc(x.t)}</h3>${x.L.map(linha).join("")}</div>`).join("");
-    PN.sheet("Conferir e publicar", `<div class="sbody">${some.length ? `<div class="rl-some" role="alert"><b>Atenção: vai sumir da loja</b><ul>${some.slice(0, 12).map((s) => `<li>${esc(maiusc(s))}</li>`).join("")}${some.length > 12 ? `<li>e mais ${some.length - 12}</li>` : ""}</ul></div>` : ""}${corpo}${n > MAX ? `<p class="sub">E mais ${n - MAX} mudanças.</p>` : ""}${naoVao.length ? `<div class="rl-fora"><b>Não vai para o site pelo painel:</b> ${esc(naoVao.join(", "))}.</div>` : ""}</div>`,
-      `<button class="btn t" data-pubdesc>Descartar</button><span style="flex:1"></span><button class="btn s" data-close>Voltar</button><button class="btn p" data-pubok>${some.length ? "Publicar mesmo assim" : "Publicar"}</button>`);
+    PN.sheet("Conferir e publicar", `<div class="sbody">${aviso("Atenção: vai sumir da loja", some)}${aviso("Confira: preço mudou muito", forte)}${corpo}${n > MAX ? `<p class="sub">E mais ${n - MAX} mudanças.</p>` : ""}${naoVao.length ? `<div class="rl-fora"><b>Não vai para o site pelo painel:</b> ${esc(naoVao.join(", "))}.</div>` : ""}</div>`,
+      `<button class="btn t" data-pubdesc>Descartar</button><span style="flex:1"></span><button class="btn s" data-close>Voltar</button><button class="btn p" data-pubok>${some.length || forte.length ? "Publicar mesmo assim" : "Publicar"}</button>`);
   }
 
   /** Não dá para publicar assim: diz o motivo e deixa descartar. */

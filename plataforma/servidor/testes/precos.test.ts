@@ -74,6 +74,28 @@ describe("servidor", () => {
     expect((await pub([{ id: D.id, preco: 5000, precoDe: "aqui", precoVisto: 7000, preco_promo: null }])).s).toBeGreaterThanOrEqual(400); githubFora = false;
     expect(await env.DB.prepare("SELECT preco, preco_promo, preco_local, promo_local, promo_olist_status FROM produtos WHERE id=?").bind(D.id).first()).toEqual(antes);
   });
+  it("a loja inteira de uma vez cabe no limite de consultas do banco, e a falha no fim desfaz tudo", async () => {
+    let n = 0; const LIM = 1000, bd = env.DB, conta = (q: number) => { n += q; if (n > LIM) throw new Error("Too many API requests by single worker invocation."); };
+    const cru = Symbol(), stmt = (s: any): any => ({ [cru]: s, bind: (...a: any[]) => stmt(s.bind(...a)), run: async () => (conta(1), s.run()), all: async () => (conta(1), s.all()), first: async (...a: any[]) => (conta(1), s.first(...a)), raw: async (...a: any[]) => (conta(1), s.raw(...a)) });
+    const env2 = { ...env, DB: { prepare: (q: string) => stmt(bd.prepare(q)), batch: async (l: any[]) => (conta(l.length), bd.batch(l.map((x) => x[cru]))) } };
+    const manda = async (produtos: any[]) => { n = 0; const r = await worker.fetch(new Request(BASE + "/api/admin/config/publicar", { method: "POST", headers: { Cookie: dono, Origin: BASE }, body: JSON.stringify({ config: {}, produtos }) }), env2 as any); return { s: r.status, j: (await r.json()) as any, n }; };
+    const foto = async () => JSON.stringify([(await bd.prepare("SELECT id, preco, preco_promo, preco_local, promo_local, promo_olist_status, ativo, categoria, extra FROM produtos ORDER BY id").all()).results, (await bd.prepare("SELECT produto_id, rotulo, ordem, ativo, extra, foto FROM variacoes ORDER BY produto_id, rotulo").all()).results]);
+    // amostra pequena: completa até 390 produtos, mais que a loja tem
+    const base = (await bd.prepare("SELECT * FROM produtos WHERE id=?").bind(C.id).first()) as any, cols = Object.keys(base), extras: number[] = [];
+    const total = (await lista()).itens.length; for (let i = total; i < 390; i++) extras.push(90_000 + i);
+    for (const id of extras) { const o = { ...base, id, sku: "LOTE-" + id, nome: "Lote " + id, olist_id: null, slug: "lote-" + id }; await bd.prepare(`INSERT INTO produtos (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).bind(...cols.map((c) => (o as any)[c] ?? null)).run(); }
+    const antes = await foto(), siteAntes = JSON.stringify(site), todos = (await lista()).itens; expect(todos.length).toBe(390);
+    const muda = todos.map((p: any) => ({ id: p.id, preco: p.preco + 1000, precoDe: "aqui", precoVisto: p.preco, preco_promo: p.preco - 100, ativo: !p.ativo, categoria: p.sub }));
+    githubFora = true; const f = await manda(muda); githubFora = false;
+    expect(f.s).toBeGreaterThanOrEqual(400); expect(await foto()).toBe(antes); expect(JSON.stringify(site)).toBe(siteAntes); expect(f.n).toBeLessThan(200);
+    const so = muda.map(({ id, preco, precoDe, precoVisto }: any) => ({ id, preco, precoDe, precoVisto })), ok = await manda(so);
+    expect(ok.s, JSON.stringify(ok.j)).toBe(200); expect(ok.n).toBeLessThan(200); expect(naLoja(C.id).pr).toBe(C.preco + 1000);
+    expect((await bd.prepare("SELECT COUNT(*) AS n FROM produtos WHERE preco_local=1").first()).n).toBe(390);
+    const h = await bd.prepare("SELECT antes, depois FROM auditoria WHERE chave=? AND acao='preço definido no painel' ORDER BY id DESC LIMIT 1").bind(String(C.id)).first(); expect([JSON.parse(h.antes).preco, JSON.parse(h.depois)]).toEqual([C.preco, { preco: C.preco + 1000, preco_local: 1 }]);
+    // arruma a casa para os próximos
+    for (const p of JSON.parse(antes)[0]) if (!extras.includes(p.id)) await bd.prepare("UPDATE produtos SET preco=?, preco_promo=?, preco_local=? WHERE id=?").bind(p.preco, p.preco_promo, p.preco_local, p.id).run();
+    await bd.prepare("DELETE FROM produtos WHERE sku LIKE 'LOTE-%'").run(); await pub([{ id: C.id, preco: C.preco, precoDe: "aqui", precoVisto: C.preco }]); await bd.prepare("UPDATE produtos SET preco_local=0 WHERE id=?").bind(C.id).run(); expect(naLoja(C.id).pr).toBe(C.preco);
+  }, 60_000);
   it("produto com sabores usa o preço dos sabores; se lá são diferentes, fica de fora", async () => {
     expect((await um(SAB.id)).precoOlist).toBe(SAB.preco); const f = SAB.sku + "-" + SAB.variacoes[0].rotulo;
     await env.DB.prepare("UPDATE olist_itens SET preco=1 WHERE codigo=?").bind(f).run(); expect((await um(SAB.id)).precoOlist).toBe("varios"); await env.DB.prepare("UPDATE olist_itens SET preco=? WHERE codigo=?").bind(SAB.preco, f).run();
@@ -126,6 +148,11 @@ describe.skipIf(!pronto)("no painel", () => {
     await p.click("#pPreco [data-pgest]"); await p.waitForSelector("[data-gpde]"); await foto(p, "2-precos"); await p.click("[data-gpa^=preco]"); await p.fill("#pzV", "135,90"); await foto(p, "3-novo-preco"); await p.click('[data-pz="ok|"]');
     expect(await p.getAttribute('[data-gpde="aqui"]', "aria-pressed")).toBe("true"); await p.click(".sh [data-close]"); await p.waitForSelector("#pPreco"); expect(await txt(p, "#pPreco")).toMatch(/R\$ 135,90[\s\S]*Definido aqui · no Olist está/); await p.click(".sh [data-close]"); expect(naLoja(C.id).pr).toBe(C.preco); // ainda não publicou
     const t = await publicar(p); expect(t).toContain("R$ 135,90"); expect(t).toContain("preço definido aqui"); expect(naLoja(C.id).pr).toBe(13590); expect(await um(C.id)).toMatchObject({ preco: 13590, precoAqui: true }); expect(erros).toEqual([]);
+  });
+  it("preço digitado errado (muito diferente) ganha aviso antes de publicar", async () => {
+    const p = await pagina(dono); await lar(p); await p.evaluate((s: string) => (document.querySelector(`[data-pgest="${s}"]`) as any).click(), C.sku); await p.click("[data-gpa^=preco]"); await p.fill("#pzV", "12,99"); await p.click('[data-pz="ok|"]'); await p.click(".sh [data-close]");
+    await p.click("#pubGo"); const t = await txt(p); await foto(p, "10-aviso"); expect(t).toContain("Confira: preço mudou muito"); expect(t).toMatch(/de R\$ 135,90 para R\$ 12,99 \(−90%\)/); expect(t).toContain("Publicar mesmo assim");
+    await p.click("[data-pubdesc]"); await p.waitForTimeout(500); expect(naLoja(C.id).pr).toBe(13590); expect(erros).toEqual([]);
   });
   it("rascunho do preço volta ao recarregar", async () => {
     const p = await pagina(dono); await lar(p); await p.evaluate((s: string) => (document.querySelector(`[data-pgest="${s}"]`) as any).click(), C.sku); await p.click("[data-gpa^=preco]"); await p.fill("#pzV", "140"); await p.click('[data-pz="ok|"]'); await p.waitForTimeout(500);

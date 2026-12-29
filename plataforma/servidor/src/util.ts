@@ -45,6 +45,11 @@ export function iguaisSeguro(a: string, b: string) {
   return r === 0;
 }
 
+/** Vários registros no histórico com um comando só (publicar centenas de produtos não pode gastar centenas de consultas). */
+export const auditarVarios = (env: Env, por: string, entidade: string, l: { chave: unknown; acao: string; antes: unknown; depois: unknown }[]) =>
+  env.DB.prepare("INSERT INTO auditoria (em, por, entidade, chave, acao, antes, depois) SELECT ?1, ?2, ?3, json_extract(value,'$.c'), json_extract(value,'$.a'), json_extract(value,'$.x'), json_extract(value,'$.y') FROM json_each(?4)")
+    .bind(agora(), por, entidade, JSON.stringify(l.map((r) => ({ c: String(r.chave), a: r.acao, x: r.antes === undefined ? null : JSON.stringify(r.antes), y: r.depois === undefined ? null : JSON.stringify(r.depois) }))));
+
 export async function auditar(env: Env, por: string, entidade: string, chave: string, acao: string, antes: unknown, depois: unknown) {
   await env.DB.prepare("INSERT INTO auditoria (em, por, entidade, chave, acao, antes, depois) VALUES (?,?,?,?,?,?,?)")
     .bind(agora(), por, entidade, chave, acao, antes === undefined ? null : JSON.stringify(antes), depois === undefined ? null : JSON.stringify(depois))
