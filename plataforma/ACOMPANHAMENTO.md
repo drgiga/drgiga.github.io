@@ -4,6 +4,14 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Custo no cadastro do produto, com permissão por pessoa (28/12, Fernando: "eu preciso ter acesso ao custo nos cadastros dos produtos")
+- Gerenciar > Produtos > produto: quadro "Custo" com o custo do Olist, custo médio (se for outro), preço no Pix e quanto sobra, antes de imposto, taxas e frete. Sabores com custo diferente aparecem um a um. Só leitura: o custo se muda no Olist.
+- Permissão: Configurar > Equipe e login, em cada pessoa e no convite ("Ver o preço de custo"). O dono sempre vê; convidado nasce sem ver. Vale no servidor (`src/custos.ts`): sem a permissão o número nem é enviado, nem nas notas de entrada já guardadas. O custo não vai para o dados.json.
+- De onde vem: `olist_itens.custo` (senão `custo_medio`), relido a cada hora. Migração 0080 (`admins.ver_custo`); sem ela o painel abre igual e o convidado só não vê o custo.
+- Corrigido junto: a Entrada por nota do painel real mostrava um custo atual e uma margem de exemplo; agora usa o do Olist.
+- Custo zero vale como "Sem custo cadastrado". Limite conhecido: custo apagado no Olist continua com o último valor aqui, porque a leitura só troca por valor maior que zero.
+- "Lucro e estoque" segue escondida (ainda usa vendas de exemplo). Teste: `custos.test.ts`. Volta: de7f1c3c.
+
 ## Equipe e login: cada pessoa com a sua entrada (28/12, Fernando: "Quero poder compartilhar o painel para login")
 Volta: reverter o commit (a tabela nova pode ficar). Separado do CRM, que continua esperando o ok dele. Painel e servidor; a loja pública não muda. Migração 0054 (só cria a tabela `convites`). Testes: `testes/equipe.test.ts`. Servidor em `src/equipe.ts`, tela em `publico/painel/equipe.js`.
 - Configurar > Equipe e login: o dono convida (nome e e-mail) e manda o link pelo WhatsApp ou copia. O link vale 24 horas e uma vez só. A pessoa cria a própria senha em `/convite`; nenhuma senha passa pelo dono nem por mensagem.

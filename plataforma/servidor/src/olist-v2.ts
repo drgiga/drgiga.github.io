@@ -311,7 +311,7 @@ async function gravarReleitura(env: Env, lidos: { id: number; saldo: number; res
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-const chaveSabor = (s: unknown) => norm(s).replace(/ /g, "");
+export const chaveSabor = (s: unknown) => norm(s).replace(/ /g, "");
 
 /** Compara o estoque do Olist (lido) com o do painel. Não muda nada. */
 export async function conferirOlistV2(env: Env) {
