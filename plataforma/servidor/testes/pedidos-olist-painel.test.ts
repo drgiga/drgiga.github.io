@@ -26,6 +26,7 @@ async function pedido(nome: string, fone: string) {
   }
   return p;
 }
+let depositosFechado = "", estoqueFechado = false;
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", CHAVE_CRIPTO: "k".repeat(48), OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" }));
   await importar(env, JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), "teste");
@@ -44,6 +45,8 @@ beforeAll(async () => {
     }
     if (m !== "GET") { escritas.push(c); return new Response("{}", { status: 400 }); }
     if (c === "/vendedores") return Response.json({ itens: [{ id: 1, situacao: "A", contato: { nome: "FERNANDO" } }, { id: 2, situacao: "B", contato: { nome: "SITE DR GIGA" } }] });
+    if (c === "/depositos" && depositosFechado) return depositosFechado === "recusa" ? Response.json({ mensagem: "sem permissão" }, { status: 403 }) : Response.json({ itens: depositosFechado === "sem-nome" ? [{ id: 3 }] : [] });
+    if (/^\/estoque\/\d+$/.test(c)) return estoqueFechado || id === 90001 ? Response.json({ mensagem: "não achei" }, { status: 404 }) : Response.json({ id, saldo: 9, depositos: id === 90002 ? [{ id: 3, nome: "Geral (LOJA)", saldo: 9 }] : [{ id: 3, nome: "Geral (LOJA)", saldo: 4 }, { id: 4, nome: "Depósito (Estoque)", saldo: 5 }] });
     if (c === "/depositos") return Response.json({ itens: [{ id: 3, nome: "Geral (LOJA)" }, { id: 4, nome: "Depósito (Estoque)" }] });
     if (c === "/formas-recebimento") return Response.json({ itens: [{ id: 5, nome: "Dinheiro" }, { id: 6, nome: "Pix" }, { id: 7, nome: "Cartão de crédito" }] });
     if (/^\/contatos\/\d+$/.test(c)) { const x = contatos.find((y) => y.id === id); return x ? Response.json(x) : new Response("{}", { status: 404 }); }
@@ -61,6 +64,20 @@ describe("rotas", () => {
     env.PEDIDOS_OLIST = "ligado"; expect(await chamar("GET", "pedidos-olist")).toMatchObject({ existe: true, modo: "desligado", vendedor: null });
     expect(await chamar("PUT", "pedidos-olist", { modo: "teste" })).toMatchObject({ s: 409, erro: expect.stringMatching(/vendedor/) }); expect((await chamar("GET", "pedidos-olist", undefined, "x=1")).s).toBe(401);
     expect(escritas).toEqual([]);
+  });
+});
+// 29/12: na loja a lista de depósitos veio vazia, e sem depósito não dava para pôr em teste
+describe("depósitos quando a lista do Olist não vem", () => {
+  const DOIS = [{ id: 3, nome: "Geral (LOJA)" }, { id: 4, nome: "Depósito (Estoque)" }];
+  beforeAll(async () => { for (const [id, tipo, saldo] of [[90000, "P", 999], [90001, "N", 900], [90002, "V", 800], [90003, "N", 700]]) await env.DB.prepare("INSERT INTO olist_itens (olist_id, codigo, tipo, saldo, reservado, saldo_em, lido_em) VALUES (?,?,?,?,0,'x','x')").bind(id, "D" + id, tipo, saldo).run(); });
+  afterAll(async () => { depositosFechado = ""; estoqueFechado = false; await env.DB.prepare("DELETE FROM olist_itens WHERE olist_id>=90000").run(); });
+  for (const jeito of ["recusa", "vazia", "sem-nome"]) it(`${jeito}: usa os depósitos que o estoque dos produtos cita`, async () => {
+    depositosFechado = jeito; const o = await chamar("GET", "pedidos-olist/opcoes");
+    expect(o.depositos).toEqual(DOIS); expect(o.palpite.deposito).toBe(3); expect(o.falhaDepositos).toBe(null);
+  });
+  it("nem assim: a tela recebe o motivo, e nada foi gravado no Olist", async () => {
+    estoqueFechado = true; depositosFechado = "recusa"; expect((await chamar("GET", "pedidos-olist/opcoes"))).toMatchObject({ depositos: [], falhaDepositos: expect.stringMatching(/403/) });
+    depositosFechado = "vazia"; expect((await chamar("GET", "pedidos-olist/opcoes"))).toMatchObject({ depositos: [], falhaDepositos: "a lista veio vazia" }); expect(escritas).toEqual([]);
   });
 });
 describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () => {

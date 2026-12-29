@@ -64,7 +64,7 @@ export async function mudarPedidosOlist(env: Env, b: Raw, por: string) {
 /** Vendedores, depósitos e formas do Olist, com o palpite pelo nome para a primeira vez. */
 export async function opcoesPedidosOlist(env: Env) {
   const o = await opcoes(env), lista = (l: Raw) => (Array.isArray(l) ? (l as Raw[]) : []), acha = (l: Raw, re: RegExp) => lista(l).find((x) => re.test(txt(x.nome)))?.id ?? null;
-  return { vendedores: lista(o.vendedores), depositos: lista(o.depositos), formas: lista(o.formas),
+  return { vendedores: lista(o.vendedores), depositos: lista(o.depositos), formas: lista(o.formas), falhaDepositos: lista(o.depositos).length ? null : txt((o.depositos as Raw)?.erro) || "a lista veio vazia",
     palpite: { vendedor: acha(o.vendedores, /site/i), deposito: acha(o.depositos, /loja|geral/i), formas: { pix: acha(o.formas, /pix/i), cartao: acha(o.formas, /cr[eé]dito/i), dinheiro: acha(o.formas, /dinheiro/i) } } };
 }
 
