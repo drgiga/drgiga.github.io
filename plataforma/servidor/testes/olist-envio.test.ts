@@ -8,7 +8,7 @@ import { vendasOlist } from "../src/index";
 const TOTAL = Number(process.env.ENVIO_TOTAL ?? 40); // 23/12: rodado com 500; 28/12: com 60; na bateria de sempre, 40
 let env: any, fim: any; const erp: any[] = []; let sorte: () => string = () => "ok", filtroIgnorado = false, leituraFalha: () => boolean = () => false, posts = 0, seq = 0;
 const agenda = new Map<number, any>(); let postsContato = 0, sorteContato = "ok", semLigacao = false; // cadastros do Olist simulado
-const CFG = { modo: "ligado", desde: "2026-12-01T00:00:00.000Z", provado: true, vendedor: 924908135, deposito: 77, formas: { pix: 33, cartao: 34, dinheiro: 35 } };
+const CFG = { modo: "ligado", desde: "2026-12-01T00:00:00.000Z", provado: true, provadoAprovar: true, vendedor: 924908135, deposito: 77, formas: { pix: 33, cartao: 34, dinheiro: 35 } };
 const config = (o: any = {}) => est("olist:pedidos", JSON.stringify({ ...CFG, ...o }));
 const est = (k: string, v: string) => env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES (?,?,'x') ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor").bind(k, v).run();
 const envio = (id: string) => env.DB.prepare("SELECT * FROM olist_envios WHERE pedido_id=?").bind(id).first();
