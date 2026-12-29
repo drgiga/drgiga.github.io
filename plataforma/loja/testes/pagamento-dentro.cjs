@@ -120,14 +120,29 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "fechou no X e pagou: a confirmação aparece sozinha");
   });
   await caso("pix", async ({ p, M, s }) => {
-    // fechou no X sem ver a confirmação, o Pix foi pago e ele toca em pagar de novo: não cria outro, mostra confirmado
+    // 28/12 (Pix de teste do Fernando): copiou o código, saiu para o banco, voltou e tocou em pagar de novo: nascia outro pedido.
+    // Agora reabre o MESMO Pix (mesmo pedido e mesmo código), sem pedido novo.
     s.pagoApos = 1e9;
+    const codigo = await M.locator("#drgiga-pix-codigo").inputValue();
     await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
-    s.jaPagoNaProxima = true;
     await p.locator("[role=dialog]").locator("button:visible", { hasText: /Pagar com Pix/i }).last().click(); await p.waitForTimeout(1200);
-    ok(s.pedidos.at(-1)?.anterior?.id === "DG2001", "pagar de novo: manda o pedido anterior");
-    ok(/Pagamento confirmado!/i.test(await M.innerText().catch(() => "")), "pagar de novo com o anterior já pago: mostra confirmado, sem outro QR");
-    ok(!(await M.getByAltText("QR Code do Pix").count()), "pagar de novo com o anterior já pago: nenhum QR novo");
+    ok(s.pedidos.length === 1, "pagar de novo com o Pix ainda aberto: nenhum pedido novo (" + s.pedidos.length + ")");
+    ok((await M.locator("#drgiga-pix-codigo").inputValue().catch(() => "")) === codigo, "pagar de novo: o mesmo código Pix volta na tela");
+    // mudou a observação: aí é outro pedido (com a observação nova) e o anterior vai junto para o servidor encerrar e cancelar o Pix velho
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
+    await p.locator("#co-notes").fill("Deixar com o porteiro"); await p.waitForTimeout(200);
+    await p.locator("[role=dialog]").locator("button:visible", { hasText: /Pagar com Pix/i }).last().click(); await p.waitForTimeout(1200);
+    ok(s.pedidos.length === 2 && s.pedidos[1].note === "Deixar com o porteiro" && s.pedidos[1].anterior?.id === "DG2001", "mudou a observação: pedido novo com ela, levando o anterior para encerrar");
+  });
+  await caso("pix", async ({ p, M, s }) => {
+    // recarregou (o iPhone pode recarregar na volta do banco), fechou o QR que reabriu e tocou em pagar: o mesmo Pix
+    s.pagoApos = 1e9;
+    const codigo = await M.locator("#drgiga-pix-codigo").inputValue();
+    await p.reload(); await p.waitForTimeout(2500);
+    await M.getByRole("button", { name: "Fechar" }).click(); await p.waitForTimeout(300);
+    await p.locator("[role=dialog]").locator("button:visible", { hasText: /Pagar com Pix/i }).last().click().catch(() => {}); await p.waitForTimeout(1200);
+    const naTela = await M.locator("#drgiga-pix-codigo").inputValue().catch(() => "");
+    ok(s.pedidos.length === 1 && (naTela === codigo || !(await p.locator("button:visible", { hasText: /Pagar com Pix/i }).count())), "recarregou e tocou em pagar: um pedido só, o mesmo código (" + s.pedidos.length + ")");
   });
   await caso("cartao", async ({ p }) => {
     const cfg = await p.evaluate(() => window.__mpCfg);

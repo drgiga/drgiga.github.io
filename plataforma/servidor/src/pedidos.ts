@@ -24,6 +24,8 @@ export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: bo
   cancelado: { nome: "Cancelado", vai: [], final: true },
   expirado: { nome: "Expirado (não pago)", vai: [], final: true },
 };
+/** Situações em que o estoque já foi baixado. */
+export const EM_ANDAMENTO = ["separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "pronto_retirada", "entregue", "retirado"];
 /** Cupom aplicado pelo cliente, guardado à parte: se o "leve mais" vencer, a venda ainda conta para o parceiro. */
 const cupomDigitado = (v: unknown) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 30) || null;
 export const RESERVA_ONLINE_MIN = 60;          // checkout do Asaas expira em 60 min
@@ -36,31 +38,40 @@ export async function horasReservaWhatsapp(env: Env) {
 
 export const hojeRecife = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Recife" }).format(new Date());
 
+const MESMO_PONTO = 5; // tantas ruas no mesmo ponto = a base só sabia o meio do bairro
+/** O que a base de CEP do site sabe de um CEP: rua e ponto no mapa. Nada sai para outro serviço. */
+export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; bairro: string; cidade: string; lat: number | null; lng: number | null; aproximada: boolean } | null> {
+  const nome = `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
+  const cache = await env.KV.get(`cep:${nome}`, "json") as Raw;
+  let d = cache;
+  if (!d) {
+    try {
+      const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
+      if (!r.ok) return null;
+      d = await r.json();
+    } catch (e) {
+      // Site fora do ar ou rede instável: segue com "frete a combinar" em vez de derrubar o pedido (auditoria F-006).
+      console.log("base de CEP indisponível", nome, String(e));
+      return null;
+    }
+    await env.KV.put(`cep:${nome}`, JSON.stringify(d), { expirationTtl: 86400 * 7 }).catch((e) => console.log("cache de CEP", String(e))); // é só cache
+  }
+  const row = d?.r?.[cep.slice(2)];
+  if (!row) return null;
+  const nomes = { rua: row[0] ?? "", bairro: d!.b?.[row[1]] ?? "", cidade: d!.m?.[row[2]] ?? "" };
+  if (typeof row[3] !== "number") return { ...nomes, lat: null, lng: null, aproximada: true };
+  let iguais = 0;
+  for (const x of Object.values(d!.r) as any[]) if (x[3] === row[3] && x[4] === row[4]) iguais++;
+  return { ...nomes, lat: row[3] / 1e4, lng: row[4] / 1e4, aproximada: iguais >= MESMO_PONTO };
+}
+
 export function contexto(env: Env): Contexto {
   return {
     hoje: hojeRecife(),
     pagamentoOnline: env.PAGAMENTO_ONLINE === "ligado" && temEmpresaPagamento(env),
     jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
     usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
-    coordsCep: async (cep) => {
-      const nome = `${cep.slice(0, 2)}${Number(cep[2]) < 5 ? "a" : "b"}`;
-      const cache = await env.KV.get(`cep:${nome}`, "json") as Raw;
-      let d = cache;
-      if (!d) {
-        try {
-          const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
-          if (!r.ok) return null;
-          d = await r.json();
-        } catch (e) {
-          // Site fora do ar ou rede instável: segue com "frete a combinar" em vez de derrubar o pedido (auditoria F-006).
-          console.log("base de CEP indisponível", nome, String(e));
-          return null;
-        }
-        await env.KV.put(`cep:${nome}`, JSON.stringify(d), { expirationTtl: 86400 * 7 }).catch((e) => console.log("cache de CEP", String(e))); // é só cache
-      }
-      const row = d?.r?.[cep.slice(2)];
-      return row && typeof row[3] === "number" ? { lat: row[3] / 1e4, lng: row[4] / 1e4 } : null;
-    },
+    coordsCep: async (cep) => { const l = await linhaDoCep(env, cep); return l?.lat != null ? { lat: l.lat, lng: l.lng! } : null; },
   };
 }
 
@@ -101,15 +112,16 @@ export const LIMITE_PEDIDOS = { ipHora: 30, telefoneHora: 6, telefoneAbertos: 3 
 export type LimitesPedido = typeof LIMITE_PEDIDOS;
 // Empresa que recebe cada forma de pagamento online (Fernando 28/12: Pix e cartão pela InfinitePay por enquanto; Asaas e
 // Mercado Pago ficam prontos como opção no painel). Fica no KV (ajuste do servidor). `aviso`: a loja avisa, antes do botão,
-// que o cliente vai pagar na página da empresa e depois volta (Fernando 28/12; sem a chave = ligado).
+// que o cliente vai pagar na página da empresa e depois volta (Fernando 28/12; sem a chave = ligado). `zap`: botão menor
+// "Prefiro finalizar pelo WhatsApp" embaixo do Pagar, para a loja cobrar por lá (Fernando 28/12 15h34; sem a chave = ligado).
 export const EMPRESAS_PAGAMENTO = ["infinitepay", "asaas", "mercadopago"] as const;
 export type EmpresaPagamento = (typeof EMPRESAS_PAGAMENTO)[number];
 export const EMPRESAS_PADRAO: { pix: EmpresaPagamento; cartao: EmpresaPagamento } = { pix: "infinitepay", cartao: "infinitepay" };
-export async function empresasPagamento(env: Env): Promise<{ pix: EmpresaPagamento; cartao: EmpresaPagamento; aviso: boolean }> {
+export async function empresasPagamento(env: Env): Promise<{ pix: EmpresaPagamento; cartao: EmpresaPagamento; aviso: boolean; zap: boolean }> {
   let v: Raw = null;
   try { v = JSON.parse((await env.KV.get("ajuste:empresasPagamento")) ?? "null"); } catch { /* padrão */ }
   const ok = (x: unknown): x is EmpresaPagamento => (EMPRESAS_PAGAMENTO as readonly string[]).includes(String(x));
-  return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao, aviso: v?.aviso !== false };
+  return { pix: ok(v?.pix) ? v.pix : EMPRESAS_PADRAO.pix, cartao: ok(v?.cartao) ? v.cartao : EMPRESAS_PADRAO.cartao, aviso: v?.aviso !== false, zap: v?.zap !== false };
 }
 /** Empresas prontas para pedido de cliente: InfinitePay com a chave; Asaas só na conta real (ASAAS_ENV=producao). */
 export const empresasProntas = (env: Env): Record<EmpresaPagamento, boolean> => ({ infinitepay: !!env.INFINITEPAY_API_KEY, asaas: env.ASAAS_ENV === "producao" && !!env.ASAAS_API_KEY_PRODUCAO, mercadopago: !!env.MERCADOPAGO_ACCESS_TOKEN && !!env.MERCADOPAGO_PUBLIC_KEY });
@@ -248,9 +260,15 @@ function baixarEstoque(env: Env, id: string, de: string, itens: Raw[]): D1Prepar
     : env.DB.prepare(`UPDATE produtos SET reservado=MAX(0,reservado-?1*${ATIVA}), estoque=CASE WHEN estoque IS NULL THEN NULL ELSE MAX(0,estoque-?1) END WHERE id=?2 AND ${GUARDA}`).bind(i.quantidade, i.produto_id, 0, 0, id, de)),
     env.DB.prepare("UPDATE pedidos SET reserva_ativa=0 WHERE id=? AND situacao=?").bind(id, de)];
 }
+/** Cancelado depois de separado: o que foi baixado volta para a venda (decisão do Fernando, 28/12). */
+function devolverEstoque(env: Env, id: string, de: string, itens: Raw[]): D1PreparedStatement[] {
+  return itens.map((i) => i.variacao
+    ? env.DB.prepare("UPDATE variacoes SET estoque=estoque+?1 WHERE produto_id=?2 AND rotulo=?3 AND estoque IS NOT NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=?4 AND situacao=?5)").bind(i.quantidade, i.produto_id, i.variacao, id, de)
+    : env.DB.prepare("UPDATE produtos SET estoque=estoque+?1 WHERE id=?2 AND estoque IS NOT NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=?3 AND situacao=?4)").bind(i.quantidade, i.produto_id, id, de));
+}
 const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
 
-export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean } = {}) {
+export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean; devolucao?: boolean; foraDaLoja?: boolean } = {}) {
   const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
   const de = p.situacao;
@@ -258,16 +276,21 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const regra = SITUACOES[de];
   if (!SITUACOES[para]) throw new ErroUsuario("Situação desconhecida.");
   const sistema = extra.sistema && ((de === "aguardando_pagamento" && (para === "pago" || para === "expirado")) || ((de === "postado" || de === "em_transito") && (para === "em_transito" || para === "entregue")));
-  if (!sistema && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
+  // devolução (28/12): só pelo cancelamento ligado ao Olist (cancelar-olist.ts), que pergunta se o produto voltou
+  const devolucao = extra.devolucao === true && para === "cancelado" && EM_ANDAMENTO.includes(de);
+  if (!sistema && !devolucao && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
   if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
-  if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Faça o estorno no Asaas antes de cancelar (o estorno pelo painel entra junto com o pagamento online).", 409);
+  if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Devolva o dinheiro ao cliente e marque \"Devolvi o dinheiro\" no pedido antes de cancelar.", 409);
   const t = agora();
   const st: D1PreparedStatement[] = [];
-  const baixou = ["separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "pronto_retirada", "entregue", "retirado"].includes(de);
+  const baixou = EM_ANDAMENTO.includes(de);
   // pedido "espelho" do site (controla_estoque=0): o estoque é controlado fora do painel, então nada de reserva/baixa aqui
   const itens = p.controla_estoque === 0 ? [] : await itensDoPedido(env, id);
   if (p.controla_estoque !== 0) {
-    if (para === "cancelado" || para === "expirado") { if (!baixou) st.push(...liberarReserva(env, id, de, itens)); }
+    if (para === "cancelado" || para === "expirado") {
+      if (!baixou) st.push(...liberarReserva(env, id, de, itens));
+      else if (!extra.foraDaLoja) st.push(...devolverEstoque(env, id, de, itens)); // com o cliente ainda: não volta para a venda
+    }
     if (para === "separando" && !baixou) st.push(...baixarEstoque(env, id, de, itens));
   }
   st.push(env.DB.prepare("UPDATE pedidos SET situacao=?, rastreio=COALESCE(?, rastreio), reserva_expira_em=CASE WHEN ? IN ('separando','cancelado','expirado') THEN NULL ELSE reserva_expira_em END, pagamento_status=CASE WHEN ?='pago' THEN 'pago' WHEN ?='expirado' THEN 'expirado' ELSE pagamento_status END, atualizado_em=? WHERE id=? AND situacao=?")
@@ -446,6 +469,9 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
   const valores = { subtotal: inteiro(b.subtotalCents), desconto: inteiro(b.discountCents), pix: inteiro(b.pixDiscountCents), frete: inteiro(b.shippingFeeCents), total: inteiro(b.totalCents), clube: inteiro(b.clube?.credito ?? 0) };
   const forma = ["pix", "cartao", "dinheiro"].includes(b.paymentMethod) ? b.paymentMethod : "pix";
   const entrega = b.delivery === "entrega" ? "entrega" : "retirada";
+  // só para mostrar e imprimir: valor estranho vira "não informado", nunca recusa o pedido
+  const tr = Number(b.changeForCents ?? 0), troco = forma === "dinheiro" && "changeForCents" in b && Number.isInteger(tr) && tr >= 0 && tr <= 100_000_000 ? tr : null;
+  const freteAConfirmar = entrega === "entrega" && b.freightToConfirm === true && valores.frete === 0;
   const registrado = async () => {
     const ja = await env.DB.prepare("SELECT p.id, p.numero FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.ref_site=? AND c.telefone=?").bind(ref, tel).first<Raw>()
       ?? await env.DB.prepare("SELECT p.id, p.numero FROM pedido_chaves k JOIN pedidos p ON p.id=k.pedido_id WHERE k.chave=?").bind(`site:${ref}:${tel}`).first<Raw>(); // trocado por outro
@@ -485,8 +511,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
   if (b.cpf) await guardarCpf(env, cli!.id, b.cpf);
   const end = entrega === "entrega" && b.address && typeof b.address === "object" ? JSON.stringify(b.address).slice(0, 2000) : null;
   const usado = valores.desconto > 0 && cupomDigitado(b.couponCode) === digitado && digitado ? cupomDe(cfgCupons ? JSON.parse(cfgCupons.valor) : [], digitado) : null; // só o cupom que deu desconto
-  const troco = forma === "dinheiro" && b.changeForCents != null ? inteiro(b.changeForCents) : null;
-  const obs = [troco ? `Troco para ${reais(troco)}.` : troco === 0 ? "Sem troco." : "", String(b.notes ?? "").trim().slice(0, 500)].filter(Boolean).join(" ") || null;
+  const obs = String(b.notes ?? "").trim().slice(0, 500) || null; // o troco vai na coluna dele (troco_para)
   const avisoAnt = !ant ? "" : ant.pago ? `Este cliente já pagou o pedido nº ${ant.numero} pelo site. Confira se é a mesma compra antes de cobrar.`
     : ant.analise ? `Confira antes de cobrar: o pedido nº ${ant.numero}, da mesma compra, está com o pagamento do cartão em análise. Se for aprovado, não cobre este.`
     : ant.duvida ? `Confira se é a mesma compra: o pedido nº ${ant.numero} estava com o pagamento aberto no site, e não deu para saber se foi pago.`
@@ -495,20 +520,25 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
   const troca = await prepararTroca(env, b.substitui, valores.clube > 0);
   const encerrar = ant && !ant.pago && !ant.duvida && !ant.encerrado ? ant : null;
   if (encerrar && valores.clube > 0) { const c = await soltarCredito(env, encerrar.id); if (c) troca.creditos.push(c); }
+  let comDireto = true; // a migração 0047 pode entrar depois do código: sem a coluna, o pedido fica gravado do mesmo jeito
   for (let tentativa = 1; ; tentativa++) {
     const num = await proximoNumero(env), id = `DG${num}`;
     try {
       await env.DB.batch([
         env.DB.prepare(`INSERT INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, parcelas, entrega, endereco, subtotal, desconto, cupom, cupom_digitado, base_cupom, desconto_pix, frete, total, observacao,
-          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, aviso, nome_pedido, direto, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?,?,?,?)`)
+          reserva_expira_em, reserva_ativa, controla_estoque, ref_site, aviso, nome_pedido, criado_em, atualizado_em) VALUES (?,?,?,'novo',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,0,0,?,?,?,?,?)`)
           .bind(id, num, cli!.id, forma, Math.min(12, Math.max(1, Number(b.installments) || 1)), entrega, end, valores.subtotal, valores.desconto, b.couponCode ? String(b.couponCode).slice(0, 30) : null, digitado, baseCupom,
-            valores.pix, valores.frete, valores.total, obs, ref, aviso, nome, direto ? 1 : 0, t, t),
+            valores.pix, valores.frete, valores.total, obs, ref, aviso, nome, t, t),
+        ...(direto && comDireto ? [env.DB.prepare("UPDATE pedidos SET direto=1 WHERE id=?").bind(id)] : []),
         env.DB.prepare("INSERT INTO pedido_chaves (chave, pedido_id, criado_em) VALUES (?,?,?)").bind(`site:${ref}:${tel}`, id, t),
         ...itens.map((i: Raw, k: number) => env.DB.prepare("INSERT INTO pedido_itens (pedido_id, linha, produto_id, variacao, sku, nome, quantidade, unitario) VALUES (?,?,?,?,?,?,?,?)")
           .bind(id, k + 1, i.produto_id, i.variacao, i.sku, i.nome, i.quantidade, i.unitario)),
         env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, null, "novo", `Pedido do site ${direto ? "em dinheiro, direto para o painel" : "pelo WhatsApp"} (nº ${ref})`, "cliente", t),
         ...(valores.clube > 0 ? [env.DB.prepare("UPDATE pedidos SET credito_clube=? WHERE id=?").bind(valores.clube, id)] : []),
       ]);
+      // fora do lote: se a migração 0065 ainda não entrou no banco, o pedido fica gravado do mesmo jeito, só sem estes dois dados
+      if (troco !== null || freteAConfirmar) await env.DB.prepare("UPDATE pedidos SET troco_para=?, frete_a_confirmar=? WHERE id=?").bind(troco, freteAConfirmar ? 1 : 0, id).run()
+        .catch((e: unknown) => console.log("troco e frete do pedido", id, String(e).slice(0, 200)));
       await clubeNoPedido(env, b.clube, { id, telefone: tel, nome, cpf: b.cpf, subtotal: valores.subtotal, desconto: valores.desconto, pix: valores.pix, cupom: digitado, leveMais: b.clube?.leveMais === true,
         itens: itens.map((i: Raw) => ({ skus: [i.sku, cat.find((x) => x.id === i.produto_id)?.sku], total: i.unitario * i.quantidade })) });
       if (encerrar) await mudarSituacao(env, encerrar.id, "expirado", "sistema", { sistema: true, nota: `Cliente refez a compra ${direto ? "em dinheiro" : "pelo WhatsApp"} (pedido nº ${num})` }).then(() => fecharPagina?.(encerrar.id)).catch(async (e) => {
@@ -522,6 +552,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
       // o mesmo pedido chegou duas vezes ao mesmo tempo: só um grava, os outros recebem o que ficou
       if (/UNIQUE constraint failed: pedido_chaves/.test(String(e?.message))) { const r = await registrado(); if (r) return r; }
       if (/UNIQUE constraint failed: pedidos\.(numero|id)/.test(String(e?.message)) && tentativa < TENTATIVAS_NUMERO) continue;
+      if (comDireto && /no such column: direto/i.test(String(e?.message))) { comDireto = false; continue; }
       await desfazerTroca(env, troca, null);
       throw e;
     }
@@ -533,18 +564,20 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
 const diaRecife = (ms = Date.now()) => new Date(ms - 3 * 3600_000).toISOString().slice(0, 10);
 // Contador no D1, somado num comando só (dois clientes juntos não se perdem; o KV tem cota pequena de gravação), e no máximo
 // 20 por hora por rede (supervisor, 28/12).
-export async function contarChegadaPagamento(env: Env, ip: string) {
+export async function contarChegadaPagamento(env: Env, ip: string, etapa: "pagamento" | "whatsapp" = "pagamento") {
   if ((await contarPorRede(env, "funil", ip)) > 20) return;
-  await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1").bind(`funil:pagamento:${diaRecife()}`).run();
+  await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1").bind(`funil:${etapa}:${diaRecife()}`).run();
 }
 export async function funilPagamento(env: Env, dias: number) {
   const hoje = Date.now(), lista = Array.from({ length: dias }, (_, i) => diaRecife(hoje - i * 86400_000));
   const ch = await env.DB.prepare(`SELECT COALESCE(SUM(falhas),0) n FROM tentativas_login WHERE chave IN (${lista.map(() => "?").join(",")})`).bind(...lista.map((d) => `funil:pagamento:${d}`)).first<{ n: number }>();
   const chegaram = Number(ch?.n ?? 0);
+  // 28/12 (supervisor): quem tocou em "Prefiro finalizar pelo WhatsApp" conta à parte, não como "chegou e não pagou"
+  const zp = await env.DB.prepare(`SELECT COALESCE(SUM(falhas),0) n FROM tentativas_login WHERE chave IN (${lista.map(() => "?").join(",")})`).bind(...lista.map((d) => `funil:whatsapp:${d}`)).first<{ n: number }>();
   const desde = new Date(Date.parse(lista[lista.length - 1] + "T03:00:00.000Z")).toISOString();
   const r = await env.DB.prepare(`SELECT COUNT(*) abriram, COUNT(DISTINCT cliente_id) clientes,
       COUNT(DISTINCT CASE WHEN pagamento_status IN ('pago','estornado') THEN id END) pagaram,
       COALESCE(SUM(CASE WHEN pagamento_status IN ('pago','estornado') THEN total END),0) valor
     FROM pedidos p WHERE teste=0 AND criado_em>=? AND EXISTS (SELECT 1 FROM pedido_eventos e WHERE e.pedido_id=p.id AND e.de IS NULL AND e.para='aguardando_pagamento')`).bind(desde).first<Raw>();
-  return { dias, desde: lista[lista.length - 1], chegaram, abriram: Number(r?.abriram ?? 0), clientes: Number(r?.clientes ?? 0), pagaram: Number(r?.pagaram ?? 0), valorPagoCents: Number(r?.valor ?? 0) };
+  return { dias, desde: lista[lista.length - 1], chegaram, whatsapp: Number(zp?.n ?? 0), abriram: Number(r?.abriram ?? 0), clientes: Number(r?.clientes ?? 0), pagaram: Number(r?.pagaram ?? 0), valorPagoCents: Number(r?.valor ?? 0) };
 }

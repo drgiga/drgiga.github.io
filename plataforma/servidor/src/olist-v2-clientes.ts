@@ -5,6 +5,7 @@ import { Est } from "./estado-sync";
 // Pedido cancelado não conta. Nada é gravado no Olist.
 import type { Env, Raw } from "./tipos";
 import { agora } from "./util";
+import { temEsquema } from "./esquema";
 import { v2, OlistLimite, paginaPesquisa, dataOlist, pedirReleitura } from "./olist-v2";
 
 const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s || null; };
@@ -12,6 +13,7 @@ const centavos = (v: unknown) => { const n = Number(String(v ?? "0").replace(/\.
 const isoDeBR = (d: unknown) => { const m = String(d ?? "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 const digitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const CANCELADO = /cancel/i;
+const SEM_DONO = /^\s*consumidor(\s+(final|n[aã]o\s+identificado|padr[aã]o))?\s*$/i;
 const INCREMENTO_MS = 3 * 60_000; // procurar contatos e pedidos novos/alterados a cada 3 min (22/12: a venda pede a releitura do estoque dos itens)
 
 function gravarContato(env: Env, c: Raw, t: string) {
@@ -135,10 +137,13 @@ export async function situacaoClientesOlist(env: Env) {
  * id = id do contato no Olist (números grandes; os clientes do site têm ids pequenos).
  */
 export async function clientesDoOlist(env: Env) {
+  const vinculo = await temEsquema(env, "vinculo");
   const [cs, ps] = await Promise.all([
     env.DB.prepare("SELECT * FROM olist_contatos WHERE COALESCE(situacao,'') NOT LIKE 'E%'").all<Raw>(),
-    env.DB.prepare("SELECT olist_id, numero, data, nome, valor, situacao, cliente_codigo, cliente_doc, cliente_fone, cliente_email, forma, canal, itens FROM olist_pedidos ORDER BY data").all<Raw>(),
+    env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.cliente_codigo, o.cliente_doc, o.cliente_fone, o.cliente_email, o.forma, o.canal, o.itens${vinculo ? ", g.contato_id FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id" : " FROM olist_pedidos o"} ORDER BY o.data`).all<Raw>(),
   ]);
+  // 28/12: primeiro o número do cadastro que o Olist guarda na própria venda (contato_id, ver olist-v3-vinculos.ts); acompanha
+  // cadastros juntados lá. O resto vale só para a venda que ainda não tem esse número.
   // 23/12 (Fernando): nunca juntar só pelo nome. Pedido -> contato por CPF, código do contato, celular (últimos 8 dígitos,
   // só se um único contato tem esse celular) ou e-mail (idem). Sem nada disso, o pedido vira ficha própria pelo celular ou
   // e-mail do pedido; sem nenhum dos dois, fica fora do CRM (não dá para saber quem é). Nada é gravado: é só a leitura do painel.
@@ -146,8 +151,9 @@ export async function clientesDoOlist(env: Env) {
   const mail = (v: unknown) => String(v ?? "").trim().toLowerCase();
   const porDoc = new Map<string, Raw>(), porCod = new Map<string, Raw>(), porFone = new Map<string, Raw | null>(), porEmail = new Map<string, Raw | null>();
   const unico = (m: Map<string, Raw | null>, k: string, item: Raw) => { if (k) m.set(k, m.has(k) && m.get(k) !== item ? null : item); };
-  const out = new Map<number | string, Raw>();
+  const out = new Map<number | string, Raw>(), balcao = new Set<number>();
   for (const c of cs.results) {
+    if (SEM_DONO.test(c.nome ?? "")) { balcao.add(c.olist_id); continue; } // cadastro de balcão: não é uma pessoa
     const item = {
       id: c.olist_id, nome: c.nome, telefone: digitos(c.celular || c.fone) || null, email: c.email, criado_em: c.criado ?? c.lido_em,
       endereco: c.endereco || c.cidade ? { cep: c.cep ?? "", street: c.endereco ?? "", number: c.numero ?? "", complement: c.complemento ?? "", neighborhood: c.bairro ?? "", city: c.cidade ?? "", state: c.uf ?? "" } : null,
@@ -160,11 +166,12 @@ export async function clientesDoOlist(env: Env) {
     unico(porFone, fone8(c.celular), item); unico(porFone, fone8(c.fone), item);
     unico(porEmail, mail(c.email), item);
   }
+  const sumidos = cs.results.filter((c) => c.sumiu_em).map((c) => c.olist_id);
   const avulsos = new Map<string, Raw>();
   for (const p of ps.results) {
-    if (CANCELADO.test(p.situacao ?? "")) continue;
+    if (CANCELADO.test(p.situacao ?? "") || balcao.has(p.contato_id)) continue;
     const f = fone8(p.cliente_fone), e = mail(p.cliente_email);
-    let c = (p.cliente_doc && porDoc.get(digitos(p.cliente_doc))) || (p.cliente_codigo && porCod.get(String(p.cliente_codigo))) || (f && porFone.get(f)) || (e && porEmail.get(e)) || undefined;
+    let c = (p.contato_id && out.get(p.contato_id)) || (p.cliente_doc && porDoc.get(digitos(p.cliente_doc))) || (p.cliente_codigo && porCod.get(String(p.cliente_codigo))) || (f && porFone.get(f)) || (e && porEmail.get(e)) || undefined;
     if (!c) {
       const k = f ? "f:" + f : e ? "e:" + e : "";
       if (!k) continue; // sem CPF, código, celular nem e-mail: não dá para saber quem é
@@ -176,6 +183,8 @@ export async function clientesDoOlist(env: Env) {
     }
     c.pedidos.push({ id: p.olist_id, numero: p.numero, em: p.data ? p.data + "T12:00:00.000Z" : null, total: p.valor ?? 0, canal: p.canal, mkt: marketplace(p.canal), lendo: !p.itens, forma: p.forma, itens: p.itens ? JSON.parse(p.itens) : [] });
   }
+  // cadastro que não existe mais no Olist (excluído ou juntado a outro) e ficou sem venda: não é cliente
+  for (const id of sumidos) if (!out.get(id)?.pedidos.length) out.delete(id);
   return [...out.values()];
 }
 
@@ -185,6 +194,14 @@ export function marketplace(canal: unknown): string {
   const M: [RegExp, string][] = [[/mercado\s*li[bv]re|\bmeli\b/i, "Mercado Livre"], [/shopee/i, "Shopee"], [/amazon/i, "Amazon"], [/magalu|magazine\s*luiza/i, "Magalu"], [/tik\s*tok/i, "TikTok Shop"], [/shein/i, "Shein"], [/temu/i, "Temu"],
     [/americanas|submarino|b2w/i, "Americanas"], [/casas\s*bahia|via\s*varejo/i, "Casas Bahia"], [/netshoes/i, "Netshoes"], [/centauro/i, "Centauro"], [/carrefour/i, "Carrefour"], [/ifood/i, "iFood"], [/rappi/i, "Rappi"], [/olist\s*store|marketplace/i, "marketplace"]];
   return M.find(([r]) => r.test(c))?.[1] ?? "";
+}
+
+/** Marketplace da venda pelo canal. Sem canal (itens ainda não lidos, ou cancelada antes da leitura), usa o formato do nº no e-commerce:
+ *  Mercado Livre = 16 dígitos começando em 2000; Amazon = 3-7-7 dígitos; Shopee = data (aammdd) + 8 letras ou números. */
+export function marketplaceDaVenda(canal: unknown, ecommerce: unknown): string {
+  if (String(canal ?? "").trim()) return marketplace(canal);
+  const n = String(ecommerce ?? "").trim().replace(/^#/, "").toUpperCase();
+  return /^2000\d{12}$/.test(n) ? "Mercado Livre" : /^\d{3}-\d{7}-\d{7}$/.test(n) ? "Amazon" : /^2\d(0[1-9]|1[0-2])([0-2]\d|3[01])(?=.*[A-Z])[0-9A-Z]{8}$/.test(n) ? "Shopee" : "";
 }
 
 /** Números de 3 a 8 dígitos das observações do pedido no Olist (ex.: "Pedido do site #123456"), para juntar com o pedido do site. */

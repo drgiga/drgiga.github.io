@@ -2,47 +2,55 @@ import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d
 import { porcoesDaLoja } from "./recompra";
 import { apurarJuntos, juntosDaLoja, juntosDoPainel } from "./junto";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
-import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago } from "./mercadopago";
+import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago, cancelarPixMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { paginaInstalar } from "./instalar";
+import { centralPrecos, lerPrecosAgora, custosVoltamAoOlist, mudarCentralPrecos, precosDoOlist, precosDoPar, salvarCusto, validarPreco } from "./precos";
+import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, mudarVerCusto, soDono, tirarAcesso } from "./equipe";
+import { custosDoPar, devolverCusto, estadoSemCusto, pareador, podeVerCusto } from "./custos";
 import { limparRegistrosAntigos } from "./retencao";
+import { marketplaceDaVenda } from "./olist-v2-clientes";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
 import { codigoDoDrive } from "./copia-drive";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
 import { tokenAcompanhar, acompanhar, fotoAcompanhar, verEntrega, marcarEntrega, entregaDoPedido, prepararEntrega, mensagensEntrega, salvarMensagensEntrega, MSG_PADRAO } from "./entrega";
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, json, cors, lerJson, agora, auditar, iguaisSeguro } from "./util";
+import { ErroUsuario, json, cors, lerJson, agora, auditar, auditarVarios, iguaisSeguro } from "./util";
 import { soltarCredito, apurarClube, aniversarioClube, cadastrarClube, contaClube, extratoClube, mudarMembro, novoMembro, painelClube, regrasPublicas, sairClube, salvarRegras, vistoClube } from "./clube";
 import { criarDono, redefinirSenhaDono, entrar, sair, hashSessao, adminDaSessao, cookieSessao, type Admin } from "./auth";
-import { listarRecebimentos, registrarRecebimento, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
+import { listarRecebimentos, registrarRecebimento, marcarDevolvido, cobrarDeNovo, resolverAviso, desfazerRecebimento, combinarVencimento, clientesCompletos, lerEstado, gravarEstado, mudarEstado } from "./financeiro";
 import { listarParceiros, padroesParceiro, salvarPadrao, salvarParceiro, ligarLink, completarCadastros, excluirParceiro, usarCredito, desfazerUso } from "./parceiros";
 import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookieParceiro, sairParceiro, contaDoParceiro } from "./parceiro-acesso";
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
-import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, testeAsaas } from "./pedido-teste";
+import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, apagarPedidosTeste, testeAsaas } from "./pedido-teste";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
+import { EM_ANDAMENTO, prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
+import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
+import { cadastrosDoPedido, enviarPedidosOlist, enviosDosPedidos, mudarPedidosOlist, opcoesPedidosOlist, pedidosOlistExiste, resolverEnvio, situacaoPedidosOlist } from "./olist-envio";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
+import { linkMapa } from "./mapa";
 import { mesclarCupons } from "./mesclar";
+import { contarJanela, guardarContatoJanela, resultadoJanela } from "./janela";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
-import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
+import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, mudarPromocoes, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
 import { tipoVariacao } from "./tipo-variacao";
 import { aceitarPedidoSenha, mandarLinkSenha, senhaNovaPeloLink, senhaPorEmail } from "./senha-email";
 import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos, fotosVistas } from "./variacoes";
-import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBotaoWhatsapp, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
+import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBotaoWhatsapp, validarRodape, validarJanelaDesconto, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string; depois: (p: Promise<unknown>) => unknown };
 const rota = (m: string, p: string) => (c: Ctx) => c.req.method === m && c.url.pathname === p;
@@ -81,29 +89,32 @@ function recusarConflito(r: { conflitos?: string[] }) {
 }
 
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
-async function produtosCompletos(env: Env) {
-  const [cod, ps, vs, cs, gs, fora, extras] = await Promise.all([
+async function produtosCompletos(env: Env, verCusto = false) {
+  const [cod, ps, vs, cs, gs, fora, extras, par, central] = await Promise.all([
     codigosDoPainel(env),
-    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
-    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean, json_extract(extra,'$.img') AS img FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
+    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, preco_local, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, preco, estoque, reservado, ativo, sku, ean, json_extract(extra,'$.img') AS img FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
     env.DB.prepare("SELECT chave, nome, pai, json_extract(extra,'$.grupo') AS grupo, json_extract(extra,'$.marca') AS marca, json_extract(extra,'$.textoTipos') AS textoTipos FROM categorias ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT p.id, MAX(o.grade_tipo) AS g FROM produtos p JOIN olist_itens o ON o.codigo=p.sku WHERE o.grade_tipo IS NOT NULL GROUP BY p.id").all<Raw>(),
     Est.get(env, "olist2:fora"),
     configChave(env, "subcategoriasExtrasPorSku"),
+    pareador(env), centralPrecos(env),
   ]);
+  const noOlist = precosDoPar(par), custos = verCusto ? custosDoPar(par) : null; // quem não pode ver nem recebe o número
   const grade = new Map(gs.results.map((x) => [x.id, x.g as string]));
   const pai: Record<string, string> = {};
   for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
   const porProduto: Record<number, Raw[]> = {};
-  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean), ...(v.img ? { img: v.img } : {}) });
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean), ...(v.preco != null ? { preco: v.preco } : {}), ...(v.img ? { img: v.img } : {}), ...(custos ? { custo: custos.de(v.produto_id, v.rotulo, v.sku) } : {}) });
   const itens = ps.results.map((p) => {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
-    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, extras: Array.isArray(extras?.[p.sku]) ? extras[p.sku] : [], cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
+    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, extras: Array.isArray(extras?.[p.sku]) ? extras[p.sku] : [], cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo, precoAqui: !!p.preco_local, precoOlist: noOlist(p.id, porProduto[p.id]),
       estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, fotos: Array.isArray(x.g) ? x.g : [], destaque: !!x.mv, semCat: !!x.pc, descricao: !!x.d, variacoes: porProduto[p.id] ?? [],
-      tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null };
+      tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null,
+      ...(custos ? { custo: custos.de(p.id) } : {}) };
   });
-  return { itens, categorias: cs.results, estoqueFora: JSON.parse(fora ?? "[]") };
+  return { itens, precos: { central, lidoEm: await Est.get(env, "olist2:extraEm") }, categorias: cs.results, estoqueFora: JSON.parse(fora ?? "[]") };
 }
 /** Categorias em que um produto pode ficar: as subcategorias, e a principal que não tem nenhuma.
  *  Acessórios e Outros têm uma subcategoria com a mesma chave da principal: entram por ela. */
@@ -114,25 +125,56 @@ async function categoriasDeProduto(env: Env) {
 
 /** Pedidos para o painel (os 300 mais recentes) já com itens, endereço e prazo da reserva: uma chamada só. */
 async function pedidosCompletos(env: Env) {
+  const lista = (extras: string) => env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
+      FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>();
+  const semColuna = (extras: string) => (e: unknown) => { if (!/no such column/i.test(String(e))) throw e; return lista(extras); };
   const [ps, its] = await Promise.all([
-    env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.direto, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
-      FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>(),
+    // migração que ainda não entrou no banco (0065, 0047): sem as colunas dela, a lista abre do mesmo jeito
+    lista("p.direto, p.troco_para, p.frete_a_confirmar, ").catch(semColuna("p.troco_para, p.frete_a_confirmar, ")).catch(semColuna("")),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
   ]);
   const porPedido: Record<string, Raw[]> = {};
   for (const i of its.results) (porPedido[i.pedido_id] ??= []).push(i);
   const site = ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] }));
-  return { itens: site, olist: await vendasOlist(env, site), situacoes: SITUACOES, agora: agora() };
+  // cancelamento ligado ao Olist (28/12): mostra o que falta resolver e, ligado, deixa cancelar também o que já saiu da loja
+  const canc = await cancelamentosAbertos(env), ligado = (await cfgCancelar(env)).modo === "ligado";
+  for (const p of site as Raw[]) if (canc.has(p.id)) p.canc = canc.get(p.id);
+  const envios = await enviosDosPedidos(env); // pedido do site -> Olist (28/12)
+  for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
+  // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
+  const h = await historicoDosPedidos(env);
+  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, atencao: x.atencao }); }
+  const situacoes = ligado ? Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s])) : SITUACOES;
+  return { itens: site, olist: await vendasOlist(env, site), situacoes, agora: agora() };
+}
+/** O que o histórico conta sobre cada pedido da lista: a última mudança de situação, o pagamento e a devolução. */
+async function historicoDosPedidos(env: Env) {
+  const ev = (await env.DB.prepare(`SELECT pedido_id, de, para, nota, em FROM pedido_eventos WHERE pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300)
+    AND (de IS NOT para OR nota LIKE '%estornado%' OR nota LIKE 'Contestação%' OR nota LIKE 'Dinheiro devolvido%' OR nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%' OR nota LIKE 'Aviso conferido%') ORDER BY id`).all<Raw>()).results;
+  const m = new Map<string, Raw>();
+  for (const e of ev) {
+    const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
+    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota }; if (e.para === "pago") x.pago_em = e.em; }
+    else if (e.nota.startsWith("Aviso conferido")) delete x.atencao; // "Já resolvi" no painel
+    else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
+    else { x.devolvido_em = e.em; delete x.atencao; }
+  }
+  return m;
+}
+/** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
+async function vendaDosPedidos(env: Env) {
+  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
+  const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
 }
 
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
-export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
+export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
-  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, g.origem, g.ecommerce, g.criado
+  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
   const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
   const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
@@ -143,12 +185,23 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
   // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número.
   const usadas = new Set<number>();
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
-  const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
+  const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
+  // venda que saiu daqui (olist-envio.ts): a ligação é certa, sem palpite. Cancelada lá, volta a valer a regra comum
+  const enviadas = new Map((await env.DB.prepare("SELECT pedido_id, olist_id, olist_numero FROM olist_envios WHERE olist_id IS NOT NULL").all<Raw>().catch(() => ({ results: [] as Raw[] }))).results.map((x) => [x.pedido_id, x]));
+  const certas = new Set<string>(), porId = new Map(ol.map((x) => [Number(x.o.olist_id), x]));
   for (const p of reais) {
+    const e = enviadas.get(p.id); if (!e) continue;
+    const x = porId.get(Number(e.olist_id)); if (x?.canc) continue;
+    // recém-lançada: a cópia das vendas demora uns minutos, e o cancelamento não pode deixar de enxergar (28/12, supervisor)
+    const o = x?.o ?? { olist_id: Number(e.olist_id), numero: e.olist_numero, nome: p.nome, valor: p.total, data: String(p.criado_em).slice(0, 10), situacao: "Em aberto" };
+    usadas.add(o.olist_id); ligadas?.set(p.id, o); certas.add(p.id);
+  }
+  for (const p of reais) {
+    if (certas.has(p.id)) continue;
     const v = Number(p.total ?? 0), nums = [String(p.numero), String(p.ref_site ?? "")].filter((x) => x.length >= 3), dp = dia(p.criado_em), fp = f8(p.telefone);
     let melhor: Raw | null = null, nota = Infinity;
-    for (const { o, t, d, f, canc } of ol) {
-      if (usadas.has(o.olist_id)) continue;
+    for (const { o, t, d, f, canc, mkt } of ol) {
+      if (mkt || usadas.has(o.olist_id)) continue; // venda de marketplace nunca é o pedido do site
       const dias = Math.abs(d - dp), fone = f.length === 8 && f === fp;
       const valor = Math.abs(t - v) <= Math.max(500, v * 0.05) || (t < v && v - t <= Number(p.frete ?? 0) + Math.max(500, v * 0.05));
       const numObs = !!o.obs_nums && nums.some((n) => String(o.obs_nums).includes(" " + n + " "));
@@ -159,18 +212,24 @@ export async function vendasOlist(env: Env, site: Raw[]): Promise<Raw[]> {
       if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
-    if (melhor) usadas.add(melhor.olist_id);
+    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); }
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
-  return r.results.filter((o) => !mesmo(o)).map((o) => ({
+  // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
+  return ol.filter(({ o }) => !mesmo(o)).map(({ o, mkt }) => ({
     olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
-    origem: o.origem === 1 ? "PDV" : "Olist", itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
+    origem: o.origem === 1 ? "PDV" : "Olist", mkt, itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
   }));
 }
 
 async function publicas(c: Ctx): Promise<Response | null> {
   const { env, req, url } = c;
   if (rota("GET", "/instalar")(c)) return new Response(paginaInstalar(senhaPorEmail(env)), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("GET", "/convite")(c)) return new Response(PAGINA_CONVITE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'" } });
+  if (rota("POST", "/api/convite")(c)) {
+    if ((req.headers.get("Origin") ?? url.origin) !== url.origin) return json({ erro: "Origem não permitida." }, 403);
+    return json(await aceitarConvite(env, await lerJson(req, 2_000), c.ip), 200, { "Cache-Control": "no-store" });
+  }
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
@@ -190,12 +249,15 @@ async function publicas(c: Ctx): Promise<Response | null> {
   // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
   if (rota("POST", "/api/copia")(c)) return await entregarCopia(env, req);
   // Loja (28/12): qual empresa recebe cada forma (para o aviso "você vai pagar na página segura da ...") e o funil do pagamento
-  if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso }, 200, { "Cache-Control": "public, max-age=60" }); }
+  if (rota("GET", "/api/pagamento/empresas")(c)) { const e = await empresasPagamento(env); return json({ pix: e.pix, cartao: e.cartao, aviso: e.aviso, zap: e.zap }, 200, { "Cache-Control": "public, max-age=60" }); }
   if (rota("POST", "/api/funil")(c)) {
     const b = await lerJson(req).catch(() => ({}));
-    if (b?.etapa === "pagamento" && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env, c.ip).catch((e) => console.log("funil", e));
+    if ((b?.etapa === "pagamento" || b?.etapa === "whatsapp") && pagamentoOnlineAtivo(env)) await contarChegadaPagamento(env, c.ip, b.etapa).catch((e) => console.log("funil", e));
     return json({ ok: true });
   }
+  // Janela de desconto (28/12): quantas vezes abriu e o contato de quem pediu o cupom
+  if (rota("POST", "/api/janela/viu")(c)) { await contarJanela(env, c.ip).catch((e) => console.log("janela", e)); return json({ ok: true }); }
+  if (rota("POST", "/api/janela/contato")(c)) return json(await guardarContatoJanela(env, await lerJson(req, 2_000), c.ip));
   if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
@@ -209,7 +271,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (rota("POST", "/api/clube/aniversario")(c)) return json(await aniversarioClube(env, b.token, b.dia, b.mes));
     if (rota("POST", "/api/clube/sair")(c)) return json(await sairClube(env, b.token));
   }
-  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id), (id) => cancelarCheckoutAsaas(env, id))); }
+  if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id), (id) => Promise.all([cancelarCheckoutAsaas(env, id), cancelarPixMercadoPago(env, id)]))); }
   if (rota("POST", "/api/pedido")(c)) {
     await recusarSeManutencao(env);
     if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
@@ -244,6 +306,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
           }
           await soltarCredito(env, velho.id); // o crédito do clube volta agora, para valer no pedido novo
           await cancelarCheckoutAsaas(env, velho.id); // a página antiga não aceita mais pagamento
+          await cancelarPixMercadoPago(env, velho.id); // e o Pix antigo, já copiado no banco, também não
         }
       }
     }
@@ -263,7 +326,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
         const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
         if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
         else checkoutUrl = empresa === "infinitepay"
-          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
+          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
           : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
       } catch (e) {
         await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
@@ -307,7 +370,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
       // no sandbox, só o cartão vai pelo Asaas de testes, como antes.
       else if (empresa === "asaas" && env.ASAAS_ENV === "producao") checkoutUrl = await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, false, base, true);
       else checkoutUrl = inp.paymentMethod === "pix" || cartaoIp
-        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
+        ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${base}?pagamento=ok`, cartaoIp ? { semJuros: 3 } : undefined)
         : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: "cartao", nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, 3, true, base);
     } catch (e) {
       await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Teste: não abriu o pagamento" });
@@ -384,7 +447,16 @@ async function painel(c: Ctx): Promise<Response | null> {
   const a = c.admin!;
   const por = a.email;
   if (rota("POST", "/api/admin/sair")(c)) { await sair(env, req); return json({ ok: true }, 200, { "Set-Cookie": cookieSessao("", 0) }); }
-  if (rota("GET", "/api/admin/eu")(c)) return json(a);
+  if (rota("GET", "/api/admin/eu")(c)) return json({ ...a, verCusto: await podeVerCusto(env, a) });
+  // Equipe (28/12): só o dono vê, convida e tira
+  if (url.pathname.startsWith("/api/admin/equipe")) {
+    soDono(a);
+    if (rota("GET", "/api/admin/equipe")(c)) return json(await listarEquipe(env));
+    if (rota("POST", "/api/admin/equipe")(c)) return json(await convidar(env, await lerJson(req), por, url.origin));
+    if (rota("POST", "/api/admin/equipe/link")(c)) return json(await linkNovo(env, (await lerJson(req)).id, por, url.origin));
+    if (rota("POST", "/api/admin/equipe/custo")(c)) { const b = await lerJson(req); return json(await mudarVerCusto(env, b.id, b.ver === true, por)); }
+    if (rota("POST", "/api/admin/equipe/tirar")(c)) return json(await tirarAcesso(env, (await lerJson(req)).id, por));
+  }
   if (rota("POST", "/api/admin/importar")(c)) {
     // só na instalação, com o painel vazio: depois disso quem manda no catálogo é o painel, e importar apagaria o que só existe aqui
     if (await env.DB.prepare("SELECT 1 FROM produtos LIMIT 1").first()) throw new ErroUsuario("O catálogo já está no painel. A importação é só para a primeira vez.", 409);
@@ -406,22 +478,31 @@ async function painel(c: Ctx): Promise<Response | null> {
   const mcl = url.pathname.match(/^\/api\/admin\/clube\/membros\/(\d+)$/);
   if (mcl && req.method === "GET") return json(await extratoClube(env, Number(mcl[1])));
   if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
+  if (rota("GET", "/api/admin/janela")(c)) return json(await resultadoJanela(env));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
   if (rota("GET", "/api/admin/recompra/porcoes")(c)) return json(await porcoesDaLoja(env));
   if (rota("GET", "/api/admin/juntos")(c)) return json(await juntosDoPainel(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
   if (rota("POST", "/api/admin/recebimentos")(c)) return json(await registrarRecebimento(env, await lerJson(req), por));
+  const mdv = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/(devolvido|cobrar-de-novo)$/);
+  if (mdv && req.method === "POST") return json(await (mdv[2] === "devolvido" ? marcarDevolvido : cobrarDeNovo)(env, mdv[1], por));
+  const mav = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/aviso-conferido$/);
+  if (mav && req.method === "POST") return json(await resolverAviso(env, mav[1], (await lerJson(req)).aviso, por));
   const mrd = url.pathname.match(/^\/api\/admin\/recebimentos\/(\d+)\/desfazer$/);
   if (mrd && req.method === "POST") return json(await desfazerRecebimento(env, Number(mrd[1]), por));
   const mvc = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/vencimento$/);
   if (mvc && req.method === "POST") return json(await combinarVencimento(env, mvc[1], (await lerJson(req)).vence, por));
-  if (rota("GET", "/api/admin/estado")(c)) return json(await lerEstado(env));
+  if (rota("GET", "/api/admin/estado")(c)) { const e = await lerEstado(env); return json(e.nfNotas && !(await podeVerCusto(env, a)) ? estadoSemCusto(e) : e); }
   const mes = url.pathname.match(/^\/api\/admin\/estado\/(\w+)$/);
-  if (mes && req.method === "PATCH") return json(await mudarEstado(env, mes[1], (await lerJson(req, 210_000)).itens, por));
-  if (mes && req.method === "PUT") return json(await gravarEstado(env, mes[1], (await lerJson(req, 210_000)).valor, por));
+  if (mes && ["PATCH", "PUT"].includes(req.method)) {
+    const b = await lerJson(req, 210_000), k = req.method === "PATCH" ? "itens" : "valor";
+    // quem não vê o custo recebeu as notas sem ele: ao gravar, o custo guardado continua lá
+    if (mes[1] === "nfNotas" && b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && !(await podeVerCusto(env, a))) b[k] = devolverCusto(b[k], (await lerEstado(env)).nfNotas ?? {});
+    return json(await (req.method === "PATCH" ? mudarEstado : gravarEstado)(env, mes[1], b[k], por));
+  }
   if (rota("GET", "/api/admin/produtos")(c)) {
     const q = `%${(url.searchParams.get("busca") ?? "").trim()}%`;
-    if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env));
+    if (url.searchParams.get("completo") === "1") return json(await produtosCompletos(env, await podeVerCusto(env, a)));
     const rows = (await env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo FROM produtos WHERE nome LIKE ?1 OR sku LIKE ?1 ORDER BY ordem LIMIT 500").bind(q).all()).results;
     return json({ itens: rows });
   }
@@ -444,6 +525,18 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   const mco = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/codigos$/);
   if (mco && req.method === "PUT") return json(await salvarCodigos(env, Number(mco[1]), await lerJson(req), por));
+  // preço e custo com ou sem o Olist (28/12)
+  const mcu = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/custo$/);
+  if (mcu && req.method === "PUT") {
+    if (!(await podeVerCusto(env, a))) throw new ErroUsuario("Você não tem acesso ao preço de custo. Quem libera é o dono, em Equipe e login.", 403);
+    return json(await salvarCusto(env, Number(mcu[1]), (await lerJson(req)).custo ?? null, por));
+  }
+  if (rota("POST", "/api/admin/custos/olist")(c)) {
+    if (!(await podeVerCusto(env, a))) throw new ErroUsuario("Você não tem acesso ao preço de custo. Quem libera é o dono, em Equipe e login.", 403);
+    return json(await custosVoltamAoOlist(env, (await lerJson(req, 200_000)).produtos, por));
+  }
+  if (rota("PUT", "/api/admin/precos/central")(c)) { soDono(a, "muda quem define os preços"); return json(await mudarCentralPrecos(env, (await lerJson(req)).central, por)); }
+  if (rota("POST", "/api/admin/precos/ler")(c)) return json(await lerPrecosAgora(env, String((await lerJson(req)).inicio ?? "")));
   const mvs = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes$/);
   if (mvs && req.method === "PATCH") return json(await salvarVariacoes(env, Number(mvs[1]), await lerJson(req), por));
   const mvf = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes\/foto$/);
@@ -479,7 +572,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("PUT", "/api/admin/cupons")(c)) { const b = await lerJson(req); await gravarConfig(env, "cupons", validarCupons(b.itens), por); return json({ ok: true }); }
   // configurações da loja que o painel publica no site (22/12): grava e publica na mesma hora, para o site e o painel não divergirem
   if (rota("GET", "/api/admin/config")(c)) {
-    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','botaoWhatsapp','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
+    const rows = (await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('cupons','frete','pagamento','letreiroTopo','loja','aparencia','checkoutEmail','checkoutCpf','bannersCampanha','bannersMeio','marcas','temas','compreJunto','busca','botaoWhatsapp','rodape','janelaDesconto','faixaBeneficios','bannersParceria','objetivos','curadoriaObjetivos')").all<{ chave: string; valor: string }>()).results;
     return json({ config: Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)])), publicar: !!env.GITHUB_TOKEN && env.PUBLICAR_SITE === "ligado" });
   }
   // o que acabou de ser publicado já chegou à loja que o cliente abre? (24/12: o painel acompanha e avisa) null = não deu para conferir
@@ -487,18 +580,28 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/config/publicar")(c)) {
     if (!env.GITHUB_TOKEN) throw new ErroUsuario("Para publicar no site falta a chave do GitHub (LOJA_GITHUB_TOKEN). Nada foi alterado.", 503);
     const b = await lerJson(req, 200_000);
-    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, botaoWhatsapp: validarBotaoWhatsapp, faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
+    const cuponsHoje = (await configChave(env, "cupons")) ?? [], rodapeHoje = (await configChave(env, "rodape")) as Raw;
+    const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, botaoWhatsapp: validarBotaoWhatsapp, rodape: validarRodape, janelaDesconto: (v) => validarJanelaDesconto(v, (b.config?.cupons ?? cuponsHoje) as Raw[], !!String((b.config?.rodape ?? rodapeHoje)?.privacidade ?? "").trim()), faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
-    // produtos: mostrar/esconder no site, promoção, categoria e fotos (preço e estoque não: vêm do Olist)
+    // produtos: mostrar/esconder no site, preço, promoção, categoria e fotos (estoque não: tem tela própria)
     const prods: Raw[] = Array.isArray(b.produtos) ? b.produtos.slice(0, 400) : [];
     const antesProd: Raw[] = [];
     let extras: Raw | null = null;
     const cats = prods.some((x) => "categoria" in x || "extras" in x) ? await categoriasDeProduto(env) : null;
+    const comPreco = prods.some((x) => "preco" in x || "precoDe" in x), noOlist = comPreco ? await precosDoOlist(env) : null, central = comPreco ? await centralPrecos(env) : "olist";
+    // lê e grava tudo de uma vez: o banco aceita um número limitado de consultas por chamada, e a loja inteira tem de caber (28/12)
+    const ids = JSON.stringify(prods.map((x) => Number(x.id))), noBanco = new Map<number, Raw>(), sabDe = new Map<number, Raw[]>();
+    if (prods.length) {
+      for (const p of (await env.DB.prepare("SELECT id, sku, nome, preco, preco_promo, preco_local, promo_local, promo_olist_status, ativo, categoria, extra FROM produtos WHERE id IN (SELECT value FROM json_each(?))").bind(ids).all<Raw>()).results) noBanco.set(Number(p.id), p);
+      if (comPreco || prods.some((x) => "ordem" in x || "ocultos" in x || "fotos" in x))
+        for (const v of (await env.DB.prepare("SELECT produto_id, rotulo, sku, ordem, ativo, extra, foto FROM variacoes WHERE produto_id IN (SELECT value FROM json_each(?)) ORDER BY ordem").bind(ids).all<Raw>()).results) sabDe.set(Number(v.produto_id), [...(sabDe.get(Number(v.produto_id)) ?? []), v]);
+    }
     for (const x of prods) {
-      const a = await env.DB.prepare("SELECT id, sku, nome, preco, preco_promo, ativo, categoria, extra FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
+      const a = noBanco.get(Number(x.id));
       if (!a) throw new ErroUsuario("Produto não encontrado: " + x.id, 404);
-      if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < a.preco)) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
+      if ("preco" in x || "precoDe" in x) a.novoPreco = validarPreco(x, a, central, noOlist!(a.id, (sabDe.get(a.id) ?? []) as { rotulo: string; sku: string | null }[]));
+      if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < (a.novoPreco?.preco ?? a.preco))) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
       if ("categoria" in x && !cats!.has(x.categoria)) throw new ErroUsuario(`${a.nome}: escolha uma categoria que existe na loja (com a subcategoria, quando houver).`, 400, "categoria");
       a.mudaCat = "categoria" in x;
       if ("extras" in x) { // características (zero lactose): moram na configuração, por SKU; cada publicação só mexe nos SKUs que mudaram
@@ -507,7 +610,7 @@ async function painel(c: Ctx): Promise<Response | null> {
         if (x.extras.length) extras[a.sku] = [...new Set(x.extras.map(String))]; else delete extras[a.sku];
       }
       a.mudaFotos = "fotos" in x;
-      a.sabores = "ordem" in x || "ocultos" in x || a.mudaFotos ? (await env.DB.prepare("SELECT rotulo, ordem, ativo, extra, foto FROM variacoes WHERE produto_id=? ORDER BY ordem").bind(a.id).all<Raw>()).results : [];
+      a.sabores = "ordem" in x || "ocultos" in x || a.mudaFotos ? sabDe.get(a.id) ?? [] : [];
       // painel aberto em dois aparelhos: não apaga a troca de fotos que o outro publicou nesse meio tempo
       if (a.mudaFotos && typeof x.fotos?.vistas === "string" && x.fotos.vistas !== fotosVistas(JSON.parse(a.extra), a.sabores.map((v: Raw) => ({ rotulo: v.rotulo, extra: JSON.parse(v.extra) }))))
         throw new ErroUsuario(`${a.nome}: outra tela do painel mudou as fotos deste produto há pouco. Toque em Atualizar para ver como ficou e tente de novo.`, 409);
@@ -516,6 +619,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (extras) novos.push(["subcategoriasExtrasPorSku", extras]);
     if (!novos.length && !prods.length) return json({ publicado: false, muda: false });
     const antes = await Promise.all(novos.map(([k]) => configChave(env, k)));
+    const kl = novos.findIndex(([k]) => k === "loja"); // é para onde vão os pedidos e o Pix combinado
+    if (kl >= 0 && (antes[kl] as Raw)?.whatsappNumero !== (novos[kl][1] as Raw).whatsappNumero) soDono(a, "muda o WhatsApp da loja");
     // painel aberto em dois aparelhos (22/12): a tela manda a lista inteira de cupons. cuponsVistos = a lista que ela conhecia;
     // cupom criado ou mudado em outro lugar nesse meio tempo não é apagado.
     const kc = novos.findIndex(([k]) => k === "cupons");
@@ -526,14 +631,21 @@ async function painel(c: Ctx): Promise<Response | null> {
     }
     try {
       for (const [k, v] of novos) await gravarConfig(env, k, v, por);
+      const de = new Map(antesProd.map((y) => [Number(y.id), y])), grava: D1PreparedStatement[] = [];
+      const cada = (sql: string, l: Raw[]) => env.DB.prepare(sql).bind(agora(), JSON.stringify(l));
+      const ol = prods.filter((x) => "ativo" in x).map((x) => ({ id: Number(x.id), v: x.ativo ? 1 : 0 }));
+      if (ol.length) grava.push(cada("UPDATE produtos SET ativo=json_extract(j.value,'$.v'), atualizado_em=?1 FROM json_each(?2) j WHERE produtos.id=json_extract(j.value,'$.id')", ol),
+        auditarVarios(env, por, "produto", ol.map((x) => ({ chave: x.id, acao: x.v ? "mostrar no site" : "esconder do site", antes: null, depois: null }))));
+      const ct = prods.filter((x) => "categoria" in x).map((x) => ({ id: Number(x.id), v: x.categoria })); // "pc" = importado sem categoria, a loja esconde; quem recebe uma categoria deixa de estar sem
+      if (ct.length) grava.push(cada("UPDATE produtos SET categoria=json_extract(j.value,'$.v'), extra=CASE WHEN json_extract(extra,'$.pc') THEN json_set(extra,'$.pc',json('false')) ELSE extra END, atualizado_em=?1 FROM json_each(?2) j WHERE produtos.id=json_extract(j.value,'$.id')", ct),
+        auditarVarios(env, por, "produto", ct.map((x) => ({ chave: x.id, acao: "categoria", antes: { categoria: de.get(x.id)!.categoria }, depois: { categoria: x.v } }))));
+      const pr = antesProd.filter((y) => y.novoPreco).map((y) => ({ id: Number(y.id), ...y.novoPreco })); // antes da promoção, que é conferida contra o preço
+      if (pr.length) grava.push(cada("UPDATE produtos SET preco=json_extract(j.value,'$.preco'), preco_local=json_extract(j.value,'$.preco_local'), preco_promo=CASE WHEN preco_promo>=json_extract(j.value,'$.preco') THEN NULL ELSE preco_promo END, atualizado_em=?1 FROM json_each(?2) j WHERE produtos.id=json_extract(j.value,'$.id')", pr),
+        auditarVarios(env, por, "produto", pr.map((x) => ({ chave: x.id, acao: x.preco_local ? "preço definido no painel" : "preço do Olist", antes: { preco: de.get(x.id)!.preco, preco_local: de.get(x.id)!.preco_local }, depois: { preco: x.preco, preco_local: x.preco_local } }))));
+      if (grava.length) await env.DB.batch(grava);
+      const pm = prods.filter((x) => "preco_promo" in x).map((x) => ({ id: Number(x.id), promo: x.preco_promo ?? null }));
+      if (pm.length) await mudarPromocoes(env, pm, false, por);
       for (const x of prods) {
-        if ("ativo" in x) { await env.DB.prepare("UPDATE produtos SET ativo=?, atualizado_em=? WHERE id=?").bind(x.ativo ? 1 : 0, agora(), Number(x.id)).run(); await auditar(env, por, "produto", String(x.id), x.ativo ? "mostrar no site" : "esconder do site", null, null); }
-        if ("categoria" in x) { // "pc" = importado sem categoria, a loja esconde; quem recebe uma categoria deixa de estar sem
-          const a = antesProd.find((y) => y.id === Number(x.id))!;
-          await env.DB.prepare("UPDATE produtos SET categoria=?, extra=CASE WHEN json_extract(extra,'$.pc') THEN json_set(extra,'$.pc',json('false')) ELSE extra END, atualizado_em=? WHERE id=?").bind(x.categoria, agora(), a.id).run();
-          await auditar(env, por, "produto", String(a.id), "categoria", { categoria: a.categoria }, { categoria: x.categoria });
-        }
-        if ("preco_promo" in x) await mudarPromocao(env, Number(x.id), x.preco_promo ?? null, false, por);
         if ("ordem" in x || "ocultos" in x) await salvarVariacoes(env, Number(x.id), { ordem: x.ordem, ocultos: x.ocultos }, por);
         if ("fotos" in x) await salvarFotos(env, Number(x.id), x.fotos ?? {}, por);
       }
@@ -542,12 +654,14 @@ async function painel(c: Ctx): Promise<Response | null> {
       return json(r);
     } catch (e) {
       // não publicou: volta o banco como estava, para o painel não mostrar algo que o site não tem
+      // (produtos primeiro e em um lote só: ou volta tudo, ou nada; não gasta uma consulta por produto)
+      const volta: D1PreparedStatement[] = [], um = (sql: string, l: Raw[]) => { if (l.length) volta.push(env.DB.prepare(sql).bind(JSON.stringify(l))); }, NOP = "FROM json_each(?1) j WHERE produtos.id=json_extract(j.value,'$.id')", v = (c: string) => `json_extract(j.value,'$.${c}')`;
+      const so = (o: Raw, ks: string[]) => Object.fromEntries(ks.map((k) => [k, o[k] ?? null]));
+      um(`UPDATE produtos SET ativo=${v("ativo")}, preco_promo=${v("preco_promo")}, preco=${v("preco")}, preco_local=${v("preco_local")}, promo_local=${v("promo_local")}, promo_olist_status=${v("promo_olist_status")} ${NOP}`, antesProd.map((a) => so(a, ["id", "ativo", "preco_promo", "preco", "preco_local", "promo_local", "promo_olist_status"])));
+      um(`UPDATE produtos SET categoria=${v("categoria")}, extra=${v("extra")} ${NOP}`, antesProd.filter((a) => a.mudaCat || a.mudaFotos).map((a) => so(a, ["id", "categoria", "extra"])));
+      um(`UPDATE variacoes SET ordem=${v("ordem")}, ativo=${v("ativo")}, extra=${v("extra")}, foto=${v("foto")} FROM json_each(?1) j WHERE variacoes.produto_id=${v("produto_id")} AND variacoes.rotulo=${v("rotulo")}`, antesProd.flatMap((a) => a.sabores).map((x: Raw) => so(x, ["produto_id", "rotulo", "ordem", "ativo", "extra", "foto"])));
+      if (volta.length) await env.DB.batch(volta);
       for (const [i, [k]] of novos.entries()) await gravarConfig(env, k, antes[i], por + " (desfeito: não publicou)");
-      for (const a of antesProd) await env.DB.prepare("UPDATE produtos SET ativo=?, preco_promo=? WHERE id=?").bind(a.ativo, a.preco_promo, a.id).run();
-      for (const a of antesProd) if (a.mudaCat) await env.DB.prepare("UPDATE produtos SET categoria=?, extra=? WHERE id=?").bind(a.categoria, a.extra, a.id).run();
-      for (const a of antesProd) for (const v of a.sabores) await env.DB.prepare("UPDATE variacoes SET ordem=?, ativo=? WHERE produto_id=? AND rotulo=?").bind(v.ordem, v.ativo, a.id, v.rotulo).run();
-      for (const a of antesProd) if (a.mudaFotos) await env.DB.batch([env.DB.prepare("UPDATE produtos SET extra=? WHERE id=?").bind(a.extra, a.id),
-        ...a.sabores.map((v: Raw) => env.DB.prepare("UPDATE variacoes SET extra=?, foto=? WHERE produto_id=? AND rotulo=?").bind(v.extra, v.foto, a.id, v.rotulo))]);
       throw e;
     }
   }
@@ -557,6 +671,13 @@ async function painel(c: Ctx): Promise<Response | null> {
     const sit = url.searchParams.get("situacao");
     const rows = (await env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.entrega, p.total, p.criado_em, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ${sit ? "WHERE p.situacao=?" : ""} ORDER BY p.numero DESC LIMIT 200`).bind(...(sit ? [sit] : [])).all()).results;
     return json({ itens: rows, situacoes: SITUACOES });
+  }
+  const mmp = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/mapa$/);
+  if (mmp && req.method === "GET") {
+    const p = await env.DB.prepare("SELECT endereco FROM pedidos WHERE id=?").bind(mmp[1]).first<Raw>();
+    if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+    let a: Raw = {}; try { a = JSON.parse(p.endereco || "null") || {}; } catch { /* endereço ilegível: sem mapa */ }
+    return json({ url: await linkMapa(env, a) });
   }
   const mpe = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)(\/situacao)?$/);
   if (mpe && req.method === "GET" && !mpe[2]) {
@@ -568,7 +689,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   if (mpe && mpe[2] && req.method === "POST") {
     const b = await lerJson(req);
-    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: b.nota });
+    if (b.para === "cancelado") await barrarSoAqui(env, () => vendaDosPedidos(env), mpe[1]);
+    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
   }
@@ -595,8 +717,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/ajustes/empresas-pagamento")(c)) return json({ ...(await empresasPagamento(env)), opcoes: EMPRESAS_PAGAMENTO, padrao: EMPRESAS_PADRAO, prontas: empresasProntas(env) });
   if (rota("GET", "/api/admin/funil-pagamento")(c)) return json({ semana: await funilPagamento(env, 7), mes: await funilPagamento(env, 30) });
   if (rota("PUT", "/api/admin/ajustes/empresas-pagamento")(c)) {
+    soDono(a, "muda a empresa que recebe o pagamento");
     const b = await lerJson(req), antes = await empresasPagamento(env), novo = { ...antes };
     if (b.aviso !== undefined) novo.aviso = b.aviso !== false;
+    if (b.zap !== undefined) novo.zap = b.zap !== false;
     for (const k of ["pix", "cartao"] as const) {
       if (b[k] === undefined) continue;
       if (!(EMPRESAS_PAGAMENTO as readonly string[]).includes(String(b[k]))) throw new ErroUsuario("Escolha uma das empresas da lista.", 400, k);
@@ -674,7 +798,32 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/olist2/aviso")(c)) { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono vê este endereço.", 403); return json({ url: await enderecoAvisoOlist(env, url.origin) }); }
   // pedido de teste (22/12): criar, marcar/desmarcar, apagar (só os de teste)
   if (rota("POST", "/api/admin/pedidos/teste")(c)) return json(await criarPedidoTeste(env, por));
+  if (rota("POST", "/api/admin/pedidos/apagar-testes")(c)) return json(await apagarPedidosTeste(env, (await lerJson(req)).ids, por));
   if (rota("POST", "/api/admin/asaas/teste")(c)) { const b = await lerJson(req); return json(await testeAsaas(env, String(b.forma ?? "pix"), por)); }
+  // pedido do site -> Olist (28/12), desligado: PEDIDOS_OLIST + botão do dono
+  if (url.pathname === "/api/admin/pedidos-olist" || url.pathname === "/api/admin/pedidos-olist/opcoes") {
+    if (rota("GET", "/api/admin/pedidos-olist")(c)) return json(await situacaoPedidosOlist(env));
+    if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403);
+    if (rota("GET", "/api/admin/pedidos-olist/opcoes")(c)) return json(await opcoesPedidosOlist(env));
+    if (rota("PUT", "/api/admin/pedidos-olist")(c)) return json(await mudarPedidosOlist(env, await lerJson(req), por));
+  }
+  const men = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/envio-olist$/);
+  if (men && !pedidosOlistExiste(env)) throw new ErroUsuario("Esta função ainda não foi liberada.", 409);
+  if (men && req.method === "GET") return json(await cadastrosDoPedido(env, men[1]));
+  if (men && req.method === "POST") {
+    const b = await lerJson(req);
+    if (!(await resolverEnvio(env, men[1], b.acao, por, b.contatoId))) throw new ErroUsuario("Este envio já mudou. Atualize a tela.", 409);
+    return json({ ok: true });
+  }
+  // cancelar também no Olist (28/12), desligado: CANCELAR_OLIST + botão do dono
+  if (url.pathname === "/api/admin/cancelar-olist") {
+    if (req.method === "GET") return json(await situacaoCancelar(env));
+    if (req.method === "PUT") { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403); return json(await mudarCancelar(env, (await lerJson(req)).modo, por)); }
+  }
+  if (rota("GET", "/api/admin/cancelar-olist/prever")(c)) return json(await preverCancelar(env, (url.searchParams.get("ids") ?? "").split(","), await vendaDosPedidos(env)));
+  const mcol = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/cancelar-olist(\/resolver)?$/);
+  if (req.method === "POST" && mcol && mcol[2]) return json(await resolverCancelar(env, mcol[1], (await lerJson(req)).acao, por));
+  if (req.method === "POST" && mcol) return json(await cancelarPedido(env, mcol[1], await lerJson(req), (await vendaDosPedidos(env)).get(mcol[1]), por));
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
   const mdel = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)$/);
@@ -692,8 +841,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     const l = (Array.isArray(b.categorias) ? b.categorias : []).map((x: unknown) => String(x).slice(0, 60)).filter(Boolean).slice(0, 50);
     await Est.put(env, "olist2:fora", JSON.stringify(l)); return json({ fora: l });
   }
-  if (rota("POST", "/api/admin/olist2/auto")(c)) { const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
-  if (rota("GET", "/api/admin/olist/conectar")(c)) return json({ url: await linkConectar(env) });
+  if (rota("POST", "/api/admin/olist2/auto")(c)) { soDono(a, "liga ou desliga o seguir sozinho"); const b = await lerJson(req); await Est.put(env, "olist2:auto", b.ligado ? "1" : "0"); return json(await situacaoOlistV2(env)); }
+  if (rota("GET", "/api/admin/olist/conectar")(c)) { soDono(a, "conecta o Olist"); return json({ url: await linkConectar(env) }); }
   if (rota("POST", "/api/admin/olist/sincronizar")(c)) { const b = await lerJson(req); return json(await sincronizarDoOlist(env, b.modo === "aplicar" ? "aplicar" : "simular", { estoque: b.estoque, precos: b.precos, skus: Array.isArray(b.skus) ? b.skus : undefined }, por)); }
   if (rota("POST", "/api/admin/estoque")(c)) {
     // estoque copiado do site: mudar aqui seria apagado na próxima cópia e não chegaria ao site; melhor avisar do que fingir
@@ -758,6 +907,8 @@ export default {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
+    if (ev.cron === "* * * * *" && pedidosOlistExiste(env)) ctx.waitUntil(enviarPedidosOlist(env, 2, () => vendaDosPedidos(env)).then(() => {}, (e) => console.log("pedidos olist", e)));
+    if (ev.cron === "* * * * *" && cancelarExiste(env)) ctx.waitUntil(andarCancelamentos(env).then(() => {}, (e) => console.log("cancelar olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
     ctx.waitUntil((async () => {
       const minuto = new Date(ev.scheduledTime || Date.now()).getUTCMinutes();

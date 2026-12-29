@@ -41,7 +41,7 @@ const compra = (itens, entrega, pag, extra = {}) => async (t) => {
   }
   await t.espera(500); await t.passo("entrega"); await seguir();
   if (extra.cupom) {
-    const campo = t.D.locator('input[placeholder="Ex.: PRIMEIRA10"]');
+    const campo = t.D.locator('#coupon-pagamento');
     if (!(await campo.count())) await t.toca(t.D.locator("button:visible", { hasText: /cupom/i }).first());
     await campo.fill(extra.cupom); await t.toca(t.D.locator('button[aria-label="Aplicar cupom de desconto"]')); await t.passo("cupom");
   }

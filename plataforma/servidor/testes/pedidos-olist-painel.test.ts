@@ -1,0 +1,93 @@
+// Configurar > Pedidos do site no Olist, no navegador, com o servidor de verdade no banco local e o Olist simulado. Rode antes: ./montar-painel.sh
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve, join } from "node:path";
+import { ambiente } from "./ambiente";
+import { cifrar } from "../src/olist";
+import { importar } from "../src/catalogo";
+import { criarPedidoTeste } from "../src/pedido-teste";
+import { enviarPedidosOlist } from "../src/olist-envio";
+import worker from "../src/index";
+
+const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", FOTOS = process.env.FOTOS, J = { "Content-Type": "application/json" };
+let env: any, fim: any, cookie = "", escritas: string[] = [], n = 0;
+const chamar = async (m: string, c: string, b?: any, ck = cookie) => { const r = await worker.fetch(new Request(BASE + "/api/admin/" + c, { method: m, headers: { ...J, Cookie: ck }, body: b ? JSON.stringify(b) : undefined }), env); return { s: r.status, ...(await r.json() as any) }; };
+const envio = (id: string) => env.DB.prepare("SELECT * FROM olist_envios WHERE pedido_id=?").bind(id).first();
+const minuto = async () => { await env.DB.prepare("UPDATE olist_envios SET proxima_em='2000-01-01' WHERE estado<>'conferido'").run(); return enviarPedidosOlist(env); };
+const contatos: any[] = [{ id: 11, nome: "Carlos Antigo", celular: "(81) 98000-0001", situacao: "B" }], vendas: any[] = [];
+async function pedido(nome: string, fone: string) {
+  const p = await criarPedidoTeste(env, "dono"), c = await env.DB.prepare("INSERT INTO clientes (nome, telefone, criado_em) VALUES (?,?,'x') RETURNING id").bind(nome, fone).first();
+  await env.DB.prepare("UPDATE pedidos SET teste=0, situacao='separando', nome_pedido=?, cliente_id=? WHERE id=?").bind(nome, c.id, p.id).run();
+  for (const i of (await env.DB.prepare("SELECT produto_id FROM pedido_itens WHERE pedido_id=?").bind(p.id).all()).results as any[]) {
+    const sku = (await env.DB.prepare("SELECT sku FROM produtos WHERE id=?").bind(i.produto_id).first()).sku;
+    await env.DB.prepare("INSERT INTO olist_itens (olist_id, codigo, tipo, saldo, reservado, saldo_em, lido_em) SELECT ?,?,'N',9,0,'x','x' WHERE NOT EXISTS (SELECT 1 FROM olist_itens WHERE codigo=?)").bind(5000 + ++n, sku, sku).run();
+    await env.DB.prepare("UPDATE pedido_itens SET variacao=NULL WHERE pedido_id=?").bind(p.id).run();
+  }
+  return p;
+}
+beforeAll(async () => {
+  ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste", CHAVE_CRIPTO: "k".repeat(48), OLIST_CLIENT_ID: "x", OLIST_CLIENT_SECRET: "y" }));
+  await importar(env, JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), "teste");
+  await env.KV.put("olist3:teste", await cifrar(env, JSON.stringify({ access: "a", refresh: "r", expira: Date.now() + 3_600_000 })));
+  await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: J, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Dono", email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env);
+  cookie = (await worker.fetch(new Request(BASE + "/api/admin/entrar", { method: "POST", headers: J, body: JSON.stringify({ email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env)).headers.get("Set-Cookie")!.split(";")[0];
+  const d = (v: any) => String(v ?? "").replace(/\D/g, "");
+  vi.stubGlobal("fetch", async (url: any, init?: any) => {
+    const u = new URL(String(url)), m = init?.method ?? "GET", c = u.pathname.replace("/public-api/v3", ""), id = Number(c.match(/\/(\d+)$/)?.[1]);
+    if (u.hostname !== "api.tiny.com.br") return new Response("{}", { status: 404 });
+    if (m === "POST") {
+      const b = JSON.parse(init.body); escritas.push(c);
+      if (c === "/contatos") { const x = { id: 100 + contatos.length, ...b }; contatos.push(x); return Response.json({ id: x.id }); }
+      const v = { id: 9000 + vendas.length, numeroPedido: String(8000 + vendas.length), situacao: 0, ecommerce: b.ecommerce, itens: b.itens, vendedor: b.vendedor, cliente: { id: b.idContato }, valorTotalPedido: b.itens.reduce((s: number, i: any) => s + i.quantidade * i.valorUnitario, 0) - b.valorDesconto + b.valorFrete };
+      vendas.push(v); return Response.json({ id: v.id, numeroPedido: v.numeroPedido });
+    }
+    if (m !== "GET") { escritas.push(c); return new Response("{}", { status: 400 }); }
+    if (c === "/vendedores") return Response.json({ itens: [{ id: 1, situacao: "A", contato: { nome: "FERNANDO" } }, { id: 2, situacao: "B", contato: { nome: "SITE DR GIGA" } }] });
+    if (c === "/depositos") return Response.json({ itens: [{ id: 3, nome: "Geral (LOJA)" }, { id: 4, nome: "Depósito (Estoque)" }] });
+    if (c === "/formas-recebimento") return Response.json({ itens: [{ id: 5, nome: "Dinheiro" }, { id: 6, nome: "Pix" }, { id: 7, nome: "Cartão de crédito" }] });
+    if (/^\/contatos\/\d+$/.test(c)) { const x = contatos.find((y) => y.id === id); return x ? Response.json(x) : new Response("{}", { status: 404 }); }
+    if (c === "/contatos") return Response.json({ itens: contatos.filter((x) => (!u.searchParams.get("celular") || d(x.celular) === d(u.searchParams.get("celular"))) && !u.searchParams.get("email") && !u.searchParams.get("cpfCnpj")) });
+    if (/^\/pedidos\/\d+$/.test(c)) return Response.json(vendas.find((v) => v.id === id));
+    if (c === "/pedidos") return Response.json({ itens: vendas.filter((v) => v.ecommerce.numeroPedidoEcommerce === u.searchParams.get("numeroPedidoEcommerce")) });
+    return Response.json({ itens: [] });
+  });
+}, 60_000);
+afterAll(async () => { vi.unstubAllGlobals(); await fim?.(); });
+
+describe("rotas", () => {
+  it("sem a liberação do servidor, nada existe; ligado, só o dono muda", async () => {
+    expect(await chamar("GET", "pedidos-olist")).toEqual({ s: 200, existe: false }); expect((await chamar("PUT", "pedidos-olist", { modo: "teste" })).s).toBe(409); expect((await chamar("POST", "pedidos/DG1/envio-olist", { acao: "tentar" })).s).toBe(409);
+    env.PEDIDOS_OLIST = "ligado"; expect(await chamar("GET", "pedidos-olist")).toMatchObject({ existe: true, modo: "desligado", vendedor: null });
+    expect(await chamar("PUT", "pedidos-olist", { modo: "teste" })).toMatchObject({ s: 409, erro: expect.stringMatching(/vendedor/) }); expect((await chamar("GET", "pedidos-olist", undefined, "x=1")).s).toBe(401);
+    expect(escritas).toEqual([]);
+  });
+});
+describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () => {
+  it("configura, põe em teste, escolhe o cliente em dúvida e libera o ligado", async () => {
+    const { chromium } = createRequire(import.meta.url)("playwright"), nav = await chromium.launch();
+    try {
+      const p = await (await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: FOTOS ? 2 : 1 })).newPage(), erros: string[] = [], perg: string[] = [];
+      p.setDefaultTimeout(10000); p.on("pageerror", (e: any) => erros.push(String(e))); p.on("dialog", (d: any) => { perg.push(d.message()); d.accept(); });
+      await p.route("**/*", async (rt: any) => {
+        const q = rt.request(), u = new URL(q.url()); if (u.origin !== BASE) return rt.fulfill({ status: 404, body: "" });
+        if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : f.endsWith(".html") ? "text/html; charset=utf-8" : "application/octet-stream" }) : rt.fulfill({ status: 404, body: "" }); }
+        const s = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env);
+        await rt.fulfill({ status: s.status, headers: Object.fromEntries(s.headers), body: Buffer.from(await s.arrayBuffer()) });
+      });
+      const foto = async (k: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, k + ".png") }); } };
+      await p.goto(BASE + "/painel/#mais"); await p.click("div[data-enabrir]"); await p.waitForSelector("[data-encampo]");
+      expect(await p.$$eval("[data-encampo]", (l: any[]) => l.map((x) => x.selectedOptions[0].textContent))).toEqual(["SITE DR GIGA", "Geral (LOJA)", "Pix", "Cartão de crédito", "Dinheiro"]); await foto("e1-configurar");
+      await p.click('[data-enmodo="teste"]'); await p.waitForSelector('[data-enmodo="teste"][aria-pressed="true"]');
+      const a = await pedido("TESTE Novo", "81980000009"); await minuto(); expect(await envio(a.id)).toMatchObject({ estado: "conferido", contato_criado: 1 }); expect(escritas).toEqual(["/contatos", "/pedidos"]);
+      await p.click("[data-close]"); await p.click("div[data-enabrir]"); await p.waitForSelector("text=O teste já foi feito"); await p.click('[data-enmodo="ligado"]'); await p.waitForSelector('[data-enmodo="ligado"][aria-pressed="true"]'); expect(perg[0]).toMatch(/venda de verdade/);
+      const b = await pedido("Beatriz Nova", "81980000001"); await minuto(); expect(await envio(b.id)).toMatchObject({ estado: "parado", duvida: "cliente" }); expect(escritas.length).toBe(2);
+      await p.goto(BASE + "/painel/?r=1#pedidos"); await p.click('.nv-et [data-ofil="1"]:has(em)'); await p.waitForSelector(`.pcards [data-ped="${b.numero}"]`); expect(await p.innerText(".pcards")).toContain("Escolha o cliente no Olist"); await p.click(`.pcards [data-ped="${b.numero}"] .pc-c`);
+      await p.waitForSelector(`[data-encli="${b.id}"]`); await foto("e2-pedido"); await p.click(`[data-encli="${b.id}"]`); await p.waitForSelector("text=Carlos Antigo"); await foto("e3-cliente");
+      expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await p.click("[data-ennovo]"); await expect.poll(async () => (await envio(b.id)).estado).toBe("fila"); await minuto(); expect(await envio(b.id)).toMatchObject({ estado: "conferido", contato_criado: 1 });
+      await p.evaluate(() => { location.hash = "#mais"; }); await p.click("div[data-enabrir]"); await p.waitForSelector("text=Beatriz Nova"); await p.evaluate(() => { document.querySelector(".sbody")!.scrollTop = 1e5; }); await foto("e4-lista");
+      expect(erros).toEqual([]);
+    } finally { await nav.close(); }
+  }, 60_000);
+});

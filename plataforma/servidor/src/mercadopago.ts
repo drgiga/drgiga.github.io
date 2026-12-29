@@ -8,6 +8,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro } from "./util";
 import { Est } from "./estado-sync";
 import { avisarPagoEmDobro, mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { jaDevolvido } from "./devolvidos";
 
 const API = "https://api.mercadopago.com";
 export const TENTATIVAS_CARTAO = 5; // cartões recusados por pedido antes de pedir para falar com a loja
@@ -24,10 +25,10 @@ function nomes(nome: string) {
   return { first_name: (p[0] ?? "").slice(0, 60), last_name: p.slice(1).join(" ").slice(0, 60) };
 }
 
-async function mp(env: Env, metodo: "GET" | "POST", caminho: string, corpo?: Raw, idem?: string) {
+async function mp(env: Env, metodo: "GET" | "POST" | "PUT", caminho: string, corpo?: Raw, idem?: string) {
   const h: Record<string, string> = { Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`, "Content-Type": "application/json" };
   if (idem) h["X-Idempotency-Key"] = idem;
-  const r = await fetch(API + caminho, { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined });
+  const r = await fetch(API + caminho, { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined, ...(metodo === "PUT" ? { signal: AbortSignal.timeout(5000) } : {}) }); // cancelar o Pix antigo: o cliente está esperando a confirmação do pedido
   const out: Raw = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, out };
 }
@@ -69,6 +70,18 @@ export async function criarPixMercadoPago(env: Env, origem: string, p: PedidoMp)
   await Est.put(env, `mp:usou:${p.id}`, "1");
   await evento(env, p.id, `Pix Mercado Pago criado (${reais(p.total).toFixed(2)})`);
   return { forma: "pix" as const, qr: String(td.qr_code), qrImagem: td.qr_code_base64 ? `data:image/png;base64,${td.qr_code_base64}` : null, expiraEm: Date.now() + RESERVA_ONLINE_MIN * 60_000 };
+}
+
+/** O pedido saiu de "aguardando pagamento" antes do prazo (o cliente refez o pedido): cancela o Pix dele no Mercado Pago, para o
+ *  código que ficou copiado no banco não ser mais aceito (28/12). Se não der para cancelar, só anota: o pagamento que cair depois
+ *  ainda é reconhecido e avisado no pedido. */
+export async function cancelarPixMercadoPago(env: Env, pedidoId: string) {
+  if (!mercadoPagoPronto(env)) return;
+  const pg = await Est.get(env, `mp:pix:${pedidoId}`);
+  if (!pg) return;
+  const r = await mp(env, "PUT", `/v1/payments/${encodeURIComponent(pg)}`, { status: "cancelled" }).catch(() => null);
+  if (r?.ok && r.out?.status === "cancelled") await evento(env, pedidoId, "Pix antigo cancelado no Mercado Pago (o cliente refez o pedido)");
+  else console.log("mercadopago cancelar pix", pedidoId, r?.status, JSON.stringify(r?.out ?? {}).slice(0, 200));
 }
 
 /** Cartão: o que a loja precisa para mostrar os campos do Mercado Pago. Nada é cobrado ainda. */
@@ -152,6 +165,7 @@ async function confirmarPagamento(env: Env, pg: Raw) {
   if (!/^DG\d+$/.test(id) || ref === "mp:") return { ok: false };
   const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!ped) return { ok: false };
+  if (await jaDevolvido(env, ref)) return { ok: true, pago: false }; // a loja já devolveu este pagamento
   if (["refunded", "charged_back"].includes(String(pg.status))) {
     if (ped.pagamento_status === "pago" && ped.asaas_pagamento_id === ref) {
       await env.DB.batch([
@@ -215,8 +229,10 @@ export async function conferirPagamentoMp(env: Env, pagamentoId: string): Promis
 async function procurarAprovadoMp(env: Env, pedidoId: string): Promise<Raw | null | "erro"> {
   const r = await mp(env, "GET", `/v1/payments/search?external_reference=${encodeURIComponent(pedidoId)}&status=approved&sort=date_created&criteria=asc&limit=10`);
   if (!r.ok) return "erro";
-  const achado = (Array.isArray(r.out?.results) ? r.out.results : []).find((x: Raw) => x?.status === "approved" && String(x.external_reference) === pedidoId);
-  return achado ?? null;
+  for (const x of (Array.isArray(r.out?.results) ? r.out.results : []) as Raw[]) {
+    if (x?.status === "approved" && String(x.external_reference) === pedidoId && !(await jaDevolvido(env, "mp:" + x.id))) return x;
+  }
+  return null;
 }
 
 /** Antes de encerrar um pedido sem pagamento (prazo vencido ou cliente tentando de novo): se ele usou o Mercado Pago,

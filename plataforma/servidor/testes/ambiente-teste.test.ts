@@ -25,6 +25,7 @@ describe("ambiente de teste separado", () => {
     const wf = readFileSync(resolve(__dirname, "../../../.github/workflows/ambiente-teste.yml"), "utf8");
     expect([...wf.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]).filter((s) => !s.startsWith("CLOUDFLARE_"))).toEqual([]);
   });
+  it("as páginas do servidor abrem no teste (o convite caía na loja, 28/12)", () => { for (const p of ["/instalar", "/convite"]) expect(ler("teste/entrada.ts")).toContain(`p === "${p}"`); });
   it("recusa toda chamada para fora: Olist, pagamento, GitHub e loja de verdade", async () => {
     trancarSaida(env);
     for (const u of ["https://api.tiny.com.br/api2/info.php", "https://accounts.tiny.com.br/token", "https://api.asaas.com/v3/checkouts", "https://api-sandbox.asaas.com/v3/checkouts", "https://api.infinitepay.io/x",

@@ -6,7 +6,7 @@ Segredos: só nomes de variáveis; os valores moram nos segredos da Cloudflare/G
 
 | Serviço | Para quê | Situação | Ligado por |
 |---|---|---|---|
-| Olist ERP (API v3 do Tiny) | estoque, preço, promoção | Implementado; testado com simulador; **não validado no real** | `OLIST_ESCRITA` (padrão desligado) |
+| Olist ERP (API v3 do Tiny) | estoque, preço, promoção, pedido do site | Implementado; testado com simulador; **não validado no real** | `OLIST_ESCRITA` (estoque e promoção) e `PEDIDOS_OLIST` (pedidos), padrão desligado |
 | Asaas | pagamento online (Pix/cartão) | Implementado; testado com simulador; **não validado no sandbox** | `PAGAMENTO_ONLINE` (padrão desligado), `ASAAS_ENV` |
 | GitHub (API de conteúdo) | publicar `dados.json` na loja | Implementado; testado com simulador | `PUBLICAR_SITE` (padrão desligado) |
 | WhatsApp (wa.me) | pedido, avisos de entrega | No ar (loja); servidor monta links | sempre |

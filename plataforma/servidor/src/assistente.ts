@@ -86,14 +86,14 @@ const txt = (v: unknown) => String(v ?? "").trim();
 const cent = (v: unknown) => Math.round(Number(v) * 100);
 const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const hojeLoja = (dias = 0) => new Date(Date.now() - 3 * 3_600_000 + dias * 864e5).toISOString().slice(0, 10);
-const eTeste = (nome: unknown) => /^teste\b/i.test(txt(nome));
+export const eTeste = (nome: unknown) => /^teste\b/i.test(txt(nome));
 /** Celular com DDD, sem o 55 do país. */
-function celular(v: unknown) {
+export function celular(v: unknown) {
   let d = soDigitos(v); if (d.length > 11 && d.startsWith("55")) d = d.slice(2);
   if (d.length !== 10 && d.length !== 11) throw new ErroUsuario("Celular precisa ter DDD e número.", 400, "celular");
   return d;
 }
-const formatado = (d: string) => `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}`;
+export const formatado = (d: string) => `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}`;
 function dinheiro(v: unknown, campo: string) {
   const c = cent(v);
   if (typeof v !== "number" || !Number.isFinite(c) || c < 0 || c > 10_000_000) throw new ErroUsuario(`Valor inválido em ${campo}: use número em reais, ex.: 115.9.`, 400, campo);
@@ -130,7 +130,7 @@ const marcar = (env: Env, id: string, c: Raw) => {
 
 // ---------- consultas ----------
 /** Vendedores, formas e depósitos. A tela de permissões do Olist não cita vendedores: se recusar, tira das vendas recentes. */
-async function opcoes(env: Env) {
+export async function opcoes(env: Env) {
   const lista = async (c: string) => { try { return ((await olist(env, "GET", c))?.itens ?? []) as Raw[]; } catch (e: any) { return { erro: String(e?.message ?? e).slice(0, 160) }; } };
   const [v, f, m, d] = await Promise.all([lista("/vendedores?limit=100"), lista("/formas-recebimento?situacao=1&limit=100"), lista("/meios-recebimento?limit=100"), lista("/depositos?limit=100")]);
   const par = (l: Raw) => (Array.isArray(l) ? l.map((x) => ({ id: x.id, nome: x.nome })) : l);
@@ -153,9 +153,9 @@ async function estoqueAgora(env: Env, ids: number[]) {
   for (const id of ids) { const e = await olist(env, "GET", `/estoque/${id}`); out.push({ olistId: id, saldo: e.saldo, reservado: e.reservado, disponivel: e.disponivel, depositos: (e.depositos ?? []).map((d: Raw) => ({ id: d.id, nome: d.nome, saldo: d.saldo })) }); }
   return { itens: out };
 }
-const curto = (c: Raw) => ({ id: Number(c.id), nome: c.nome, celular: c.celular, telefone: c.telefone, cpf: c.cpfCnpj, email: c.email, endereco: c.endereco, situacao: c.situacao });
+export const curto = (c: Raw) => ({ id: Number(c.id), nome: c.nome, celular: c.celular, telefone: c.telefone, cpf: c.cpfCnpj, email: c.email, endereco: c.endereco, situacao: c.situacao });
 /** Quem já tem este celular (DDD e número). "parecidos" = mesmo número com outro DDD: pode ser outra pessoa. */
-async function donosDoCelular(env: Env, cel: string) {
+export async function donosDoCelular(env: Env, cel: string) {
   const achados = new Map<number, Raw>(), f8 = cel.slice(-8), tel = (c: Raw) => [c.celular, c.telefone].map(soDigitos).map((d) => (d.length > 11 && d.startsWith("55") ? d.slice(2) : d));
   // o Olist na hora, nos dois jeitos de escrever; e a cópia do banco, que acha o que o filtro dele deixar passar
   for (const f of [formatado(cel), cel]) for (const c of ((await olist(env, "GET", `/contatos?celular=${encodeURIComponent(f)}&limit=100`))?.itens ?? []) as Raw[]) if (c.situacao !== "E" && tel(c).some((t) => t.slice(-8) === f8)) achados.set(Number(c.id), curto(c));

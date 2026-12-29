@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
+import { linkMapa } from "../src/mapa";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { criarPedido, mudarSituacao } from "../src/pedidos";
@@ -114,6 +115,24 @@ describe("acompanhamento de entrega", () => {
     await salvarMensagensEntrega(env, { cliente: "Fala {nome}! Pedido {numero}: {link}" }, "dono");
     const id = await pedidoEntrega();
     expect((await entregaDoPedido(env, id)).mensagemCliente).toMatch(/^Fala Maria! Pedido \d+: https:/);
+  });
+  it("mapa do pedido: rua de Candeias com o mesmo nome de uma da Várzea abre em Candeias", async () => {
+    const base = (n: string) => readFileSync(resolve(__dirname, `../../../cep/${n}.json`), "utf8"); await env.KV.put("cep:54a", base("54a")); await env.KV.put("cep:50b", base("50b"));
+    const cand = { street: "Rua Cassilândia", number: "120", neighborhood: "Candeias", city: "Jaboatão dos Guararapes", state: "PE", cep: "54430-190" };
+    expect(await linkMapa(env, cand)).toBe("https://www.google.com/maps/search/?api=1&query=-8.1984,-34.9327");
+    expect(await linkMapa(env, { ...cand, street: "R. Cassilandia" })).toContain("query=-8.1984,-34.9327"); // escrita de outro jeito, é a mesma
+    expect(await linkMapa(env, { ...cand, neighborhood: "Várzea", city: "Recife", cep: "50740370" })).toContain("query=-8.0442,-34.9496");
+    // CEP da rua de mesmo nome na outra cidade (engano do cliente): o texto manda, e o CEP errado nem vai junto
+    const trocado = decodeURIComponent((await linkMapa(env, { ...cand, city: "Jaboatão", cep: "50740-370" }))!); expect(trocado).toBe("https://www.google.com/maps/search/?api=1&query=Rua Cassilândia, 120, Candeias, Jaboatão - PE");
+    expect(await linkMapa(env, { ...cand, city: "Jaboatão" })).toContain("query=-8.1984,-34.9327"); expect(await linkMapa(env, { ...cand, city: "Recife" })).toContain("query=-8.1984,-34.9327"); // cidade abreviada, ou trocada com o bairro certo
+    // CEP de outra rua, CEP fora da base e endereço sem CEP: procura pelo que está escrito, inteiro
+    for (const a of [{ ...cand, street: "Rua Inventada" }, { ...cand, cep: "01001000" }, { ...cand, cep: "" }]) expect(decodeURIComponent((await linkMapa(env, a))!)).toContain(`?api=1&query=${a.street}, 120, Candeias, Jaboatão dos Guararapes - PE`);
+    // a base só sabe o meio do bairro: vai pelo CEP, sem fingir que é o ponto da rua
+    const d = JSON.parse(base("54a")), conta: Record<string, number> = {}; for (const r of Object.values(d.r) as any[]) conta[r[3] + "," + r[4]] = (conta[r[3] + "," + r[4]] ?? 0) + 1;
+    const [c, r] = Object.entries(d.r).find(([, r]: any) => d.b[r[1]] === "Candeias" && r[0] && conta[r[3] + "," + r[4]] > 20) as any;
+    expect(await linkMapa(env, { ...cand, street: r[0], cep: "54" + c })).toBe(`https://www.google.com/maps/search/?api=1&query=54${c.slice(0, 3)}-${c.slice(3)}`);
+    const [cr, rr] = Object.entries(d.r).find(([, r]: any) => /^Rodovia/.test(r[0])) as any; expect(await linkMapa(env, { ...cand, street: rr[0], cep: "54" + cr })).toContain(encodeURIComponent(rr[0] + ", 120"));
+    expect(await linkMapa(env, {})).toBeNull(); await env.KV.delete("cep:54a"); await env.KV.delete("cep:50b");
   });
   it("mapa ao vivo: posição do motoboy chega na página do cliente com previsão; conferência do GPS no Entreguei", async () => {
     await env.KV.put("cep:54a", JSON.stringify({ r: { "430050": ["", "", "", -81976, -349242] } }));

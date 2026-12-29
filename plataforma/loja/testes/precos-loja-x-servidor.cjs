@@ -81,7 +81,7 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
       await p.waitForTimeout(300);
       if (cen.cupom) {
         const t = dlg.locator("summary:visible,button:visible", { hasText: /Tem cupom/i }).first(); if (await t.count()) await t.click();
-        await dlg.locator('input[placeholder="Ex.: PRIMEIRA10"]').fill(cen.cupom);
+        await dlg.locator('#coupon-pagamento').fill(cen.cupom);
         await dlg.locator('button[aria-label="Aplicar cupom de desconto"]').click(); await p.waitForTimeout(900);
       }
       const direto = dlg.locator("button:visible", { hasText: /finalizar pedido/i }).last(); // dinheiro vai direto ao painel; a mensagem fica no botão opcional

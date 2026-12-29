@@ -45,14 +45,20 @@ describe("dinheiro: regra e servidor", () => {
   });
   it("pedido direto fica marcado, com troco e aviso para chamar o cliente; repetir não duplica; pelo WhatsApp segue igual", async () => {
     const a = await mandar({ direct: true, changeForCents: 5000, notes: "Passo às 18h" }); expect(a.status).toBe(200);
-    const p = await linha(a.j.id); expect(p).toMatchObject({ direto: 1, situacao: "novo", observacao: "Troco para R$ 50,00. Passo às 18h" }); expect(p.aviso).toMatch(/^Chame o cliente: /);
+    const p = await linha(a.j.id); expect(p).toMatchObject({ direto: 1, situacao: "novo", observacao: "Passo às 18h", troco_para: 5000 }); expect(p.aviso).toMatch(/^Chame o cliente: /);
     expect((await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=?").bind(a.j.id).first()).nota).toMatch(/direto para o painel/);
     const mesmo = { ref: p.ref_site, phone: "8197" + String(ref).padStart(7, "0") };
     expect((await mandar(mesmo)).j).toMatchObject({ id: a.j.id, repetido: true });
-    const w = await linha((await mandar({ changeForCents: 0 })).j.id); expect(w).toMatchObject({ direto: 0, observacao: "Sem troco." }); expect(w.aviso ?? "").not.toMatch(/Chame o cliente/);
+    const w = await linha((await mandar({ changeForCents: 0 })).j.id); expect(w).toMatchObject({ direto: 0, observacao: null, troco_para: 0 }); expect(w.aviso ?? "").not.toMatch(/Chame o cliente/);
     expect((await linha((await mandar({ direct: true, unconfirmed: true, delivery: "entrega", freightToConfirm: true })).j.id)).aviso).toMatch(/^Confirme com o cliente: .*\nCombine o frete: /);
     expect((await linha((await mandar({ direct: true, paymentMethod: "pix" })).j.id)).direto).toBe(0); // só dinheiro vai direto
   });
+  it("a migração 0047 ficou para a subida seguinte: o pedido entra do mesmo jeito", async () => {
+    const a = await ambiente(), antes = env; try {
+      env = a.env; await importar(env, DADOS, "teste"); await env.DB.prepare("ALTER TABLE pedidos DROP COLUMN direto").run();
+      for (const x of [{ paymentMethod: "pix" }, { direct: true, changeForCents: 5000 }]) { const r = await mandar(x); expect(r.status, JSON.stringify(r.j)).toBe(200); expect((await linha(r.j.id)).situacao).toBe("novo"); }
+    } finally { env = antes; await a.fim(); }
+  }, 30_000);
   it("onde a loja não recebe em dinheiro, o direto é recusado; o que já foi pelo WhatsApp entra com aviso", async () => {
     try {
       online(true); expect((await mandar({ direct: true, delivery: "entrega" })).status).toBe(400); expect((await mandar({ direct: true })).status).toBe(200);
@@ -327,7 +333,7 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
     await c.D.locator("input:visible[inputmode]").last().fill("200"); await c.foto("1-pagamento"); await finalizar(c.D).scrollIntoViewIfNeeded(); await c.foto("2-finalizar");
     await finalizar(c.D).click(); await c.p.waitForSelector("#co-recebido"); await c.foto("3-recebido", 5000);
     expect(await c.D.locator("#co-recebido").innerText()).toMatch(/troco para R\$\s?200,00/); expect(c.v.zap).toEqual([]); expect(await quantos()).toBe(n + 1);
-    expect(await env.DB.prepare("SELECT direto, observacao FROM pedidos ORDER BY numero DESC LIMIT 1").first()).toEqual({ direto: 1, observacao: "Troco para R$ 200,00." });
+    expect(await env.DB.prepare("SELECT direto, troco_para FROM pedidos ORDER BY numero DESC LIMIT 1").first()).toEqual({ direto: 1, troco_para: 20000 });
     await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(1000);
     expect(await c.p.evaluate(() => JSON.parse(localStorage.getItem("drgiga-carrinho") ?? "[]").length)).toBe(0); expect(await quantos()).toBe(n + 1); expect(c.v.erros).toEqual([]); await c.fim();
   }, 60_000);
@@ -357,11 +363,12 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
       expect((await novos()).map((x: any) => x.situacao)).toEqual(["pago", "cancelado"]); await c.fim();
     } finally { online(false); delete env.MERCADOPAGO_ACCESS_TOKEN; delete env.MERCADOPAGO_PUBLIC_KEY; await env.KV.delete("ajuste:empresasPagamento"); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est.estoque, prod.id).run(); }
   }, 60_000);
-  for (const caso of ["dinheiro", "WhatsApp", "WhatsApp depois de recarregar", "dinheiro com o Pix já pago"] as const) it(`abriu o ${caso.startsWith("WhatsApp") ? "cartão na loja, os campos não carregaram" : "Pix na loja, desistiu"} e foi de ${caso}: um pedido só, e a tela não volta`, async () => {
-    const real = globalThis.fetch; let pago = false, total = 0, ped = "";
+  for (const caso of ["dinheiro", "WhatsApp", "WhatsApp depois de recarregar", "botão menor do WhatsApp", "dinheiro com o Pix já pago"] as const) it(`abriu o ${caso.startsWith("WhatsApp") ? "cartão na loja, os campos não carregaram" : "Pix na loja, desistiu"} e foi de ${caso}: um pedido só, e a tela não volta`, async () => {
+    const real = globalThis.fetch; let pago = false, total = 0, ped = "", cancelados = 0;
     vi.stubGlobal("fetch", async (u: any, i: any) => {
       const t = String(u); if (!t.includes("api.mercadopago.com")) return real(u, i); const pg = () => ({ id: 777, status: "approved", external_reference: ped, transaction_amount: total, currency_id: "BRL", payment_type_id: "bank_transfer" });
       if (t.includes("/search")) return new Response(JSON.stringify({ results: pago ? [pg()] : [] })); if (i.method === "GET") return new Response(JSON.stringify({ id: 777, status: "pending", external_reference: ped }));
+      if (i.method === "PUT") { cancelados++; return new Response(JSON.stringify({ id: 777, status: "cancelled" })); }
       const b = JSON.parse(i.body); total = b.transaction_amount; ped = b.external_reference; return new Response(JSON.stringify({ id: 777, status: "pending", point_of_interaction: { transaction_data: { qr_code: "00020101" } } }));
     });
     const est = await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(prod.id).first(); await env.DB.prepare("UPDATE produtos SET estoque=50 WHERE id=?").bind(prod.id).run();
@@ -376,7 +383,13 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
       if (caso.startsWith("dinheiro")) {
         await M.getByRole("button", { name: "Fechar" }).click(); await c.dinheiro(); pago = caso !== "dinheiro"; await finalizar(c.D).click();
         if (pago) { await c.p.waitForSelector("text=Pagamento confirmado!"); expect(await novos()).toEqual([{ s: "pago", f: "pix" }]); }
-        else { await c.p.waitForSelector("#co-recebido"); expect(await novos()).toEqual([{ s: "expirado", f: "pix" }, { s: "novo", f: "dinheiro" }]); }
+        else { await c.p.waitForSelector("#co-recebido"); expect(await novos()).toEqual([{ s: "expirado", f: "pix" }, { s: "novo", f: "dinheiro" }]); expect(cancelados).toBe(1); }
+      } else if (caso === "botão menor do WhatsApp") {
+        // fechou e tocou em pagar de novo sem mudar nada: volta o MESMO Pix; no aparelho fica só o resumo do pedido, sem CPF nem endereço
+        await M.getByRole("button", { name: "Fechar" }).click(); expect(JSON.parse((await guardado())[0] as string).ass).toMatch(/^[0-9a-f]{64}$/);
+        await c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click(); await tela.waitFor(); expect(await novos()).toHaveLength(1); expect(cancelados).toBe(0);
+        await M.getByRole("button", { name: "Fechar" }).click(); await c.D.locator("[data-finalizar-whatsapp]:visible").last().click(); await expect.poll(() => c.v.zap.length).toBe(1);
+        await expect.poll(novos).toEqual([{ s: "expirado", f: "pix" }, { s: "novo", f: "pix" }]); await expect.poll(() => cancelados).toBe(1); // o Pix já copiado não pode mais ser pago
       } else {
         if (caso !== "WhatsApp") { await c.p.reload(); await tela.waitFor(); }
         await M.locator("a", { hasText: /enviar o pedido pelo WhatsApp/i }).click(); await expect.poll(() => c.v.zap.length).toBe(1); await expect.poll(novos).toEqual([{ s: "expirado", f: "cartao" }, { s: "novo", f: "cartao" }]);

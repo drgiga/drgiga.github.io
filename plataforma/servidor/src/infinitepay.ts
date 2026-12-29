@@ -7,6 +7,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, tokenAleatorio } from "./util";
 import { Est } from "./estado-sync";
 import { avisarPagoEmDobro, mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { jaDevolvido } from "./devolvidos";
 
 const API = "https://api.checkout.infinitepay.io";
 
@@ -21,7 +22,19 @@ async function segredoAviso(env: Env) {
 /** Cria o link de pagamento do Pix. `retorno` = página para onde o cliente volta (a InfinitePay acrescenta order_nsu etc.). */
 // Cartão (26/12): mesmo link, só com cartão (o Pix sai da página), pelo total do cartão, e a loja paga a taxa até
 // `cartao.semJuros` parcelas (assured_installments); acima disso, até 12x, a taxa é do cliente.
-export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { id: string; total: number; descontoPix: number; resumo: string }, retorno: string, cartao?: { semJuros: number }) {
+// cliente (28/12): nome, e-mail e WhatsApp vão preenchidos na página da InfinitePay (o código de confirmação dela continua,
+// não dá para tirar; só não precisa digitar tudo de novo). Dado inválido fica de fora, para não travar o link.
+function clienteInfinitePay(c?: { nome?: string; telefone?: string; email?: unknown }) {
+  if (!c) return undefined;
+  let tel = String(c.telefone ?? "").replace(/\D/g, ""); if (tel.length >= 12 && tel.startsWith("55")) tel = tel.slice(2);
+  const email = String(c.email ?? "").trim();
+  const out: Raw = {};
+  if (c.nome && String(c.nome).trim().length >= 2) out.name = String(c.nome).trim().slice(0, 80);
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) out.email = email.slice(0, 120);
+  if (/^\d{10,11}$/.test(tel)) out.phone_number = "+55" + tel;
+  return Object.keys(out).length ? out : undefined;
+}
+export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { id: string; total: number; descontoPix: number; resumo: string; cliente?: { nome?: string; telefone?: string; email?: unknown } }, retorno: string, cartao?: { semJuros: number }) {
   if (!infinitePayPronto(env)) throw new ErroUsuario(cartao ? "O cartão online ainda não está configurado. Mande o pedido pelo WhatsApp." : "O Pix online ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
   const cheio = pedido.total + (cartao ? 0 : Math.max(0, pedido.descontoPix));
   const pct = !cartao && pedido.descontoPix > 0 ? Math.round((pedido.descontoPix / cheio) * 10000) / 100 : 0;
@@ -36,8 +49,13 @@ export async function criarLinkInfinitePay(env: Env, origem: string, pedido: { i
       ...(pct > 0 ? { discounts: { pix: pct } } : {}),
     },
   };
+  const cli = clienteInfinitePay(pedido.cliente);
+  if (cli) body.customer = cli;
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
-  const r = await fetch(`${API}/links`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
+  const criar = () => fetch(`${API}/links`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });
+  let r = await criar();
+  // dado do cliente recusado (só serve para preencher): tenta uma vez sem ele, para o cliente não perder o pagamento (supervisor 28/12)
+  if ((r.status === 400 || r.status === 422) && body.customer) { console.log("infinitepay recusou customer", r.status); delete body.customer; r = await criar(); }
   const out: Raw = await r.json().catch(() => ({}));
   const link = out.url ?? out.link ?? out.checkout_url ?? out.data?.url ?? out.data?.link;
   if (!r.ok || !link) {
@@ -55,6 +73,7 @@ export async function conferirInfinitePay(env: Env, d: { order_nsu?: unknown; tr
   const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, desconto_pix, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
   const estornoAvisado = d.estorno === true;
   if (!ped) return { ok: false };
+  if (await jaDevolvido(env, "ip:" + tx)) return { ok: true, pago: false }; // a loja já devolveu este pagamento: conferência ou estorno atrasado não muda mais nada
   const body: Raw = { order_nsu: id, transaction_nsu: tx, slug };
   if (env.INFINITEPAY_HANDLE) body.handle = env.INFINITEPAY_HANDLE.replace(/^\$/, "");
   const r = await fetch(`${API}/payment_check`, { method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY! }, body: JSON.stringify(body) });

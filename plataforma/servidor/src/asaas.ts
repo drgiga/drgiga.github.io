@@ -4,6 +4,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, json } from "./util";
 import { avisarPagoEmDobro, mudarSituacao } from "./pedidos";
+import { jaDevolvido } from "./devolvidos";
 
 // Duas contas (25/12): a de testes (sandbox, ASAAS_API_KEY) continua para o teste do painel e a página de teste;
 // a REAL (ASAAS_API_KEY_PRODUCAO) só vale com ASAAS_ENV=producao, para os clientes.
@@ -76,9 +77,12 @@ export async function webhookAsaas(env: Env, req: Request) {
   let resultado = "ignorado";
   try {
     const ped = ev.checkout?.id
-      ? await env.DB.prepare(`SELECT id, situacao, pagamento_status FROM pedidos WHERE asaas_checkout_id=? ${doTipo}`).bind(ev.checkout.id).first<Raw>()
-      : ev.payment?.externalReference ? await env.DB.prepare(`SELECT id, situacao, pagamento_status FROM pedidos WHERE id=? ${doTipo}`).bind(ev.payment.externalReference).first<Raw>() : null;
-    if (ped) {
+      ? await env.DB.prepare(`SELECT id, situacao, pagamento_status, asaas_checkout_id FROM pedidos WHERE asaas_checkout_id=? ${doTipo}`).bind(ev.checkout.id).first<Raw>()
+      : ev.payment?.externalReference ? await env.DB.prepare(`SELECT id, situacao, pagamento_status, asaas_checkout_id FROM pedidos WHERE id=? ${doTipo}`).bind(ev.payment.externalReference).first<Raw>() : null;
+    // a loja já devolveu este pagamento: aviso atrasado ou repetido não marca pago de novo nem derruba um pagamento novo. O aviso de
+    // pagamento nem sempre traz a página de cobrança; cada pedido tem uma só, então vale a do pedido
+    if (ped && await jaDevolvido(env, ev.payment?.id && "asaas:" + ev.payment.id, ped.asaas_checkout_id && "asaas-link:" + ped.asaas_checkout_id)) resultado = "ja_devolvido";
+    else if (ped) {
       if (ev.event === "CHECKOUT_PAID" && ped.situacao === "aguardando_pagamento") {
         try { await mudarSituacao(env, ped.id, "pago", "asaas", { sistema: true }); } catch (e) {
           // outra conferência (cliente tentando de novo, prazo) mexeu no mesmo instante: pago está certo; expirado vira o ATENÇÃO abaixo
@@ -136,6 +140,7 @@ export async function pagoNoAsaas(env: Env, pedidoId: string): Promise<"pago" | 
   const ped = await env.DB.prepare("SELECT situacao, pagamento_status, asaas_checkout_id, teste FROM pedidos WHERE id=?").bind(pedidoId).first<Raw>();
   if (!ped?.asaas_checkout_id) return "nao";
   if (ped.pagamento_status === "pago") return "pago";
+  if (await jaDevolvido(env, "asaas-link:" + ped.asaas_checkout_id)) return "nao";
   const conta = contaDoPedido(env, ped);
   if (!conta.chave) return "nao";
   let out: Raw;

@@ -5,6 +5,7 @@ const M = (o) => ({ pagamento: { metodosAceitos: { pix: false, dinheiro: false, 
 const CASOS = {
   "Pix desligado": { pagamento: { metodosAceitos: { pix: false } } }, "só cartão": M({ cartao: true }), "só dinheiro": M({ dinheiro: true }), "só dinheiro, pelo WhatsApp": { pagamento: { ...M({ dinheiro: true }).pagamento, dinheiroDireto: false } }, "só online (nenhuma na loja)": M({ online: true }),
   "retirada desligada": { loja: { retiradaAtiva: false } }, "entrega desligada": { loja: { entregaAtiva: false } },
+  "janela de desconto ligada": { janelaDesconto: { ativo: true, segundos: 5, voltaDias: 1, cupom: "PRIMEIRA10", frase: "na primeira compra" }, rodape: { privacidade: "Texto da política." } },
   "e-mail obrigatório": { checkoutEmail: { ativo: true, obrigatorio: true } }, "e-mail e CPF desligados": { checkoutEmail: { ativo: false }, checkoutCpf: { ativo: false } },
 };
 (async () => {
