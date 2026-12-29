@@ -23,6 +23,9 @@ for k, u in _j.loads(_t).items():
     (_d / nome).write_bytes(dados); _novo[k] = "/painel/img/" + nome
 assert h.count(_t) == 1
 h = h.replace(_t, _j.dumps(_novo))
+# comentários de linha inteira ficam só na fonte: a página do painel vai mais leve (29/12)
+import re as _r
+h = _r.sub(r"(?m)^[ \t]*(?://[^\n]*|/\*(?:(?!\*/)[^\n])*\*/[ \t]*)\n", "", h)
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
