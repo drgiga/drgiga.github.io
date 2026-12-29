@@ -15,6 +15,7 @@ OLIST_ESCRITA = "desligado"      # "ligado" só com autorização do Fernando (e
 PUBLICAR_SITE = "ligado"        # painel grava o dados.json no GitHub (só funciona com o segredo GITHUB_TOKEN); Fernando aprovou painel → site em 22/12
 GITHUB_REPO = "drgiga/drgiga.github.io"
 GITHUB_BRANCH = "claude/project-thread-3nnckl"
+EMAIL_REMETENTE = "avisos@drgigasuplementos.com.br"  # quem assina os e-mails da loja (envio em [[send_email]], abaixo)
 OLIST_REDIRECT_URI = "https://drgiga-plataforma.drgiga.workers.dev/api/olist/retorno"
 
 # Painel servido pelo próprio servidor (mesmo endereço da API: o cookie de login funciona). publico/painel/index.html é gerado no deploy.
@@ -36,10 +37,11 @@ id = "PREENCHER_NO_DEPLOY"
 [triggers]
 crons = ["17 */3 * * *", "* * * * *"]
 
-# E-mails da loja (Avise-me e os próximos). Só depois de ligar o domínio dela na Cloudflare (Email Service > Sending). Até lá fica assim:
-# nenhum e-mail sai e a loja pede só o WhatsApp. Para ligar: tirar o # das duas linhas abaixo e pôr em [vars] EMAIL_REMETENTE = "avisos@dominio-da-loja"
-# [[send_email]]
-# name = "EMAIL"
+# E-mails da loja pelo Email Sending da Cloudflare, no domínio drgigasuplementos.com.br (Fernando ligou lá em 29/12). Só sai deste remetente.
+# Hoje quem usa é o "Esqueci minha senha" do painel. Para desligar tudo: pôr # nas três linhas abaixo (o código de instalação continua valendo).
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["avisos@drgigasuplementos.com.br"]
 
 # Segredos (wrangler secret put NOME, ou no painel da Cloudflare). NUNCA neste arquivo:
 #   SETUP_TOKEN            código de uso único para criar o login do dono

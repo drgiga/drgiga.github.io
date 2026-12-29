@@ -241,10 +241,11 @@ Volta: 246948af. Sem migração. Nada muda para o cliente enquanto o clube estiv
 - **Carrinho:** "Ganhe até R$ X em pontos nesta compra", calculado pelo preço no Pix (o menor), sem frete; some com cupom. **Pagamento:** "Esta compra rende N pontos, que valem R$ X", com a mesma conta. As duas dizem que o crédito sai a cada meta cheia (200 pontos), para não prometer mais do que dá para usar.
 - **Regra do Fernando:** nunca usar estrela vermelha. O símbolo do clube é uma carteira.
 
-## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; DESLIGADO até o e-mail da loja funcionar)
+## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; LIGADO em 29/12 com o e-mail da loja)
 Volta: b23f53a7. Sem migração. Teste: `testes/senha-email.test.ts`.
 - Em "Esqueci minha senha", a pessoa digita o e-mail, recebe um link e cria a senha nova. Vale 30 minutos e uma vez só; os aparelhos dela saem do painel. O código de instalação continua como reserva, num link logo abaixo.
 - Liga sozinho junto com o e-mail da loja (`EMAIL` e `EMAIL_REMETENTE` no wrangler.toml, os mesmos do Avise-me) e só com `CHAVE_CRIPTO`. Sem isso a página é a de sempre. Antes de ligar: receber um e-mail real e trocar a senha por ele.
+- E-mail da loja (29/12): domínio drgigasuplementos.com.br no DNS da Cloudflare, Email Sending ligado, remetente avisos@drgigasuplementos.com.br (só envia, não recebe resposta). Volta: 93464a2f, ou `#` nas três linhas do wrangler.toml. Falta o Fernando trocar a senha dele por um e-mail real.
 - `src/senha-email.ts`: o link é assinado com a senha atual, então qualquer troca de senha cancela os abertos. Limites por hora: 3 e-mails por pessoa e 10 pedidos por aparelho. A resposta é igual para e-mail sem login, então quem errou o e-mail só percebe porque nada chega.
 - Vale para o dono e para a equipe do CRM (`admins` ativos). `src/email.ts` é cópia igual à da branch do Avise-me.
 
