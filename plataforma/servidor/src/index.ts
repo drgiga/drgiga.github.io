@@ -40,6 +40,7 @@ import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
 import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
 import { cadastrosDoPedido, enviarPedidosOlist, enviosDosPedidos, mudarPedidosOlist, opcoesPedidosOlist, pedidosOlistExiste, resolverEnvio, situacaoPedidosOlist } from "./olist-envio";
+import { aprovarVendasOlist, resolverAprovacao } from "./olist-aprovar";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
 import { linkMapa } from "./mapa";
 import { mesclarCupons } from "./mesclar";
@@ -825,6 +826,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (!(await resolverEnvio(env, men[1], b.acao, por, b.contatoId))) throw new ErroUsuario("Este envio já mudou. Atualize a tela.", 409);
     return json({ ok: true });
   }
+  const map = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/aprovacao-olist$/);
+  if (map && req.method === "POST") { if (!pedidosOlistExiste(env)) throw new ErroUsuario("Esta função ainda não foi liberada.", 409); return json(await resolverAprovacao(env, map[1], (await lerJson(req)).acao, por)); }
   // cancelar também no Olist (28/12), desligado: CANCELAR_OLIST + botão do dono
   if (url.pathname === "/api/admin/cancelar-olist") {
     if (req.method === "GET") return json(await situacaoCancelar(env));
@@ -880,7 +883,13 @@ let cacheEstoque: { t: number; corpo: Raw } | null = null;
 
 /** Pago ou passado para Separando: a venda vai ao Olist logo depois da resposta (29/12, Fernando: "quase instantâneo"). É a mesma
  *  fila de cada minuto, que pega a vez no banco: os dois juntos não mandam duas vezes. Falha aqui não chega ao pedido; a fila tenta de novo. */
-const logoAoOlist = (env: Env, ctx: ExecutionContext) => { if (pedidosOlistExiste(env)) ctx.waitUntil(enviarPedidosOlist(env, 2, () => vendaDosPedidos(env)).then(() => {}, (e) => console.log("pedidos olist", e))); };
+const vendasNoOlist = async (env: Env) => {
+  let andou = 0;
+  try { andou = (await enviarPedidosOlist(env, 2, () => vendaDosPedidos(env))).andou; } catch (e) { console.log("pedidos olist", e); }
+  // o Cloudflare deixa 50 chamadas por vez, divididas com a leitura do estoque: se o envio já usou muitas, a aprovação fica para o próximo minuto
+  if (andou <= 2) try { await aprovarVendasOlist(env); } catch (e) { console.log("aprovar olist", e); } // paga: aprova em seguida (29/12)
+};
+const logoAoOlist = (env: Env, ctx: ExecutionContext) => { if (pedidosOlistExiste(env)) ctx.waitUntil(vendasNoOlist(env)); };
 
 export default {
   async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -909,7 +918,7 @@ export default {
         const origem = req.headers.get("Origin");
         if (req.method !== "GET" && origem && origem !== url.origin && !env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).includes(origem)) return json({ erro: "Origem não permitida." }, 403, h);
         const r = await painel(c);
-        if (r && ctx && r.status < 400 && req.method === "POST" && /^\/api\/admin\/pedidos\/DG\d+\/(situacao|envio-olist)$/.test(url.pathname)) logoAoOlist(env, ctx);
+        if (r && ctx && r.status < 400 && req.method === "POST" && /^\/api\/admin\/(recebimentos|pedidos\/DG\d+\/(situacao|envio-olist|aprovacao-olist))$/.test(url.pathname)) logoAoOlist(env, ctx);
         if (r) { for (const [k, v] of Object.entries(h)) r.headers.set(k, v); return r; }
       }
       return json({ erro: "Não encontrado." }, 404, h);
@@ -923,7 +932,7 @@ export default {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
-    if (ev.cron === "* * * * *" && pedidosOlistExiste(env)) ctx.waitUntil(enviarPedidosOlist(env, 2, () => vendaDosPedidos(env)).then(() => {}, (e) => console.log("pedidos olist", e)));
+    if (ev.cron === "* * * * *" && pedidosOlistExiste(env)) ctx.waitUntil(vendasNoOlist(env));
     if (ev.cron === "* * * * *" && cancelarExiste(env)) ctx.waitUntil(andarCancelamentos(env).then(() => {}, (e) => console.log("cancelar olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
     ctx.waitUntil((async () => {
