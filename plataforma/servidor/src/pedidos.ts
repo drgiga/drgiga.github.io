@@ -1,7 +1,7 @@
 // Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
 import { conferirValor, conferirCadastro, conferirAtraso, conferirPrimeiraCompra } from "./conferir-pedido";
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, agora, soDigitos, auditar } from "./util";
+import { ErroUsuario, agora, soDigitos, auditar, siteArquivos } from "./util";
 import { calcularPedido, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
 import { exportar } from "./catalogo";
 import { guardarCpf } from "./cpf";
@@ -45,7 +45,7 @@ export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; 
   let d = cache;
   if (!d) {
     try {
-      const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
+      const r = await fetch(`${siteArquivos(env)}/cep/${nome}.json`);
       if (!r.ok) return null;
       d = await r.json();
     } catch (e) {
