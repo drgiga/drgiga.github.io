@@ -237,7 +237,8 @@ Volta: 93464a2f. Sem migração. Teste: `servidor/testes/endereco.test.ts`. Sobe
 - `plataforma/endereco`: um servidor pequeno e separado (`drgiga-loja`) que mostra a loja publicada no GitHub Pages em drgigasuplementos.com.br, com o cadeado da Cloudflare. Só leitura, sem segredo e sem banco. www e http vão para o endereço oficial.
 - Por que assim, e não o domínio direto no GitHub Pages: lá o endereço antigo passa a redirecionar na hora, e o cadeado pode levar até 24 h. Aqui o endereço novo é testado inteiro com a loja atual aberta, e a volta não depende do DNS.
 - O domínio é ligado na Cloudflare (Workers > drgiga-loja > Domains & Routes), depois de apagar os dois registros A da loja antiga. O DNS não está no código.
-- Faltam: `ALLOWED_ORIGINS` com o domínio (só depois de apagar os A, que apontam para servidor de terceiros), `ABERTO = "sim"`, `SITE_URL` e os endereços fixos da loja e do painel, e mandar quem abre drgiga.github.io para o novo.
+- 29/12: os dois registros A da loja antiga saíram do DNS. `ALLOWED_ORIGINS` aceita também o domínio, para testar pedido nele antes da mudança. `SITE_ARQUIVOS` (novo) é de onde o servidor lê dados.json, cep e descrições, e fica no Pages; `SITE_URL` passa a ser só o endereço que o cliente vê. No painel, `LOJA` são os arquivos e `LINK` são os links para mandar. Nada muda no uso: os valores ainda são os mesmos.
+- Faltam: `ABERTO = "sim"`, `SITE_URL` e os endereços fixos da loja e do painel, e mandar quem abre drgiga.github.io para o novo.
 
 ## Esqueci minha senha pelo e-mail (28/12, pedido do Fernando; LIGADO em 29/12 com o e-mail da loja)
 Volta: b23f53a7. Sem migração. Teste: `testes/senha-email.test.ts`.
