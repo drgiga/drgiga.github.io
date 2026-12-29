@@ -275,7 +275,7 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const regra = SITUACOES[de];
   if (!SITUACOES[para]) throw new ErroUsuario("Situação desconhecida.");
   const sistema = extra.sistema && ((de === "aguardando_pagamento" && (para === "pago" || para === "expirado")) || ((de === "postado" || de === "em_transito") && (para === "em_transito" || para === "entregue")));
-  // devolução (28/12): só pelo cancelamento ligado ao Olist (cancelar-olist.ts), que pergunta se o produto voltou
+  // devolução (28/12 e 29/12): cancelar o que já saiu da loja, só depois de alguém dizer se o produto voltou
   const devolucao = extra.devolucao === true && para === "cancelado" && EM_ANDAMENTO.includes(de);
   if (!sistema && !devolucao && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
   if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
