@@ -181,8 +181,8 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir.
   // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
   // (nas observações, mesmo celular, até 7 dias; ou no nº do e-commerce com data e valor), depois a de valor mais próximo
-  // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número.
-  const usadas = new Set<number>();
+  // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número, ou no fim, por palpite estreito.
+  const usadas = new Set<number>(), juntados = new Set<Raw>();
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
   const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
   // venda que saiu daqui (olist-envio.ts): a ligação é certa, sem palpite. Cancelada lá, volta a valer a regra comum
@@ -211,7 +211,18 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
       if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
-    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); }
+    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); juntados.add(p); }
+  }
+  // Lançada no balcão, ou sem telefone no Olist (29/12, Fernando: a mesma venda aparecia duas vezes): só com valor igual até no centavo,
+  // até 1 dia, e o mesmo celular ou, faltando o telefone num dos lados, o mesmo nome completo. É palpite: vale só para não repetir na
+  // tela e nos totais, por isso não entra em `ligadas` (quem cancela ou envia ao Olist não age por palpite).
+  const nomeDe = (t: unknown) => { const n = String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/); return n.length > 1 ? n.join(" ") : ""; };
+  for (const p of reais) {
+    if (juntados.has(p) || certas.has(p.id)) continue;
+    const v = Number(p.total ?? 0), dp = dia(p.criado_em), fp = f8(p.telefone), np = nomeDe(p.nome);
+    const x = v > 0 && ol.filter(({ o, t, d, f, mkt, canc }) => !mkt && !canc && !usadas.has(o.olist_id) && t === v && Math.abs(d - dp) <= 86_400_000
+      && (f.length === 8 && fp.length === 8 ? f === fp : !!np && np === nomeDe(o.nome))).sort((a, b) => Math.abs(a.d - dp) - Math.abs(b.d - dp))[0];
+    if (x) usadas.add(x.o.olist_id);
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando

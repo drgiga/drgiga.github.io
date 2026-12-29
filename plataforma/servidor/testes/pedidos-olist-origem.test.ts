@@ -120,6 +120,27 @@ describe("junção um para um e limite (24/12, verificação)", () => {
     expect(v.filter((n) => n.startsWith("80")).sort()).toEqual(["8002", "8003", "8004"]); // só a 8001 (valor igual) some
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id BETWEEN 601 AND 604").run();
   });
+  it("pedido do site lançado no balcão ou sem telefone no Olist aparece uma vez só, sem ligar a venda (29/12)", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,1,'x')");
+    const org = env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, em) VALUES (?,?,?,'x') ON CONFLICT(olist_id) DO UPDATE SET origem=excluded.origem");
+    await env.DB.batch([
+      ins.bind(621, "8021", hoje, "ANA CLÁUDIA LIMA", 17010, "Aprovado", null), org.bind(621, "8021", 1), // balcão, sem telefone, mesmo nome
+      ins.bind(622, "8022", hoje, "ANA CLAUDIA LIMA", 17010, "Aprovado", null), org.bind(622, "8022", 1), // outra venda igual: continua
+      ins.bind(623, "8023", hoje, "Ana Cláudia Lima", 17000, "Aprovado", null), org.bind(623, "8023", 1), // valor diferente
+      ins.bind(624, "8024", hoje, "Bia Reis", 9000, "Aprovado", "81955553333"), org.bind(624, "8024", 1), // balcão, mesmo celular
+      ins.bind(625, "8025", hoje, "Caio Melo", 8000, "Aprovado", "81955554444"), org.bind(625, "8025", 1), // mesmo nome, outro celular
+      ins.bind(626, "8026", hoje, "Davi", 7000, "Aprovado", null), org.bind(626, "8026", 1), // só o primeiro nome não basta
+      ins.bind(627, "8027", hoje, "Eva Dias", 6000, "Cancelado", null), org.bind(627, "8027", 0),
+    ]);
+    const em = new Date().toISOString(), ped = (n: number, nome: string, total: number, telefone: string) => ({ id: "DG" + n, numero: n, nome, total, telefone, criado_em: em, situacao: "entregue" });
+    const ligadas = new Map<string, any>();
+    const site = [ped(3001, "Ana Cláudia Lima", 17010, "81955552222"), ped(3002, "Bia R.", 9000, "81955553333"), ped(3003, "Caio Melo", 8000, "81955556666"), ped(3004, "Davi", 7000, "81955557777"), ped(3005, "Eva Dias", 6000, "81955558888")];
+    const v = (await vendasOlist(env, site, ligadas)).map((o) => o.numero).filter((n) => n.startsWith("802")).sort();
+    expect(v.filter((n) => n === "8021" || n === "8022")).toHaveLength(1);
+    expect(v.filter((n) => n > "8022")).toEqual(["8023", "8025", "8026", "8027"]);
+    expect(ligadas.size).toBe(0); // palpite não autoriza cancelar nem enviar
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id BETWEEN 621 AND 627").run();
+  });
   it("venda cancelada no Olist e relançada com desconto no frete: some a relançada, sobra a cancelada", async () => {
     const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,1,'x')");
     await env.DB.batch([ins.bind(611, "8011", hoje, "A", 11500, "Cancelado", "81955551111"), ins.bind(612, "8012", hoje, "A", 10000, "Aprovado", "81955551111")]);
