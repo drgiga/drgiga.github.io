@@ -168,6 +168,18 @@ async function vendaDosPedidos(env: Env) {
   const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
 }
 
+const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
+const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
+type VendaLida = { o: Raw; t: number; d: number; f: string; mkt: string; canc: boolean };
+const nomeCompleto = (t: unknown) => { const n = String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/); return n.length > 1 ? n.join(" ") : ""; };
+/** Palpite (29/12): a venda do Olist que parece ser este pedido do site, digitado pela loja. Nunca serve para cancelar nem ligar sozinho.
+ *  Pedido que não foi pago no prazo (ou ainda espera) não junta: o cliente pode ter desistido do site e comprado igual no balcão. */
+export function vendaParecida(p: Raw, vendas: VendaLida[]): VendaLida | undefined {
+  const v = Number(p.total ?? 0), dp = dia(p.criado_em), fp = f8(p.telefone), np = nomeCompleto(p.nome);
+  if (!(v > 0) || ["expirado", "aguardando_pagamento", "cancelado"].includes(p.situacao)) return undefined;
+  return vendas.filter(({ o, t, d, f, mkt, canc }) => !mkt && !canc && t === v && Math.abs(d - dp) <= 86_400_000
+    && (f.length === 8 && fp.length === 8 ? f === fp : !!np && np === nomeCompleto(o.nome))).sort((a, b) => Math.abs(a.d - dp) - Math.abs(b.d - dp))[0];
+}
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
@@ -175,8 +187,6 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
-  const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
-  const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
   const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
   // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir.
   // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
@@ -216,12 +226,9 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   // Lançada no balcão, ou sem telefone no Olist (29/12, Fernando: a mesma venda aparecia duas vezes): só com valor igual até no centavo,
   // até 1 dia, e o mesmo celular ou, faltando o telefone num dos lados, o mesmo nome completo. É palpite: vale só para não repetir na
   // tela e nos totais, por isso não entra em `ligadas` (quem cancela ou envia ao Olist não age por palpite).
-  const nomeDe = (t: unknown) => { const n = String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/); return n.length > 1 ? n.join(" ") : ""; };
   for (const p of reais) {
     if (juntados.has(p) || certas.has(p.id)) continue;
-    const v = Number(p.total ?? 0), dp = dia(p.criado_em), fp = f8(p.telefone), np = nomeDe(p.nome);
-    const x = v > 0 && ol.filter(({ o, t, d, f, mkt, canc }) => !mkt && !canc && !usadas.has(o.olist_id) && t === v && Math.abs(d - dp) <= 86_400_000
-      && (f.length === 8 && fp.length === 8 ? f === fp : !!np && np === nomeDe(o.nome))).sort((a, b) => Math.abs(a.d - dp) - Math.abs(b.d - dp))[0];
+    const x = vendaParecida(p, ol.filter((x) => !usadas.has(x.o.olist_id)));
     if (x) usadas.add(x.o.olist_id);
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);

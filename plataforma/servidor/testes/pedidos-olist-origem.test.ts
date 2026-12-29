@@ -131,15 +131,18 @@ describe("junção um para um e limite (24/12, verificação)", () => {
       ins.bind(625, "8025", hoje, "Caio Melo", 8000, "Aprovado", "81955554444"), org.bind(625, "8025", 1), // mesmo nome, outro celular
       ins.bind(626, "8026", hoje, "Davi", 7000, "Aprovado", null), org.bind(626, "8026", 1), // só o primeiro nome não basta
       ins.bind(627, "8027", hoje, "Eva Dias", 6000, "Cancelado", null), org.bind(627, "8027", 0),
+      ins.bind(628, "8028", hoje, "Gil Nunes", 5000, "Aprovado", null), org.bind(628, "8028", 1), // o pedido do site venceu sem pagar: a compra no balcão é outra
+      ins.bind(629, "8029", hoje, "Hugo Paz", 4000, "Aprovado", null), org.bind(629, "8029", 1), // ainda espera o pagamento: idem
     ]);
     const em = new Date().toISOString(), ped = (n: number, nome: string, total: number, telefone: string) => ({ id: "DG" + n, numero: n, nome, total, telefone, criado_em: em, situacao: "entregue" });
     const ligadas = new Map<string, any>();
-    const site = [ped(3001, "Ana Cláudia Lima", 17010, "81955552222"), ped(3002, "Bia R.", 9000, "81955553333"), ped(3003, "Caio Melo", 8000, "81955556666"), ped(3004, "Davi", 7000, "81955557777"), ped(3005, "Eva Dias", 6000, "81955558888")];
+    const site = [ped(3001, "Ana Cláudia Lima", 17010, "81955552222"), ped(3002, "Bia R.", 9000, "81955553333"), ped(3003, "Caio Melo", 8000, "81955556666"), ped(3004, "Davi", 7000, "81955557777"), ped(3005, "Eva Dias", 6000, "81955558888"),
+      { ...ped(3006, "Gil Nunes", 5000, "81955559999"), situacao: "expirado" }, { ...ped(3007, "Hugo Paz", 4000, "81955550000"), situacao: "aguardando_pagamento" }];
     const v = (await vendasOlist(env, site, ligadas)).map((o) => o.numero).filter((n) => n.startsWith("802")).sort();
     expect(v.filter((n) => n === "8021" || n === "8022")).toHaveLength(1);
-    expect(v.filter((n) => n > "8022")).toEqual(["8023", "8025", "8026", "8027"]);
+    expect(v.filter((n) => n > "8022")).toEqual(["8023", "8025", "8026", "8027", "8028", "8029"]);
     expect(ligadas.size).toBe(0); // palpite não autoriza cancelar nem enviar
-    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id BETWEEN 621 AND 627").run();
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id BETWEEN 621 AND 629").run();
   });
   it("venda cancelada no Olist e relançada com desconto no frete: some a relançada, sobra a cancelada", async () => {
     const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,1,'x')");
