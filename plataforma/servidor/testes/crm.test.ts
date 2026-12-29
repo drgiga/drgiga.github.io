@@ -387,17 +387,37 @@ describe.skipIf(!pronto)("no painel", () => {
       await p.click("#main [data-clv]"); expect(await zap()).toBe(0); await p.click("#layer [data-close]");
       await p.click("[data-barfila]"); expect(await p.isVisible("#main .crmmt2")).toBe(true);
       for (const a of ["neg", "res", ""]) { await p.click(`.crmtabs [data-crmtab="${a}"]`); expect(await p.evaluate(() => document.querySelector("#main")!.scrollWidth - document.querySelector("#main")!.clientWidth), a).toBeLessThanOrEqual(0); expect(await zap()).toBe(0); }
+      expect(await p.$('[data-crmtab="auto"]')).toBeNull(); // a barra é só para atender
       await p.click("[data-barmenu]"); expect(await p.textContent("#layer")).toContain("não lê as conversas"); expect(erros).toEqual([]);
     } finally { await p.setViewportSize({ width: 390, height: 844 }); }
   });
   it("tocar no aviso do celular abre o lembrete", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb()] }); await abrir("?lembrete=lembrete-1"); await p.waitForSelector("[data-crmfeito]"); expect(await p.textContent(".sheet")).toContain("Ver se o whey chegou");
   });
+  it("automações: nenhuma liga nem manda nada; a conta usa clientes de verdade, o ajuste fica salvo e aparece na mensagem", async () => {
+    await abrir(); await crm("auto"); expect(await p.$$eval(".auo b", (l: any[]) => l.map((x) => x.textContent))).toEqual(["Produto acabando", "Depois da primeira compra", "Boas-vindas", "Trazer de volta", "Aniversário"]);
+    for (const k of ["rec", "uma", "boas", "volta", "aniv"]) { await p.click(`label.sw:has([data-autolig="${k}"])`); expect(await p.isChecked(`[data-autolig="${k}"]`)).toBe(false); }
+    const quem = (f: string, d: number) => p.evaluate(([f, d]: any) => (window as any).__painel.AUTOM.quem(f, d).map((c: any) => c.nome).sort(), [f, d]);
+    // comprou uma vez ontem: faz 15 dias daqui a 14. Quem não tem compra, aceite ou aniversário não entra em nada
+    expect(await quem("uma", 15)).toEqual(["Comprou Ontem"]); expect(await quem("boas", 1)).toEqual([]); expect(await quem("aniv", 0)).toEqual([]);
+    await p.evaluate(() => { const L = (window as any).__painel.S.cl, c = (n: string) => L.find((x: any) => x.nome === n), em = new Date().toISOString(), h = new Date(Date.now() + 5 * 864e5).toISOString().slice(5, 10);
+      Object.assign(c("Sem Nada"), { nasc: "1990-" + h, janela: { em, aceite: em, email: "a@exemplo.com" } }); c("Comprou Ontem").optout = true; (window as any).__painel.render(); });
+    expect(await quem("uma", 15)).toEqual([]); expect(await quem("boas", 1)).toEqual(["Sem Nada"]); expect(await quem("aniv", 0)).toEqual(["Sem Nada"]);
+    expect(await p.textContent(".aug")).toMatch(/Aceitou e tem e-mail1Falta o e-mail ou o aceite2/); // quem pediu para parar não conta em nenhum
+    await p.click('[data-autov="uma"]'); await p.fill("#auT", "Oi! {cupom}\n<b>Gostou</b> de {produto}?"); await p.selectOption("#auD", "30");
+    await p.click("[data-autover]"); let t = await p.textContent(".aum"); expect(t).toContain("<b>Gostou</b> de"); expect(t).not.toContain("Oi!"); expect(t).not.toMatch(/[{}]/); // sem cupom a linha dele não vai; texto não vira código
+    await p.click("[data-autovolta]"); expect(await p.inputValue("#auD")).toBe("30"); await p.fill("#auA", ""); await p.click("[data-autook]"); expect(await p.$("#auA.err")).toBeTruthy();
+    await p.fill("#auA", "Gostou?"); await p.click("[data-autook]"); await p.selectOption("#autoLim", "50"); await gravou();
+    await abrir(); await crm("auto"); expect(await p.textContent('[data-autov="uma"]')).toContain("30 dias depois"); expect(await p.inputValue("#autoLim")).toBe("50");
+    await p.click("[data-crmcfg]"); await p.click("[data-crmcfgok]"); await crm("auto"); expect(await p.textContent('[data-autov="uma"]')).toContain("30 dias depois"); // salvar outro ajuste não apaga este
+    await p.click('[data-autov="boas"]'); await p.fill("#auT", "Oi {produto}"); await p.click("[data-autook]"); expect(await p.$("#auT.err")).toBeTruthy(); await fechar();
+    expect((await listarCrm(env)).itens).toHaveLength(0);
+  });
   it("nada passa da largura do celular e nenhum erro na página", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb({ texto: "palavraenorme".repeat(20) })] }); await abrir(); await crm();
     const passa = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("#main *, #layer *")].filter((e: any) => !e.closest("svg,.tabs,.chips,.crmmt2")).map((e) => e.getBoundingClientRect().right)));
     expect(await passa()).toBeLessThanOrEqual(391); await p.click("[data-crmsel]"); expect(await passa()).toBeLessThanOrEqual(391); await p.click("#layer [data-clv]"); expect(await passa()).toBeLessThanOrEqual(391);
-    for (const a of ["neg", "res", "rec", "prox"]) { await crm(a); expect(await passa()).toBeLessThanOrEqual(391); }
+    for (const a of ["neg", "auto", "res", "rec", "prox"]) { await crm(a); expect(await passa()).toBeLessThanOrEqual(391); }
     expect(erros).toEqual([]);
   });
 });
