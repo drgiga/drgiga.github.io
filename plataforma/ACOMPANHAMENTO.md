@@ -111,6 +111,7 @@ Volta: bccce015. Só o painel, sem migração. Teste: `testes/painel-excluir-tes
 - Servidor (`servidor/src/janela.ts`, migração 0062): um contato por celular, com objetivo, e-mail e a data e o texto do aceite. Vira ficha em Clientes; quem já é cliente só ganha o objetivo e o aceite. Sem aceite, a ficha nova não recebe promoção. A resposta da loja é sempre igual. Ninguém confirma o celular: o e-mail aparece à parte ("não confirmado"), o segundo envio não troca o primeiro, e "não quer mensagem" vale mais que o aceite.
 - PARA LIGAR: outro ok do Fernando e a política de privacidade escrita em Loja > Rodapé (um texto só; a janela abre `/#politica-de-privacidade`. Sem ele, o painel e o servidor recusam e a loja não mostra). A política precisa citar a janela: WhatsApp, e-mail opcional, objetivo e aceite.
 - Quando o CRM entrar na oficial: "Contatos que chegaram" passa a abrir o CRM, e o contato novo entra como motivo na fila.
+- **Teclado do iPhone (29/12, achado pelo Fernando):** com o teclado aberto o botão "Liberar meu cupom" ficava atrás dele. Agora, enquanto se digita, a janela ocupa só a parte visível da tela (`visualViewport`) e o botão fica preso acima do teclado; fechou o teclado, volta ao desenho aprovado. O teste simula o teclado (iPhone 13 e SE); o de verdade só se confere no aparelho.
 - Testes: `servidor/testes/janela.test.ts` (servidor, loja no celular e no computador, painel) e o caso novo em `loja/testes/fumaca-config.cjs`.
 
 ## Rodapé da loja e cupom no carrinho (28/12, aprovados pelo Fernando nas imagens)
