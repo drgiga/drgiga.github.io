@@ -113,7 +113,7 @@ describe("parceiro que recebe em Pix", () => {
     expect(doSite("JOAO5")).toMatchObject({ tipo: "percent", valor: 5, ativo: true }); expect(doSite("JOAO5").skus).toBeUndefined(); expect(NO_SITE).not.toContain(CHAVE);
     expect(await p.textContent(".sheet")).not.toMatch(/crédito/i);
     const j = await achar("JOAO5"); await situacao(await pedir("JOAO5"), "entregue"); await situacao(await pedir("JOAO5"), "retirado"); await pedir("JOAO5"); await situacao(await pedir("JOAO5"), "cancelado");
-    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
+    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="crm"]:visible'); await p.click('[data-go="parceiros"]:visible');
     await expect.poll(() => p.textContent(`[data-rpver="${j.id}"]`)).toContain("18,06"); expect(await p.textContent(".pxhero")).toMatch(/18,06 em Pix a pagar/); expect(await p.textContent(".pxbig")).toContain("0,00"); await foto(p, "3-lista");
     await p.click(`[data-rpver="${j.id}"]`); await foto(p, "4-ficha"); await p.click("[data-rpuso]"); expect(await v("rpV")).toBe("18,06"); expect(await p.textContent(".sheet")).toContain(CHAVE); await foto(p, "5-pagar");
     await p.fill("#rpV", "10,00"); await p.fill("#rpO", "nota interna"); await p.click("[data-rpusook]"); await p.waitForSelector("[data-rpdesf]"); expect(await achar("JOAO5")).toMatchObject({ usado: 1000, saldo: 806, aLiberar: 903 });
