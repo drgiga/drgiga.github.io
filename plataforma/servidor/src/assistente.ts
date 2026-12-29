@@ -325,7 +325,7 @@ async function proporPedido(env: Env, b: Raw) {
   if (ate !== null && ate !== "aprovado" && ate !== "entregue") throw new ErroUsuario("Situação: aprovado ou entregue. Sem isso, fica em aberto.", 400, "situacao");
   const pedido: Raw = {
     idContato: Number(contato.id), data: hojeLoja(), situacao: 0, vendedor: { id: Number(vend.id) }, ...(Number(b.depositoId) > 0 ? { deposito: { id: Number(b.depositoId) } } : {}),
-    ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: frete / 100, pagamento: { ...pag, parcelas: parcelas.map((x) => ({ ...x, ...pag })) },
+    ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: frete / 100, pagamento: b.parcelas === undefined ? pag : { ...pag, parcelas: parcelas.map((x) => ({ ...x, ...pag })) }, // uma só, à vista, não se manda: há forma que recusa parcelas
     ...(e ? { enderecoEntrega: { endereco: txt(e.endereco), enderecoNro: txt(e.numero), complemento: txt(e.complemento), bairro: txt(e.bairro), municipio: txt(e.municipio), uf: txt(e.uf), cep: soDigitos(e.cep), nomeDestinatario: txt(e.destinatario) || contato.nome, fone: txt(e.fone) || txt(contato.celular) } } : {}),
     // a ligação vai também nas observações: se o Olist não guardar o nº do e-commerce, ainda dá para achar o pedido
     observacoes: [txt(b.observacoes).slice(0, 400), n ? `Pedido do site #${n}` : "", `Ligação ${ref}`].filter(Boolean).join(" | "),

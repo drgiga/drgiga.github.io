@@ -43,6 +43,7 @@ beforeAll(async () => {
     if (m === "POST") {
       posts++; const s = sorte();
       if (s === "limite") return new Response("{}", { status: 429 });
+      if (JSON.parse(init.body).pagamento.parcelas) return Response.json({ mensagem: "Ocorreram erros de validação", detalhes: [{ campo: "pagamento.formaRecebimento.id", mensagem: "Forma de recebimento não permite o envio de parcelas" }] }, { status: 400 }); // visto no Olist de verdade em 29/12
       if (s === "recusa") return Response.json({ mensagem: "inválido" }, { status: 400 });
       if (s === "caiu-antes") throw new TypeError("conexão caiu");
       const b = JSON.parse(init.body), novo = { id: 9000 + erp.length, numeroPedido: String(7900 + erp.length), situacao: 0, ecommerce: semLigacao ? null : b.ecommerce, observacoes: b.observacoes, cliente: { id: b.idContato }, itens: b.itens, corpo: b, valorTotalPedido: b.itens.reduce((x: number, i: any) => x + i.quantidade * i.valorUnitario, 0) - b.valorDesconto + b.valorFrete };
@@ -73,7 +74,7 @@ describe("pedido do site -> Olist", () => {
   it("caminho normal: envia uma vez, confere, e a loja solta quando o Olist já mostra a baixa", async () => {
     await enviarPedidosOlist(env); expect(erp.length).toBe(1);
     const e = await env.DB.prepare("SELECT * FROM olist_envios").first(); expect(e).toMatchObject({ estado: "conferido", olist_id: 9000 });
-    expect(erp[0].corpo).toMatchObject({ idContato: 71, data: "2026-12-23", vendedor: { id: 924908135 }, valorDesconto: 10, valorFrete: 5, itens: [{ produto: { id: 501 }, quantidade: 2, valorUnitario: 100 }], pagamento: { formaRecebimento: { id: 33 }, parcelas: [{ dias: 0, valor: 195 }] }, deposito: { id: 77 } });
+    expect(erp[0].corpo).toMatchObject({ idContato: 71, data: "2026-12-23", vendedor: { id: 924908135 }, valorDesconto: 10, valorFrete: 5, itens: [{ produto: { id: 501 }, quantidade: 2, valorUnitario: 100 }], deposito: { id: 77 } }); expect(erp[0].corpo.pagamento).toEqual({ formaRecebimento: { id: 33 } });
     expect((await seguradosPorItem(env)).get("1|")).toBe(2);
     await est("olist3:varrido", new Date(Date.now() + 1000).toISOString()); expect((await seguradosPorItem(env)).size).toBe(0);
     await enfileirarPedido(env, e.pedido_id); await jaPode(); await enviarPedidosOlist(env); expect(erp.length).toBe(1);
@@ -82,6 +83,21 @@ describe("pedido do site -> Olist", () => {
     sorte = () => "caiu-depois"; const id = await pedido(); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("incerto");
     sorte = () => "ok"; await jaPode(); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("conferido");
     expect(erp.filter((p) => p.ecommerce?.numeroPedidoEcommerce === id).length).toBe(1);
+  });
+  it("recusado e na fila: 'Tentar agora' adianta a vez, manda uma vez só, e não mexe em pedido que segue normal ou sem resposta", async () => {
+    sorte = () => "recusa"; const id = await pedido(); await enviarPedidosOlist(env); expect(await envio(id)).toMatchObject({ estado: "fila", tentou_em: null, erro: expect.stringMatching(/400/) });
+    sorte = () => "ok"; const n = posts; await enviarPedidosOlist(env); expect(posts).toBe(n); // ainda esperando a vez
+    expect(await resolverEnvio(env, id, "tentar")).toBe(true); expect(await resolverEnvio(env, id, "tentar")).toBe(false);
+    await enviarPedidosOlist(env); await jaPode(); await enviarPedidosOlist(env); expect((await envio(id)).estado).toBe("conferido"); expect(posts).toBe(n + 1); expect(await resolverEnvio(env, id, "tentar")).toBe(false);
+    for (const x of ["incerto", "enviando", "enviado"]) { await env.DB.prepare("UPDATE olist_envios SET estado=?, erro='x' WHERE pedido_id=?").bind(x, id).run(); expect(await resolverEnvio(env, id, "tentar")).toBe(false); }
+    await env.DB.prepare("UPDATE olist_envios SET estado='conferido', erro=NULL WHERE pedido_id=?").bind(id).run();
+  });
+  it("Pix, cartão em 3x e dinheiro: nenhum manda parcelas, e o cartão guarda o 3x na observação", async () => {
+    for (const [forma, id33] of [["pix", 33], ["cartao", 34], ["dinheiro", 35]] as [string, number][]) {
+      const id = await pedido(); await env.DB.prepare("UPDATE pedidos SET pagamento_forma=?, parcelas=3 WHERE id=?").bind(forma, id).run(); await enviarPedidosOlist(env);
+      const e = await envio(id); expect(e.estado).toBe("conferido"); const c = erp.find((p) => p.id === e.olist_id).corpo; expect(c.pagamento).toEqual({ formaRecebimento: { id: id33 } });
+      if (forma === "cartao") expect(c.observacoes).toMatch(/Cartão em 3x/);
+    }
   });
   it("duas execuções ao mesmo tempo mandam uma vez só", async () => {
     const id = await pedido(), e = await envio(id), antes = posts;

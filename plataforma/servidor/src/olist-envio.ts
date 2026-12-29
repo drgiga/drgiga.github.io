@@ -244,7 +244,7 @@ export async function montarPedidoOlist(env: Env, p: Raw, ref: string): Promise<
   return {
     data, situacao: 0, vendedor: { id: cfg.vendedor }, ...(cfg.deposito ? { deposito: { id: cfg.deposito } } : {}),
     ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: p.frete / 100,
-    pagamento: { ...pag, parcelas: [{ dias: 0, data, valor: p.total / 100, ...pag }] },
+    pagamento: pag, // sem parcelas (29/12): forma que não aceita recusa a venda inteira, e a nossa era sempre uma só, à vista
     ...(p.entrega === "entrega" ? { enderecoEntrega: { endereco: e.street ?? "", enderecoNro: e.number ?? "", complemento: e.complement ?? "", bairro: e.neighborhood ?? "", municipio: e.city ?? "", uf: e.state ?? "", cep: soDigitos(e.cep), nomeDestinatario: p.nome ?? "", fone: p.telefone ?? "" } } : {}),
     observacoes: [`Pedido do site ${ref}`, p.ref_site ? `WhatsApp nº ${p.ref_site}` : "", p.entrega === "entrega" ? "" : "Retirada na loja", p.pagamento_forma === "cartao" && p.parcelas > 1 ? `Cartão em ${p.parcelas}x` : "", p.cupom ? `Cupom ${p.cupom}` : "", p.pagamento_forma === "dinheiro" && p.troco_para > 0 ? `Troco para ${(p.troco_para / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` : "", p.frete_a_confirmar ? "Frete a confirmar" : "", p.observacao ?? ""].filter(Boolean).join(" | ").slice(0, 500),
   };
@@ -362,7 +362,7 @@ export async function cadastrosDoPedido(env: Env, pedidoId: string) {
 export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, por = "loja", contatoId?: unknown) {
   const t = agora(), volta = "estado='fila', tentativas=0, procuras=0, proxima_em=?1, erro=NULL, duvida=NULL";
   let q: D1PreparedStatement;
-  if (acao === "tentar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta} WHERE pedido_id=?2 AND estado='parado'`).bind(t, pedidoId);
+  if (acao === "tentar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta} WHERE pedido_id=?2 AND (estado='parado' OR (estado='fila' AND erro IS NOT NULL))`).bind(t, pedidoId); // na fila depois de recusado: só adianta a vez
   else if (acao === "enviar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, repetido_ok=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='repetido'`).bind(t, pedidoId);
   else if (acao === "sem_frete") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, frete_ok=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='frete'`).bind(t, pedidoId);
   else if (acao === "cliente_novo") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, contato_id=NULL, contato_novo=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='cliente'`).bind(t, pedidoId);

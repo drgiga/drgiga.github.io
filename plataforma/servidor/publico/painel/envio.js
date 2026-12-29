@@ -15,11 +15,12 @@
   // pedido cancelado só pede atenção quando a venda está, ou pode estar, viva no Olist
   const viva = (e) => e.estado === "divergente" || !!e.tentou;
   S.envTxt = (p) => para(p.envio) && (p.st != 5 || viva(p.envio)) ? (p.st == 5 && p.envio.estado === "parado" ? "Pode estar no Olist: confira" : txt(p.envio)) : "";
+  const recusado = (e) => e.estado === "fila" && !!e.erro; // o Olist recusou e o servidor vai tentar de novo sozinho
   const botoes = (id, e) => {
     const b = (acao, t, k = "s") => `<button class="btn ${k}" style="margin:0 6px 6px 0" data-${acao === "ver" ? `encli="${id}"` : `enac="${id}|${acao}"`}>${t}</button>`, ja = b("ja_lancado", "Já está no Olist");
-    return e.estado === "divergente" ? b("ja_lancado", e.duvida === "cancelado" ? "Já cancelei no Olist" : "Já conferi") : e.estado !== "parado" ? "" : e.duvida === "cliente" ? b("ver", "Escolher cliente", "p") + ja : e.duvida === "repetido" ? b("ja_lancado", "É o mesmo pedido", "p") + b("enviar", "É outra compra") : e.duvida === "frete" ? b("sem_frete", "Enviar sem o frete", "p") + ja : b("tentar", "Tentar de novo", "p") + ja;
+    return e.estado === "divergente" ? b("ja_lancado", e.duvida === "cancelado" ? "Já cancelei no Olist" : "Já conferi") : recusado(e) ? b("tentar", "Tentar agora") : e.estado !== "parado" ? "" : e.duvida === "cliente" ? b("ver", "Escolher cliente", "p") + ja : e.duvida === "repetido" ? b("ja_lancado", "É o mesmo pedido", "p") + b("enviar", "É outra compra") : e.duvida === "frete" ? b("sem_frete", "Enviar sem o frete", "p") + ja : b("tentar", "Tentar de novo", "p") + ja;
   };
-  S.envCard = (p) => { const e = p.envio; return `<div class="cb" style="padding-top:4px"><p class="sub" style="margin:0 0 10px">${para(e) ? esc(e.erro) : e.estado === "conferido" ? txt(e) + "." : "O pedido está indo para o Olist. Leva alguns minutos."}</p>${botoes(p.id, e)}</div>`; };
+  S.envCard = (p) => { const e = p.envio; return `<div class="cb" style="padding-top:4px"><p class="sub" style="margin:0 0 10px">${para(e) ? esc(e.erro) : recusado(e) ? "O Olist ainda não aceitou. Tento de novo sozinho. " + esc(e.erro) : e.estado === "conferido" ? txt(e) + "." : "O pedido está indo para o Olist. Leva alguns minutos."}</p>${botoes(p.id, e)}</div>`; };
 
   // ---------- escolher o cliente ----------
   function telaCliente() {
@@ -35,7 +36,7 @@
   const lista = (rot, campo, l, atual) => `<label class="f">${rot}<select class="in" data-encampo="${campo}"><option value="">Escolha</option>${l.map((x) => `<option value="${Number(x.id)}" ${Number(x.id) === atual ? "selected" : ""}>${esc(x.nome || x.id)}</option>`).join("")}</select></label>`;
   function tela() {
     const p = O?.palpite, v = (k) => D[k] ?? p?.[k] ?? null, f = (k) => D.formas[k] ?? p?.formas?.[k] ?? null;
-    const l = D.itens.map((x) => `<div class="r" style="flex-wrap:wrap"><div class="t"><b>Pedido #${x.numero} · ${esc(x.nome || "Cliente")}</b><small>${x.erro ? esc(x.erro) : x.contato_criado ? "Cliente cadastrado agora" : ""}</small></div><span class="bd ${x.estado === "conferido" ? "ok" : para(x) ? "er" : "wa"}">${x.estado === "cancelado" ? "Cancelado" : esc(txt({ ...x, numero: x.olist_numero }))}</span>${para(x) ? `<div style="width:100%;margin-top:8px">${botoes(x.pedido_id, x)}</div>` : ""}</div>`).join("");
+    const l = D.itens.map((x) => `<div class="r" style="flex-wrap:wrap"><div class="t"><b>Pedido #${x.numero} · ${esc(x.nome || "Cliente")}</b><small>${x.erro ? esc(x.erro) : x.contato_criado ? "Cliente cadastrado agora" : ""}</small></div><span class="bd ${x.estado === "conferido" ? "ok" : para(x) ? "er" : "wa"}">${x.estado === "cancelado" ? "Cancelado" : esc(txt({ ...x, numero: x.olist_numero }))}</span>${para(x) || recusado(x) ? `<div style="width:100%;margin-top:8px">${botoes(x.pedido_id, x)}</div>` : ""}</div>`).join("");
     P.sheet("Pedidos do site no Olist", `<div class="sbody"><p class="sub">O pedido pago pelo site, ou que você passar para Separando, vira uma venda no Olist, com cliente, produtos, desconto, frete e pagamento. Vale para os pedidos feitos depois de ligar.</p>
 <div role="group" aria-label="Pedidos do site no Olist" style="display:flex;gap:6px">${Object.keys(NOME).map((m) => `<button class="btn ${D.modo === m ? "p" : "s"}" style="flex:1;padding-left:4px;padding-right:4px" data-enmodo="${m}" aria-pressed="${D.modo === m}">${NOME[m]}</button>`).join("")}</div>
 <p class="tiny" style="margin:8px 0 16px">Em teste, só vai pedido de cliente com o nome começando por TESTE. ${D.provado ? "O teste já foi feito e a venda chegou certa." : "Só dá para ligar depois de um teste que deu certo."}</p>
