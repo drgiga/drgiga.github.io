@@ -504,6 +504,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   // só oferece as mudanças de situação que o servidor aceita
   let situacoes = {};
   S.podeIr = (p, st) => { if (p.ol) return false; const v = situacoes[p.sitS]?.vai; if (!v) return true; const para = paraServidor(p, st); return !!para && v.includes(para); };
+  S.salvaPrev = (p, data) => API(`/api/admin/pedidos/${pedReal[p.n]}/prevista`, { method: "PUT", body: JSON.stringify({ data }) }).catch((e) => { if (e.status === 401) location.reload(); throw e; });
   function converterPedido(p, agoraMs) {
     pedReal[p.numero] = p.id;
     const min = Math.max(0, Math.round((agoraMs - Date.parse(p.criado_em)) / 60000));
@@ -549,6 +550,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (o.endTxt) o.endL = [[end.street || end.rua, end.number || end.numero].filter(Boolean).join(", "), end.complement || end.complemento, end.neighborhood || end.bairro, [end.city || end.cidade, end.state || end.uf].filter(Boolean).join("/"), end.cep ? "CEP " + end.cep : "", end.reference ? "Ref.: " + end.reference : ""].filter(Boolean);
     if (notasPed[p.numero]) o.nota = notasPed[p.numero];
     if (p.vence_em) o.vence = p.vence_em;
+    if (p.prevista_em) o.prev = p.prevista_em;
     if (p.canc) o.canc = p.canc; // cancelado aqui, falta resolver no Olist (cancelar.js)
     if (p.envio) o.envio = p.envio; // envio do pedido ao Olist (envio.js)
     if (p.teste) { o.teste = true; o.cli = "TESTE · " + o.cli; } // fora de vendas e relatórios
@@ -567,7 +569,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       ol: true, id: o.olist_id, n: String(o.numero ?? o.olist_id), or: o.origem === "PDV" ? "PDV" : "Olist", mkt: o.mkt || "", cli: o.nome || "Consumidor final", tel: o.telefone || "—",
       quando: comHora ? quando(new Date(em).toISOString()) : new Date(em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
       tot: Number(o.total || 0), pag: o.forma || "", ent: o.origem === "PDV" ? "Balcão" : "Olist", sit: o.situacao || "", st: olSt(o.situacao, o.mkt),
-      dias: diasDe(em, agoraMs), min, _em: em, itens: (o.itens || []).map((i) => [i.nome || i.sku || "Item", Number(i.q || 0), Number(i.v || 0)]),
+      dias: diasDe(em, agoraMs), min, _em: em, canc: o.canc, itens: (o.itens || []).map((i) => [i.nome || i.sku || "Item", Number(i.q || 0), Number(i.v || 0)]),
       // para Início e Relatórios
       _forma: /pix/i.test(o.forma || "") ? "pix" : /cart|cr[ée]d|d[ée]b/i.test(o.forma || "") ? "cartao" : /dinheiro/i.test(o.forma || "") ? "dinheiro" : "", _retira: o.origem === "PDV", _bairro: "",
       _itens: (o.itens || []).map((i) => ({ nome: i.nome || i.sku || "Item", sab: "", q: Number(i.q || 0), sku: i.sku || "" })),
@@ -666,6 +668,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
         if (!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(c)) return; // a prévia mostra o erro do campo
         extra.rastreio = c;
       }
+      if (st === 5 && typeof S._pvol === "boolean") extra.voltou = S._pvol; // já tinha saído da loja: o produto voltou?
       ev.preventDefault(); ev.stopImmediatePropagation();
       t.disabled = true;
       const daFicha = S._stFrom === "sheet";
