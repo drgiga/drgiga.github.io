@@ -26,6 +26,9 @@
     return c;
   }
   if (location.hostname === m.getAttribute("data-antigo")) {
+    // Pedido cuja cópia ainda não chegou ao painel (shim/painel-pedido.ts, até 24 h): fica aqui nesta visita, a loja envia e a próxima já muda.
+    var fila = ler("drgiga:pedidos-a-enviar"), agora = Date.now();
+    if (Array.isArray(fila) && fila.some(function (x) { return x && x.id && x.dados && agora - x.em < 864e5 && x.em <= agora + 6e4; })) return;
     var leva = "";
     try {
       var car = ler("drgiga-carrinho"), par = ler("drgiga-indicacao"), ami = ler("drgiga-amigo");

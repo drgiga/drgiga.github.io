@@ -70,6 +70,17 @@ describe("do endereço antigo para o novo", () => {
       expect(visto.some((u) => u === NOVO + "/" + h), visto.join(" ")).toBe(true); expect(await p.evaluate(() => location.hash)).not.toContain("mudanca");
     }
   });
+  it("pedido que ainda não chegou ao painel: fica no antigo até a loja enviar, e muda na visita seguinte; cópia vencida não segura", async () => {
+    const fila = "drgiga:pedidos-a-enviar", copia = (em: number) => [{ id: "1:81999999999", em, dados: { ref: "1", phone: "81999999999" } }]; let enviados = 0, fora = true;
+    await ctx.route("**/api/pedido/site", (r: any) => (fora ? r.abort() : (enviados++, r.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*" }, json: { ok: true } }))));
+    await guardar({ [fila]: copia(Date.now() - 3600_000), "drgiga-carrinho": [linha(A)] });
+    await p.goto(VELHO + "/"); await p.waitForSelector("#drgiga-app *"); await p.waitForTimeout(800);
+    expect(new URL(p.url()).host).toBe("drgiga.github.io"); expect(await guarda(fila)).not.toBe(null);
+    fora = false; await p.reload(); await p.waitForFunction((k: string) => !localStorage.getItem(k), fila); expect(enviados).toBe(1); expect(new URL(p.url()).host).toBe("drgiga.github.io");
+    await abrir(VELHO + "/"); expect(JSON.parse(await guarda("drgiga-carrinho"))).toEqual([linha(A)]); expect(await guarda(fila)).toBe(null);
+    await p.evaluate(() => localStorage.clear()); await p.goto(VELHO + "/manutencao.js"); await p.evaluate(([k, v]: any) => localStorage.setItem(k, v), [fila, JSON.stringify(copia(Date.now() - 25 * 3600_000))]);
+    await abrir(VELHO + "/"); expect(p.url()).toBe(NOVO + "/"); expect(erros).toEqual([]);
+  });
   it("aparelho sem nada guardado: endereço limpo", async () => { await abrir(`${VELHO}/ofertas/?a=1&b=2`); expect(p.url()).toBe(`${NOVO}/ofertas/?a=1&b=2`); expect(await guarda("drgiga-mudou")).toBe(null); });
 });
 
