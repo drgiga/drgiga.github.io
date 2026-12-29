@@ -126,7 +126,7 @@ export async function sincronizarDoOlist(env: Env, modo: "simular" | "aplicar", 
   const { pendentesPorItem } = await import("./estoque");
   const querEstoque = opc.estoque !== false, querPreco = opc.precos !== false;
   const filtro = opc.skus?.length ? new Set(opc.skus.map((s) => s.trim().toUpperCase())) : null;
-  const lista = await listarProdutosOlist(env);
+  const lista = await listarProdutosOlist(env), precosAqui = querPreco && (await (await import("./precos")).centralPrecos(env)) === "aqui";
   const porSku = new Map(lista.map((p) => [String(p.sku).trim().toUpperCase(), p]));
   const nossos = (await env.DB.prepare("SELECT id, sku, olist_id, preco, preco_promo, preco_local, promo_local, promo_olist_status, estoque, reservado, ajuste_local FROM produtos").all<Raw>()).results.filter((n) => !filtro || filtro.has(String(n.sku).toUpperCase()));
   const varsSku = (await env.DB.prepare("SELECT produto_id, rotulo, sku, olist_id, estoque, reservado, ajuste_local FROM variacoes WHERE sku IS NOT NULL").all<Raw>()).results.filter((v) => !filtro || filtro.has(String(v.sku).toUpperCase()));
@@ -146,7 +146,7 @@ export async function sincronizarDoOlist(env: Env, modo: "simular" | "aplicar", 
     const custo = o.precos?.precoCusto != null ? Math.round(o.precos.precoCusto * 100) : null;
     if (querPreco) {
       // preço "só no site" (preco_local=1): o preço normal do Olist não entra na loja
-      const preco = !n.preco_local && o.precos?.preco != null ? Math.round(o.precos.preco * 100) : null;
+      const preco = !n.preco_local && !precosAqui && o.precos?.preco != null ? Math.round(o.precos.preco * 100) : null;
       let promo = o.precos?.precoPromocional ? Math.round(o.precos.precoPromocional * 100) : null;
       if (promo != null && promo >= (preco ?? n.preco)) promo = null; // promoção inválida no Olist: ignora
       if (preco != null && preco !== n.preco) mud.preco = [n.preco, preco];

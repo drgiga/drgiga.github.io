@@ -8,6 +8,7 @@ import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, ma
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { paginaInstalar } from "./instalar";
+import { centralPrecos, lerPrecosAgora, mudarCentralPrecos, precosDoOlist, salvarCusto, validarPreco } from "./precos";
 import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, mudarVerCusto, soDono, tirarAcesso } from "./equipe";
 import { custosDoPainel, devolverCusto, estadoSemCusto, podeVerCusto } from "./custos";
 import { limparRegistrosAntigos } from "./retencao";
@@ -89,30 +90,31 @@ function recusarConflito(r: { conflitos?: string[] }) {
 
 /** Lista completa para o painel: produto + sabores + categoria principal + foto (uma chamada só). */
 async function produtosCompletos(env: Env, verCusto = false) {
-  const [cod, ps, vs, cs, gs, fora, extras, custos] = await Promise.all([
+  const [cod, ps, vs, cs, gs, fora, extras, custos, noOlist, central] = await Promise.all([
     codigosDoPainel(env),
-    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
-    env.DB.prepare("SELECT produto_id, rotulo, estoque, reservado, ativo, sku, ean, json_extract(extra,'$.img') AS img FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
+    env.DB.prepare("SELECT id, sku, nome, marca, categoria, preco, preco_promo, preco_local, estoque, reservado, ativo, extra, ean FROM produtos ORDER BY ordem").all<Raw>(),
+    env.DB.prepare("SELECT produto_id, rotulo, preco, estoque, reservado, ativo, sku, ean, json_extract(extra,'$.img') AS img FROM variacoes ORDER BY produto_id, ordem").all<Raw>(),
     env.DB.prepare("SELECT chave, nome, pai, json_extract(extra,'$.grupo') AS grupo, json_extract(extra,'$.marca') AS marca, json_extract(extra,'$.textoTipos') AS textoTipos FROM categorias ORDER BY ordem").all<Raw>(),
     env.DB.prepare("SELECT p.id, MAX(o.grade_tipo) AS g FROM produtos p JOIN olist_itens o ON o.codigo=p.sku WHERE o.grade_tipo IS NOT NULL GROUP BY p.id").all<Raw>(),
     Est.get(env, "olist2:fora"),
     configChave(env, "subcategoriasExtrasPorSku"),
     verCusto ? custosDoPainel(env) : null, // quem não pode ver nem recebe o número
+    precosDoOlist(env), centralPrecos(env),
   ]);
   const grade = new Map(gs.results.map((x) => [x.id, x.g as string]));
   const pai: Record<string, string> = {};
   for (const c of cs.results) if (c.pai) pai[c.chave] = c.pai;
   const porProduto: Record<number, Raw[]> = {};
-  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean), ...(v.img ? { img: v.img } : {}), ...(custos ? { custo: custos.de(v.produto_id, v.rotulo, v.sku) } : {}) });
+  for (const v of vs.results) (porProduto[v.produto_id] ??= []).push({ rotulo: v.rotulo, estoque: v.estoque, reservado: v.reservado, ativo: v.ativo, sku: v.sku ?? null, ean: cod.de(v.produto_id, v.rotulo, v.ean), ...(v.preco != null ? { preco: v.preco } : {}), ...(v.img ? { img: v.img } : {}), ...(custos ? { custo: custos.de(v.produto_id, v.rotulo, v.sku) } : {}) });
   const itens = ps.results.map((p) => {
     let x: Raw = {};
     try { x = JSON.parse(p.extra || "{}"); } catch { /* produto sem extra */ }
-    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, extras: Array.isArray(extras?.[p.sku]) ? extras[p.sku] : [], cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo,
+    return { id: p.id, sku: p.sku, nome: p.nome, marca: p.marca, sub: p.categoria, extras: Array.isArray(extras?.[p.sku]) ? extras[p.sku] : [], cat: pai[p.categoria] ?? p.categoria, preco: p.preco, preco_promo: p.preco_promo, precoAqui: !!p.preco_local, precoOlist: noOlist(p.id, porProduto[p.id]),
       estoque: p.estoque, reservado: p.reservado, ativo: p.ativo, ean: cod.de(p.id, "", p.ean), img: x.img ?? null, fotos: Array.isArray(x.g) ? x.g : [], destaque: !!x.mv, semCat: !!x.pc, descricao: !!x.d, variacoes: porProduto[p.id] ?? [],
       tipo: porProduto[p.id] ? tipoVariacao(porProduto[p.id].map((v) => v.rotulo), grade.get(p.id), (pai[p.categoria] ?? p.categoria) === "acessorios") : null,
       ...(custos ? { custo: custos.de(p.id) } : {}) };
   });
-  return { itens, categorias: cs.results, estoqueFora: JSON.parse(fora ?? "[]") };
+  return { itens, precos: { central, lidoEm: await Est.get(env, "olist2:extraEm") }, categorias: cs.results, estoqueFora: JSON.parse(fora ?? "[]") };
 }
 /** Categorias em que um produto pode ficar: as subcategorias, e a principal que não tem nenhuma.
  *  Acessórios e Outros têm uma subcategoria com a mesma chave da principal: entram por ela. */
@@ -507,6 +509,14 @@ async function painel(c: Ctx): Promise<Response | null> {
   }
   const mco = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/codigos$/);
   if (mco && req.method === "PUT") return json(await salvarCodigos(env, Number(mco[1]), await lerJson(req), por));
+  // preço e custo com ou sem o Olist (28/12)
+  const mcu = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/custo$/);
+  if (mcu && req.method === "PUT") {
+    if (!(await podeVerCusto(env, a))) throw new ErroUsuario("Você não tem acesso ao preço de custo. Quem libera é o dono, em Equipe e login.", 403);
+    return json(await salvarCusto(env, Number(mcu[1]), (await lerJson(req)).custo ?? null, por));
+  }
+  if (rota("PUT", "/api/admin/precos/central")(c)) { soDono(a, "muda quem define os preços"); return json(await mudarCentralPrecos(env, (await lerJson(req)).central, por)); }
+  if (rota("POST", "/api/admin/precos/ler")(c)) return json(await lerPrecosAgora(env, String((await lerJson(req)).inicio ?? "")));
   const mvs = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes$/);
   if (mvs && req.method === "PATCH") return json(await salvarVariacoes(env, Number(mvs[1]), await lerJson(req), por));
   const mvf = url.pathname.match(/^\/api\/admin\/produtos\/(\d+)\/variacoes\/foto$/);
@@ -554,15 +564,20 @@ async function painel(c: Ctx): Promise<Response | null> {
     const val: Record<string, (v: Raw) => Raw> = { cupons: (v) => validarCupons(v as any), frete: validarFrete, pagamento: validarPagamento, letreiroTopo: validarLetreiro, loja: validarLoja, aparencia: validarAparencia, checkoutEmail: (v) => ({ ...v, ativo: !!v?.ativo, obrigatorio: !!v?.ativo && !!v?.obrigatorio, obrigatorioOnline: v?.obrigatorioOnline !== false }), checkoutCpf: (v) => ({ ativo: !!v?.ativo, ...(typeof v?.dica === "string" && v.dica.trim() ? { dica: v.dica.trim().slice(0, 160) } : {}) }), bannersCampanha: validarBanners, bannersMeio: validarBannersMeio, marcas: validarMarcas, temas: validarTemas, compreJunto: validarCompreJunto, busca: validarBusca, botaoWhatsapp: validarBotaoWhatsapp, rodape: validarRodape, janelaDesconto: (v) => validarJanelaDesconto(v, (b.config?.cupons ?? cuponsHoje) as Raw[], !!String((b.config?.rodape ?? rodapeHoje)?.privacidade ?? "").trim()), faixaBeneficios: validarBeneficios, bannersParceria: validarParcerias, objetivos: validarObjetivos };
     const novos: [string, unknown][] = [];
     for (const [k, v] of Object.entries(b.config ?? {})) { if (!val[k]) throw new ErroUsuario(`Ajuste desconhecido: ${k}.`); novos.push([k, val[k](v as Raw)]); }
-    // produtos: mostrar/esconder no site, promoção, categoria e fotos (preço e estoque não: vêm do Olist)
+    // produtos: mostrar/esconder no site, preço, promoção, categoria e fotos (estoque não: tem tela própria)
     const prods: Raw[] = Array.isArray(b.produtos) ? b.produtos.slice(0, 400) : [];
     const antesProd: Raw[] = [];
     let extras: Raw | null = null;
     const cats = prods.some((x) => "categoria" in x || "extras" in x) ? await categoriasDeProduto(env) : null;
+    const comPreco = prods.some((x) => "preco" in x || "precoDe" in x), noOlist = comPreco ? await precosDoOlist(env) : null, central = comPreco ? await centralPrecos(env) : "olist";
     for (const x of prods) {
-      const a = await env.DB.prepare("SELECT id, sku, nome, preco, preco_promo, ativo, categoria, extra FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
+      const a = await env.DB.prepare("SELECT id, sku, nome, preco, preco_promo, preco_local, promo_local, promo_olist_status, ativo, categoria, extra FROM produtos WHERE id=?").bind(Number(x.id)).first<Raw>();
       if (!a) throw new ErroUsuario("Produto não encontrado: " + x.id, 404);
-      if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < a.preco)) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
+      if ("preco" in x || "precoDe" in x) {
+        const sab = (await env.DB.prepare("SELECT rotulo, sku FROM variacoes WHERE produto_id=?").bind(a.id).all<{ rotulo: string; sku: string | null }>()).results;
+        a.novoPreco = validarPreco(x, a, central, noOlist!(a.id, sab));
+      }
+      if ("preco_promo" in x && x.preco_promo != null && !(Number.isInteger(x.preco_promo) && x.preco_promo > 0 && x.preco_promo < (a.novoPreco?.preco ?? a.preco))) throw new ErroUsuario(`${a.nome}: a promoção precisa ser maior que zero e menor que o preço normal.`);
       if ("categoria" in x && !cats!.has(x.categoria)) throw new ErroUsuario(`${a.nome}: escolha uma categoria que existe na loja (com a subcategoria, quando houver).`, 400, "categoria");
       a.mudaCat = "categoria" in x;
       if ("extras" in x) { // características (zero lactose): moram na configuração, por SKU; cada publicação só mexe nos SKUs que mudaram
@@ -599,6 +614,11 @@ async function painel(c: Ctx): Promise<Response | null> {
           await env.DB.prepare("UPDATE produtos SET categoria=?, extra=CASE WHEN json_extract(extra,'$.pc') THEN json_set(extra,'$.pc',json('false')) ELSE extra END, atualizado_em=? WHERE id=?").bind(x.categoria, agora(), a.id).run();
           await auditar(env, por, "produto", String(a.id), "categoria", { categoria: a.categoria }, { categoria: x.categoria });
         }
+        const np = antesProd.find((y) => y.id === Number(x.id))?.novoPreco, a0 = np && antesProd.find((y) => y.id === Number(x.id))!;
+        if (np) { // antes da promoção, que é conferida contra o preço
+          await env.DB.prepare("UPDATE produtos SET preco=?1, preco_local=?2, preco_promo=CASE WHEN preco_promo>=?1 THEN NULL ELSE preco_promo END, atualizado_em=?3 WHERE id=?4").bind(np.preco, np.preco_local, agora(), a0!.id).run();
+          await auditar(env, por, "produto", String(a0!.id), np.preco_local ? "preço definido no painel" : "preço do Olist", { preco: a0!.preco, preco_local: a0!.preco_local }, np);
+        }
         if ("preco_promo" in x) await mudarPromocao(env, Number(x.id), x.preco_promo ?? null, false, por);
         if ("ordem" in x || "ocultos" in x) await salvarVariacoes(env, Number(x.id), { ordem: x.ordem, ocultos: x.ocultos }, por);
         if ("fotos" in x) await salvarFotos(env, Number(x.id), x.fotos ?? {}, por);
@@ -609,7 +629,7 @@ async function painel(c: Ctx): Promise<Response | null> {
     } catch (e) {
       // não publicou: volta o banco como estava, para o painel não mostrar algo que o site não tem
       for (const [i, [k]] of novos.entries()) await gravarConfig(env, k, antes[i], por + " (desfeito: não publicou)");
-      for (const a of antesProd) await env.DB.prepare("UPDATE produtos SET ativo=?, preco_promo=? WHERE id=?").bind(a.ativo, a.preco_promo, a.id).run();
+      for (const a of antesProd) await env.DB.prepare("UPDATE produtos SET ativo=?, preco_promo=?, preco=?, preco_local=?, promo_local=?, promo_olist_status=? WHERE id=?").bind(a.ativo, a.preco_promo, a.preco, a.preco_local, a.promo_local, a.promo_olist_status, a.id).run();
       for (const a of antesProd) if (a.mudaCat) await env.DB.prepare("UPDATE produtos SET categoria=?, extra=? WHERE id=?").bind(a.categoria, a.extra, a.id).run();
       for (const a of antesProd) for (const v of a.sabores) await env.DB.prepare("UPDATE variacoes SET ordem=?, ativo=? WHERE produto_id=? AND rotulo=?").bind(v.ordem, v.ativo, a.id, v.rotulo).run();
       for (const a of antesProd) if (a.mudaFotos) await env.DB.batch([env.DB.prepare("UPDATE produtos SET extra=? WHERE id=?").bind(a.extra, a.id),

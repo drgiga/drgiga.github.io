@@ -12,11 +12,12 @@ export async function podeVerCusto(env: Env, a: Admin) {
 }
 
 const cod = (c: unknown) => String(c ?? "").trim().toUpperCase();
-/** Custo de cada produto e de cada sabor, em centavos: { custo, medio } ou null. Mesmo par de códigos da conferência do estoque. */
-export async function custosDoPainel(env: Env) {
+/** Acha o item do Olist de cada produto e sabor. Mesmo par de códigos da conferência do estoque. Serve ao custo e ao preço (precos.ts). */
+export async function pareador(env: Env) {
   const [its, ps] = await Promise.all([
-    env.DB.prepare("SELECT olist_id, codigo, pai_id, grade, custo, custo_medio FROM olist_itens ORDER BY olist_id").all<Raw>(), // código repetido: vale o último cadastro
-    env.DB.prepare("SELECT id, sku, olist_custo FROM produtos").all<Raw>(),
+    env.DB.prepare("SELECT olist_id, codigo, pai_id, grade, preco, custo, custo_medio FROM olist_itens ORDER BY olist_id").all<Raw>(), // código repetido: vale o último cadastro
+    // a migração 0081 pode subir depois do código: sem a coluna, ninguém tem custo próprio
+    env.DB.prepare("SELECT id, sku, olist_custo, custo_local FROM produtos").all<Raw>().catch((e: unknown) => { if (!/no such column/i.test(String(e))) throw e; return env.DB.prepare("SELECT id, sku, olist_custo FROM produtos").all<Raw>(); }),
   ]);
   const porCodigo = new Map<string, Raw>(), filhos = new Map<number, Raw[]>();
   for (const i of its.results) {
@@ -24,17 +25,25 @@ export async function custosDoPainel(env: Env) {
     if (i.pai_id) { const l = filhos.get(i.pai_id) ?? []; l.push(i); filhos.set(i.pai_id, l); }
   }
   const prod = new Map(ps.results.map((p) => [Number(p.id), p]));
+  const pai = (id: number) => porCodigo.get(cod(prod.get(Number(id))?.sku));
+  return {
+    produto: (id: number) => prod.get(Number(id)), pai,
+    item(id: number, rotulo: string, sku?: string | null): Raw | undefined {
+      const p = pai(id), kids = p ? filhos.get(p.olist_id) ?? [] : [], k = chaveSabor(rotulo);
+      return (sku ? porCodigo.get(cod(sku)) : undefined) ?? kids.find((x) => chaveSabor(x.grade) === k) ?? kids.find((x) => String(x.grade ?? "").split(" / ").map(chaveSabor).includes(k));
+    },
+  };
+}
+/** Custo de cada produto e de cada sabor, em centavos: { custo, medio } ou null. Definido no painel (custo_local), vale ele, e o do Olist vai em "olist". */
+export async function custosDoPainel(env: Env) {
+  const par = await pareador(env);
   const real = (v: unknown) => (Number(v) > 0 ? Number(v) : null); // zero é "não cadastrado", não um produto de graça
   const valor = (i?: Raw) => { const medio = real(i?.custo_medio), custo = real(i?.custo) ?? medio; return custo == null ? null : { custo, medio }; };
   return {
     de(id: number, rotulo?: string, sku?: string | null) {
-      const p = prod.get(Number(id)), pai = porCodigo.get(cod(p?.sku));
-      let i: Raw | undefined;
-      if (rotulo != null) {
-        const kids = pai ? filhos.get(pai.olist_id) ?? [] : [], k = chaveSabor(rotulo);
-        i = (sku ? porCodigo.get(cod(sku)) : undefined) ?? kids.find((x) => chaveSabor(x.grade) === k) ?? kids.find((x) => String(x.grade ?? "").split(" / ").map(chaveSabor).includes(k));
-      }
-      return valor(i) ?? valor(pai) ?? valor({ custo: p?.olist_custo });
+      const p = par.produto(id), aqui = real(p?.custo_local);
+      const olist = (rotulo != null ? valor(par.item(id, rotulo, sku)) : null) ?? valor(par.pai(id)) ?? valor({ custo: p?.olist_custo });
+      return aqui == null ? olist : { custo: aqui, medio: null, aqui: true, olist: olist?.custo ?? null };
     },
   };
 }

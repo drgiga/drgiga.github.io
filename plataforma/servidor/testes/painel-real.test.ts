@@ -507,7 +507,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + 2);
     expect(PUTS[nPut + 1]).toEqual(antes2a);
     PUTS.splice(nPut, 2); // o resto do teste conta as publicações a partir daqui
-    // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); mudar preço não vai (vem do Olist)
+    // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); produto que ainda não existe no site não vai (o preço vai: precos.test.ts)
     const [pa, pb] = orig.produtos.filter((x: any) => x.at !== false && !(x.pp > 0 && x.pp < x.pr) && x.pr > 1000).slice(0, 2);
     await publicar("const A=S.produtos.find(x=>x.sku===a[0]),B=S.produtos.find(x=>x.sku===a[1]);A.site=false;B.pp=B.pr-500", [pa.sku, pb.sku]);
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(3);
@@ -515,8 +515,8 @@ describe.skipIf(!pronto)("painel real", () => {
     depois.produtos.find((x: any) => x.sku === pa.sku).at = false;
     depois.produtos.find((x: any) => x.sku === pb.sku).pp = pb.pr - 500;
     expect(PUTS[2]).toEqual(depois);
-    await publicar("S.produtos.find(x=>x.sku===a).pr=1", pa.sku);
-    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("preço (vem do Olist)");
+    await publicar("S.produtos.push({...S.produtos.find(x=>x.sku===a),sku:'COPIA-1',n:'Cópia'})", pa.sku);
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("produto novo ou cópia");
     expect(PUTS.length).toBe(3);
     await descartar(p);
     await expect.poll(() => p.evaluate((k: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === k).pr, pa.sku), { timeout: 15000 }).toBe(pa.pr);

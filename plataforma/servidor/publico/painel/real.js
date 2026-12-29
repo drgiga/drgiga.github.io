@@ -424,7 +424,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     else { base.st = p.estoque ?? 0; base.ean = p.ean || ""; }
     // custo do Olist (28/12). Sempre preenchido, nem que seja com null: vazio, a prévia punha um custo de exemplo
     base.custo = p.custo?.custo ?? null; base.cmed = p.custo?.medio ?? null;
-    if (base.v) { base.vc = p.variacoes.map((v) => v.custo?.custo ?? null); const c = base.vc.filter((x) => x != null); if (c.length) { base.custo = Math.max(...c); base.cmed = null; } }
+    base.pl = !!p.precoAqui; base.prOl = p.precoOlist ?? null; base.cl = !!p.custo?.aqui; base.custoOl = p.custo?.olist ?? null; // preço e custo: seguem o Olist ou são daqui (28/12)
+    if (base.v) base.vpr = p.variacoes.map((v) => v.preco ?? null);
+    if (base.v) { base.vc = p.variacoes.map((v) => v.custo?.custo ?? null); const c = base.vc.filter((x) => x != null); if (c.length) { base.custo = Math.max(...c); base.cmed = null; } const o = p.variacoes.map((v) => v.custo?.olist).filter((x) => x != null); if (o.length) base.custoOl = Math.max(...o); }
     // fotos: a primeira é a capa (nos 7 produtos em que a página abria em outra foto, a capa vem para a frente na tela)
     base.fg = [...new Set([p.img, ...(p.fotos || []), ...p.variacoes.map((v) => v.img)].filter(Boolean))];
     base.fs = Object.fromEntries(p.variacoes.filter((v) => v.img).map((v) => [v.rotulo, v.img]));
@@ -438,16 +440,32 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     for (const el of document.querySelectorAll("#main p.tiny")) if (el.textContent.startsWith("Pedidos de exemplo")) el.remove();
   }
   new MutationObserver(() => limparAvisos()).observe(document.getElementById("main"), { childList: true, subtree: true });
+  const lePrecos = (x) => { S.prCentral = x?.central || "olist"; S.prLido = x?.lidoEm ? new Date(x.lidoEm).toLocaleString("pt-BR", { timeZone: "America/Recife", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " às ") : ""; };
+  S.salvarCusto = async (p, custo) => {
+    await API(`/api/admin/produtos/${p.id}/custo`, { method: "PUT", body: JSON.stringify({ custo }) });
+    const n = (await API("/api/admin/produtos?completo=1")).itens.find((x) => x.id === p.id), c = converter(n); for (const k of ["custo", "cmed", "vc", "cl", "custoOl"]) p[k] = c[k];
+  };
+  S.salvarCentral = async (central) => { S.prCentral = (await API("/api/admin/precos/central", { method: "PUT", body: JSON.stringify({ central }) })).central; };
+  /** Relê os preços no Olist e atualiza só o preço de lá em cada produto: o que ainda não foi publicado fica como está. */
+  S.lerPrecos = async (aberta) => {
+    const ate = Date.now() + 120_000; let r = {}, erro = "";
+    try { do { r = await API("/api/admin/precos/ler", { method: "POST", body: JSON.stringify({ inicio: r.inicio || "" }) }); if (r.espera) await new Promise((k) => setTimeout(k, 8000)); } while (!r.pronto && aberta() && Date.now() < ate); if (!r.pronto) erro = "O Olist está demorando para responder."; }
+    catch (e) { erro = e.message || "Não consegui ler o Olist agora."; }
+    if (!aberta()) return;
+    const x = await API("/api/admin/produtos?completo=1"), de = new Map(x.itens.map((i) => [i.id, i.precoOlist ?? null])); lePrecos(x.precos);
+    for (const p of S.produtos) if (de.has(p.id)) p.prOl = de.get(p.id);
+    if (erro) throw new Error(erro);
+  };
   async function carregar() {
     let est = null;
     try { const e = await API("/api/admin/estado"); prodExtra = e.prodExtra || {}; est = e; } catch {}
     const r = await API("/api/admin/produtos?completo=1");
     // a lista relida (mudou um pedido, falhou um estoque) não pode apagar da tela o que ainda não foi publicado
     const meus = S.pend.length && CFG ? montarProdutos().produtos.map((x) => { const p = S.produtos.find((y) => real[y.sku]?.id === x.id); return { ...x, sku: p.sku, base: baseProd[p.sku] }; }) : [];
-    S.produtos = r.itens.map(converter);
+    S.produtos = r.itens.map(converter); lePrecos(r.precos);
     { const cs = r.categorias || []; S.catsLoja = cs.filter((c) => !c.pai).map((c) => { const f = cs.filter((s) => s.pai === c.chave && s.chave !== c.chave), nu = (l) => l.map((s) => [s.chave, s.nome]); return [c.chave, c.nome, f.filter((s) => !s.grupo && !s.marca).map((s) => [s.chave, s.nome, nu(f.filter((t) => t.grupo === s.chave)), s.textoTipos || ""]), nu(f.filter((s) => s.marca))]; }); S.estFora = r.estoqueFora || []; }
     fotoEst = mapaEstoque(); fotoCod = mapaCodigos(); fotoProdEx = JSON.stringify(mapaProdEx());
-    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, fotos: FOTOS_DE(p), ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
+    baseProd = Object.fromEntries(S.produtos.map((p) => [p.sku, { site: p.site, pp: p.pp, pr: p.pr, pl: p.pl, sub: p.sub, ex: p.ex, fdesc: p.f?.desc, fotos: FOTOS_DE(p), ordem: (p.v || []).map((v) => v[0]), vh: [...(p.vh || [])].sort() }]));
     if (meus.length) { const { fora } = porProdutos(meus); if (fora.length) toast(`Mudou na loja enquanto você editava: ${fora.join(", ")}. Vale o que está na loja.`); }
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
@@ -850,7 +868,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     S.pgOnline = !!int?.asaas?.ligado; situInt = { int, ol2 };
     S.temOl = !!(ol2?.token || int?.olist?.conectado); S.olEsc = !!int?.olist?.escrita;
   }
-  // produtos: mostrar/esconder, promoção e categoria vão para o site; preço, produto novo e cópia ainda não (o painel avisa)
+  // produtos: mostrar/esconder, preço, promoção e categoria vão para o site; produto novo e cópia ainda não (o painel avisa)
   const FOTOS_DE = (p) => JSON.stringify([p.fg || [], Object.entries(p.fs || {}).sort(([a], [b]) => (a < b ? -1 : 1))]);
   function montarProdutos() {
     const out = [], naoVao = new Set();
@@ -860,13 +878,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       const x = { id: info.id };
       if (p.site !== b.site) x.ativo = !!p.site;
       const promo = (v, pr) => (v > 0 && v < pr ? v : null);
-      if (promo(p.pp, p.pr) !== promo(b.pp, b.pr)) x.preco_promo = promo(p.pp, b.pr);
+      if (promo(p.pp, p.pr) !== promo(b.pp, b.pr)) x.preco_promo = promo(p.pp, p.pr);
       if (p.v) {
         const ordem = p.v.map((v) => v[0]), vh = [...(p.vh || [])].sort();
         if (JSON.stringify(ordem) !== JSON.stringify(b.ordem)) x.ordem = ordem;
         if (JSON.stringify(vh) !== JSON.stringify(b.vh)) x.ocultos = vh;
       }
-      if (p.pr !== b.pr) naoVao.add("preço (vem do Olist)");
+      if (p.pr !== b.pr) x.preco = p.pr;
+      if (p.pr !== b.pr || p.pl !== b.pl) { x.precoDe = p.pl || S.prCentral === "aqui" ? "aqui" : "olist"; x.precoVisto = b.pr; }
       if (p.sub && p.sub !== b.sub) x.categoria = p.sub;
       if (JSON.stringify([...p.ex].sort()) !== JSON.stringify([...b.ex].sort())) x.extras = p.ex; // zero lactose e parecidos
       if ((p.f?.desc || "").trim() && p.f.desc !== b.fdesc) naoVao.add("descrição (ainda não vai para o site pelo painel)");
@@ -1016,6 +1035,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       for (const x of produtos) {
         const p = S.produtos.find((y) => real[y.sku]?.id === x.id), b = baseProd[p.sku], n = p.n;
         if ("ativo" in x) olho(P, b.site, x.ativo, n);
+        if ("preco" in x) P.de(`Preço · ${n}`, reais(b.pr), reais(x.preco));
+        if ("precoDe" in x && (x.precoDe === "aqui") !== b.pl) P.txt(x.precoDe === "aqui" ? `${n}: preço definido aqui, o Olist não troca` : `${n}: preço volta a seguir o Olist`);
         if ("preco_promo" in x) P.de(`Promoção · ${n}`, b.pp > 0 && b.pp < b.pr ? reais(b.pp) : "sem promoção", x.preco_promo ? reais(x.preco_promo) : "sem promoção");
         if ("categoria" in x) P.txt(`${n}: mudou de categoria`);
         if ("extras" in x) for (const [k, l] of (S.catsLoja || []).flatMap((c) => c[3] || [])) if (x.extras.includes(k) !== b.ex.includes(k)) P.txt(x.extras.includes(k) ? `${n}: marcado como ${l}` : `${n}: deixa de ser ${l}`);
@@ -1076,9 +1097,11 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const fora = [], igual = (a, b) => JSON.stringify(a) === JSON.stringify(b); let voltou = 0;
     for (const x of lista) {
       const p = S.produtos.find((y) => y.sku === x.sku), b = baseProd[x.sku];
-      if (!p || !b || !igual(x.base.fotos === undefined ? { ...b, fotos: undefined } : b, x.base)) { fora.push(p?.n || x.sku); continue; }
+      if (!p || !b || !igual({ ...b, ...(x.base.fotos === undefined ? { fotos: undefined } : {}), ...(x.base.pl === undefined ? { pl: undefined } : {}) }, x.base)) { fora.push(p?.n || x.sku); continue; }
       if (x.fotos?.g.includes("") && Object.keys(x).every((k) => ["id", "sku", "base", "fotos"].includes(k))) continue; // só as fotos, e elas não couberam: nada voltou
       if ("ativo" in x) p.site = x.ativo;
+      if ("preco" in x) p.pr = x.preco;
+      if ("precoDe" in x) p.pl = x.precoDe === "aqui";
       if ("preco_promo" in x) p.pp = x.preco_promo ?? 0;
       if ("categoria" in x) p.sub = x.categoria;
       if ("extras" in x) p.ex = x.extras;
@@ -1608,8 +1631,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       const topo = P.ph("Estoque e integração", "", ["mais", "Configurar"]);
       if (!int) return topo + P.card("", '<div class="cb" style="padding:18px 16px"><p class="sub" style="margin:0">Não consegui ler a situação agora. Toque em Atualizar no alto da tela.</p></div>');
       const temOlist = !!(ol2?.token || int.olist?.conectado), dono = int.site?.donoEstoque === "plataforma";
-      return topo + P.card("Central do estoque", `<div class="rows">${linha(temOlist ? "Olist" : "Este sistema", temOlist ? "Preço, código e estoque vêm do Olist." : "O estoque e as entradas ficam aqui no painel.", sel(true, "Em uso"))}${temOlist ? linha("Última leitura do Olist", ol2 ? `${hora(ol2.lidoEm)}${ol2.erro ? " · " + esc(ol2.erro) : ""}` : "Sem informação", ol2?.token ? '<button class="btn s" data-rl-ol2>Conferir estoque</button>' : "") : ""}${temOlist ? linha("Mandar mudanças do painel ao Olist", int.olist?.escrita ? "O que você muda aqui também vai para o Olist." : "O que você muda aqui vale no painel e no site. No Olist, mude lá também.", sel(int.olist?.escrita, "Ligado", "Desligado")) : ""}${linha("Estoque no site", dono ? "A loja mostra o estoque deste painel." : "A loja ainda usa o estoque publicado por fora do painel.", sel(dono, "Ligado", "Desligado"))}</div>`)
-        + '<p class="tiny">Variação sem estoque aparece como esgotada na loja. Para esconder uma, abra o produto e toque em Ordem e esconder.</p>';
+      return topo + P.card("Central do estoque", `<div class="rows">${linha(temOlist ? "Olist" : "Este sistema", temOlist ? "Código e estoque vêm do Olist." : "O estoque e as entradas ficam aqui no painel.", sel(true, "Em uso"))}${temOlist ? linha("Última leitura do Olist", ol2 ? `${hora(ol2.lidoEm)}${ol2.erro ? " · " + esc(ol2.erro) : ""}` : "Sem informação", ol2?.token ? '<button class="btn s" data-rl-ol2>Conferir estoque</button>' : "") : ""}${temOlist ? linha("Mandar mudanças do painel ao Olist", int.olist?.escrita ? "O que você muda aqui também vai para o Olist." : "O que você muda aqui vale no painel e no site. No Olist, mude lá também.", sel(int.olist?.escrita, "Ligado", "Desligado")) : ""}${linha("Estoque no site", dono ? "A loja mostra o estoque deste painel." : "A loja ainda usa o estoque publicado por fora do painel.", sel(dono, "Ligado", "Desligado"))}</div>`)
+        + (window.__painel.precoCentral?.() ?? "") + '<p class="tiny">Variação sem estoque aparece como esgotada na loja. Para esconder uma, abra o produto e toque em Ordem e esconder.</p>';
     };
     document.addEventListener("click", (e) => { if (e.target.closest?.("[data-rl-ol2]")) olist2Abrir(); });
     // Início: avaliações ainda não existem no site, então não há nada aguardando

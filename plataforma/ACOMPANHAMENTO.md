@@ -4,6 +4,16 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Preço e custo com ou sem o Olist (28/12, Fernando: "Eu quero as duas opções"; NÃO publicado, esperando o ok dele nas telas)
+- **Preço no painel:** Gerenciar > Produtos > produto > Mudar preço (um ou vários, em R$ ou %). Vai para a loja no Publicar, com antes e depois. O produto fica "Definir aqui" (`preco_local=1`) e o Olist não troca mais. "Seguir o Olist" volta ao preço de lá.
+- **Trazer preços do Olist:** botão em Gerenciar > Produtos e em Configurar > Estoque e integração. Relê o Olist na hora, mostra antes e depois, desmarca o que mudou 30% ou mais, deixa de fora os "Definir aqui" (a linha Byopure já é) e só muda a loja no Publicar. A promoção continua, e sai se ficar igual ou maior que o preço novo.
+- **Custo no painel:** ficha do produto > Mudar custo (`custo_local`, migração 0081). Grava na hora, vale para todos os sabores, exige a permissão de custo, não vai para a loja nem com o número para o histórico.
+- **Controles do painel:** Configurar > Estoque e integração > Preço e custo: "Seguir o Olist" ou "Definir tudo aqui" (só o dono; não apaga a escolha de cada produto). Loja sem Olist: tudo é definido aqui, sem escolher nada.
+- Nada é enviado ao Olist. O preço do balcão (PDV do Olist) continua sendo o de lá.
+- Limites: sabor com preço próprio (3 no catálogo) não muda por aqui, e a ficha avisa. Sabores com preços diferentes no Olist ficam de fora do "Trazer". A promoção do Olist não é trazida.
+- Testes: `precos.test.ts` (16), mais `custos.test.ts`. Código: `src/precos.ts`, `pareador` em `src/custos.ts`.
+- **Próximo:** receber o "Enviar preços para o e-commerce" do Olist (integração "API do ERP", vista na conta em 28/12, não instalada; instalar só com o ok do Fernando).
+
 ## Custo no cadastro do produto, com permissão por pessoa (28/12, Fernando: "eu preciso ter acesso ao custo nos cadastros dos produtos")
 - Gerenciar > Produtos > produto: quadro "Custo" com o custo do Olist, custo médio (se for outro), preço no Pix e quanto sobra, antes de imposto, taxas e frete. Sabores com custo diferente aparecem um a um. Só leitura: o custo se muda no Olist.
 - Permissão: Configurar > Equipe e login, em cada pessoa e no convite ("Ver o preço de custo"). O dono sempre vê; convidado nasce sem ver. Vale no servidor (`src/custos.ts`): sem a permissão o número nem é enviado, nem nas notas de entrada já guardadas. O custo não vai para o dados.json.

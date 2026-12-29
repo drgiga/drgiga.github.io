@@ -93,7 +93,7 @@ describe.skipIf(!pronto)("no painel", () => {
     expect(t).toContain("Preço de custo" + r$(5000)); expect(t).toContain("Custo médio" + r$(4800)); expect(t).toContain(`Sobra no Pix${r$(pix - 5000)} (${Math.round((pix - 5000) / pix * 100)}%)`);
     await p.evaluate(() => document.querySelector("#pCusto")!.scrollIntoView({ block: "center" })); await foto(p, "custo-produto");
     await abre(p, V2); const v = await p.textContent("#pCusto"); expect(v).toContain(V2.variacoes[0].rotulo + "R$ 65,00"); expect(v).toContain("Maior custoR$ 70,00"); await p.evaluate(() => document.querySelector("#pCusto")!.scrollIntoView({ block: "center" })); await foto(p, "custo-sabores");
-    await abre(p, V1); expect(await p.textContent("#pCusto")).toContain("Preço de custoR$ 60,00"); await abre(p, SEM); expect(await p.textContent(".sheet")).toContain("Sem custo cadastrado no Olist");
+    await abre(p, V1); expect(await p.textContent("#pCusto")).toContain("Preço de custoR$ 60,00"); await abre(p, SEM); expect(await p.textContent(".sheet")).toContain("Sem custo cadastrado");
     expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390); expect(erros).toEqual([]);
   });
   it("o dono libera pela Equipe e a pessoa passa a ver; antes disso não há sinal do custo", async () => {
