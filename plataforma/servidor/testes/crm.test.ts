@@ -382,6 +382,7 @@ describe.skipIf(!pronto)("no painel", () => {
       await p.click("[data-barnum]"); expect(await cop()).toBe("+5581980000101"); expect(await zap()).toBe(0);
       await p.click("#main [data-crmcop]"); await p.waitForSelector(".crmcop"); expect(await cop()).toContain("Acaba"); expect(await msgs()).toBe(0);
       await p.click("[data-crmcopok]"); await gravou(); expect(await msgs()).toBe(1);
+      await p.click('#main .rsp:has-text("Pedir o CEP")'); expect(await cop()).toMatch(/^Oi, Acaba! .*CEP/); expect(await msgs()).toBe(1); // resposta pronta: na barra só copia
       await p.click("[data-crmnota]"); await p.fill("#crmT", "Só chocolate"); await p.click("[data-crmnotaok]"); await gravou(); expect(await p.textContent("#main .brk")).toContain("Só chocolate"); expect(await p.$("#layer .sheet")).toBeNull();
       await p.click("#main [data-clv]"); expect(await zap()).toBe(0); await p.click("#layer [data-close]");
       await p.click("[data-barfila]"); expect(await p.isVisible("#main .crmmt2")).toBe(true);
