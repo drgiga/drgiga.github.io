@@ -4,7 +4,7 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
-SITE_URL = "https://drgiga.github.io"        # endereço que o cliente vê (links, volta do pagamento, e-mails)
+SITE_URL = "https://drgigasuplementos.com.br"  # endereço que o cliente vê (links, volta do pagamento, e-mails)
 SITE_ARQUIVOS = "https://drgiga.github.io"   # de onde o servidor lê dados.json, cep e descrições; continua no Pages mesmo com domínio próprio
 TESTE_URL = "https://drgiga-teste.drgiga.workers.dev"  # loja de teste: botão no menu Mais do painel, só para o dono; vazio = sem botão
 ALLOWED_ORIGINS = "https://drgiga.github.io,https://drgigasuplementos.com.br"

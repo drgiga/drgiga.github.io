@@ -11,7 +11,7 @@ import { mudarSituacao } from "../src/pedidos";
 import { PADRAO, apurarClube, painelClube, mudarMembro, novoMembro, saldoDe, salvarRegras } from "../src/clube";
 
 const { chromium, devices } = createRequire(import.meta.url)("playwright");
-const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), LOJA = "https://drgiga.github.io";
+const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), LOJA = "https://drgigasuplementos.com.br";
 const FOTOS = process.env.FOTOS;
 const TIPOS: Record<string, string> = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", webp: "image/webp", png: "image/png", svg: "image/svg+xml", jpg: "image/jpeg" };
 let env: any, fim: any, nav: any, whats: string[] = [];

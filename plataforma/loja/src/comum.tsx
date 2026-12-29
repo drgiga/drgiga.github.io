@@ -990,7 +990,7 @@ export function QuantityStepper({
 }
 
 // Endereço público que quem recebe abre (sem login do Claude).
-const SHARE_LIST_BASE = "https://drgiga.github.io/";
+const SHARE_LIST_BASE = "https://drgigasuplementos.com.br/";
 
 function lfB64Encode(text: string): string {
   let bin = "";

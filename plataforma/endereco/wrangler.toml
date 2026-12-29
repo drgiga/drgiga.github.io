@@ -9,4 +9,4 @@ workers_dev = true
 [vars]
 ORIGEM = "https://drgiga.github.io"
 DOMINIO = "drgigasuplementos.com.br"
-ABERTO = "nao"   # "sim" no dia da mudança, com o ok do Fernando
+ABERTO = "sim"   # "sim" no dia da mudança, com o ok do Fernando

@@ -26,7 +26,7 @@
     .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.erro || "Não deu certo. Tente de novo."); e.status = r.status; e.campo = j.campo; throw e; } return j; });
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const LOJA = "https://drgiga.github.io/"; // arquivos publicados da loja (fotos, listas)
-  const LINK = "https://drgiga.github.io/"; // endereço que o cliente abre (links para mandar)
+  const LINK = "https://drgigasuplementos.com.br/"; // endereço que o cliente abre (links para mandar)
   const PDV_OLIST = "https://erp.olist.com/pdv";
   try { if (localStorage.getItem("rl-pdv")) S.pdvLink = PDV_OLIST; } catch { /* sem guardar */ }
   S.real = true; // as telas da prévia usam para não mostrar exemplo nem botão que só existe na prévia

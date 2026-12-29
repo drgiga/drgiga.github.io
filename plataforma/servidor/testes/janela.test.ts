@@ -11,7 +11,7 @@ import { juntarContatosJanela, resultadoJanela, textoAceite } from "../src/janel
 import { clientesCompletos } from "../src/financeiro";
 
 const { chromium, devices } = createRequire(import.meta.url)("playwright");
-const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgiga.github.io", FOTOS = process.env.FOTOS;
+const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgigasuplementos.com.br", FOTOS = process.env.FOTOS;
 const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const CUPONS = [{ codigo: "PRIMEIRA10", tipo: "percent", valor: 10, min: null, primeira: true, ativo: true }];
 const CFG = { ativo: true, segundos: 5, voltaDias: 30, cupom: "PRIMEIRA10", frase: "na sua primeira compra pelo site", letreiro: "Primeira compra? Ganhe {desconto}", email: true };

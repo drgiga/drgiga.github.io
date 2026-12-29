@@ -423,7 +423,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await expect.poll(est, { timeout: 10000 }).toBe(true);
     await p.waitForTimeout(200);
     const link = await p.locator('#main a[href*="?ver="]').getAttribute("href");
-    expect(link).toMatch(/^https:\/\/drgiga\.github\.io\/\?ver=[0-9a-f]{24}$/);
+    expect(link).toMatch(/^https:\/\/drgigasuplementos\.com\.br\/\?ver=[0-9a-f]{24}$/);
     const ver = new URL(link!).searchParams.get("ver");
     expect((await (await worker.fetch(new Request(BASE + "/api/loja/estado?ver=" + ver), env)).json()).manutencao).toBe(false);
     // recarregar mostra o estado do servidor
