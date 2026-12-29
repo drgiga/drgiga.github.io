@@ -4,6 +4,14 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
+Volta: reverter o commit. Sem migração. Teste: "automações" em `testes/crm.test.ts`. Só o painel; servidor e loja não mudam.
+- CRM > Automações: Produto acabando, Depois da primeira compra, Boas-vindas, Trazer de volta e Aniversário. Cada um com quando, cupom, assunto, mensagem e "Como o cliente vê". Mostra quantos clientes entrariam em 30 dias e o gasto estimado.
+- **As chaves não ligam** e não há código de envio. Falta a conta num serviço de e-mail de promoções (ok do Fernando antes): o Email Sending da Cloudflare só aceita aviso de serviço, então `mandarEmail` NÃO pode mandar promoção.
+- **Controles:** tudo em painel_estado > recompra > cfg.auto (`{rec:{d,cup,as,tx},...,lim}`). Cupom de primeira compra só aparece em Boas-vindas.
+- **Quem pode receber:** só quem marcou a caixinha da janela de desconto e deixou e-mail. O aceite do clube fala só de WhatsApp, não vale para e-mail. O e-mail da janela não é confirmado: confirmar antes do primeiro envio.
+- **Quando o envio for feito:** gravar em `crm_registros` (tipo msg), seguir o descanso de 7 dias, parar na compra, pôr em Atender quem não comprou em 7 dias, respeitar "não quer mensagem", limite por mês e link de sair.
+
 ## CRM: respostas prontas e quem comprou uma vez só (29/12, ok do Fernando por voz)
 - Respostas prontas na mensagem do cliente e na ficha: tocar no nome abre o WhatsApp com o texto, o ícone ao lado copia. Contam como conversa: não entram no descanso nem tiram da fila. Guardadas em `S.rec.respostas`; sem a chave, valem quatro de fábrica. Resposta que usa endereço ou horário não preenchido não aparece.
 - Motivo novo na mesma fila (`crmFila`, grupo `uma`, no fim): comprou uma vez, há mais de 45 dias e até um ano. Uma mensagem por cliente ("Segunda compra"), 7 dias de descanso, limite por dia, "Agora não" tira por 60 dias. Nada é enviado sozinho. Entra sozinho no Resultado.
