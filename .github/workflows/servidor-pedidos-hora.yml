@@ -25,7 +25,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           D=$(head -1 .pedidos-hora | grep -oE '^[0-9T:-]{16,19}'); [ -n "$D" ]
-          q() { npx wrangler d1 execute drgiga --remote --json --command "$1" 2>/tmp/erro.txt | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{for(const r of JSON.parse(s)[0].results)console.log(Object.values(r).join(" | "))}catch{console.log("leitura falhou");process.exit(1)}})'; }
+          export BANCO=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          q() { SQL="$1" node -e 'fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${process.env.BANCO}/query`,{method:"POST",headers:{Authorization:"Bearer "+process.env.CLOUDFLARE_API_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({sql:process.env.SQL})}).then(r=>r.json()).then(o=>{if(!o.success){console.log("leitura falhou",o.errors?.[0]?.message);process.exit(1)}for(const r of o.result[0].results)console.log(Object.values(r).join(" | "))})'; }
           N="(SELECT count(*) FROM pedidos x WHERE x.criado_em>='$D' AND x.criado_em<=p.criado_em)"
           echo "pedido | criado | situação | forma | pagamento | entrega | veio pelo WhatsApp | reserva ativa"
           q "SELECT $N, substr(p.criado_em,12,8), p.situacao, p.pagamento_forma, p.pagamento_status, p.entrega, CASE WHEN p.ref_site IS NULL THEN 'nao' ELSE 'sim' END, p.reserva_ativa FROM pedidos p WHERE p.criado_em>='$D' ORDER BY p.criado_em"
