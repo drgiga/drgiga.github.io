@@ -4,6 +4,12 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Pedidos: filtro em todas as etapas (30/12, pedido do Fernando)
+- Causa: ele achou que os pedidos tinham sumido. Novos estava vazio e o filtro só procurava na etapa aberta, então tudo dava zero. Nada tinha sumido.
+- Agora o filtro procura em todas as etapas, como a busca (`S.pfT`, `pBusca`); tocar numa etapa estreita para ela. Testes, Cancelados e Todos seguem filtrando só a própria lista. No computador, com filtro, a lista substitui as colunas até limpar, como na busca.
+- O botão "Ver todos os pedidos" na etapa vazia foi proposto e ele não quis (30/12: "Talvez só lá nos filtros mesmo"). Todos os pedidos segue nos três pontinhos.
+- Peso: `montar-painel.sh` tira comentários e quebras de linha de dentro de `<style>` (cerca de 1,8 KB). Controles do painel: nenhum. Teste: R29.
+
 ## Avise-me quando chegar (27/12, pedido do Fernando)
 - O mesmo botão de antes agora abre uma janela na loja: o cliente deixa e-mail ou WhatsApp. O pedido vai para `avise_pedidos` (migração 0050, só tabela nova). Sem resposta do painel, vale o de antes (fica só no aparelho).
 - A cada minuto `src/aviseme.ts` olha o estoque livre (menos o reservado). Voltou e ficou 5 minutos: e-mail sozinho, um por pessoa, até 6 tentativas. Só WhatsApp, e-mail recusado ou e-mail desligado: vai para "Chegou, falta avisar". Acabou de novo antes de avisar: volta a esperar. Não mexe em estoque, preço nem pedido.
