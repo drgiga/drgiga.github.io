@@ -15,6 +15,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, mostrar também na lista de produtos no lugar do "Esgotado" (produto com vários sabores abre a página para escolher), e-mail sozinho, aviso no celular do dono, texto do aviso, e "Mandar teste" (o mesmo e-mail do cliente, só para o e-mail do login, sem contar nos números). WhatsApp sozinho depende do WhatsApp oficial.
 - Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
 - Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: 75301fc2 (a tabela pode ficar).
+
+## Marketplace fora do painel (30/12, pedido do Fernando: "Pode tirar Marketplace")
+Mercado Livre, Shopee e parecidos ficam só no Olist. Só o painel: servidor, loja e banco não mudam, nada foi apagado, sem migração. Volta: reverter o commit.
+- **Saiu:** Marketplace em Pedidos (três pontinhos), Início (origem das vendas), Relatórios, a chave do Financeiro, o grupo "Só marketplace" de Clientes (e a busca) e as compras de marketplace no histórico e nos produtos da ficha.
+- **Continua:** o servidor marca a venda (`marketplaceDaVenda`) e ela baixa o estoque como antes. O `real.js` não a põe em `S.pedOl`; `pedBase` e `rorOk` são a segunda trava. Sem essa marca, ela voltaria a somar como venda da loja. "Acabando" do Início e do Estoque segue contando produto vendido em marketplace: o `real.js` guarda só os códigos dos últimos 30 dias, sem cancelada (`S.skuMkt`, usado em `vendeu30`).
+- **Continua, por dentro:** quem só comprou em marketplace fica em `S.clMkt`, fora de grupo, total e mensagem. Anotação ou lembrete antigo dele ainda abre a ficha, que avisa para não chamar. A recompra segue sabendo que o cliente já recomprou por lá.
+- Controles do painel: nenhum novo; saiu a chave "Mostrar marketplace". Teste: `painel-real.test.ts` e `recompra.test.ts`.
+
 ## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)
 - Devolvido (ok dele em 30/12): o cartão mostra "Devolvido · Cartão 3x (InfinitePay)"; dentro do pedido, valor, data e quem marcou ("avisado pela empresa" quando o aviso veio sozinho). Recebido na loja mostra só a forma. Empresa em `empresasDevolvidas` (`src/devolvidos.ts`), pela hora da devolução, para uma antiga não aparecer na nova.
 - Voltar: botão com contorno e o nome da tela de destino (`bkB`), igual nas telas do painel; o bloco e o menu "Pedidos" também tiram da lista de testes. Aprovado em 30/12. As setas de janelas e do editor da loja não mudaram.
