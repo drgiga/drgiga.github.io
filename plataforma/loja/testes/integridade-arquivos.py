@@ -2,7 +2,7 @@
 """Confere, sem navegador, se tudo que a loja referencia existe no repositório (auditoria 21/12).
 Uso: python3 plataforma/loja/testes/integridade-arquivos.py   (na raiz ou em qualquer pasta)
 Sai com código 1 se achar problema."""
-import json, os, re, sys
+import hashlib, json, os, re, sys
 R = os.environ.get("RAIZ_SITE") or os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 os.chdir(R)
 prob = []
@@ -31,6 +31,11 @@ for p in prods:
     if len(labels) != len(set(labels)): prob.append(f"{p['sku']}: sabor repetido")
     for v in p.get("v") or []:
         if v.get("st") is not None and (not isinstance(v["st"], int) or v["st"] < 0): prob.append(f"{p['sku']}/{v.get('l')}: estoque inválido {v.get('st')}")
+# o ?v= do index.html é o do arquivo que está ao lado; número velho = celular com o estilo ou o programa antigo guardado (30/12)
+pagina = open("index.html", encoding="utf-8").read()
+for f in ("app.js", "app.css"):
+    v = hashlib.sha256(open(f, "rb").read()).hexdigest()[:8]
+    if f"{f}?v={v}" not in pagina: prob.append(f"index.html com o ?v= antigo do {f} (certo: {v}); rodar plataforma/loja/preparar.sh")
 desc = json.load(open("descricoes.json", encoding="utf-8"))
 for p in prods:
     if p.get("d") and str(p["id"]) not in desc: prob.append(f"{p['sku']}: marcado com descrição (d) mas sem texto em descricoes.json")

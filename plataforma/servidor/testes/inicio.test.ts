@@ -42,10 +42,10 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Início do pain
   it("cada passo conta certo, o atrasado fica vermelho e tocar abre os mesmos pedidos", async () => {
     const m = [["01", "novo", "pago", 180], ["02", "novo", "pago", 5], ["03", "novo", "aguardando", 60], ["04", "separando", "pago", 15], ["05", "saiu_entrega", "pago", 40], ["06", "pronto_retirada", "pago", 30], ["07", "nao_entregue", "pago", 20], ["08", "aguardando_pagamento", "aguardando", 10], ["09", "entregue", "pago", 9]] as const;
     for (const [ref, s, pg, min] of m) { const r = await enviar(ref, ref === "06" ? { delivery: "retirada", address: undefined } : {}); await por(r.id, s, pg, min); }
-    const din = await enviar("10", { delivery: "retirada", address: undefined, paymentMethod: "dinheiro" }); await por(din.id, "novo", "aguardando", 2);
+    const din = await enviar("10", { delivery: "retirada", address: undefined, paymentMethod: "dinheiro", direct: true }); await por(din.id, "novo", "aguardando", 2);
     await reler(); await foto("i2-com-pedidos");
     expect(await linha("at")).toMatchObject({ n: 1, t: expect.stringContaining("A entrega não deu certo · há 20 min") });
-    expect(await linha("sep")).toMatchObject({ n: 3, at: true, t: expect.stringMatching(/^É só separar 1 atrasado, há 3 h/) }); // em dinheiro também dá para separar, mas não está pago
+    expect(await linha("sep")).toMatchObject({ n: 3, at: true, t: expect.stringMatching(/^É só separar 1 atrasado, há 3 h/) }); // em dinheiro (direto do site, retirada) também dá para separar, mas não está pago
     expect(await linha("zap")).toMatchObject({ n: 1, at: false, t: expect.stringMatching(/Falta pagar R\$ 50,00 · há 1 h/) }); // quem ainda está pagando no site não entra
     expect(await linha("mon")).toMatchObject({ n: 1, at: false, t: expect.stringContaining("Há 15 min") }); expect(await linha("pro")).toMatchObject({ n: 2, at: false, t: expect.stringContaining("1 entrega, 1 retirada") });
     for (const k of ["at", "sep", "zap", "mon", "pro"]) {
@@ -54,6 +54,14 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Início do pain
     }
     // pelo menu, Pedidos abre inteiro, sem o filtro que veio do Início
     await p.click('[data-ini="at"]'); await p.click('#bot [data-go="inicio"]'); await p.click('#bot [data-go="pedidos"]'); expect(await p.locator(".nv-pl [data-ppl=at]").count()).toBe(0); expect(await p.locator(".nv-et [data-ofil='0'].on").count()).toBe(1);
+  });
+  it("compra já paga em outro pedido (NÃO COBRE) aparece em Precisa de atenção, não em Para separar, e sai quando o pedido termina", async () => {
+    await reler(); const at = (await linha("at")).n, sep = (await linha("sep")).n, r = await enviar("11", { delivery: "retirada", address: undefined, paymentMethod: "dinheiro", direct: true }); await por(r.id, "novo", "aguardando", 200);
+    await reler(); expect((await linha("sep")).n).toBe(sep + 1);
+    await env.DB.prepare("UPDATE pedidos SET aviso='NÃO COBRE sem conferir: o cliente já pagou R$ 50,00 pelo site no pedido nº 1, da mesma compra.' WHERE id=?").bind(r.id).run(); await reler();
+    expect((await linha("at")).n).toBe(at + 1); await env.DB.prepare("UPDATE pedidos SET situacao='entregue' WHERE situacao='nao_entregue'").run(); await reler(); // sozinho, o motivo dele aparece
+    expect(await linha("at")).toMatchObject({ n: 1, t: expect.stringContaining("Não cobre sem conferir: já foi pago em outro pedido") }); expect((await linha("sep")).n).toBe(sep); await foto("i6-nao-cobre");
+    await por(r.id, "separando", "aguardando", 200); await reler(); expect((await linha("at")).n).toBe(1); await por(r.id, "retirado", "pago", 200); await reler(); expect(await p.locator('[data-ini="at"]').count()).toBe(0);
   });
   it("os prazos mudam em Configurar, ficam guardados e não apagam os outros ajustes", async () => {
     await p.evaluate(() => { const P = (window as any).__painel; P.S.rec = { ...P.S.rec, cfg: { desc: 9 } }; P.go("mais", ""); }); await p.click("[data-inicfg]"); await foto("i3-prazos");
