@@ -339,6 +339,17 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
     await c.p.goto(LOJA + "/"); await c.p.waitForTimeout(1000);
     expect(await c.p.evaluate(() => JSON.parse(localStorage.getItem("drgiga-carrinho") ?? "[]").length)).toBe(0); expect(await quantos()).toBe(n + 1); expect(c.v.erros).toEqual([]); await c.fim();
   }, 60_000);
+  it("quem já pagou em dinheiro volta a comprar: antes de escolher a entrega nada muda; na retirada o dinheiro segue marcado, na entrega sai", async () => {
+    try {
+      online(true); const c = await comprar({ online: true }); await c.receber("Retirada"); await c.dinheiro(); await finalizar(c.D).click(); await c.p.waitForSelector("#co-recebido");
+      const seguir = async () => { await c.D.locator("button:visible", { hasText: /^\s*(continuar|finalizar compra|ir para)/i }).last().click(); await c.p.waitForTimeout(500); };
+      await c.p.goto("about:blank"); await c.p.goto(LOJA + "/#produto-creatina-100-210g-byopure-byo025"); await c.p.waitForTimeout(1200);
+      await c.p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click(); await c.p.waitForTimeout(800); await seguir(); await seguir();
+      await c.receber("Retirada"); expect(await c.formas()).toEqual(["Pix", "Cartão", "Dinheiro"]); expect(await finalizar(c.D).isVisible()).toBe(true);
+      await c.D.locator("button:visible", { hasText: /^\s*Voltar/ }).last().click(); await c.p.waitForTimeout(500);
+      await c.receber("Entrega"); expect(await c.formas()).toEqual(["Pix", "Cartão"]); expect(await finalizar(c.D).count()).toBe(0); expect(c.v.erros).toEqual([]); await c.fim();
+    } finally { online(false); }
+  }, 60_000);
   it("painel fora do ar: avisa, oferece o WhatsApp e o pedido entra uma vez só, com o recado certo", async () => {
     let painel: "ok" | "fora" = "fora"; const n = await quantos(), c = await comprar({ painel: () => painel }); await c.receber("Retirada"); await c.dinheiro(); await finalizar(c.D).click();
     await c.p.waitForSelector("text=Não conseguimos confirmar seu pedido agora"); await c.foto("4-sem-conexao"); expect(await finalizar(c.D).count()).toBe(0); expect(await quantos()).toBe(n);

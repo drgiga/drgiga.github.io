@@ -8,7 +8,7 @@ import pathlib
 h = pathlib.Path("../painel-previa/dist/index.html").read_text(encoding="utf-8")
 assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 # a prévia guarda tudo dentro de um bloco; expõe só o necessário para a camada real (no mesmo ponto em que expõe o __qa)
-h = h.replace("window.__qa={", "window.__painel={AUTOM,euSou,crmAbrir,crmMexeu,S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,STAT,nextSt,precRec,pndMotivo,precoCentral:prCentralCard};window.__qa={")
+h = h.replace("window.__qa={", "window.__painel={AUTOM,sw,euSou,crmAbrir,crmMexeu,S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,STAT,nextSt,precRec,pndMotivo,precoCentral:prCentralCard};window.__qa={")
 # Imagens fora da página (28/12): embutidas, eram baixadas de novo a cada abertura do painel. Em arquivo próprio, com o nome tirado do conteúdo,
 # o celular guarda (ver _headers) e só baixa quando a tela mostra. A logo fica na página: aparece junto com o topo.
 import base64, hashlib as _h, json as _j, shutil

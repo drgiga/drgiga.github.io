@@ -506,7 +506,17 @@ describe.skipIf(!pronto)("painel real", () => {
     await publicar("S.pix=a[0];S.cupons[0].px=true;S.cupons[1].on=a[1]", [orig.config.pagamento.condicoes.descontoPixPercentual, antes2a.config.cupons[1].ativo]);
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + 2);
     expect(PUTS[nPut + 1]).toEqual(antes2a);
-    PUTS.splice(nPut, 2); // o resto do teste conta as publicações a partir daqui
+    // 30/12: "Cliente sempre escolhe entrega ou retirada", pela tela. Desligar grava só a chave; religar tira e o site volta igual
+    for (const [on, n] of [[false, 3], [true, 4]] as const) {
+      await p.evaluate(() => (window as any).__painel.go("mais", "entrega")); await p.locator('[data-sw="esc"]').waitFor({ state: "attached" });
+      expect(await p.locator('[data-sw="esc"]').isChecked()).toBe(!on);
+      await p.evaluate(() => (document.querySelector('[data-sw="esc"]') as any).click());
+      await confirmar(p, alertas); await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + n);
+      expect(alertas.at(-1)).toContain("Entrega ou retirada");
+      expect(PUTS[nPut + n - 1]).toEqual(on ? antes2a : { ...antes2a, config: { ...antes2a.config, loja: { ...antes2a.config.loja, escolherEntrega: false } } });
+      await expect.poll(() => p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+    }
+    PUTS.splice(nPut, 4); // o resto do teste conta as publicações a partir daqui
     // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); produto que ainda não existe no site não vai (o preço vai: precos.test.ts)
     const [pa, pb] = orig.produtos.filter((x: any) => x.at !== false && !(x.pp > 0 && x.pp < x.pr) && x.pr > 1000).slice(0, 2);
     await publicar("const A=S.produtos.find(x=>x.sku===a[0]),B=S.produtos.find(x=>x.sku===a[1]);A.site=false;B.pp=B.pr-500", [pa.sku, pb.sku]);
