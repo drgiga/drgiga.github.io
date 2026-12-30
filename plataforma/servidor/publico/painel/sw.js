@@ -18,6 +18,6 @@ self.addEventListener("notificationclick", (e) => {
     const p = l.find((x) => new URL(x.url).pathname.startsWith("/painel/"));
     if (!p) return self.clients.openWindow(url.href);
     await p.focus().catch(() => {});
-    p.postMessage({ aviso: "abrir", pedido: url.searchParams.get("pedido"), lembrete: url.searchParams.get("lembrete") });
+    p.postMessage({ aviso: "abrir", pedido: url.searchParams.get("pedido"), lembrete: url.searchParams.get("lembrete"), avise: url.searchParams.has("avise") });
   }));
 });

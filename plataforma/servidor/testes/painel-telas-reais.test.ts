@@ -239,7 +239,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     }
     await ir("vendas"); expect(await p.locator('#main [data-act="novoCupom"]').count()).toBe(1); expect(await p.locator('#main [data-num="pix"]').count()).toBe(0); expect(await p.locator("#side .on").getAttribute("data-go")).toBe("vendas");
     await ir("pagamento"); expect(await p.locator('#main [data-num="pix"]').count()).toBe(1);
-    await ir("produtos"); expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-pview]")].map((b: any) => b.dataset.pview))).toEqual(["produtos", "estoque"]);
+    await ir("produtos"); expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-pview]")].map((b: any) => b.dataset.pview))).toEqual(["produtos", "estoque", "interessados"]);
     await p.click("[data-pview=produtos]"); expect(await p.locator('#main .tabs [data-fil="zerado"]').count()).toBe(0);
   });
   it("pedido com algo a conferir mostra o aviso na lista e na ficha, sem interpretar o que o cliente digitou", async () => {

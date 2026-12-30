@@ -78,6 +78,12 @@ async function entregar(env: Env, l: Raw[], conteudo: Raw, topico?: string, fora
   return { faltam: l.filter((_, i) => res[i] !== "ok" && res[i] !== "sumiu").map((a) => a.id as number), res };
 }
 
+/** Aviso que não é de pedido (ex.: chegou produto esperado). Uma tentativa só: a tela do painel mostra o mesmo. */
+export async function avisarLoja(env: Env, conteudo: { titulo: string; texto: string; tag: string; url: string }) {
+  const l = await aparelhos(env);
+  if (l.length) await entregar(env, l, conteudo, conteudo.tag, { titulo: conteudo.titulo, texto: "Entre no painel para ver." });
+}
+
 /** Lembrete do CRM: vai para os aparelhos de quem criou; se a pessoa saiu da equipe, para todos. false = havia aparelho e não chegou a nenhum. */
 export async function entregarAPessoa(env: Env, email: string, conteudo: Raw, fora: Raw) {
   const quem = await env.DB.prepare("SELECT id FROM admins WHERE email=? AND ativo=1").bind(email).first<{ id: number }>();

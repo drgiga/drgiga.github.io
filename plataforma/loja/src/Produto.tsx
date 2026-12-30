@@ -5,7 +5,9 @@ import { Check, ChevronLeft, Bell, CreditCard, MessageCircle, Package, Plus, QrC
 import { api } from "./api";
 import { CompreJunto, montarKit, type PedidoAtual } from "./CompreJunto";
 import { effectivePrice, installmentFor, lessPercent, pixDiscountFor, qtyPercentFor, qtyTiersFor, qtyUnitPrice, variantOf } from "./contas";
-import { isWatching, toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
+import { toggleWatch, removeWatch, onWatchesChange, takePreselect, ringBell } from "./shim/novidades";
+import { avisoLigado, conferirAvisos, configAvise } from "./shim/aviseme";
+import { AvisemeSheet } from "./Aviseme";
 import {
   brl, FIELDS, flavorImage, flavorOptions, flavorStock, groupCategoryOf, helpUrl, inStorefront, inSubcategory, isOutOfStock, mainCategoryOf, PARTNER, partnerPctFor, type Product,
   PRODUCT_IMAGES, productImage, QuantityStepper, type Settings, subcategoryOf, TAXONOMY, visitPrice, whatsappLinkProps, whatsappUrl,
@@ -324,6 +326,13 @@ export function ProductPage({
   const [, setWatchTick] = useState(0);
   useEffect(() => onWatchesChange(() => setWatchTick((t) => t + 1)), []);
   const [watchNote, setWatchNote] = useState("");
+  // Avise-me (27/12): com o painel respondendo, abre a janela que pede e-mail ou WhatsApp; desligado lá, o botão some.
+  const [avisar, setAvisar] = useState<string | null>(null);
+  const avise = configAvise(), semAvise = avise?.ativo === false;
+  useEffect(() => {
+    // só o que está esgotado agora: o que voltou continua guardado para o "Chegou!"
+    void conferirAvisos(product.id, [...(isOutOfStock(product) ? [""] : []), ...product.variants.filter((v) => v.stock !== null && v.stock <= 0).map((v) => v.label)]);
+  }, [product, !!avise]);
   const [qty, setQty] = useState(1);
   const [showPayInfo, setShowPayInfo] = useState(false);
   const [hint, setHint] = useState("");
@@ -846,13 +855,14 @@ export function ProductPage({
               >
                 Produto esgotado!
               </p>
-              {(() => {
-                const on = isWatching(product.id, "");
+              {!semAvise && (() => {
+                const on = avisoLigado(product.id, "");
                 return (
                   <>
                     <button
                       type="button"
                       onClick={(e) => {
+                        if (avise) return setAvisar("");
                         const nowOn = toggleWatch(product.id, "");
                         ringBell(e.currentTarget.querySelector(".nx-bell"));
                         setWatchNote(nowOn ? "Pronto! Quando voltar, o site te mostra aqui mesmo." : "");
@@ -861,7 +871,7 @@ export function ProductPage({
                     >
                       <span className="nx-bell" data-on={on ? "" : undefined} style={{ fontSize: 13, padding: "6px 12px" }}>
                         {on ? <Check aria-hidden /> : <Bell aria-hidden />}
-                        {on ? "Aviso ligado · te mostro quando chegar" : "Avise-me quando chegar"}
+                        {on ? (avise ? "Aviso ligado" : "Aviso ligado · te mostro quando chegar") : "Avise-me quando chegar"}
                       </span>
                     </button>
                     {watchNote && <p className="nx-note" role="status">{watchNote}</p>}
@@ -898,7 +908,7 @@ export function ProductPage({
                   const isSelected = selectedFlavor === flavor;
                   const stock = flavorStock(product, flavor);
                   const flavorOut = stock !== null && stock <= 0;
-                  const watching = isWatching(product.id, flavor);
+                  const watching = avisoLigado(product.id, flavor);
                   const arrived = !flavorOut && (watching || arrivedFlavor === flavor);
                   const low = !flavorOut && stock !== null && stock > 0 && stock <= 3;
                   return (
@@ -907,6 +917,8 @@ export function ProductPage({
                       type="button"
                       onClick={(e) => {
                         if (flavorOut) {
+                          if (semAvise) return;
+                          if (avise) return setAvisar(flavor);
                           const nowOn = toggleWatch(product.id, flavor);
                           ringBell(e.currentTarget.querySelector(".nx-bell"));
                           setWatchNote(
@@ -939,7 +951,7 @@ export function ProductPage({
                       aria-pressed={isSelected}
                       aria-label={
                         flavorOut
-                          ? `Sabor ${flavor} de ${product.name}, esgotado. ${watching ? "Aviso ligado" : "Toque pra ser avisado quando chegar"}`
+                          ? `Sabor ${flavor} de ${product.name}, esgotado${semAvise ? "" : watching ? ". Aviso ligado" : ". Toque pra ser avisado quando chegar"}`
                           : `Sabor ${flavor} de ${product.name}${low ? `, últimas ${stock}` : ""}${arrived ? ", chegou" : ""}`
                       }
                       className={`relative flex min-h-[52px] items-center justify-between gap-2 overflow-hidden rounded-2xl border-2 px-3.5 py-2 text-left text-[15px] font-bold leading-tight ${
@@ -954,7 +966,7 @@ export function ProductPage({
                     >
                       <span>
                         <span className={flavorOut ? "nx-name" : undefined}>{flavor}</span>
-                        {flavorOut && (
+                        {flavorOut && !semAvise && (
                           <span className="nx-bell" data-on={watching ? "" : undefined} style={{ display: "flex", width: "fit-content" }}>
                             {watching ? <Check aria-hidden /> : <Bell aria-hidden />}
                             {watching ? "Aviso ligado" : "Avise-me"}
@@ -986,6 +998,8 @@ export function ProductPage({
               )}
             </fieldset>
           )}
+
+          {avisar !== null && <AvisemeSheet key={avisar} product={product} flavor={avisar} onClose={() => setAvisar(null)} />}
 
           <div className="mt-6 flex items-stretch gap-2.5">
             {!outOfStock && (

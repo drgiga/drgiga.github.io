@@ -51,7 +51,8 @@ export function startNovidades() {
 }
 
 // ---- Aviso "Chegou!" (salvo só no aparelho) ----
-export type Watch = { id: number; flavor: string; at: number };
+// token e para: o pedido também está no painel da loja (shim/aviseme.ts); sem eles, o aviso é só deste aparelho
+export type Watch = { id: number; flavor: string; at: number; token?: string; para?: string };
 const KEY = "drgiga-avise";
 const EVT = "drgiga-avise";
 export function getWatches(): Watch[] {
@@ -84,6 +85,9 @@ export function toggleWatch(id: number, flavor: string): boolean {
   list.push({ id, flavor, at: Date.now() });
   save(list);
   return true;
+}
+export function marcarWatch(w: Watch) {
+  save([...getWatches().filter((x) => !(x.id === w.id && x.flavor === w.flavor)), w]);
 }
 export function removeWatch(id: number, flavor: string) {
   save(getWatches().filter((w) => !(w.id === id && w.flavor === flavor)));
