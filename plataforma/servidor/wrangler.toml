@@ -8,8 +8,8 @@ SITE_URL = "https://drgigasuplementos.com.br"  # endereço que o cliente vê (li
 SITE_ARQUIVOS = "https://drgiga.github.io"   # de onde o servidor lê dados.json, cep e descrições; continua no Pages mesmo com domínio próprio
 TESTE_URL = "https://drgiga-teste.drgiga.workers.dev"  # loja de teste: botão no menu Mais do painel, só para o dono; vazio = sem botão
 ALLOWED_ORIGINS = "https://drgiga.github.io,https://drgigasuplementos.com.br"
-ASAAS_ENV = "sandbox"            # o Asaas não recebe: Pix pelo Mercado Pago e cartão pela InfinitePay (ajuste do painel)
-PAGAMENTO_ONLINE = "ligado"      # Pix e cartão pelo site. Desligar: tirar a meta pagamento-servidor da loja primeiro, depois voltar isto
+ASAAS_ENV = "sandbox"            # "producao" só depois do teste completo no sandbox
+PAGAMENTO_ONLINE = "desligado"   # "ligado" só com Asaas configurado e testado
 CANCELAR_OLIST = "ligado"        # ligado em 28/12 só para o teste TESTE; "ligado" só com autorização do Fernando: cancelar no painel cancela a venda no Olist (depois disso, ainda há o botão no painel)
 PEDIDOS_OLIST = "ligado"         # ligado em 28/12 só para o teste TESTE; "ligado" só com autorização do Fernando: pedido do site vira venda no Olist (depois disso, ainda há o botão no painel)
 OLIST_ESCRITA = "desligado"      # "ligado" só com autorização do Fernando (envia ajuste de estoque e promoção ao Olist; pedido é PEDIDOS_OLIST)
