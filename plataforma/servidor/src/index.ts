@@ -13,7 +13,7 @@ import { centralPrecos, lerPrecosAgora, custosVoltamAoOlist, mudarCentralPrecos,
 import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, mudarVerCusto, soDono, tirarAcesso } from "./equipe";
 import { custosDoPar, devolverCusto, estadoSemCusto, pareador, podeVerCusto } from "./custos";
 import { limparRegistrosAntigos } from "./retencao";
-import { marketplaceDaVenda } from "./olist-v2-clientes";
+import { SEM_DONO, marketplaceDaVenda } from "./olist-v2-clientes";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
 import { codigoDoDrive } from "./copia-drive";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
@@ -200,13 +200,20 @@ export function vendaParecida(p: Raw, vendas: VendaLida[]): VendaLida | undefine
   return vendas.filter(({ o, t, d, f, mkt, canc }) => !mkt && !canc && t === v && Math.abs(d - dp) <= 86_400_000
     && (f.length === 8 && fp.length === 8 ? f === fp : !!np && np === nomeCompleto(o.nome))).sort((a, b) => Math.abs(a.d - dp) - Math.abs(b.d - dp))[0];
 }
+/** WhatsApp do cadastro ligado à venda (30/12, Fernando: venda do PDV sem número). A venda do Olist só copia o campo "telefone" do
+ *  cadastro, e o número quase sempre está em "celular". Só para MOSTRAR: a junção com o pedido do site segue pelo número da própria venda. */
+function foneDoCadastro(o: Raw): string | null {
+  if (SEM_DONO.test(o.cad_nome ?? "")) return null; // cadastro de balcão: não é uma pessoa
+  return [o.cad_celular, o.cad_fone].map((x) => String(x ?? "").replace(/\D/g, "")).find((x) => x.length >= 8) ?? null;
+}
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
 export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>, palpites?: Map<string, Raw>): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
-  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
-    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
+  const vinculo = await temEsquema(env, "vinculo");
+  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado${vinculo ? ", k.nome AS cad_nome, k.celular AS cad_celular, k.fone AS cad_fone" : ""}
+    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id${vinculo ? " LEFT JOIN olist_contatos k ON k.olist_id=g.contato_id AND COALESCE(k.situacao,'') NOT LIKE 'E%'" : ""} WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
   const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
   // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir.
   // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
@@ -258,7 +265,7 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   const mesmo = (o: Raw) => usadas.has(o.olist_id) && !aVista.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
   return ol.filter(({ o }) => !mesmo(o)).map(({ o, mkt }) => ({
-    olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
+    olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone || (mkt ? null : foneDoCadastro(o)), total: o.valor, situacao: o.situacao, forma: o.forma,
     origem: o.origem === 1 ? "PDV" : "Olist", mkt, itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
   }));
 }

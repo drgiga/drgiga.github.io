@@ -12,6 +12,12 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Financeiro > Todas: as canceladas aparecem, mas não entram na soma.
 - Ficha do cliente > Histórico: tocar na compra abre o pedido. Venda antiga que o painel não tem mais na lista abre um resumo.
 
+## Pedidos: WhatsApp do cadastro nas vendas do PDV (30/12, ok do Fernando no cartão das 19h30)
+- Causa: a venda do Olist só copia o campo "telefone" do cadastro; o número quase sempre está em "celular". Em 60 dias, 20 de 205 vendas do PDV com nome mostravam o número; com o cadastro ligado, 203.
+- Agora: `vendasOlist` (index.ts) mostra o número da própria venda e, sem ele, o do cadastro ligado (`contato_id`): celular, senão telefone. Nunca pelo nome. Fora: Consumidor final, marketplace e cadastro com situação de excluído (E). Cadastro que sumiu do Olist (`sumiu_em`) ainda mostra o número guardado: a venda era dele.
+- Não muda: a junção da venda com o pedido do site segue só pelo número da própria venda. Nada é gravado, nem aqui nem no Olist.
+- Teste: pedidos-olist-origem.test.ts. Sem migração. Controle no painel: não se aplica (conserto). Volta: revert deste commit.
+
 ## Painel: aviso de quem já está separando, voltar fecha a ficha e inativos com 6 meses (30/12, ok do Fernando)
 - Dois aparelhos no mesmo pedido: `POST /api/admin/pedidos/:id/situacao` para uma situação em que o pedido já está responde `igual` com `quem`, `em` e `eu`. O painel abre um aviso com o nome e a hora em vez de dizer que deu certo. O toque repetido da mesma pessoa em menos de 20 segundos passa sem aviso. A ficha em separação mostra "Separando com (nome)".
 - Voltar do aparelho com ficha aberta: abrir uma ficha põe um passo no histórico do navegador (mesmo endereço, `{ficha:1}`). O voltar toca na seta da ficha, se houver, ou no X, com a pergunta de "sair sem salvar" quando for o caso. Fechada pelo X, o passo que sobra é pulado sozinho.
