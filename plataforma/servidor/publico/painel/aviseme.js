@@ -46,6 +46,7 @@
 ${linha("Avise-me na loja", "Botão no sabor e no produto esgotado", chave("ativo", a.ativo, "Avise-me na loja"))}
 ${linha("Avise-me na lista de produtos", "No lugar do botão Esgotado", chave("lista", a.lista, "Avise-me na lista de produtos"))}
 ${linha("Avisar por e-mail sozinho", D.emailLigado ? "Sai quando o estoque volta" : "Falta ligar o domínio da loja. Até lá, a loja pede só o WhatsApp", chave("email", D.emailLigado && a.email, "Avisar por e-mail sozinho", !D.emailLigado))}
+${D.emailLigado ? linha("Ver como chega", "Manda um aviso de teste para o e-mail do seu login", '<button class="btn s" data-avmtst>Mandar teste</button>') : ""}
 ${linha("Avisar por WhatsApp sozinho", "Depende do WhatsApp oficial", chave("zap", false, "Avisar por WhatsApp sozinho", true))}
 ${linha("Me avisar no celular", "Quando chegar produto com gente esperando", chave("celular", a.celular, "Me avisar no celular"))}</div></div>
 <label class="f">Texto do aviso<textarea class="in" id="avmT" rows="4" maxlength="400">${esc(a.texto)}</textarea><small class="tiny" style="margin:0">{produto} vira o nome do produto com o sabor. {sabor} vira só o sabor.</small></label></div>`,
@@ -58,7 +59,7 @@ ${linha("Me avisar no celular", "Quando chegar produto com gente esperando", cha
     API("", "PUT", { [k]: on }).then((j) => { D.ajuste = j.ajuste; toast(k === "ativo" ? (on ? "Avise-me ligado na loja" : "Avise-me desligado na loja") : "Salvo"); render(); }).catch((e) => { ev.target.checked = !on; falhou(e); });
   }, true);
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest?.("[data-avmaj],[data-avmrec],[data-avmok],[data-avmtirar],[data-avmtx],[data-avmpad]"); if (!t) return;
+    const t = ev.target.closest?.("[data-avmaj],[data-avmrec],[data-avmok],[data-avmtirar],[data-avmtx],[data-avmpad],[data-avmtst]"); if (!t) return;
     const d = t.dataset; ev.stopImmediatePropagation();
     if (d.avmok === undefined) ev.preventDefault(); // "Avisar" segue o link e, junto, sai da lista
     const sair = (id, tirar) => { D.faltam = D.faltam.filter((x) => x.id !== +id); S.avFaltam = D.faltam.length; API("/avisado", "POST", { id: +id, tirar }).then(() => { toast(tirar ? "Tirado da lista" : "Marcado como avisado"); carregar(); }, (e) => { falhou(e); carregar(); }); };
@@ -66,6 +67,10 @@ ${linha("Me avisar no celular", "Quando chegar produto com gente esperando", cha
     if (d.avmtirar) { if (d.certeza) return sair(d.avmtirar, true); d.certeza = "1"; t.textContent = "Tirar?"; t.style.cssText = "width:auto;font-size:14px;font-weight:700"; return; }
     if (d.avmaj !== undefined) return ajustar();
     if (d.avmrec !== undefined) { falha = ""; return void carregar().then(render); }
+    if (d.avmtst !== undefined) {
+      if (t.disabled) return; t.disabled = true; t.textContent = "Mandando...";
+      return void API("/teste", "POST").then((j) => toast("Teste enviado para " + j.para), falhou).finally(() => { t.disabled = false; t.textContent = "Mandar teste"; });
+    }
     if (d.avmpad !== undefined) { document.getElementById("avmT").value = D.padrao; return; }
     API("", "PUT", { texto: document.getElementById("avmT").value }).then((j) => { D.ajuste = j.ajuste; closeSheet(true); toast("Texto salvo"); carregar(); }).catch(falhou);
   }, true);

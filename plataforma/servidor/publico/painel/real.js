@@ -64,11 +64,14 @@ body:has(#layer .sheet) #rl-faixa{z-index:55}/* janela alta no celular: a faixa 
 .rl-ol2-nota{margin-top:14px!important;padding-top:10px;border-top:1px solid #eee;font-size:13px;color:#555!important}
 .rl-ol2-auto{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}
 /* publicar (24/12): faixa só quando há o que publicar ou algo a caminho da loja, resumo antes de publicar e envio até chegar ao ar */
-#pubDis,body.haspub .ljver{display:none!important}/* com a faixa, o Ver fica nela */
+body.haspub .ljver{display:none!important}/* com a faixa, o Ver fica nela */
 .pub #pubTxt i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 Inter,sans-serif;background:#22c55e;color:#fff}
 .pub #pubTxt i.pd{background:#f59e0b}.pub #pubTxt i.ev{background:none;border:3px solid #ffffff40;border-top-color:#fff;box-sizing:border-box;animation:rlgira .9s linear infinite}
 @keyframes rlgira{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.pub #pubTxt i.ev{animation-duration:4s}}
 .pub #pubTxt>span{min-width:0}.pub #pubTxt small{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+/* 30/12: Descartar à vista na faixa; no celular o "!" sai para caber texto e três botões */
+.pub #pubDis{background:none;box-shadow:none;color:#ffb4b4;padding-left:6px;padding-right:6px}.pub .btn{flex:none;white-space:nowrap}.pub #pubTxt{min-width:0}
+@media(max-width:480px){.pub>div{gap:6px;padding-left:12px}.pub #pubTxt i.pd{display:none}.pub #pubTxt small{-webkit-line-clamp:1}}
 .pub #pubGo:not([disabled]){background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff}
 .rl-some{background:#fdecee;border:1px solid #f3b6bf;border-radius:12px;padding:12px 14px;margin:0 0 14px;color:#7a0016}.rl-some b{display:block;font-size:15px;margin-bottom:4px}.rl-some ul{margin:0;padding-left:18px}.rl-some li{margin:3px 0}
 .rl-mud{border-top:1px solid #e6e6e6;padding:11px 0}.rl-mud:first-of-type{border-top:0}.rl-mud h3{margin:0 0 6px;font-size:14px}
@@ -1086,6 +1089,13 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   /** Não dá para publicar assim: diz o motivo e deixa descartar. */
   const telaImpede = (m) => PN.sheet("Ainda não dá para publicar", `<div class="sbody"><p style="margin:0">${esc(m)}</p></div>`, '<button class="btn t" data-pubdesc>Descartar</button><span style="flex:1"></span><button class="btn p" data-close>Entendi</button>');
 
+  /** Pergunta antes de descartar, dizendo o que se perde. Vale para o Descartar da faixa e o das janelas (30/12, Fernando: "se eu quiser cancelar, como é que eu faço?"). */
+  function telaDescartar() {
+    const L = [...new Set(S.pend.map((x) => maiusc(String(x).replace(/^Loja: /, ""))))].reverse();
+    PN.sheet("Descartar as mudanças?", `<div class="sbody"><p style="margin:0 0 10px">A loja continua como está. Isto ainda não foi publicado e vai se perder:</p><ul style="margin:0;padding-left:18px">${L.slice(0, 8).map((x) => `<li style="margin:4px 0">${esc(x)}</li>`).join("")}${L.length > 8 ? `<li>e mais ${L.length - 8}</li>` : ""}</ul></div>`,
+      '<button class="btn s" data-close>Continuar editando</button><span style="flex:1"></span><button class="btn p" style="background:#b42324" data-pubdescok>Descartar tudo</button>');
+  }
+
   // ---------- rascunho: a mudança não publicada fica guardada neste aparelho (recarregar ou fechar não perde) ----------
   const RASCUNHO = "rl-rascunho-loja"; let quem = "", tRasc = 0;
   const PARTES_RASC = { email: "e-mail no checkout", cpf: "CPF no checkout", item: "desconto por item", estq: "conferência do estoque", cupC: "cupom no carrinho", cupons: "cupons", faixas: "frete", retirada: "retirada", pix: "desconto do Pix", parc: "parcelas", pag: "formas de pagamento", letreiro: "letreiro", loja: "dados da loja", cores: "cores", temas: "temas da loja", junto: "Compre junto", janela: "Janela de desconto", busca: "busca por necessidade" };
@@ -1188,7 +1198,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const desenharBarra = () => window.__pubBarra(S.pend.length, ondeBarra[1], ondeBarra[2]);
   window.__pubBarra = (n, bad, tela) => {
     ondeBarra = [n, bad, tela];
-    const el = document.getElementById("pub"), tx = document.getElementById("pubTxt"), go = document.getElementById("pubGo"), ver = document.getElementById("pubPrev"); if (!el || !CFG) return false;
+    const el = document.getElementById("pub"), tx = document.getElementById("pubTxt"), go = document.getElementById("pubGo"), ver = document.getElementById("pubPrev"), dis = document.getElementById("pubDis"); if (!el || !CFG) return false;
     const mostra = publicando || n || bad || (envio && LOJA_TELAS.includes(tela));
     el.classList.toggle("hide", !mostra); document.body.classList.toggle("haspub", !!mostra);
     const diz = (i, t, s) => { const h = `${i}<span>${esc(t)}<small>${esc(s)}</small></span>`; if (tx._h !== h) { tx._h = h; tx.innerHTML = h; } };
@@ -1199,6 +1209,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     else if (envio) Date.now() - envio.em > LIMITE ? diz('<i class="pd">!</i>', "Demorando mais que o normal", `Publicado às ${hm(envio.em)}. A loja segue na versão anterior`) : diz('<i class="ev"></i>', "Enviando para a loja", "Leva alguns minutos");
     ver.textContent = "Ver"; ver.setAttribute("aria-label", "Ver como fica na loja");
     if (!publicando) { go.disabled = !!bad || !n; go.textContent = "Publicar"; go.style.display = n || bad ? "" : "none"; }
+    dis.style.display = !publicando && n ? "" : "none";
     return true;
   };
 
@@ -1210,11 +1221,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     return { config, produtos: mp.produtos, naoVao };
   }
   document.addEventListener("click", async (ev) => {
-    const b = ev.target.closest?.("#pubGo,#pubDis,[data-pubdesc],[data-pubok]");
+    const b = ev.target.closest?.("#pubGo,#pubDis,[data-pubdesc],[data-pubdescok],[data-pubok]");
     if (!b || !CFG) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
-    if (b.id === "pubDis" || b.dataset.pubdesc !== undefined) { // descartar: volta ao que está no site (a prévia voltaria para os exemplos)
-      if (b.id !== "pubDis") { if (!confirm("Descartar todas as mudanças que você ainda não publicou?")) return; PN.closeSheet(); }
+    if (b.id === "pubDis" || b.dataset.pubdesc !== undefined) { document.activeElement?.blur?.(); return telaDescartar(); }
+    if (b.dataset.pubdescok !== undefined) { // descartar: volta ao que está no site (a prévia voltaria para os exemplos)
+      PN.closeSheet();
       aplicarConfig(CFG); S.pend = []; limparRascunho(); await carregar().catch(() => {}); render(); toast("Alterações descartadas"); return;
     }
     // no iPhone, tocar no botão não tira o cursor do campo: fecha o campo antes, para o que foi digitado entrar nesta publicação

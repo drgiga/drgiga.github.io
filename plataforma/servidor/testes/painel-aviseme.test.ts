@@ -23,6 +23,7 @@ async function abrir(o: { largura?: number; caminho?: string; falha?: boolean; a
       if (o.atraso) await new Promise((k) => setTimeout(k, o.atraso));
       if (s.falha) return j({ erro: "Fora do ar" }, 500);
       if (m === "PUT") { Object.assign(s.d.ajuste, b); return j({ ajuste: s.d.ajuste }); }
+      if (c.endsWith("/teste")) return j({ ok: true, para: "dono@exemplo.com" });
       if (m === "POST") { s.d.faltam = s.d.faltam.filter((f) => f.id !== b.id); return j({ ok: true }); }
       return j(s.d);
     }
@@ -49,6 +50,12 @@ describe.skipIf(!pronto)("Avise-me no painel", () => {
   it("Avisar abre o WhatsApp na mesma aba e marca; o X pede confirmação antes de tirar", async () => {
     const { p, s, saiu, erros, ir, fim } = await abrir(); await ir(); const x = p.locator("[data-avmtirar='2']"); await x.click(); expect(s.mandou).toEqual([]); await x.click(); await expect.poll(() => s.mandou).toEqual([["POST", "/avisado", { id: 2, tirar: true }]]);
     await p.locator("[data-avmok='1']").click(); await expect.poll(() => saiu).toEqual(["https://wa.me/5581988887777?text=Oi! Whey & Coco voltou."]); await expect.poll(() => s.mandou.at(-1)).toEqual(["POST", "/avisado", { id: 1, tirar: false }]); expect(erros).toEqual([]); await fim();
+  });
+  it("mandar teste: um envio por toque, diz para onde foi; sem e-mail ligado o botão não aparece", async () => {
+    const { p, s, erros, ir, fim } = await abrir({}); await ir(); await p.click("[data-avmaj]"); await p.click("[data-avmtst]"); await p.getByText("Teste enviado para dono@exemplo.com").first().waitFor();
+    expect(s.mandou.filter((x) => x[1] === "/teste")).toHaveLength(1); expect(await p.locator("[data-avmtst]").isEnabled()).toBe(true);
+    if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO }); expect(erros).toEqual([]); await fim();
+    const b = await abrir({ emailLigado: false }); await b.ir(); await b.p.click("[data-avmaj]"); expect(await b.p.locator("[data-avmtst]").count()).toBe(0); await b.fim();
   });
   it("ajustes gravam na hora; sem domínio o e-mail fica travado e explicado", async () => {
     const { p, s, erros, ir, fim } = await abrir({ emailLigado: false }); await ir(); await p.click("[data-avmaj]"); expect(await p.locator("#layer").innerText()).toContain("Falta ligar o domínio"); expect(await p.locator("[data-avm=email]").isDisabled()).toBe(true); expect(await p.locator("[data-avm=zap]").isDisabled()).toBe(true);

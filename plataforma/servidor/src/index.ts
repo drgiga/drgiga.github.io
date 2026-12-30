@@ -5,7 +5,7 @@ import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./i
 import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago, cancelarPixMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
-import { aindaEsperam, avisePublico, cancelarAviso, limparAvise, marcarAvisado, paginaSair, painelAvise, pedirAviso, rodarAvise, salvarAjusteAvise } from "./aviseme";
+import { aindaEsperam, avisePublico, cancelarAviso, limparAvise, marcarAvisado, paginaSair, painelAvise, pedirAviso, rodarAvise, salvarAjusteAvise, testarAviso } from "./aviseme";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { paginaInstalar } from "./instalar";
@@ -498,6 +498,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
   if (rota("GET", "/api/admin/avise")(c)) return json(await painelAvise(env));
   if (rota("PUT", "/api/admin/avise")(c)) { const ajuste = await salvarAjusteAvise(env, await lerJson(req), por); cacheEstoque = null; return json({ ajuste }); }
+  if (rota("POST", "/api/admin/avise/teste")(c)) return json(await testarAviso(env, por, url.origin));
   if (rota("POST", "/api/admin/avise/avisado")(c)) return json(await marcarAvisado(env, await lerJson(req), por));
   if (rota("GET", "/api/admin/clube")(c)) return json(await painelClube(env));
   if (rota("PUT", "/api/admin/clube/regras")(c)) {

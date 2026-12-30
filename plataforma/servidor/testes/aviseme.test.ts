@@ -134,6 +134,16 @@ describe("cancelar, ajustes e prazos", () => {
     await pedir({ email: "ana@b.com" }); await pedir({ telefone: "81977776666" }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); const p = await painelAvise(env); env.SITE_URL = era; env.SITE_ARQUIVOS = arq;
     expect(saiu[0].html).toContain("https://loja.exemplo/produto/"); expect(saiu[0].html).toContain("https://loja.exemplo/c/15.webp"); expect(saiu[0].html + p.faltam[0].texto).not.toContain("github.io");
   });
+  it("mandar teste: vai só para o e-mail do login, com o link de sair valendo, e não conta nos números", async () => {
+    const teste = (h: any = {}) => api("POST", "/api/admin/avise/teste", {}, h);
+    expect((await teste({ Cookie: "" })).status).toBe(401); expect((await teste()).j).toEqual({ ok: true, para: "dono@exemplo.com" });
+    expect(saiu).toHaveLength(1); expect([saiu[0].to, saiu[0].subject]).toEqual(["dono@exemplo.com", "Teste: Chegou! Whey 2W 907g"]);
+    expect(await painelAvise(env)).toMatchObject({ total: 0, avisados: 0, compraram: 0, faltam: [] });
+    await pedir({ email: "dono@exemplo.com" }); await pedir({ email: "bia@b.com" });
+    await api("POST", "/api/avise/sair?t=" + /sair\?t=([\w-]+)/.exec(saiu[0].html)![1]); expect((await linhas()).filter((x) => x.estado === "esperando").map((x) => x.email)).toEqual(["bia@b.com"]);
+    erroEmail = "E_RATE_LIMIT_EXCEEDED"; expect((await teste()).status).toBe(502); erroEmail = null; for (let i = 0; i < 3; i++) await teste(); expect((await teste()).status).toBe(429);
+    env.EMAIL = undefined; expect((await teste()).status).toBe(409);
+  });
   it("quem já é cliente fica com a anotação no CRM, e ela não conta como mensagem de venda", async () => {
     await env.DB.prepare("DELETE FROM crm_registros").run();
     await env.DB.prepare("INSERT INTO clientes (id, telefone, nome, email, criado_em) VALUES (50,'5581955554444','Caio','Caio@b.com','x')").run();

@@ -122,6 +122,8 @@ ${f.foto ? `<img src="${esc(f.foto)}" alt="" height="190" style="display:block;h
   };
 }
 
+const lerSite = (env: Env): Promise<Raw> => fetch(`${siteArquivos(env)}/dados.json`, { headers: { "User-Agent": "plataforma-loja" }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
 /** Histórico do CRM: quem já é cliente fica com a linha do aviso na ficha. É anotação, não mensagem de venda: não conta no descanso. */
 const anotarNoCrm = (env: Env, a: Raw, canal: string) => env.DB.prepare(`INSERT OR IGNORE INTO crm_registros (id, tipo, cliente, fone, nome, texto, por, criado_em, atualizado_em)
   SELECT ?1, 'nota', CAST(c.id AS TEXT), substr(c.telefone, -8), COALESCE(NULLIF(c.nome, ''), 'Cliente'), ?2, 'Avise-me', ?3, ?3 FROM clientes c WHERE (?4 IS NOT NULL AND lower(c.email)=?4) OR (?5 IS NOT NULL AND substr(c.telefone, -11)=?5) LIMIT 1`)
@@ -145,7 +147,7 @@ export async function rodarAvise(env: Env, t = Date.now()) {
   const soma = (x: Raw, k: "email" | "manual") => { const c = `${x.produto_id}|${x.rotulo}`, o = conta.get(c) ?? { id: x.produto_id, rotulo: x.rotulo, email: 0, manual: 0 }; o[k]++; conta.set(c, o); };
   manual.forEach((x) => soma(x, "manual"));
   let dados: Raw = null, emails = 0;
-  const doSite = async () => (dados ??= await fetch(`${siteArquivos(env)}/dados.json`, { headers: { "User-Agent": "plataforma-loja" }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const doSite = async () => (dados ??= await lerSite(env));
   if (comEmail) {
     // separa a leva: quem gravar tentar_em primeiro manda; se o servidor cair no meio, sai na próxima
     const leva = (await env.DB.prepare(`UPDATE avise_pedidos SET tentar_em=?, tentativas=tentativas+1 WHERE id IN (SELECT id FROM avise_pedidos WHERE estado='esperando' AND email IS NOT NULL AND chegou_em<=? AND (tentar_em IS NULL OR tentar_em<=?) ORDER BY id LIMIT ${POR_VEZ}) RETURNING *`).bind(iso(t + 10 * MIN), firme, t0).all<Raw>()).results;
@@ -175,6 +177,21 @@ export async function rodarAvise(env: Env, t = Date.now()) {
   return { emails, chegou: manual.length };
 }
 
+/** "Mandar um teste": o mesmo e-mail do cliente, com um produto da loja, só para quem está no painel. O link de sair é de verdade; não conta nos números. */
+export async function testarAviso(env: Env, para: string, base: string) {
+  if (!emailLigado(env)) throw new ErroUsuario("O e-mail da loja ainda não está ligado.", 409);
+  const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas").bind(`rl:avise-teste:${para}:${agora().slice(0, 13)}`).first<{ falhas: number }>();
+  if ((n?.falhas ?? 0) > 5) throw new ErroUsuario("Já foram 5 testes nesta hora. Tente mais tarde.", 429);
+  const d = await lerSite(env), p = d?.produtos?.find((x: Raw) => x.at !== false && x.img), f = p && fichaDoSite(d, env.SITE_URL, p.id, "");
+  if (!f) throw new ErroUsuario("Não consegui ler os produtos da loja. Tente de novo.", 503);
+  const token = tokenAleatorio(18), m = montarEmail(env, base, d, f, "", token, (await ajusteAvise(env)).texto), t = agora();
+  const r = await mandarEmail(env, { para, ...m, assunto: `Teste: ${m.assunto}` });
+  if (r !== "ok") throw new ErroUsuario(r === "recusado" ? "Esse endereço não aceita os e-mails da loja." : "O e-mail não saiu agora. Tente de novo em alguns minutos.", 502);
+  await env.DB.prepare("INSERT INTO avise_pedidos (produto_id, rotulo, email, telefone, token, criado_em, estado, avisado_em, canal) VALUES (?,'',?,NULL,?,?,'avisado',?,'teste')").bind(p.id, para, token, t, t).run();
+  await auditar(env, para, "avise", "teste", "mandar e-mail de teste", null, null);
+  return { ok: true, para };
+}
+
 /** Tela do painel: quem espera, o que chegou e falta avisar, e o resultado de 30 dias. */
 export async function painelAvise(env: Env, t = Date.now()) {
   const mes = new Date(t - 30 * DIA).toISOString(), quem = "COALESCE(a.email, a.telefone)";
@@ -185,10 +202,10 @@ export async function painelAvise(env: Env, t = Date.now()) {
       FROM avise_pedidos a LEFT JOIN produtos p ON p.id=a.produto_id LEFT JOIN variacoes v ON v.produto_id=a.produto_id AND v.rotulo=a.rotulo WHERE a.estado='esperando' GROUP BY a.produto_id, a.rotulo ORDER BY n DESC, desde LIMIT 300`).all<Raw>(),
     env.DB.prepare(`SELECT MAX(a.id) AS id, a.produto_id, a.rotulo, a.email, a.telefone, p.nome, p.sku, COALESCE(v.foto, json_extract(p.extra,'$.img')) AS img, MIN(a.chegou_em) AS chegou_em
       FROM avise_pedidos a LEFT JOIN produtos p ON p.id=a.produto_id LEFT JOIN variacoes v ON v.produto_id=a.produto_id AND v.rotulo=a.rotulo WHERE a.estado='chegou' GROUP BY a.produto_id, a.rotulo, ${quem} ORDER BY chegou_em DESC LIMIT 200`).all<Raw>(),
-    env.DB.prepare(`SELECT COUNT(DISTINCT produto_id||'|'||rotulo||'|'||${quem}) AS n FROM avise_pedidos a WHERE estado='avisado' AND avisado_em>=?`).bind(mes).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(DISTINCT produto_id||'|'||rotulo||'|'||${quem}) AS n FROM avise_pedidos a WHERE estado='avisado' AND canal<>'teste' AND avisado_em>=?`).bind(mes).first<{ n: number }>(),
     // comprou o mesmo produto depois do aviso, com o mesmo e-mail ou celular
     env.DB.prepare(`SELECT COUNT(DISTINCT a.produto_id||'|'||a.rotulo||'|'||${quem}) AS n FROM avise_pedidos a JOIN pedido_itens i ON i.produto_id=a.produto_id JOIN pedidos d ON d.id=i.pedido_id AND d.criado_em>a.avisado_em AND d.teste=0 AND d.situacao NOT IN ('cancelado','expirado')
-      JOIN clientes c ON c.id=d.cliente_id AND ((a.telefone IS NOT NULL AND substr(c.telefone,-11)=a.telefone) OR (a.email IS NOT NULL AND lower(c.email)=a.email)) WHERE a.estado='avisado' AND a.avisado_em>=?`).bind(mes).first<{ n: number }>(),
+      JOIN clientes c ON c.id=d.cliente_id AND ((a.telefone IS NOT NULL AND substr(c.telefone,-11)=a.telefone) OR (a.email IS NOT NULL AND lower(c.email)=a.email)) WHERE a.estado='avisado' AND a.canal<>'teste' AND a.avisado_em>=?`).bind(mes).first<{ n: number }>(),
   ]);
   const link = (x: Raw) => `${env.SITE_URL}/produto/${slug(x.nome ?? "").slice(0, 80).replace(/-+$/, "") || "produto"}-${slug(x.sku ?? "") || x.produto_id}/`;
   return {
