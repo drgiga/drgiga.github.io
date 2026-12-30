@@ -69,6 +69,6 @@ describe.skipIf(!pronto)("Avise-me no painel", () => {
   });
   it("tocar no aviso do celular abre a tela; o Início mostra quem falta avisar", async () => {
     const { p, erros, fim } = await abrir({ caminho: "/painel/?avise=1" }); await p.getByText("Chegou, falta avisar").waitFor(); expect(p.url()).not.toContain("avise=1");
-    await p.evaluate(() => (window as any).__painel.go("inicio")); await p.getByText("clientes para avisar que chegou").waitFor(); await p.getByText("clientes para avisar que chegou").click(); await p.getByText("Mais pedidos").waitFor(); expect(erros).toEqual([]); await fim();
+    await p.evaluate(() => (window as any).__painel.go("inicio")); await p.evaluate(() => { const g = (window as any).__painel; g.S.pview = "interessados"; g.go("produtos"); }); await p.getByText("Mais pedidos").waitFor(); expect(erros).toEqual([]); await fim();
   });
 });

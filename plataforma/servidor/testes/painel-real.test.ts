@@ -270,7 +270,7 @@ describe.skipIf(!pronto)("painel real", () => {
       const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => (P.S.oor === "mkt" ? -1 : ((m.querySelector("[data-pfopen]") as HTMLElement).click(), +(document.querySelector(`#layer [data-oor="${k}"] small`)?.textContent ?? -1))), menu = () => { (m.querySelector("[data-pdmenu]") as HTMLElement).click(); const t = document.querySelector('#layer [data-oor="mkt"]')?.textContent ?? ""; P.closeSheet(); return t; }; return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: m.querySelectorAll(".pcard").length, todas: b("todas"), olist: b("Olist"), mkt: menu(), site: b("Site"), txt: (m as HTMLElement).innerText }; };
       P.go("pedidos", ""); const lista = ve(); S.oor = "mkt"; const so = ve(); S.oor = "todas";
       const rel: any = {}; for (const k of ["todas", "Site", "PDV", "Olist", "mkt"]) { S.ror = k; const r = S.relReal("hoje"); rel[k] = r.T.vendas; if (k === "mkt") rel.reg = r.real.reg; }
-      S.ror = "todas"; P.go("inicio", ""); P.render(); rel.botao = !!document.querySelector('#main [data-ror="mkt"]'); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.closeSheet(); P.render();
+      S.ror = "todas"; P.go("inicio", ""); P.render(); (document.querySelector("#main [data-irorab]") as HTMLElement).click(); rel.botao = !!document.querySelector('#layer [data-iror="mkt"]'); P.closeSheet(); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.closeSheet(); P.render();
       return { lista, so, sem, rel }; });
     expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: expect.stringContaining("(1)"), todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
     expect(mk.so).toMatchObject({ ml: true, direta: false, aba: 1 }); expect(mk.so.txt).toContain("Mercado Livre");
@@ -442,8 +442,8 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.waitForSelector("#rl-faixa");
     const est = async () => (await (await worker.fetch(new Request(BASE + "/api/loja/estado"), env)).json()).manutencao;
     await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.waitForTimeout(300);
-    const b = p.locator(".ih2site");
-    expect(await b.textContent()).toContain("Site no ar");
+    const b = p.locator("#main .lst:not(.on)"), eti = async () => { await p.evaluate(() => (window as any).__painel.go("inicio", "")); const t = await p.textContent(".hjs"); await p.click(".hjs"); return t; };
+    expect(await eti()).toContain("Site no ar"); // a etiqueta só mostra o estado e leva a Dados da loja (30/12)
     if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/site-botao-inicio.png" });
     await b.click(); await p.waitForSelector("#lstConf");
     if (process.env.FOTOS) { await p.waitForTimeout(600); await p.screenshot({ path: process.env.FOTOS + "/site-botao-confirmar.png" }); }
@@ -451,11 +451,11 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(await est()).toBe(false); // sem digitar MANUTENÇÃO, não sai do ar
     await p.fill("#lstConf", "MANUTENÇÃO"); await p.click("[data-lstok]");
     await expect.poll(est, { timeout: 10000 }).toBe(true);
-    await expect.poll(() => b.textContent()).toContain("Site em manutenção");
+    await expect.poll(eti).toContain("Site em manutenção");
     if (process.env.FOTOS) { await p.waitForTimeout(400); await p.screenshot({ path: process.env.FOTOS + "/site-botao-manutencao.png" }); }
     await b.click(); await p.click("[data-lstok]"); // voltar ao ar não pede palavra
     await expect.poll(est, { timeout: 10000 }).toBe(false);
-    await expect.poll(() => b.textContent()).toContain("Site no ar");
+    await expect.poll(eti).toContain("Site no ar");
     expect(erros).toEqual([]);
   }, 90_000);
 
@@ -506,7 +506,17 @@ describe.skipIf(!pronto)("painel real", () => {
     await publicar("S.pix=a[0];S.cupons[0].px=true;S.cupons[1].on=a[1]", [orig.config.pagamento.condicoes.descontoPixPercentual, antes2a.config.cupons[1].ativo]);
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + 2);
     expect(PUTS[nPut + 1]).toEqual(antes2a);
-    PUTS.splice(nPut, 2); // o resto do teste conta as publicações a partir daqui
+    // 30/12: "Cliente sempre escolhe entrega ou retirada", pela tela. Desligar grava só a chave; religar tira e o site volta igual
+    for (const [on, n] of [[false, 3], [true, 4]] as const) {
+      await p.evaluate(() => (window as any).__painel.go("mais", "entrega")); await p.locator('[data-sw="esc"]').waitFor({ state: "attached" });
+      expect(await p.locator('[data-sw="esc"]').isChecked()).toBe(!on);
+      await p.evaluate(() => (document.querySelector('[data-sw="esc"]') as any).click());
+      await confirmar(p, alertas); await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + n);
+      expect(alertas.at(-1)).toContain("Entrega ou retirada");
+      expect(PUTS[nPut + n - 1]).toEqual(on ? antes2a : { ...antes2a, config: { ...antes2a.config, loja: { ...antes2a.config.loja, escolherEntrega: false } } });
+      await expect.poll(() => p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+    }
+    PUTS.splice(nPut, 4); // o resto do teste conta as publicações a partir daqui
     // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); produto que ainda não existe no site não vai (o preço vai: precos.test.ts)
     const [pa, pb] = orig.produtos.filter((x: any) => x.at !== false && !(x.pp > 0 && x.pp < x.pr) && x.pr > 1000).slice(0, 2);
     await publicar("const A=S.produtos.find(x=>x.sku===a[0]),B=S.produtos.find(x=>x.sku===a[1]);A.site=false;B.pp=B.pr-500", [pa.sku, pb.sku]);

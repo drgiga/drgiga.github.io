@@ -14,7 +14,19 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - O contato é apagado 90 dias depois do aviso, um ano sem o produto voltar, ou na hora em que o cliente cancela (na loja ou no link do e-mail).
 - **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, mostrar também na lista de produtos no lugar do "Esgotado" (produto com vários sabores abre a página para escolher), e-mail sozinho, aviso no celular do dono, texto do aviso, e "Mandar teste" (o mesmo e-mail do cliente, só para o e-mail do login, sem contar nos números). WhatsApp sozinho depende do WhatsApp oficial.
 - Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
-- Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: bcfbc813 (a tabela pode ficar).
+- Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: c406a0bd (a tabela pode ficar).
+## Início pelo caminho do pedido do site (30/12, imagem aprovada pelo Fernando no cartão das 02h27)
+Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: `testes/inicio.test.ts`.
+- **Pedidos do site**, nesta ordem: Precisa de atenção (só aparece quando tem), Pago é só separar, Combinado no WhatsApp, Separando, Pronto. Cada linha tem a quantidade e há quanto tempo o mais antigo espera. Os grupos são `PINI`, usados também como filtro da tela de Pedidos: o número do Início é o que abre ao tocar. Pelo menu, Pedidos abre sem esse filtro.
+- Se houver pedido em dinheiro ou com dia combinado, o título vira "É só separar" e a linha diz quantos são pagos. Quem ainda está pagando no site não entra.
+- **Vermelho = atrasado.** Conta o tempo com a loja aberta, lido de Dados da loja > Horário (`horLoja`; se não entender, conta o dia todo e avisa). No WhatsApp são horas corridas, como a reserva. Dia combinado no futuro não atrasa; Correios também não.
+- **Controles:** Configurar > Página inicial (painel_estado > recompra > cfg.ini). Padrão: 1 h para separar, 1 h separando, 2 h na entrega, 2 h na retirada, 24 h no WhatsApp.
+- **Estoque:** acabando, só dos produtos vendidos em 30 dias (`vendeu30`); abre o Estoque com esse filtro, que sai num toque.
+- **Vendas:** a origem é um botão só, que abre em Site e não muda o filtro dos Relatórios.
+- **Saiu do Início:** tirar do ar (a etiqueta leva a Dados da loja), Vender no balcão (fica em Criar e no fim do menu do computador), clientes para chamar e lembretes (CRM), sem foto e sem descrição (Produtos), e a explicação das origens (agora na janela do botão).
+- Se os pedidos não carregarem, o Início diz isso e oferece tentar de novo; nunca "Nenhum pedido esperando".
+- As janelas ficam em `publico/painel/inicio.js`, por causa do limite de 1 MB da página.
+
 ## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
 Código em `servidor/publico/painel/automacoes.js`, fora da página por causa do limite de 1 MB. Não aparece na barra do WhatsApp nem na prévia solta.
 Volta: reverter o commit. Sem migração. Teste: "automações" em `testes/crm.test.ts`. Só o painel; servidor e loja não mudam.
@@ -505,6 +517,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **Entrega ou retirada** (30/12): Entrega e retirada > "Cliente sempre escolhe entrega ou retirada". Ligado (padrão): nada vem marcado no pedido, a última escolha é só um lembrete. Desligado: já vem marcada, como antes (`config.loja.escolherEntrega: false`). Teste: `loja/testes/entrega-ou-retirada.cjs`. Volta: 72fce189.
 - **CRM, respostas prontas e comprou uma vez só** (29/12): Configurar > CRM. Respostas prontas: criar, mudar, apagar e ordenar (também no "Editar" ao lado delas). Lembrar quem comprou uma vez só: ligar, depois de quantos dias (30, 45, 60 ou 90), quantos por dia, e o texto em Mensagens prontas.
 - **CRM** (28/12): Configurar > CRM, ou o botão de ajuste no CRM: descanso entre mensagens de venda (0 a 30 dias; começa em 7), dias até a negociação parada entrar na fila (2), aniversários, trazer de volta e quantos por dia (10), abrir o painel no CRM neste computador, os textos prontos, e as etapas das negociações (também em CRM > Negociações > Editar etapas). Mandar promoção > "Pular quem já recebeu mensagem". Lembrete: avisar ou não no celular, dia e hora, em cada um.
 - **Equipe** (28/12): Configurar > Equipe e login. Convidar pessoa, mandar o link pelo WhatsApp ou copiar, criar link novo, tirar o acesso. Só o dono vê.

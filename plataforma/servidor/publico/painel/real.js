@@ -533,8 +533,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     // para a ficha por situação (28/12): há quanto tempo está na etapa, quando pagou e quando o dinheiro voltou
     if (p.controla_estoque === 0) o.semEst = true; // chegou pelo WhatsApp: o estoque não é mexido por este pedido
     if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); }
-    if (p.pago_em) o.pagoQ = quando(p.pago_em);
-    if (p.devolvido_em) o.devQ = quando(p.devolvido_em);
+    const haMin = (d) => Math.max(0, Math.round((agoraMs - Date.parse(d)) / 60000)); // para o tempo de espera no Início
+    if (p.pago_em) { o.pagoQ = quando(p.pago_em); o.pagoMin = haMin(p.pago_em); }
+    if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); }
     if (p.atencao) o.atencao = p.atencao;
     if (p.situacao === "aguardando_pagamento") o.falta = "Esperando o pagamento no site";
     if (p.observacao) o.obs = p.observacao;
@@ -594,7 +595,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     notasPed = notas;
     situacoes = r.situacoes || {};
     const agoraMs = Date.parse(r.agora) || Date.now();
-    S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
+    S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs)); S.pedLido = true;
     if (conf && fotoItens) juntarConferidos(conf); // conferido em outro aparelho aparece aqui
     for (const [n, v] of digitando) { const p = S.pedidos.find((x) => x.n === n); if (p) p.nota = v; } // o que ainda não gravou continua na tela
     // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
@@ -848,7 +849,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (c.cupons) S.cupons = c.cupons.map((x) => ({ c: x.codigo, tipo: x.tipo === "percent" ? String(x.valor).replace(".", ",") + "% de desconto" : x.tipo === "fixed" ? reais(x.valor) + " de desconto" : "Frete grátis",
       regra: x.primeira ? "Só na primeira compra" : x.min ? "Pedido mínimo " + reais(x.min) : Array.isArray(x.skus) ? `Só em ${x.skus.length} produto${x.skus.length === 1 ? "" : "s"}` : "Todos os clientes", ate: ddmm(x.validade), lim: x.limite ? String(x.limite) : "", on: x.ativo !== false, px: x.somaComPix !== false, usos: "—", _cfg: x }));
     if (c.frete?.faixasKm) S.faixas = c.frete.faixasKm.map((f) => ({ km: f.ateKm, tx: (f.taxaCentavos ?? 0) / 100, gr: (f.freteGratisAPartirDeCentavos ?? 0) / 100, reg: f.regiaoTexto || "", _cfg: f }));
-    if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
+    if (c.loja) { S.retirada = c.loja.retiradaAtiva !== false; S.loja = { ...S.loja, nome: c.loja.nome, zap: foneLoja(c.loja.whatsappNumero), hor: c.loja.horarioFuncionamento || "", escolhe: c.loja.escolherEntrega === false ? false : undefined, end: String(c.loja.enderecoRetirada || "").replace(/,?\s*CEP\s*[\d-]+\s*$/i, ""), cep: c.frete?.origemCep || S.loja.cep }; }
     if (c.pagamento) { const m = c.pagamento.metodosAceitos || {}, k = c.pagamento.condicoes || {}; S.pag = { pix: !!m.pix, cartao: !!m.cartao, dinheiro: !!m.dinheiro }; S.pix = k.descontoPixPercentual; S.parc = k.parcelasSemJurosMaximas; }
     if (c.letreiroTopo) S.letreiro = { on: c.letreiroTopo.visivel !== false, vel: velLabel(c.letreiroTopo.velocidadePxPorSegundo || 55), msgs: [...(c.letreiroTopo.mensagens || [])] };
     S.ped = { ...S.ped, email: c.checkoutEmail?.ativo ?? true, emailObr: !!(c.checkoutEmail?.ativo ?? true) && !!c.checkoutEmail?.obrigatorio, emailOnl: c.checkoutEmail?.obrigatorioOnline !== false, cpf: c.checkoutCpf?.ativo === true, cpfDica: c.checkoutCpf?.dica || "", item: c.pagamento?.descontoPorItem !== false, estq: c.pagamento?.conferirEstoque !== false, cupC: c.pagamento?.cupomNoCarrinho !== false }; // CPF: sem a chave = desligado. E-mail: sem a chave no site = ligado e opcional
@@ -927,6 +928,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       if (mudou("loja") || mudou("retirada")) {
         const zap = String(S.loja.zap || "").replace(/\D/g, "");
         out.loja = { ...c.loja, nome: S.loja.nome, whatsappNumero: zap.length >= 12 ? zap : "55" + zap, horarioFuncionamento: S.loja.hor, retiradaAtiva: !!S.retirada };
+        if (S.loja.escolhe === false) out.loja.escolherEntrega = false; else delete out.loja.escolherEntrega; // sem a chave = o cliente sempre escolhe
         if (S.loja.end !== b.loja.end || S.loja.cep !== b.loja.cep) out.loja.enderecoRetirada = `${S.loja.end}, CEP ${S.loja.cep}`;
       }
     }
@@ -994,7 +996,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       else if (k === "frete") {
         const f = (x) => `até ${String(x.ateKm).replace(".", ",")} km: ${reais(x.taxaCentavos ?? 0)}${x.freteGratisAPartirDeCentavos ? ", grátis a partir de " + reais(x.freteGratisAPartirDeCentavos) : ""}${x.regiaoTexto ? " (" + x.regiaoTexto + ")" : ""}`;
         lista(P, a.faixasKm || [], d.faixasKm, { id: (x) => x.id, nome: (x) => "faixa de frete " + f(x), on: () => true, ver: (y, x) => f(y) !== f(x) && P.de("Faixa", f(y), f(x)) });
-      } else if (k === "loja") { campos(P, a, d, [["nome", "Nome"], ["whatsappNumero", "WhatsApp dos pedidos", foneLoja], ["horarioFuncionamento", "Horário"], ["enderecoRetirada", "Endereço"]]); olho(P, a.retiradaAtiva !== false, d.retiradaAtiva, "Retirada na loja"); }
+      } else if (k === "loja") { campos(P, a, d, [["nome", "Nome"], ["whatsappNumero", "WhatsApp dos pedidos", foneLoja], ["horarioFuncionamento", "Horário"], ["enderecoRetirada", "Endereço"]]); olho(P, a.retiradaAtiva !== false, d.retiradaAtiva, "Retirada na loja"); const es = (x) => (x?.escolherEntrega === false ? "já vem marcada" : "o cliente sempre escolhe"); if (es(a) !== es(d)) P.de("Entrega ou retirada", es(a), es(d)); }
       else if (k === "pagamento") {
         for (const [m, n] of [["pix", "Pix"], ["cartao", "Cartão"], ["dinheiro", "Dinheiro"]]) olho(P, a.metodosAceitos?.[m], d.metodosAceitos[m], `Pagamento em ${n}`);
         campos(P, a.condicoes, d.condicoes, [["descontoPixPercentual", "Desconto no Pix e no dinheiro", (v) => (+v ? v + "%" : "sem desconto")], ["parcelasSemJurosMaximas", "Parcelas sem juros", (v) => v + "x"]]);
