@@ -158,7 +158,7 @@ async function pedidosCompletos(env: Env) {
   for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
   // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
   const h = await historicoDosPedidos(env);
-  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, devolvido_empresa: x.devolvido_empresa, devolvido_por: x.devolvido_por, atencao: x.atencao }); }
+  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota, sit_por: x.sit.por } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, devolvido_empresa: x.devolvido_empresa, devolvido_por: x.devolvido_por, atencao: x.atencao }); }
   const situacoes = Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s]));
   const olist = (await vendasOlist(env, site)).map((o) => canc.has("OL" + o.olist_id) ? { ...o, canc: canc.get("OL" + o.olist_id) } : o);
   return { itens: site, olist, situacoes, agora: agora() };
@@ -170,7 +170,7 @@ async function historicoDosPedidos(env: Env) {
   const m = new Map<string, Raw>(), dev = await empresasDevolvidas(env);
   for (const e of ev) {
     const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
-    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota }; if (e.para === "pago") x.pago_em = e.em; }
+    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota, por: e.por }; if (e.para === "pago") x.pago_em = e.em; }
     else if (e.nota.startsWith("Aviso conferido")) delete x.atencao; // "Já resolvi" no painel
     else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
     else { // de qual empresa era o pagamento: o aviso dela diz no texto; no "Devolvi o dinheiro", vale o pagamento aposentado naquela hora
@@ -751,6 +751,11 @@ async function painel(c: Ctx): Promise<Response | null> {
     const saiu = b.para === "cancelado" && !!(await env.DB.prepare("SELECT 1 FROM pedidos WHERE id=? AND situacao IN ('saiu_entrega','postado','em_transito','entregue','retirado')").bind(mpe[1]).first());
     if (saiu && typeof b.voltou !== "boolean") throw new ErroUsuario("Diga se o produto já voltou para a loja.", 400, "voltou");
     const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, ...(saiu ? { devolucao: true, foraDaLoja: !b.voltou } : {}), nota: saiu ? (b.voltou ? "Cancelado; o produto já voltou para a loja" : "Cancelado; o produto não voltou para a loja") : typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
+    // já estava nessa situação: diz quem mudou e quando, para duas pessoas não separarem o mesmo pedido (30/12)
+    if ("igual" in r) {
+      const u = await env.DB.prepare("SELECT por, em, (SELECT nome FROM admins WHERE email=por) AS nome FROM pedido_eventos WHERE pedido_id=? AND para=? AND de IS NOT para ORDER BY id DESC LIMIT 1").bind(mpe[1], String(b.para)).first<Raw>();
+      return json({ ...r, quem: u?.nome ?? (/@/.test(u?.por ?? "@") ? null : u!.por), em: u?.em ?? null, eu: u?.por === por });
+    }
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
   }
