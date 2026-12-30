@@ -47,7 +47,8 @@ const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?
     await t.toca(t.D.locator("button:visible", { hasText: /Retirada/ }).first()); await t.seguir();
     await t.toca(t.D.locator("button:visible", { hasText: /Dinheiro/ }).first()); const tela = await t.texto();
     confere(`${nome}: pagamento em dinheiro mostra 5% de desconto e ${certo}`, tela.includes(certo) && /5% de desconto/.test(tela), tela.slice(0, 900));
-    await t.D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().evaluate((e) => e.click()); await t.p.waitForURL(/wa\.me|whatsapp/);
+    await t.toca(t.D.locator("button:visible", { hasText: /finalizar pedido/i }).last()); // dinheiro vai direto ao painel; a mensagem fica no botão opcional
+    await t.D.locator("#co-recebido a", { hasText: /WhatsApp/ }).first().evaluate((e) => e.click()); await t.p.waitForURL(/wa\.me|whatsapp/);
     confere(`${nome}: mensagem do pedido com ${certo}`, t.zap().includes(certo) && /Desconto em dinheiro \(5%\)/.test(t.zap()), t.zap()); await t.fim();
   }
 
