@@ -103,8 +103,8 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     await env.DB.prepare("UPDATE pedidos SET situacao='separando', pagamento_status='estornado' WHERE id=?").bind(c.id).run();
     await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,'separando','separando','Pagamento estornado na InfinitePay','infinitepay',?)").bind(c.id, new Date().toISOString()).run();
     const p = await abrir(); await p.evaluate(() => { location.hash = "#receber"; }); await p.waitForSelector(".pxhero"); expect(await p.innerText("#main")).not.toContain("Ana Exemplo"); await p.evaluate(() => { location.hash = "#pedidos"; });
-    await etapa(p, "1"); expect(await p.innerText(".pcards")).toMatch(/Resolver agora[\s\S]*Ana Exemplo[\s\S]*Pagamento devolvido/); await p.click(`.pcard button[data-ped="${c.numero}"]`);
-    expect(await p.innerText("#layer .st-h")).toMatch(/Pagamento devolvido[\s\S]*Devolvido hoje[\s\S]*Não entregue antes de resolver/); await foto(p, "d10-estornou");
+    await etapa(p, "1"); expect(await p.innerText(".pcards")).toMatch(/Resolver agora[\s\S]*Ana Exemplo[\s\S]*Devolvido · Pix \(InfinitePay\)/); await p.click(`.pcard button[data-ped="${c.numero}"]`);
+    expect(await p.innerText("#layer .st-h")).toMatch(/Devolvido · Pix \(InfinitePay\)[\s\S]*Devolvido hoje[\s\S]*avisado pela empresa[\s\S]*Não entregue antes de resolver/); await foto(p, "d10-estornou");
     // em vários de uma vez também não anda
     await p.click("#layer [data-close]"); await p.click(`[data-psel="${c.numero}"]`); await p.click('[data-pb="st"]'); await p.click('[data-pbst="next"]'); expect(await p.innerText("#layer")).toContain("resolva antes"); await p.click("#layer [data-close]"); await p.click('[data-pb="clear"]');
     await p.click(`.pcard button[data-ped="${c.numero}"]`); await p.click(`[data-pdev="${c.numero}|cob"]`); await p.click(`[data-pdok="${c.numero}|cob"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pendente"); await p.waitForSelector(`#layer .st-f [data-rcb="${c.numero}"]`);
@@ -165,6 +165,11 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     await api(`pedidos/${f.id}/cobrar-de-novo`, {}); await api("recebimentos", { pedidoId: f.id, valor: 24980, forma: "Pix" }); expect((await sit(f.id)).pg).toBe("pago");
     for (const x of [{ para: "separando" }, { para: "saiu_entrega" }, { para: "nao_entregue", nota: "  Endereço errado  " + "x".repeat(400) }]) expect((await api(`pedidos/${f.id}/situacao`, x)).st).toBe(200);
     const l = (await api("pedidos?completo=1")).j.itens.find((x: any) => x.id === f.id); expect(l.sit_nota).toMatch(/^Endereço errado/); expect(l.sit_nota.length).toBe(200); expect(l.devolvido_em).toBeTruthy(); expect(l.sit_em).toBeTruthy();
+    // de onde era o dinheiro devolvido: recebido na loja não inventa empresa; pago online diz qual, e a devolução antiga não vaza para a nova
+    expect([l.devolvido_empresa, l.devolvido_por]).toEqual([null, "Dono"]);
+    const ler = async () => (await api("pedidos?completo=1")).j.itens.find((x: any) => x.id === g.id), g = await enviar({ ref: "7912", name: "Caio Exemplo", phone: "(81) 98888-4444", delivery: "retirada", paymentMethod: "cartao", installments: 3, ...base });
+    await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', asaas_pagamento_id='mp:77' WHERE id=?").bind(g.id).run(); expect((await api(`pedidos/${g.id}/devolvido`, {})).st).toBe(200); expect((await ler()).devolvido_empresa).toBe("Mercado Pago");
+    await api(`pedidos/${g.id}/cobrar-de-novo`, {}); await new Promise((f) => setTimeout(f, 5)); await api("recebimentos", { pedidoId: g.id, valor: (await ler()).total, forma: "Dinheiro" }); expect((await api(`pedidos/${g.id}/devolvido`, {})).st).toBe(200); expect((await ler()).devolvido_empresa).toBe(null);
   });
 
   it("no computador: venda do Olist cancela pela ficha, mostrando o que volta; pedido entregue pergunta se o produto voltou; data prevista fica guardada", async () => {

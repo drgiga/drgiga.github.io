@@ -535,7 +535,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); }
     const haMin = (d) => Math.max(0, Math.round((agoraMs - Date.parse(d)) / 60000)); // para o tempo de espera no Início
     if (p.pago_em) { o.pagoQ = quando(p.pago_em); o.pagoMin = haMin(p.pago_em); }
-    if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); }
+    if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); o.devE = p.devolvido_empresa || ""; o.devP = p.devolvido_por || ""; }
     if (p.atencao) o.atencao = p.atencao;
     if (p.situacao === "aguardando_pagamento") o.falta = "Esperando o pagamento no site";
     if (p.observacao) o.obs = p.observacao;

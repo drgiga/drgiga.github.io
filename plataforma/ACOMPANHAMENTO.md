@@ -14,7 +14,13 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - O contato é apagado 90 dias depois do aviso, um ano sem o produto voltar, ou na hora em que o cliente cancela (na loja ou no link do e-mail).
 - **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, mostrar também na lista de produtos no lugar do "Esgotado" (produto com vários sabores abre a página para escolher), e-mail sozinho, aviso no celular do dono, texto do aviso, e "Mandar teste" (o mesmo e-mail do cliente, só para o e-mail do login, sem contar nos números). WhatsApp sozinho depende do WhatsApp oficial.
 - Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
-- Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: c406a0bd (a tabela pode ficar).
+- Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: 75301fc2 (a tabela pode ficar).
+## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)
+- Devolvido (ok dele em 30/12): o cartão mostra "Devolvido · Cartão 3x (InfinitePay)"; dentro do pedido, valor, data e quem marcou ("avisado pela empresa" quando o aviso veio sozinho). Recebido na loja mostra só a forma. Empresa em `empresasDevolvidas` (`src/devolvidos.ts`), pela hora da devolução, para uma antiga não aparecer na nova.
+- Voltar: botão com contorno e o nome da tela de destino (`bkB`), igual nas telas do painel; o bloco e o menu "Pedidos" também tiram da lista de testes. Aprovado em 30/12. As setas de janelas e do editor da loja não mudaram.
+- Marcar o grupo (ele disse "Fica melhor né", 30/12): no celular o título de cada grupo ganhou "Marcar todos" com caixinha, à esquerda, na linha das caixinhas dos pedidos (nome e lugar escolhidos por ele); o nome do grupo fica à direita, como o computador já tinha no alto da coluna (`pTds`). Marca só o grupo; venda do Olist fica de fora. Fernando, 30/12: "Ficou ótimo" (com a caixinha à direita) e depois "O ideal seria ele ficar no local onde você tinha feito, só ter mudado o nome"; feito assim, imagem enviada, sem resposta a essa última.
+- Controles do painel: nenhum ajuste novo. Teste: R28 da prévia e `pedidos-dia.test.ts`.
+
 ## Início pelo caminho do pedido do site (30/12, imagem aprovada pelo Fernando no cartão das 02h27)
 Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: `testes/inicio.test.ts`.
 - **Pedidos do site**, nesta ordem: Precisa de atenção (só aparece quando tem), Pago é só separar, Combinado no WhatsApp, Separando, Pronto. Cada linha tem a quantidade e há quanto tempo o mais antigo espera. Os grupos são `PINI`, usados também como filtro da tela de Pedidos: o número do Início é o que abre ao tocar. Pelo menu, Pedidos abre sem esse filtro.
