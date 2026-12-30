@@ -311,7 +311,8 @@ async function comprar(o: { pagamento?: any; online?: boolean; painel?: () => "o
     if (u.pathname === "/dados.json") return rt.fulfill({ json: dados });
     let f = join(SITE, decodeURIComponent(u.pathname)); if (existsSync(f) && statSync(f).isDirectory()) f = join(f, "index.html");
     if (!existsSync(f)) return rt.fulfill({ status: 404, body: "" });
-    let corpo: any = readFileSync(f); if (o.online && f.endsWith(".html")) corpo = String(corpo).replace("<head>", '<head><meta name="pagamento-servidor" content="https://drgiga-plataforma.drgiga.workers.dev">');
+    let corpo: any = readFileSync(f); if (f.endsWith(".html")) corpo = String(corpo).replace(/<meta name="pagamento-servidor"[^>]*>\n?/, ""); // cada teste diz se o pagamento está ligado, seja qual for o index.html do dia
+    if (o.online && f.endsWith(".html")) corpo = String(corpo).replace("<head>", '<head><meta name="pagamento-servidor" content="https://drgiga-plataforma.drgiga.workers.dev">');
     return rt.fulfill({ body: corpo, contentType: TIPOS[f.split(".").pop()!] ?? "application/octet-stream" });
   });
   const D = p.locator("[role=dialog]"), seguir = async () => { await D.locator("button:visible", { hasText: /^\s*(continuar|finalizar compra|ir para)/i }).last().click(); await p.waitForTimeout(500); };

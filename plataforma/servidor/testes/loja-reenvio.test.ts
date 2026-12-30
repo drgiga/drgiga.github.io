@@ -44,7 +44,7 @@ async function comprar() {
   await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click(); await p.waitForTimeout(900);
   await seguir(); await D.locator("#co-name").fill("Cliente Reenvio"); await D.locator("#co-phone").fill("81977770001"); await seguir();
   await D.locator("label:visible,button:visible", { hasText: /Retirar|Retirada/i }).first().click(); await p.waitForTimeout(300); await seguir();
-  await D.locator("a:visible", { hasText: /enviar pedido/i }).last().click(); await expect.poll(() => zap).toBe(1);
+  await D.locator("a:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last().click(); await expect.poll(() => zap).toBe(1);
 }
 const guardados = () => p.evaluate((k: string) => JSON.parse(localStorage.getItem(k) ?? "[]"), CHAVE);
 const abrirLoja = async () => { await p.goto(LOJA + "/"); await p.waitForTimeout(1200); };
