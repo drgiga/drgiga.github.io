@@ -163,7 +163,7 @@ describe.skipIf(!pronto)("no painel", () => {
   it("preço digitado errado (muito diferente) ganha aviso antes de publicar", async () => {
     const p = await pagina(dono); await lar(p); await p.evaluate((s: string) => (document.querySelector(`[data-pgest="${s}"]`) as any).click(), C.sku); await p.click("[data-gpa^=preco]"); await p.fill("#pzV", "12,99"); await p.click('[data-pz="ok|"]'); await p.click(".sh [data-close]");
     await p.click("#pubGo"); const t = await txt(p); await foto(p, "10-aviso"); expect(t).toContain("Confira: preço mudou muito"); expect(t).toMatch(/de R\$ 135,90 para R\$ 12,99 \(−90%\)/); expect(t).toContain("Publicar mesmo assim");
-    await p.click("[data-pubdesc]"); await p.waitForTimeout(500); expect(naLoja(C.id).pr).toBe(13590); expect(erros).toEqual([]);
+    await p.click("[data-pubdesc]"); await p.click("[data-pubdescok]"); await p.waitForTimeout(500); expect(naLoja(C.id).pr).toBe(13590); expect(erros).toEqual([]);
   });
   it("rascunho do preço volta ao recarregar", async () => {
     const p = await pagina(dono); await lar(p); await p.evaluate((s: string) => (document.querySelector(`[data-pgest="${s}"]`) as any).click(), C.sku); await p.click("[data-gpa^=preco]"); await p.fill("#pzV", "140"); await p.click('[data-pz="ok|"]'); await p.waitForTimeout(500);

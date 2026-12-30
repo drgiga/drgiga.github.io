@@ -148,14 +148,14 @@ describe.skipIf(!pronto)("tela no celular", () => {
     expect(await mini()).toBe(nova); expect((await fg(Y.sku))[0]).toBe(pac);
     await p.waitForTimeout(500); await recarregar(); await p.evaluate(() => (window as any).__painel.go("produtos", "")); await p.fill("[data-prq]", Y.sku); await p.waitForFunction(([k, u]: any) => (document.querySelector(`.r[data-prod="${k}"] .thumb`) as any)?.src === u, [Y.sku, nova]);
     expect(site).toEqual(antes); // nada foi para a loja
-    await p.click("#pubGo"); await p.click("[data-pubdesc]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length); await p.waitForTimeout(400); expect(await mini()).toBe(velha); erros.length = 0;
+    await p.click("#pubGo"); await p.click("[data-pubdesc]"); await p.click("[data-pubdescok]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length); await p.waitForTimeout(400); expect(await mini()).toBe(velha); erros.length = 0;
   }, 40_000);
   it("a única foto não apaga; produto sem foto ganha a primeira; mudança guardada volta ao recarregar", async () => {
     await abrir(SEM.sku); expect(await p.locator("#ftG [data-fi]").count()).toBe(0);
     await p.setInputFiles("#ftFile", { name: "x.png", mimeType: "image/png", buffer: Buffer.from(PNG.split(",")[1], "base64") }); await p.waitForSelector('#ftG [data-fi="0"]');
     // descartada, a lista volta a mostrar "sem foto"
     const mini = () => p.evaluate((k: string) => (document.querySelector(`.r[data-prod="${k}"] .thumb`) as any).src, SEM.sku); expect(await mini()).toMatch(/^data:image\/(webp|jpeg)/);
-    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.click("#pubGo"); await p.click("[data-pubdesc]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length); await p.waitForTimeout(400); expect(await mini()).toMatch(/^data:image\/svg/); erros.length = 0;
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.click("#pubGo"); await p.click("[data-pubdesc]"); await p.click("[data-pubdescok]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length); await p.waitForTimeout(400); expect(await mini()).toMatch(/^data:image\/svg/); erros.length = 0;
     await abrir(SEM.sku); await p.setInputFiles("#ftFile", { name: "x.png", mimeType: "image/png", buffer: Buffer.from(PNG.split(",")[1], "base64") }); await p.waitForSelector('#ftG [data-fi="0"]');
     await p.click('#ftG [data-fi="0"]'); await p.click('[data-ft="apagar"]'); expect((await fg(SEM.sku)).length).toBe(1);
     await p.waitForTimeout(500); await recarregar(); expect((await fg(SEM.sku))[0]).toMatch(/^data:/);
