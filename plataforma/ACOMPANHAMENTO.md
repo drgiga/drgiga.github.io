@@ -182,6 +182,7 @@ Volta: dc6aa2cc. Só painel (`painel.tpl.html`), sem servidor nem migração; a 
 - **Internet lenta:** até a primeira resposta a tela diz "Carregando clientes..."; se falhar, avisa e deixa tentar de novo (`S.clEst`, `clEspera`). Nunca mostra 0 clientes por falta de resposta. "Ver mais" abre de 200 em 200.
 - **Saíram da entrada:** "Faça agora", "Saúde da base", "voltam a comprar" e "por cliente". Os mesmos clientes continuam em "Produto acabando", "Em risco", "Novos" e "Aniversariantes".
 - **Sem ajuste novo em Configurar:** é organização de tela. O que aparece em cada cliente continua no olho ao lado da busca.
+- **Total do cliente (Fernando, 30/12; volta 4df73e92):** saiu das linhas das listas e da lupa. Aparece só no Top 20 e dentro do contato, no alto, como "Total já comprado". Quem quiser ver nas listas liga no olho ao lado da busca (vale até recarregar o painel).
 - **Para juntar com o CRM:** os estilos `clgt`, `clgrid`, `clacts`, `clsmart`, `clbar` e `clleg` ficaram porque o CRM (branch ar0m8f) ainda usa. A ficha do cliente não mudou aqui: vale a do CRM.
 
 ## Clientes: correções do teste geral (28/12)

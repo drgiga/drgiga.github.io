@@ -166,4 +166,12 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     modo = "ok"; solta(); await q.click("[data-cltenta]"); await expect.poll(() => q.evaluate(() => (window as any).__painel.S.clEst)).toBe("");
     await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.go("clientes"); }); expect(await t()).toMatch(/5\s+clientes/); await q.close();
   });
+  it("o total já comprado fica só no Top 20 e dentro do contato (Fernando, 30/12)", async () => {
+    await casa(); const din = () => p.locator(".rclist").innerText(); expect(await din()).toContain("Natália da Silva"); expect(await din()).not.toContain("R$");
+    for (const m of ["todos", "s:fieis", "fieis", "sumidos", "nunca", "aniv"]) { await ev((k: string) => { const P = (window as any).__painel; P.S.clModo = k; P.render(); }, m); expect(await p.locator("#main").innerText(), m).not.toContain("R$"); }
+    await casa(); await p.fill("#clQ", "natalia"); expect(await din()).not.toContain("R$");
+    await casa(); await p.click('.cng [data-clmodo="top"]'); const v = await p.locator(".rclist .num").allInnerTexts(); expect(v.length).toBe(4); expect(v[0]).toContain("900,00"); expect(v.every((x: string) => x.includes("R$"))).toBe(true);
+    await p.locator(".rclist [data-clv]").first().click(); const k = await p.locator(".sheet .cltot").innerText(); expect(k).toContain("Total já comprado"); expect(k).toContain("900,00");
+    await ev(() => (window as any).__painel.closeSheet(true)); await p.click("#sBtn"); await p.fill("#gq", "carla"); expect(await p.locator("#gres [data-clv]").innerText()).not.toContain("R$");
+  });
 });
