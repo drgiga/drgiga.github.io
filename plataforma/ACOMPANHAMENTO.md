@@ -8,6 +8,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Dois aparelhos no mesmo pedido: `POST /api/admin/pedidos/:id/situacao` para uma situação em que o pedido já está responde `igual` com `quem`, `em` e `eu`. O painel abre um aviso com o nome e a hora em vez de dizer que deu certo. O toque repetido da mesma pessoa em menos de 20 segundos passa sem aviso. A ficha em separação mostra "Separando com (nome)".
 - Voltar do aparelho com ficha aberta: abrir uma ficha põe um passo no histórico do navegador (mesmo endereço, `{ficha:1}`). O voltar toca na seta da ficha, se houver, ou no X, com a pergunta de "sair sem salvar" quando for o caso. Fechada pelo X, o passo que sobra é pulado sozinho.
 - Inativo é quem passou de 6 meses sem comprar, comprou uma ou dez vezes. "Em risco" vai de 4 meses até esse prazo, para todos. O prazo muda em Configurar > CRM (`recompra.cfg.crm.inaM`, em meses). A sugestão "trazer de volta" do CRM não mudou: 2 compras ou mais, parado há 4 a 8 meses.
+- Mandar promoção mostra "N enviadas hoje" (toda mensagem de venda do dia, de qualquer pessoa ou aparelho) e, a partir de 50, sugere continuar amanhã. Não bloqueia. O número muda em Configurar > CRM (`recompra.cfg.crm.maxD`; 0 não avisa).
 - Testes: `painel-voltar.test.ts` e `clientes-dia.test.ts`. O gesto de voltar foi testado só no Chromium: falta o iPhone.
 
 ## Clientes: tipo de cadastro e "Fornecedores e outros" (30/12, pedido do Fernando)
