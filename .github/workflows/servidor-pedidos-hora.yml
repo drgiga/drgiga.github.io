@@ -1,0 +1,33 @@
+# Só leitura: andamento dos pedidos mais recentes, sem número de pedido nem dado de cliente (30/12). Temporário.
+name: Servidor (andamento dos pedidos recentes)
+on:
+  push:
+    branches: [claude/project-thread-j4h6wa]
+    paths: ["plataforma/servidor/.pedidos-hora"]
+permissions:
+  contents: read
+concurrency: servidor-pedidos-hora
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Conferir
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          D=$(head -1 .pedidos-hora | grep -oE '^[0-9T:-]{16,19}'); [ -n "$D" ]
+          q() { npx wrangler d1 execute drgiga --remote --json --command "$1" 2>/tmp/erro.txt | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{for(const r of JSON.parse(s)[0].results)console.log(Object.values(r).join(" | "))}catch{console.log("leitura falhou");process.exit(1)}})'; }
+          N="(SELECT count(*) FROM pedidos x WHERE x.criado_em>='$D' AND x.criado_em<=p.criado_em)"
+          echo "pedido | criado | situação | forma | pagamento | entrega | veio pelo WhatsApp | reserva ativa"
+          q "SELECT $N, substr(p.criado_em,12,8), p.situacao, p.pagamento_forma, p.pagamento_status, p.entrega, CASE WHEN p.ref_site IS NULL THEN 'nao' ELSE 'sim' END, p.reserva_ativa FROM pedidos p WHERE p.criado_em>='$D' ORDER BY p.criado_em"
+          echo "pedido | hora | de | para | o que foi"
+          q "SELECT $N, substr(e.em,12,8), coalesce(e.de,'-'), coalesce(e.para,'-'), CASE WHEN e.nota LIKE 'Pix Mercado Pago criado%' THEN 'pix criado' WHEN e.nota LIKE 'Pix antigo cancelado%' THEN 'PIX CANCELADO NO MERCADO PAGO' WHEN e.nota LIKE 'Cliente tentou pagar de novo%' THEN 'cliente refez no site' WHEN e.nota LIKE '%WhatsApp%' THEN 'nota fala de WhatsApp' WHEN e.nota LIKE '%expir%' OR e.nota LIKE '%prazo%' OR e.nota LIKE '%tempo%' THEN 'venceu' WHEN e.nota IS NULL OR e.nota='' THEN 'sem nota' ELSE 'outra nota' END FROM pedido_eventos e JOIN pedidos p ON p.id=e.pedido_id WHERE p.criado_em>='$D' ORDER BY e.id"
