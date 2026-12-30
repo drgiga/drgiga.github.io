@@ -18,6 +18,7 @@ for(const [modo,opt] of [['celular',devices['iPhone 13']],['pc',{viewport:{width
  const cont=()=>D.locator('button:visible',{hasText:/^\s*(continuar|finalizar compra|ir para)/i}).last().click();
  const abrir=async()=>{await p.goto('http://localhost:8099/#produto-whey-2w-concentrado-e-isolado-907g-zero-lactose-byopure-byo10');await p.waitForTimeout(2000);
   await p.locator('button').filter({hasText:/^Chocolate$/}).first().click();await p.locator('button:visible').filter({hasText:/^\s*comprar(\s*[•·].*)?\s*$/i}).last().click();await p.waitForTimeout(1500);await cont();await p.waitForTimeout(900)};
+ const escolher=async()=>{await D.locator('#co-receber button',{hasText:/Retirada/}).click();await p.waitForTimeout(400);await cont();await p.waitForTimeout(900)}; // 30/12: quem volta também escolhe
  await abrir();
  if(!ON){ok(await p.locator('#co-cpf').count()===0,modo+': sem a chave, campo não aparece');await D.locator('input[name=customerName]').fill('Maria Teste');await c.close();continue}
  await D.locator('input[name=customerName]').fill('Maria Silva');await D.locator('input[name=customerPhone]').pressSequentially('81999998888');
@@ -32,9 +33,9 @@ for(const [modo,opt] of [['celular',devices['iPhone 13']],['pc',{viewport:{width
  await D.locator('a:visible,button:visible',{hasText:/enviar pedido/i}).last().click();await p.waitForTimeout(1500);
  ok(env.length===1&&env[0].cpf==='52998224725',modo+': painel recebe só dígitos');ok(wa.length>0&&!/529\D?982/.test(wa.join()),modo+': CPF fora do WhatsApp');
  // cliente que volta, já informou
- await abrir();ok(!/Informar CPF/.test(await D.innerText())&&/3\. Pagamento|Contato/i.test(await D.innerText()),modo+': voltou e já informou, sem insistir');
+ await abrir();await escolher();ok(!/Informar CPF/.test(await D.innerText())&&/3\. Pagamento|Contato/i.test(await D.innerText()),modo+': voltou e já informou, sem insistir');
  // cliente que volta sem CPF
- await p.evaluate(()=>{const k='drgiga-cliente',v=JSON.parse(localStorage[k]);delete v.cpfOk;localStorage[k]=JSON.stringify(v)});await p.reload();await abrir();
+ await p.evaluate(()=>{const k='drgiga-cliente',v=JSON.parse(localStorage[k]);delete v.cpfOk;localStorage[k]=JSON.stringify(v)});await p.reload();await abrir();await escolher();
  ok(/Informar CPF/.test(await D.innerText()),modo+': voltou sem CPF, atalho aparece');await p.waitForTimeout(3500);await p.screenshot({path:`${modo}-volta.png`});
  await D.locator('button',{hasText:'Informar CPF'}).click();await p.waitForTimeout(900);ok(await p.evaluate(()=>document.activeElement?.id)==='co-cpf',modo+': atalho leva ao campo');
  console.log(modo,'erros JS',errs);await c.close()}
