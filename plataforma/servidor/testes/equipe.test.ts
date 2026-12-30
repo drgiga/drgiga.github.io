@@ -26,7 +26,7 @@ beforeAll(async () => {
   await pede("POST", "/api/admin/instalar", { setup: "codigo-de-instalacao-teste", nome: "Dono da Loja", email: "dono@exemplo.com", senha: "Senha-forte-123" });
   dono = (await entrar("dono@exemplo.com", "Senha-forte-123")).ck;
 }, 60_000);
-beforeEach(async () => { n++; await env.DB.batch(["DELETE FROM convites", "DELETE FROM tentativas_login", "DELETE FROM sessoes WHERE admin_id<>1", "DELETE FROM admins WHERE id<>1"].map((q) => env.DB.prepare(q))); });
+beforeEach(async () => { n++; await env.DB.batch(["DELETE FROM convites", "DELETE FROM crm_registros", "DELETE FROM tentativas_login", "DELETE FROM sessoes WHERE admin_id<>1", "DELETE FROM admins WHERE id<>1"].map((q) => env.DB.prepare(q))); });
 afterAll(async () => { await nav?.close(); await fim?.(); vi.restoreAllMocks(); });
 
 describe("servidor", () => {
@@ -97,6 +97,12 @@ describe("servidor", () => {
     for (const b of [{ nome: "", email: "a@a.com" }, { nome: "A", email: "errado" }]) expect((await pede("POST", "/api/admin/equipe", b, dono)).s).toBe(400);
     expect((await convida("Dono", "DONO@exemplo.com")).s).toBe(409); expect((await equipe())).toHaveLength(1);
   });
+  it("histórico do cliente mostra quem fez, quando mais de uma pessoa usa", async () => {
+    const c = await convida(); await pede("POST", "/api/convite", { convite: c.token, senha: SENHA }); const ana = (await entrar("ana@exemplo.com", SENHA)).ck;
+    const nota = (id: string) => ({ itens: [{ id, tipo: "nota", cliente: "1", nome: "Cliente", texto: "oi" }] }), ver = async () => Object.fromEntries((await pede("GET", "/api/admin/crm", undefined, dono)).j.itens.map((x: any) => [x.id, x.por]));
+    await pede("PUT", "/api/admin/crm", nota("nota-dono"), dono); expect(await ver()).toEqual({ "nota-dono": null });
+    await pede("PUT", "/api/admin/crm", nota("nota-ana-1"), ana); await pede("PUT", "/api/admin/crm", nota("nota-dono"), ana); expect(await ver()).toEqual({ "nota-dono": "Dono da Loja", "nota-ana-1": "Ana Lima" }); // quem edita não vira autor
+  });
 });
 
 describe.skipIf(!pronto)("no painel", () => {
@@ -113,7 +119,7 @@ describe.skipIf(!pronto)("no painel", () => {
     return p;
   }
   it("cada arquivo do painel sai com a versão dele: mudou o arquivo, o painel aberto percebe", () => {
-    const l = [...readFileSync(resolve(PUB, "painel/index.html"), "utf8").matchAll(/<script src="\/painel\/([\w-]+\.js)\?v=(\w+)"/g)]; expect(l.map((m) => m[1])).toEqual(expect.arrayContaining(["real.js", "equipe.js", "envio.js"]));
+    const l = [...readFileSync(resolve(PUB, "painel/index.html"), "utf8").matchAll(/<script src="\/painel\/([\w-]+\.js)\?v=(\w+)"/g)]; expect(l.map((m) => m[1])).toEqual(expect.arrayContaining(["real.js", "equipe.js", "envio.js", "automacoes.js"]));
     for (const [, f, v] of l) expect(v, f).toBe(createHash("sha256").update(readFileSync(resolve(PUB, "painel", f))).digest("hex").slice(0, 8));
   });
   it("do convite ao painel, com o nome de quem entrou", async () => {

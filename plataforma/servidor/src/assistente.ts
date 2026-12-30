@@ -134,7 +134,18 @@ export async function opcoes(env: Env) {
   const lista = async (c: string) => { try { return ((await olist(env, "GET", c))?.itens ?? []) as Raw[]; } catch (e: any) { return { erro: String(e?.message ?? e).slice(0, 160) }; } };
   const [v, f, m, d] = await Promise.all([lista("/vendedores?limit=100"), lista("/formas-recebimento?situacao=1&limit=100"), lista("/meios-recebimento?limit=100"), lista("/depositos?limit=100")]);
   const par = (l: Raw) => (Array.isArray(l) ? l.map((x) => ({ id: x.id, nome: x.nome })) : l);
-  return { vendedores: Array.isArray(v) ? v.filter((x) => x.situacao === "A" || x.situacao === "B").map((x) => ({ id: x.id, nome: x.contato?.nome })) : await vendedoresDasVendas(env), formas: par(f), meios: par(m), depositos: par(d) };
+  return { vendedores: Array.isArray(v) ? v.filter((x) => x.situacao === "A" || x.situacao === "B").map((x) => ({ id: x.id, nome: x.contato?.nome })) : await vendedoresDasVendas(env), formas: par(f), meios: par(m), depositos: await depositosDe(env, par(d)) };
+}
+/** 29/12: sem a lista de depósitos (recusada, vazia ou sem nome), usa os que o estoque dos produtos cita. É a mesma leitura do saldo, sem permissão nova. */
+async function depositosDe(env: Env, l: Raw) {
+  const bom = (x: Raw) => Number(x.id) > 0 && txt(x.nome) !== "";
+  if (Array.isArray(l) && l.some(bom)) return l.filter(bom);
+  const achados = new Map<number, Raw>();
+  // três produtos com saldo: um só pode não ter passado por todos os depósitos
+  const prods = (await env.DB.prepare("SELECT olist_id FROM olist_itens WHERE tipo<>'P' AND saldo>0 ORDER BY saldo DESC, olist_id LIMIT 3").all<Raw>()).results;
+  const lidos = await Promise.all(prods.map((p) => olist(env, "GET", `/estoque/${p.olist_id}`).then((e) => (e?.depositos ?? []) as Raw[], () => [] as Raw[]))); // um que não abre não atrapalha os outros
+  for (const x of lidos.flat()) if (bom(x)) achados.set(Number(x.id), { id: Number(x.id), nome: txt(x.nome) });
+  return achados.size ? [...achados.values()] : Array.isArray(l) ? [] : l; // lista sem nomes não serve: vazia, a tela diz o motivo
 }
 async function vendedoresDasVendas(env: Env) {
   const l = ((await olist(env, "GET", `/pedidos?dataInicial=${hojeLoja(-60)}&dataFinal=${hojeLoja()}&limit=100&orderBy=desc`))?.itens ?? []) as Raw[];
@@ -312,7 +323,7 @@ async function proporPedido(env: Env, b: Raw) {
   if (ate !== null && ate !== "aprovado" && ate !== "entregue") throw new ErroUsuario("Situação: aprovado ou entregue. Sem isso, fica em aberto.", 400, "situacao");
   const pedido: Raw = {
     idContato: Number(contato.id), data: hojeLoja(), situacao: 0, vendedor: { id: Number(vend.id) }, ...(Number(b.depositoId) > 0 ? { deposito: { id: Number(b.depositoId) } } : {}),
-    ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: frete / 100, pagamento: { ...pag, parcelas: parcelas.map((x) => ({ ...x, ...pag })) },
+    ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: frete / 100, pagamento: b.parcelas === undefined ? pag : { ...pag, parcelas: parcelas.map((x) => ({ ...x, ...pag })) }, // uma só, à vista, não se manda: há forma que recusa parcelas
     ...(e ? { enderecoEntrega: { endereco: txt(e.endereco), enderecoNro: txt(e.numero), complemento: txt(e.complemento), bairro: txt(e.bairro), municipio: txt(e.municipio), uf: txt(e.uf), cep: soDigitos(e.cep), nomeDestinatario: txt(e.destinatario) || contato.nome, fone: txt(e.fone) || txt(contato.celular) } } : {}),
     // a ligação vai também nas observações: se o Olist não guardar o nº do e-commerce, ainda dá para achar o pedido
     observacoes: [txt(b.observacoes).slice(0, 400), n ? `Pedido do site #${n}` : "", `Ligação ${ref}`].filter(Boolean).join(" | "),

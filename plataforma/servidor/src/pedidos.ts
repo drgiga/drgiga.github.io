@@ -1,7 +1,7 @@
 // Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
 import { conferirValor, conferirCadastro, conferirAtraso, conferirPrimeiraCompra } from "./conferir-pedido";
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, agora, iguaisSeguro, soDigitos, auditar } from "./util";
+import { ErroUsuario, agora, iguaisSeguro, soDigitos, auditar, siteArquivos } from "./util";
 import { calcularPedido, dinheiroOnde, baseDoCupom, cupomDe, type PedidoEntrada, type Contexto } from "./preco";
 import { exportar } from "./catalogo";
 import { guardarCpf } from "./cpf";
@@ -46,7 +46,7 @@ export async function linhaDoCep(env: Env, cep: string): Promise<{ rua: string; 
   let d = cache;
   if (!d) {
     try {
-      const r = await fetch(`${env.SITE_URL}/cep/${nome}.json`);
+      const r = await fetch(`${siteArquivos(env)}/cep/${nome}.json`);
       if (!r.ok) return null;
       d = await r.json();
     } catch (e) {
@@ -69,7 +69,8 @@ export function contexto(env: Env): Contexto {
   return {
     hoje: hojeRecife(),
     pagamentoOnline: env.PAGAMENTO_ONLINE === "ligado" && temEmpresaPagamento(env),
-    jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE c.telefone=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(tel).first()),
+    // últimos 8 números, como o aviso do painel: o mesmo WhatsApp com ou sem o 9 ou o 55 conta como o mesmo (29/12)
+    jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE substr(c.telefone,-8)=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(String(tel).replace(/\D/g, "").slice(-8)).first()),
     usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
     coordsCep: async (cep) => { const l = await linhaDoCep(env, cep); return l?.lat != null ? { lat: l.lat, lng: l.lng! } : null; },
   };
@@ -268,6 +269,7 @@ function devolverEstoque(env: Env, id: string, de: string, itens: Raw[]): D1Prep
 }
 const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
 
+export const TEM_RECEBIMENTO = "Este pedido tem recebimento registrado. Devolva o dinheiro e desfaça o recebimento no Financeiro antes de cancelar.";
 export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean; devolucao?: boolean; foraDaLoja?: boolean } = {}) {
   const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
@@ -276,11 +278,13 @@ export async function mudarSituacao(env: Env, id: string, para: string, por: str
   const regra = SITUACOES[de];
   if (!SITUACOES[para]) throw new ErroUsuario("Situação desconhecida.");
   const sistema = extra.sistema && ((de === "aguardando_pagamento" && (para === "pago" || para === "expirado")) || ((de === "postado" || de === "em_transito") && (para === "em_transito" || para === "entregue")));
-  // devolução (28/12): só pelo cancelamento ligado ao Olist (cancelar-olist.ts), que pergunta se o produto voltou
+  // devolução (28/12 e 29/12): cancelar o que já saiu da loja, só depois de alguém dizer se o produto voltou
   const devolucao = extra.devolucao === true && para === "cancelado" && EM_ANDAMENTO.includes(de);
   if (!sistema && !devolucao && !regra.vai.includes(para)) throw new ErroUsuario(`Não dá para ir de "${regra.nome}" para "${SITUACOES[para].nome}".`, 409);
   if (para === "postado" && !String(extra.rastreio ?? "").trim()) throw new ErroUsuario("Digite o código de rastreio para marcar como postado.", 400, "rastreio");
   if (para === "cancelado" && p.pagamento_status === "pago") throw new ErroUsuario("Esse pedido já foi pago. Devolva o dinheiro ao cliente e marque \"Devolvi o dinheiro\" no pedido antes de cancelar.", 409);
+  // parte já recebida: cancelar deixaria dinheiro ativo em pedido cancelado (29/12)
+  if (para === "cancelado" && (await env.DB.prepare("SELECT COALESCE(SUM(valor),0) AS v FROM recebimentos WHERE pedido_id=? AND desfeito_em IS NULL").bind(id).first<{ v: number }>())!.v > 0) throw new ErroUsuario(TEM_RECEBIMENTO, 409);
   const t = agora();
   const st: D1PreparedStatement[] = [];
   const baixou = EM_ANDAMENTO.includes(de);

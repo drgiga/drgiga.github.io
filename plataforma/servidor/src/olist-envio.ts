@@ -20,8 +20,9 @@ import type { Env, Raw } from "./tipos";
 
 type Modo = "desligado" | "teste" | "ligado";
 type Vendas = () => Promise<Map<string, Raw>>;
-interface Cfg { modo: Modo; desde: string | null; provado: boolean; vendedor: number | null; deposito: number | null; formas: { pix: number | null; cartao: number | null; dinheiro: number | null } }
-const MODOS: Modo[] = ["desligado", "teste", "ligado"], CHAVE = "olist:pedidos", FORMAS = ["pix", "cartao", "dinheiro"] as const;
+interface Cfg { modo: Modo; desde: string | null; provado: boolean; aprovar: "pago" | "manual"; aprovarDesde: string | null; provadoAprovar: boolean; vendedor: number | null; deposito: number | null; formas: { pix: number | null; cartao: number | null; dinheiro: number | null } }
+export const CHAVE = "olist:pedidos";
+const MODOS: Modo[] = ["desligado", "teste", "ligado"], FORMAS = ["pix", "cartao", "dinheiro"] as const;
 const daqui = (seg: number) => new Date(Date.now() + seg * 1000).toISOString();
 const ESPERA_INCERTO = 60, VEZES_INCERTO = 2, MAX_TENTATIVAS = 30, TRAVA = 120, CADASTRO_PRESO_MS = 10 * 60_000;
 /** Problema que repetir não resolve (cliente em dúvida, produto sem par): para e pede decisão. */
@@ -33,13 +34,18 @@ const txt = (v: unknown) => String(v ?? "").trim();
 export const pedidosOlistExiste = (env: Env) => env.PEDIDOS_OLIST === "ligado";
 export async function cfgPedidosOlist(env: Env): Promise<Cfg> {
   const v: Raw = JSON.parse((await Est.get(env, CHAVE)) ?? "{}"), id = (x: unknown) => (Number.isInteger(x) && Number(x) > 0 ? Number(x) : null);
-  return { modo: pedidosOlistExiste(env) && MODOS.includes(v.modo) ? v.modo : "desligado", desde: v.desde ?? null, provado: v.provado === true, vendedor: id(v.vendedor), deposito: id(v.deposito),
+  return { modo: pedidosOlistExiste(env) && MODOS.includes(v.modo) ? v.modo : "desligado", desde: v.desde ?? null, provado: v.provado === true, aprovar: v.aprovar === "manual" ? "manual" : "pago", aprovarDesde: v.aprovarDesde ?? null, provadoAprovar: v.provadoAprovar === true, vendedor: id(v.vendedor), deposito: id(v.deposito),
     formas: { pix: id(v.formas?.pix), cartao: id(v.formas?.cartao), dinheiro: id(v.formas?.dinheiro) } };
+}
+/** Lista com a aprovação de cada venda (0082). Sem a tabela ainda (a subida tolera migração que falha), a tela abre igual, sem essa parte. */
+async function comAprovacoes(env: Env, sql: (tab: string) => string): Promise<Raw[]> {
+  try { return (await env.DB.prepare(sql("olist_aprovacoes")).all<Raw>()).results; }
+  catch (e) { if (!/no such table: olist_aprovacoes/.test(String(e))) throw e; return (await env.DB.prepare(sql("(SELECT NULL AS pedido_id, NULL AS estado, NULL AS erro, NULL AS fim)")).all<Raw>()).results; }
 }
 export async function situacaoPedidosOlist(env: Env) {
   if (!pedidosOlistExiste(env)) return { existe: false };
-  const itens = (await env.DB.prepare(`SELECT e.pedido_id, p.numero, p.total, COALESCE(p.nome_pedido, c.nome) AS nome, e.estado, e.duvida, e.erro, e.olist_numero, e.contato_criado, e.tentou_em IS NOT NULL AS tentou, p.situacao, e.criado_em
-    FROM olist_envios e JOIN pedidos p ON p.id=e.pedido_id LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY (e.estado IN ('parado','divergente')) DESC, e.criado_em DESC LIMIT 30`).all<Raw>()).results;
+  const itens = (await comAprovacoes(env, (tab) => `SELECT e.pedido_id, p.numero, p.total, COALESCE(p.nome_pedido, c.nome) AS nome, e.estado, e.duvida, e.erro, e.olist_numero, e.contato_criado, e.tentou_em IS NOT NULL AS tentou, p.situacao, e.criado_em, a.estado AS ap_estado, a.erro AS ap_erro, a.fim AS ap_fim
+    FROM olist_envios e JOIN pedidos p ON p.id=e.pedido_id LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN ${tab} a ON a.pedido_id=e.pedido_id ORDER BY (e.estado IN ('parado','divergente') OR a.estado IN ('parado','desfeito')) DESC, e.criado_em DESC LIMIT 30`));
   return { existe: true, ...(await cfgPedidosOlist(env)), itens };
 }
 export async function mudarPedidosOlist(env: Env, b: Raw, por: string) {
@@ -49,12 +55,17 @@ export async function mudarPedidosOlist(env: Env, b: Raw, por: string) {
   if (b.vendedor !== undefined) novo.vendedor = id(b.vendedor, "vendedor");
   if (b.deposito !== undefined) novo.deposito = id(b.deposito, "deposito");
   for (const f of FORMAS) if (b.formas?.[f] !== undefined) novo.formas[f] = id(b.formas[f], f);
+  if (b.aprovar !== undefined) {
+    if (!["pago", "manual"].includes(b.aprovar)) throw new ErroUsuario("Escolha quando aprovar a venda.", 400, "aprovar");
+    novo.aprovar = b.aprovar; if (novo.aprovar !== antes.aprovar) novo.aprovarDesde = agora();
+  }
   if (b.modo !== undefined) {
     if (!MODOS.includes(b.modo)) throw new ErroUsuario("Escolha desligado, teste ou ligado.", 400, "modo");
     novo.modo = b.modo;
   }
   if (novo.modo !== "desligado" && (!novo.vendedor || !novo.deposito || FORMAS.some((f) => !novo.formas[f]))) throw new ErroUsuario("Escolha antes o vendedor, o depósito e as formas de pagamento.", 409);
   if (novo.modo === "ligado" && !novo.provado) throw new ErroUsuario("Faça primeiro o teste com um pedido de cliente TESTE.", 409);
+  if (novo.modo === "ligado" && novo.aprovar === "pago" && !novo.provadoAprovar) throw new ErroUsuario("Faça primeiro um teste de venda paga, com um pedido de cliente TESTE no Pix ou no cartão.", 409);
   // só vale para pedido feito daqui para a frente: o que veio antes a loja já lançou à mão
   if (novo.modo !== antes.modo && novo.modo !== "desligado") novo.desde = agora();
   await Est.put(env, CHAVE, JSON.stringify(novo));
@@ -64,7 +75,7 @@ export async function mudarPedidosOlist(env: Env, b: Raw, por: string) {
 /** Vendedores, depósitos e formas do Olist, com o palpite pelo nome para a primeira vez. */
 export async function opcoesPedidosOlist(env: Env) {
   const o = await opcoes(env), lista = (l: Raw) => (Array.isArray(l) ? (l as Raw[]) : []), acha = (l: Raw, re: RegExp) => lista(l).find((x) => re.test(txt(x.nome)))?.id ?? null;
-  return { vendedores: lista(o.vendedores), depositos: lista(o.depositos), formas: lista(o.formas),
+  return { vendedores: lista(o.vendedores), depositos: lista(o.depositos), formas: lista(o.formas), falhaDepositos: lista(o.depositos).length ? null : txt((o.depositos as Raw)?.erro) || "a lista veio vazia",
     palpite: { vendedor: acha(o.vendedores, /site/i), deposito: acha(o.depositos, /loja|geral/i), formas: { pix: acha(o.formas, /pix/i), cartao: acha(o.formas, /cr[eé]dito/i), dinheiro: acha(o.formas, /dinheiro/i) } } };
 }
 
@@ -244,7 +255,7 @@ export async function montarPedidoOlist(env: Env, p: Raw, ref: string): Promise<
   return {
     data, situacao: 0, vendedor: { id: cfg.vendedor }, ...(cfg.deposito ? { deposito: { id: cfg.deposito } } : {}),
     ecommerce: { numeroPedidoEcommerce: ref }, itens, valorDesconto: desc / 100, valorFrete: p.frete / 100,
-    pagamento: { ...pag, parcelas: [{ dias: 0, data, valor: p.total / 100, ...pag }] },
+    pagamento: pag, // sem parcelas (29/12): forma que não aceita recusa a venda inteira, e a nossa era sempre uma só, à vista
     ...(p.entrega === "entrega" ? { enderecoEntrega: { endereco: e.street ?? "", enderecoNro: e.number ?? "", complemento: e.complement ?? "", bairro: e.neighborhood ?? "", municipio: e.city ?? "", uf: e.state ?? "", cep: soDigitos(e.cep), nomeDestinatario: p.nome ?? "", fone: p.telefone ?? "" } } : {}),
     observacoes: [`Pedido do site ${ref}`, p.ref_site ? `${p.direto ? "Nº no site" : "WhatsApp nº"} ${p.ref_site}` : "", p.entrega === "entrega" ? "" : "Retirada na loja", p.pagamento_forma === "cartao" && p.parcelas > 1 ? `Cartão em ${p.parcelas}x` : "", p.cupom ? `Cupom ${p.cupom}` : "", p.pagamento_forma === "dinheiro" && p.troco_para > 0 ? `Troco para ${(p.troco_para / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}` : "", p.frete_a_confirmar ? "Frete a confirmar" : "", p.observacao ?? ""].filter(Boolean).join(" | ").slice(0, 500),
   };
@@ -256,6 +267,13 @@ const marcar = (env: Env, id: string, campos: Raw) => {
 };
 async function anotarEnviado(env: Env, id: string, olistId: number, numero: string) {
   await marcar(env, id, { estado: "enviado", olist_id: olistId, olist_numero: numero, enviado_em: agora(), proxima_em: agora(), erro: null, duvida: null, tentou_em: null });
+}
+
+/** O motivo em palavras, sem o código em volta: 'Olist POST /x → 400: Erro [{"campo":"a","mensagem":"Falta b"}]' vira "Falta b.". */
+export function motivoOlist(err: any) {
+  const m = String(err?.message ?? err), l = [...m.matchAll(/"mensagem":"((?:[^"\\]|\\.)*)"/g)].map((x) => { try { return txt(JSON.parse(`"${x[1]}"`)); } catch { return ""; } }).filter(Boolean);
+  const s = l.length ? [...new Set(l)].join(". ") : m.replace(/^.*?→ \d+: /, "").replace(/\s*(\[|\{|"").*$/s, "");
+  return (s || "Sem motivo informado").slice(0, 200).replace(/\.?$/, ".");
 }
 
 /** Leva um pedido um passo adiante. Pega a vez no banco: duas execuções ao mesmo tempo não mandam o mesmo pedido. */
@@ -292,7 +310,9 @@ export async function andarEnvio(env: Env, e: Raw, vendas?: Vendas): Promise<str
     return "enviado";
   } catch (err: any) {
     const msg = String(err?.message ?? err).slice(0, 300), n = Number(e.tentativas) + 1;
-    if (saiu && /^Olist POST .* → 4\d\d/.test(msg) && !(err instanceof OlistIncerto)) await marcar(env, e.pedido_id, { tentou_em: null }); // recusa clara: nada foi gravado
+    if (saiu && /^Olist POST .* → 4\d\d/.test(msg) && !(err instanceof OlistIncerto)) await marcar(env, e.pedido_id, { tentou_em: talvezJaFoi ? e.tentou_em ?? agora() : null }); // recusa clara: esta não gravou; uma anterior, sem resposta, ainda pode ter gravado
+    // recusa do Olist aos dados da venda: insistir dá no mesmo. Para, mostra o motivo e espera a loja (29/12)
+    if (/^Olist POST \/pedidos → (400|404|422):/.test(msg)) { await marcar(env, e.pedido_id, { estado: "parado", tentativas: n, erro: "O Olist não aceitou a venda. " + motivoOlist(err), duvida: "outro" }); return "parado"; }
     if (err instanceof PedidoCancelado) { await marcar(env, e.pedido_id, { estado: "cancelado", erro: null, duvida: null }); return "cancelado"; }
     if (err instanceof PrecisaDecidir) { await marcar(env, e.pedido_id, { estado: "parado", erro: msg, duvida: err.duvida }); return "parado"; }
     if (e.estado === "enviado") { await marcar(env, e.pedido_id, { proxima_em: daqui(60), erro: msg }); return "enviado"; }
@@ -362,7 +382,7 @@ export async function cadastrosDoPedido(env: Env, pedidoId: string) {
 export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, por = "loja", contatoId?: unknown) {
   const t = agora(), volta = "estado='fila', tentativas=0, procuras=0, proxima_em=?1, erro=NULL, duvida=NULL";
   let q: D1PreparedStatement;
-  if (acao === "tentar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta} WHERE pedido_id=?2 AND estado='parado'`).bind(t, pedidoId);
+  if (acao === "tentar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta} WHERE pedido_id=?2 AND (estado='parado' OR (estado='fila' AND erro IS NOT NULL))`).bind(t, pedidoId); // na fila depois de recusado: só adianta a vez
   else if (acao === "enviar") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, repetido_ok=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='repetido'`).bind(t, pedidoId);
   else if (acao === "sem_frete") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, frete_ok=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='frete'`).bind(t, pedidoId);
   else if (acao === "cliente_novo") q = env.DB.prepare(`UPDATE olist_envios SET ${volta}, contato_id=NULL, contato_novo=1 WHERE pedido_id=?2 AND estado='parado' AND duvida='cliente'`).bind(t, pedidoId);
@@ -378,8 +398,8 @@ export async function resolverEnvio(env: Env, pedidoId: string, acao: unknown, p
 /** Situação do envio para a tela Pedidos. */
 export async function enviosDosPedidos(env: Env): Promise<Map<string, Raw>> {
   if (!pedidosOlistExiste(env)) return new Map();
-  const r = (await env.DB.prepare("SELECT pedido_id, estado, erro, duvida, olist_numero, tentou_em FROM olist_envios WHERE estado<>'cancelado'").all<Raw>()).results;
-  return new Map(r.map((x) => [x.pedido_id, { numero: x.olist_numero, estado: x.estado, erro: x.erro, duvida: x.duvida, tentou: !!x.tentou_em }]));
+  const r = await comAprovacoes(env, (tab) => `SELECT e.pedido_id, e.estado, e.erro, e.duvida, e.olist_numero, e.tentou_em, a.estado AS ap, a.erro AS ap_erro, a.fim AS ap_fim FROM olist_envios e LEFT JOIN ${tab} a ON a.pedido_id=e.pedido_id WHERE e.estado<>'cancelado'`);
+  return new Map(r.map((x) => [x.pedido_id, { numero: x.olist_numero, estado: x.estado, erro: x.erro, duvida: x.duvida, tentou: !!x.tentou_em, ap: x.ap, apErro: x.ap_erro, apFim: x.ap_fim }]));
 }
 
 /** O que a loja desconta por conta própria: itens de pedidos que o estoque lido do Olist ainda não mostra.

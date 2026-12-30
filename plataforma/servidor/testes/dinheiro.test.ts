@@ -13,7 +13,7 @@ import { validarPagamento } from "../src/validar";
 import { apurarClube, PADRAO, saldoDe, salvarRegras } from "../src/clube";
 
 let pw: any = null; try { pw = createRequire(import.meta.url)("playwright"); } catch { /* sem navegador nesta máquina */ }
-const SITE = resolve(__dirname, "../../.."), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgiga.github.io", FOTO = process.env.FOTO;
+const SITE = resolve(__dirname, "../../.."), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgigasuplementos.com.br", FOTO = process.env.FOTO;
 const TIPOS: Record<string, string> = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", webp: "image/webp", png: "image/png", svg: "image/svg+xml", jpg: "image/jpeg" };
 const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), copia = () => JSON.parse(JSON.stringify(DADOS));
 const prod = DADOS.produtos.find((p: any) => p.sku === "BYO025");
@@ -293,15 +293,15 @@ describe("dinheiro: regra e servidor", () => {
 });
 
 /** Loja aberta com um produto no carrinho e os dados preenchidos, na etapa da entrega. */
-async function comprar(o: { pagamento?: any; online?: boolean; painel?: () => "ok" | "fora" | "grava-e-cai" } = {}) {
+async function comprar(o: { pagamento?: any; online?: boolean; painel?: () => "ok" | "fora" | "grava-e-cai"; pagar?: () => "ok" | "grava-e-cai" } = {}) {
   const dados = copia(); Object.assign(dados.config.pagamento, o.pagamento); dados.produtos.find((p: any) => p.sku === "BYO025").st = null;
   const ctx = await nav.newContext({ ...pw.devices["iPhone 13"], ...(FOTO ? {} : { deviceScaleFactor: 1 }) }), p = await ctx.newPage(), v = { zap: [] as string[], erros: [] as string[] };
   p.setDefaultTimeout(10_000); p.on("pageerror", (e: any) => v.erros.push(String(e)));
   await ctx.route("**/*", async (rt: any) => {
     const q = rt.request(), u = new URL(q.url());
     if (u.hostname.endsWith("workers.dev")) {
-      const modo = u.pathname === "/api/pedido/site" ? o.painel?.() : "ok"; if (modo === "fora") return rt.abort();
-      const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { Origin: LOJA, "Content-Type": "text/plain", "CF-Connecting-IP": "loja" + ref++ }, body: q.postData() ?? undefined }), env);
+      const modo = u.pathname === "/api/pedido/site" ? o.painel?.() : u.pathname === "/api/pedido" ? o.pagar?.() : "ok"; if (modo === "fora") return rt.abort();
+      const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { Origin: LOJA, "Content-Type": "text/plain", "CF-Connecting-IP": "loja" + ref++, "Idempotency-Key": q.headers()["idempotency-key"] ?? "" }, body: q.postData() ?? undefined }), env);
       if (modo === "grava-e-cai") return rt.abort();
       return rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
     }
@@ -414,6 +414,21 @@ describe.skipIf(!pw)("dinheiro: loja", () => {
       expect(l.filter((x: any) => !["cancelado", "expirado"].includes(x.s))).toEqual([{ f: "pix", s: destino === "site" ? "aguardando_pagamento" : "novo", d: 0 }]); expect(l).toHaveLength((modo === "fora" ? 1 : 2) + (destino === "site" ? 0 : 1));
       expect(await c.p.evaluate(() => [localStorage.getItem("drgiga:pedidos-a-enviar"), localStorage.getItem("drgiga:sem-resposta")])).toEqual([null, null]); expect(c.v.erros).toEqual([]); await c.fim();
     } finally { online(false); vi.unstubAllGlobals(); await env.DB.prepare("UPDATE produtos SET estoque=? WHERE id=?").bind(est.estoque, prod.id).run(); }
+  }, 60_000);
+  it("Pix sem resposta, dinheiro sem resposta e Pix de novo: a segunda chamada do Pix não traz o pedido antigo, e o dinheiro sai", async () => {
+    const real = globalThis.fetch; vi.stubGlobal("fetch", async (u: any, i: any) => (String(u).includes("api.checkout.infinitepay.io/links") ? new Response(JSON.stringify({ url: "https://checkout.infinitepay.io/loja/p" })) : real(u, i)));
+    const est = await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(prod.id).first(); await env.DB.prepare("UPDATE produtos SET estoque=50 WHERE id=?").bind(prod.id).run();
+    try {
+      online(true); let pagar: any = "grava-e-cai"; const ultimo = (await env.DB.prepare("SELECT COALESCE(MAX(numero),0) n FROM pedidos").first()).n;
+      const novos = async () => (await env.DB.prepare("SELECT situacao s, pagamento_forma f FROM pedidos WHERE numero>? ORDER BY numero").bind(ultimo).all()).results;
+      const c = await comprar({ online: true, painel: () => "grava-e-cai", pagar: () => pagar }), forma = (f: RegExp) => c.D.locator("fieldset button:visible", { hasText: f }).first().click(), pix = () => c.D.locator("button:visible", { hasText: /pagar com pix/i }).last().click();
+      await c.receber("Retirada"); await forma(/^\s*Pix/); await c.D.locator("#co-email-pag").fill("ana@exemplo.com"); await pix(); await c.p.waitForSelector("text=Sem conexão com o pagamento agora");
+      await c.dinheiro(); await finalizar(c.D).click(); await c.p.waitForSelector("text=Não conseguimos confirmar seu pedido agora");
+      expect(await novos()).toEqual([{ s: "aguardando_pagamento", f: "pix" }, { s: "novo", f: "dinheiro" }]);
+      pagar = "ok"; await forma(/^\s*Pix/); await pix(); await c.p.waitForURL(/checkout\.infinitepay/);
+      // o 1º Pix nunca apareceu para o cliente: vence sozinho no prazo da reserva
+      expect(await novos()).toEqual([{ s: "aguardando_pagamento", f: "pix" }, { s: "cancelado", f: "dinheiro" }, { s: "aguardando_pagamento", f: "pix" }]); expect(c.v.erros).toEqual([]); await c.fim();
+    } finally { online(false); vi.unstubAllGlobals(); await env.DB.prepare("UPDATE produtos SET estoque=?, reservado=0 WHERE id=?").bind(est.estoque, prod.id).run(); }
   }, 60_000);
   it("as escolhas do painel mandam: entrega ligada, retirada desligada, e sem o direto volta o WhatsApp", async () => {
     const a = await comprar({ online: true, pagamento: { dinheiroEntrega: true, dinheiroRetirada: false } }); await a.receber("Retirada"); expect(await a.formas()).toEqual(["Pix", "Cartão"]);

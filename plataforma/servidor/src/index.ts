@@ -27,6 +27,7 @@ import { acessosParceiros, mudarAcesso, portaParceiro, entrarParceiro, cookiePar
 import { copiarDoSite, espelhoAtivo, situacaoEspelho } from "./espelho-site";
 import { estadoLoja, situacaoManutencao, mudarManutencao, recusarSeManutencao } from "./manutencao";
 import { criarPedidoTeste, marcarTeste, apagarPedidoTeste, apagarPedidosTeste, testeAsaas } from "./pedido-teste";
+import { avisarLembretes, listarCrm, salvarCrm } from "./crm";
 import { passoClientesOlist, situacaoClientesOlist } from "./olist-v2-clientes";
 import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
@@ -38,8 +39,9 @@ import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAces
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
-import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
+import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cancelarVenda, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
 import { cadastrosDoPedido, enviarPedidosOlist, enviosDosPedidos, mudarPedidosOlist, opcoesPedidosOlist, pedidosOlistExiste, resolverEnvio, situacaoPedidosOlist } from "./olist-envio";
+import { aprovarVendasOlist, resolverAprovacao } from "./olist-aprovar";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
 import { linkMapa } from "./mapa";
 import { mesclarCupons } from "./mesclar";
@@ -128,26 +130,36 @@ async function pedidosCompletos(env: Env) {
   const lista = (extras: string) => env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
       p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
       FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>();
-  const semColuna = (extras: string) => (e: unknown) => { if (!/no such column/i.test(String(e))) throw e; return lista(extras); };
   const [ps, its] = await Promise.all([
-    // migração que ainda não entrou no banco (0065, 0047): sem as colunas dela, a lista abre do mesmo jeito
-    lista("p.direto, p.troco_para, p.frete_a_confirmar, ").catch(semColuna("p.troco_para, p.frete_a_confirmar, ")).catch(semColuna("")),
+    // a migração pode subir depois do código (0047, 0065, 0085): sai só a coluna que falta, e a lista abre do mesmo jeito
+    (async () => {
+      for (let cols = ["direto", "troco_para", "frete_a_confirmar", "prevista_em"]; ;) {
+        try { return await lista(cols.map((c) => `p.${c}, `).join("")); }
+        catch (e) {
+          const falta = /no such column:\s*(?:p\.)?(\w+)/i.exec(String(e))?.[1];
+          if (!falta || !cols.includes(falta)) throw e;
+          cols = cols.filter((c) => c !== falta);
+        }
+      }
+    })(),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
   ]);
   const porPedido: Record<string, Raw[]> = {};
   for (const i of its.results) (porPedido[i.pedido_id] ??= []).push(i);
   const site = ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] }));
-  // cancelamento ligado ao Olist (28/12): mostra o que falta resolver e, ligado, deixa cancelar também o que já saiu da loja
-  const canc = await cancelamentosAbertos(env), ligado = (await cfgCancelar(env)).modo === "ligado";
+  // cancelamento ligado ao Olist (28/12): mostra o que falta resolver. Cancelar vale em qualquer etapa (Fernando, 29/12):
+  // o que já saiu da loja pergunta antes se o produto voltou
+  const canc = await cancelamentosAbertos(env);
   for (const p of site as Raw[]) if (canc.has(p.id)) p.canc = canc.get(p.id);
   const envios = await enviosDosPedidos(env); // pedido do site -> Olist (28/12)
   for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
   // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
   const h = await historicoDosPedidos(env);
   for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, atencao: x.atencao }); }
-  const situacoes = ligado ? Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s])) : SITUACOES;
-  return { itens: site, olist: await vendasOlist(env, site), situacoes, agora: agora() };
+  const situacoes = Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s]));
+  const olist = (await vendasOlist(env, site)).map((o) => canc.has("OL" + o.olist_id) ? { ...o, canc: canc.get("OL" + o.olist_id) } : o);
+  return { itens: site, olist, situacoes, agora: agora() };
 }
 /** O que o histórico conta sobre cada pedido da lista: a última mudança de situação, o pagamento e a devolução. */
 async function historicoDosPedidos(env: Env) {
@@ -163,12 +175,24 @@ async function historicoDosPedidos(env: Env) {
   }
   return m;
 }
+const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
-async function vendaDosPedidos(env: Env) {
-  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
-  const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
-}
+async function vendaDosPedidos(env: Env) { const m = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m); return m; }
+/** As vendas que aparecem na tela como feitas direto no Olist. */
+const vendasDiretas = async (env: Env): Promise<Raw[]> => vendasOlist(env, await pedidosParaJuntar(env));
 
+const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
+const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
+type VendaLida = { o: Raw; t: number; d: number; f: string; mkt: string; canc: boolean };
+const nomeCompleto = (t: unknown) => { const n = String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/); return n.length > 1 ? n.join(" ") : ""; };
+/** Palpite (29/12): a venda do Olist que parece ser este pedido do site, digitado pela loja. Nunca serve para cancelar nem ligar sozinho.
+ *  Pedido que não foi pago no prazo (ou ainda espera) não junta: o cliente pode ter desistido do site e comprado igual no balcão. */
+export function vendaParecida(p: Raw, vendas: VendaLida[]): VendaLida | undefined {
+  const v = Number(p.total ?? 0), dp = dia(p.criado_em), fp = f8(p.telefone), np = nomeCompleto(p.nome);
+  if (!(v > 0) || ["expirado", "aguardando_pagamento", "cancelado"].includes(p.situacao)) return undefined;
+  return vendas.filter(({ o, t, d, f, mkt, canc }) => !mkt && !canc && t === v && Math.abs(d - dp) <= 86_400_000
+    && (f.length === 8 && fp.length === 8 ? f === fp : !!np && np === nomeCompleto(o.nome))).sort((a, b) => Math.abs(a.d - dp) - Math.abs(b.d - dp))[0];
+}
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
@@ -176,14 +200,12 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
-  const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
-  const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
   const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
   // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir.
   // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
   // (nas observações, mesmo celular, até 7 dias; ou no nº do e-commerce com data e valor), depois a de valor mais próximo
-  // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número.
-  const usadas = new Set<number>();
+  // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número, ou no fim, por palpite estreito.
+  const usadas = new Set<number>(), juntados = new Set<Raw>();
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
   const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
   // venda que saiu daqui (olist-envio.ts): a ligação é certa, sem palpite. Cancelada lá, volta a valer a regra comum
@@ -212,7 +234,15 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
       if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
-    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); }
+    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); juntados.add(p); }
+  }
+  // Lançada no balcão, ou sem telefone no Olist (29/12, Fernando: a mesma venda aparecia duas vezes): só com valor igual até no centavo,
+  // até 1 dia, e o mesmo celular ou, faltando o telefone num dos lados, o mesmo nome completo. É palpite: vale só para não repetir na
+  // tela e nos totais, por isso não entra em `ligadas` (quem cancela ou envia ao Olist não age por palpite).
+  for (const p of reais) {
+    if (juntados.has(p) || certas.has(p.id)) continue;
+    const x = vendaParecida(p, ol.filter((x) => !usadas.has(x.o.olist_id)));
+    if (x) usadas.add(x.o.olist_id);
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
@@ -273,74 +303,81 @@ async function publicas(c: Ctx): Promise<Response | null> {
   }
   if (rota("POST", "/api/pedido/site")(c)) { await recusarSeManutencao(env); return json(await registrarPedidoSite(env, await lerJson(req, 32_000), c.ip, (id) => pagoNaEmpresa(env, id), async (id) => c.depois(Promise.all([cancelarCheckoutAsaas(env, id), cancelarPixMercadoPago(env, id)]).catch((e) => console.log("fechar pagamento antigo", id, String(e)))))); }
   if (rota("POST", "/api/pedido")(c)) {
-    await recusarSeManutencao(env);
-    if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
-    const inp = await lerJson(req);
-    const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
-    const repetido = await respostaRepetida(env, chave);
-    if (repetido) return json(repetido);
-    // Tentou de novo (voltou da página de pagamento sem pagar): encerra antes o pedido aberto DESTE aparelho, que devolve
-    // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
-    const ant = inp.anterior;
-    let refeito: string | null = null; // o pedido online que este substitui: fica ligado a ele, porque o Pix da InfinitePay pode confirmar depois
-    if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
-      const velho = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
-      if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) {
-        const jaPago = async () => {
-          // a compra já está paga: o pedido em dinheiro sem confirmação, feito no meio do caminho, é a mesma compra
-          await concluirTroca(env, await prepararTroca(env, inp.substitui, false), velho.id).catch((e) => console.log("troca", String(e)));
-          return { id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` };
-        };
-        // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
-        const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNaEmpresa(env, velho.id) : "nao";
-        if (mpVelho === "analise") throw new ErroUsuario("O seu pagamento anterior está em análise no Asaas. Espere alguns minutos: se for aprovado, o pedido é confirmado sozinho.", 409);
-        if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
-        if (velho.pagamento_status === "pago" || mpVelho === "pago") return json(await jaPago());
-        refeito = velho.id;
-        if (velho.situacao === "aguardando_pagamento") {
-          try { await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" }); } catch (e) {
-            // o aviso do pagamento chegou no mesmo instante e marcou pago: responde "já pago" em vez de erro
-            const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(velho.id).first<Raw>();
-            if (agoraPed?.pagamento_status === "pago") return json(await jaPago());
-            throw e;
+    // termina de criar o pedido mesmo se o celular desistir da chamada ("Tentar de novo"); senão a chave ficaria
+    // gravada sem resposta e o servidor responderia "sendo registrado" para sempre (supervisor 29/12)
+    const feito = (async (): Promise<Response> => {
+      await recusarSeManutencao(env);
+      if (!pagamentoOnlineAtivo(env)) throw new ErroUsuario("O pagamento online ainda não está ligado. Mande o pedido pelo WhatsApp.", 503);
+      const inp = await lerJson(req);
+      const chave = chaveIdempotencia(req.headers.get("Idempotency-Key"));
+      const repetido = await respostaRepetida(env, chave);
+      if (repetido) return json(repetido);
+      // Tentou de novo (voltou da página de pagamento sem pagar): encerra antes o pedido aberto DESTE aparelho, que devolve
+      // a reserva. Só com o número e o código que o aparelho guardou; nunca pelo telefone.
+      const ant = inp.anterior;
+      let refeito: string | null = null; // o pedido online que este substitui: fica ligado a ele, porque o Pix da InfinitePay pode confirmar depois
+      if (ant && typeof ant.id === "string" && typeof ant.c === "string" && ant.c.length >= 16) {
+        const velho = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, acompanhar_token FROM pedidos WHERE id=? AND teste=0").bind(ant.id).first<Raw>();
+        if (velho?.acompanhar_token && iguaisSeguro(ant.c, velho.acompanhar_token)) {
+          const jaPago = async () => {
+            // a compra já está paga: o pedido em dinheiro sem confirmação, feito no meio do caminho, é a mesma compra
+            await concluirTroca(env, await prepararTroca(env, inp.substitui, false), velho.id).catch((e) => console.log("troca", String(e)));
+            return { id: velho.id, jaPago: true, totalCents: velho.total, acompanharUrl: `${env.SITE_URL}/acompanhar/?c=${velho.acompanhar_token}` };
+          };
+          // o pedido velho já foi pago (o aviso chegou, ou o Mercado Pago diz agora): não cria outro, para não cobrar de novo
+          const mpVelho = velho.situacao === "aguardando_pagamento" && velho.pagamento_status !== "pago" ? await pagoNaEmpresa(env, velho.id) : "nao";
+          if (mpVelho === "analise") throw new ErroUsuario("O seu pagamento anterior está em análise no Asaas. Espere alguns minutos: se for aprovado, o pedido é confirmado sozinho.", 409);
+          if (mpVelho === "erro") throw new ErroUsuario("Não deu para conferir o seu pagamento anterior agora. Espere um minuto e tente de novo.", 503);
+          if (velho.pagamento_status === "pago" || mpVelho === "pago") return json(await jaPago());
+          refeito = velho.id;
+          if (velho.situacao === "aguardando_pagamento") {
+            try { await mudarSituacao(env, velho.id, "expirado", "sistema", { sistema: true, nota: "Cliente tentou pagar de novo pelo site" }); } catch (e) {
+              // o aviso do pagamento chegou no mesmo instante e marcou pago: responde "já pago" em vez de erro
+              const agoraPed = await env.DB.prepare("SELECT pagamento_status FROM pedidos WHERE id=?").bind(velho.id).first<Raw>();
+              if (agoraPed?.pagamento_status === "pago") return json(await jaPago());
+              throw e;
+            }
+            await soltarCredito(env, velho.id); // o crédito do clube volta agora, para valer no pedido novo (fora do trabalho por trás)
+            // a página antiga não aceita mais pagamento, e o Pix antigo, já copiado no banco, também não. Roda por trás:
+            // o pedido velho já está encerrado e o cliente não espera por isso (Fernando 29/12: abrir o pagamento mais rápido)
+            await c.depois(Promise.all([cancelarCheckoutAsaas(env, velho.id), cancelarPixMercadoPago(env, velho.id)]).then(() => {}, (e) => console.log("cancelar anterior", e)));
           }
-          await soltarCredito(env, velho.id); // o crédito do clube volta agora, para valer no pedido novo
-          await cancelarCheckoutAsaas(env, velho.id); // a página antiga não aceita mais pagamento
-          await cancelarPixMercadoPago(env, velho.id); // e o Pix antigo, já copiado no banco, também não
         }
       }
-    }
-    await limitarPedidos(env, c.ip, inp.phone);
-    // compra refeita depois de um pedido em dinheiro sem confirmação: o antigo só sai quando este estiver garantido (26/12)
-    const troca = await prepararTroca(env, inp.substitui, Number(inp.clube?.credito) > 0);
-    const p = await criarPedido(env, inp, chave).catch(async (e) => { await desfazerTroca(env, troca, null, AVISO_TENTOU_PAGAR); throw e; });
-    if (refeito) await ligarPedidos(env, p.id, refeito).catch((e) => console.log("ligar", String(e)));
-    let checkoutUrl: string | null = null, mp: Raw = null; // mp: pagamento dentro da loja (Mercado Pago)
-    if (p.situacao === "aguardando_pagamento") {
-      try {
-        const cfg = await configChave(env, "pagamento");
-        const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
-        // empresa de cada forma escolhida no painel (padrão: tudo pela InfinitePay, Fernando 26/12)
-        const emp = await empresasPagamento(env), semJuros = cfg?.condicoes?.parcelasSemJurosMaximas ?? 3;
-        const cartao = inp.paymentMethod === "cartao", empresa = cartao ? emp.cartao : emp.pix;
-        const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
-        if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
-        else checkoutUrl = empresa === "infinitepay"
-          ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
-          : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
-      } catch (e) {
-        await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
-        await desfazerTroca(env, troca, p.id, AVISO_TENTOU_PAGAR);
-        if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
-        throw e;
+      await limitarPedidos(env, c.ip, inp.phone);
+      // compra refeita depois de um pedido em dinheiro sem confirmação: o antigo só sai quando este estiver garantido (26/12)
+      const troca = await prepararTroca(env, inp.substitui, Number(inp.clube?.credito) > 0);
+      const p = await criarPedido(env, inp, chave).catch(async (e) => { await desfazerTroca(env, troca, null, AVISO_TENTOU_PAGAR); throw e; });
+      if (refeito) await ligarPedidos(env, p.id, refeito).catch((e) => console.log("ligar", String(e)));
+      let checkoutUrl: string | null = null, mp: Raw = null; // mp: pagamento dentro da loja (Mercado Pago)
+      if (p.situacao === "aguardando_pagamento") {
+        try {
+          const cfg = await configChave(env, "pagamento");
+          const resumo = p.calc.linhas.map((l) => `${l.qty}x ${l.sku ?? ""} ${l.nome}${l.flavor ? " - " + l.flavor : ""}`).join("; ");
+          // empresa de cada forma escolhida no painel (padrão: tudo pela InfinitePay, Fernando 26/12)
+          const emp = await empresasPagamento(env), semJuros = cfg?.condicoes?.parcelasSemJurosMaximas ?? 3;
+          const cartao = inp.paymentMethod === "cartao", empresa = cartao ? emp.cartao : emp.pix;
+          const pedMp = { id: p.id, total: p.calc.totalCents, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), email: inp.email, cpf: inp.cpf, resumo };
+          if (empresa === "mercadopago") mp = cartao ? await dadosCartaoMercadoPago(env, pedMp, semJuros) : await criarPixMercadoPago(env, url.origin, pedMp);
+          else checkoutUrl = empresa === "infinitepay"
+            ? await criarLinkInfinitePay(env, url.origin, { id: p.id, total: p.calc.totalCents, descontoPix: p.calc.pixDiscountCents, resumo, cliente: { nome: pedMp.nome, telefone: pedMp.telefone, email: pedMp.email } }, `${env.SITE_URL}/?pagamento=ok`, cartao ? { semJuros } : undefined)
+            : await criarCheckout(env, { id: p.id, total: p.calc.totalCents, parcelas: p.calc.installments, forma: inp.paymentMethod, nome: String(inp.name).trim(), telefone: String(inp.phone).replace(/\D/g, ""), resumo }, semJuros);
+        } catch (e) {
+          await mudarSituacao(env, p.id, "expirado", "sistema", { sistema: true, nota: "Não foi possível abrir o pagamento online" });
+          await desfazerTroca(env, troca, p.id, AVISO_TENTOU_PAGAR);
+          if (chave) await env.DB.prepare("DELETE FROM pedido_chaves WHERE chave=?").bind(chave).run(); // deixa o cliente tentar de novo
+          throw e;
+        }
       }
-    }
-    // cartão do Mercado Pago: os campos abriram, mas nada foi pago ainda. O antigo só sai quando o cartão for aprovado (mudarSituacao)
-    await (mp?.forma === "cartao" ? guardarTroca(env, troca, p.id) : concluirTroca(env, troca, p.id)).catch((e) => console.log("troca", String(e))); // o pagamento já abriu: nada daqui pode impedir o cliente de pagar
-    const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
-    const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...(mp ? { mp } : {}), ...p.calc };
-    await guardarResposta(env, chave, resposta);
-    return json(resposta);
+      // cartão do Mercado Pago: os campos abriram, mas nada foi pago ainda. O antigo só sai quando o cartão for aprovado (mudarSituacao)
+      await (mp?.forma === "cartao" ? guardarTroca(env, troca, p.id) : concluirTroca(env, troca, p.id)).catch((e) => console.log("troca", String(e))); // o pagamento já abriu: nada daqui pode impedir o cliente de pagar
+      const acompanharUrl = `${env.SITE_URL}/acompanhar/?c=${await tokenAcompanhar(env, p.id)}`; // botão "Acompanhar meu pedido" na tela final (Fernando, 20/12)
+      const resposta = { id: p.id, numero: p.numero, situacao: p.situacao, checkoutUrl, acompanharUrl, ...(mp ? { mp } : {}), ...p.calc };
+      await guardarResposta(env, chave, resposta);
+      return json(resposta);
+    })();
+    c.depois(feito.catch(() => {}));
+    return await feito;
   }
   // Teste final de pagamento (22/12): página escondida drgiga.github.io/teste-pagamento/, igual à loja. Pedido marcado
   // como teste (fora de vendas/relatórios, sem reservar estoque), cartão no sandbox do Asaas, ou na CONTA REAL com ASAAS_ENV="producao"
@@ -480,6 +517,8 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
   if (rota("GET", "/api/admin/janela")(c)) return json(await resultadoJanela(env));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
+  if (rota("GET", "/api/admin/crm")(c)) return json(await listarCrm(env));
+  if (rota("PUT", "/api/admin/crm")(c)) return json(await salvarCrm(env, await lerJson(req, 210_000), por));
   if (rota("GET", "/api/admin/recompra/porcoes")(c)) return json(await porcoesDaLoja(env));
   if (rota("GET", "/api/admin/juntos")(c)) return json(await juntosDoPainel(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });
@@ -690,9 +729,21 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mpe && mpe[2] && req.method === "POST") {
     const b = await lerJson(req);
     if (b.para === "cancelado") await barrarSoAqui(env, () => vendaDosPedidos(env), mpe[1]);
-    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
+    // já saiu da loja: só cancela com a resposta se o produto voltou (29/12)
+    const saiu = b.para === "cancelado" && !!(await env.DB.prepare("SELECT 1 FROM pedidos WHERE id=? AND situacao IN ('saiu_entrega','postado','em_transito','entregue','retirado')").bind(mpe[1]).first());
+    if (saiu && typeof b.voltou !== "boolean") throw new ErroUsuario("Diga se o produto já voltou para a loja.", 400, "voltou");
+    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, ...(saiu ? { devolucao: true, foraDaLoja: !b.voltou } : {}), nota: saiu ? (b.voltou ? "Cancelado; o produto já voltou para a loja" : "Cancelado; o produto não voltou para a loja") : typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
+  }
+  // data combinada de entrega ou retirada (29/12): só a loja vê; vazio tira
+  const mprev = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/prevista$/);
+  if (mprev && req.method === "PUT") {
+    const v = (await lerJson(req)).data ?? null, ok = v === null || (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v && v >= "2026-01-01" && v < "2100");
+    if (!ok) throw new ErroUsuario("Escolha uma data válida.", 400, "data");
+    if (!(await env.DB.prepare("UPDATE pedidos SET prevista_em=? WHERE id=?").bind(v, mprev[1]).run()).meta.changes) throw new ErroUsuario("Pedido não encontrado.", 404);
+    await auditar(env, por, "pedido", mprev[1], "data prevista", null, { data: v });
+    return json({ ok: true, data: v });
   }
   // Rastreio de transportadora/Correios: a loja lança evento à mão (o automático usa a mesma função).
   const mrs = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/rastreio(-info)?$/);
@@ -815,14 +866,17 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (!(await resolverEnvio(env, men[1], b.acao, por, b.contatoId))) throw new ErroUsuario("Este envio já mudou. Atualize a tela.", 409);
     return json({ ok: true });
   }
+  const map = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/aprovacao-olist$/);
+  if (map && req.method === "POST") { if (!pedidosOlistExiste(env)) throw new ErroUsuario("Esta função ainda não foi liberada.", 409); return json(await resolverAprovacao(env, map[1], (await lerJson(req)).acao, por)); }
   // cancelar também no Olist (28/12), desligado: CANCELAR_OLIST + botão do dono
   if (url.pathname === "/api/admin/cancelar-olist") {
     if (req.method === "GET") return json(await situacaoCancelar(env));
     if (req.method === "PUT") { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403); return json(await mudarCancelar(env, (await lerJson(req)).modo, por)); }
   }
-  if (rota("GET", "/api/admin/cancelar-olist/prever")(c)) return json(await preverCancelar(env, (url.searchParams.get("ids") ?? "").split(","), await vendaDosPedidos(env)));
-  const mcol = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/cancelar-olist(\/resolver)?$/);
+  if (rota("GET", "/api/admin/cancelar-olist/prever")(c)) return json(await preverCancelar(env, (url.searchParams.get("ids") ?? "").split(","), await vendaDosPedidos(env), () => vendasDiretas(env)));
+  const mcol = url.pathname.match(/^\/api\/admin\/pedidos\/((?:DG|OL)\d+)\/cancelar-olist(\/resolver)?$/);
   if (req.method === "POST" && mcol && mcol[2]) return json(await resolverCancelar(env, mcol[1], (await lerJson(req)).acao, por));
+  if (req.method === "POST" && mcol && mcol[1].startsWith("OL")) return json(await cancelarVenda(env, mcol[1], await lerJson(req), () => vendasDiretas(env), por));
   if (req.method === "POST" && mcol) return json(await cancelarPedido(env, mcol[1], await lerJson(req), (await vendaDosPedidos(env)).get(mcol[1]), por));
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
@@ -868,6 +922,16 @@ async function painel(c: Ctx): Promise<Response | null> {
 // cache por isolate do estoque público (cada visita à loja lia ~1.100 linhas do banco)
 let cacheEstoque: { t: number; corpo: Raw } | null = null;
 
+/** Pago ou passado para Separando: a venda vai ao Olist logo depois da resposta (29/12, Fernando: "quase instantâneo"). É a mesma
+ *  fila de cada minuto, que pega a vez no banco: os dois juntos não mandam duas vezes. Falha aqui não chega ao pedido; a fila tenta de novo. */
+const vendasNoOlist = async (env: Env) => {
+  let andou = 0;
+  try { andou = (await enviarPedidosOlist(env, 2, () => vendaDosPedidos(env))).andou; } catch (e) { console.log("pedidos olist", e); }
+  // o Cloudflare deixa 50 chamadas por vez, divididas com a leitura do estoque: se o envio já usou muitas, a aprovação fica para o próximo minuto
+  if (andou <= 2) try { await aprovarVendasOlist(env); } catch (e) { console.log("aprovar olist", e); } // paga: aprova em seguida (29/12)
+};
+const logoAoOlist = (env: Env, ctx: ExecutionContext) => { if (pedidosOlistExiste(env)) ctx.waitUntil(vendasNoOlist(env)); };
+
 export default {
   async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -885,6 +949,7 @@ export default {
       const pub = await publicas(c);
       // entrou pedido ou aviso de pagamento: avisa o celular da loja depois de responder (a cada minuto confere de novo)
       if (pub && ctx && req.method === "POST" && /^\/api\/(pedido|infinitepay|asaas|mercadopago)(\/|$)/.test(url.pathname)) ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+      if (pub && ctx && pub.status < 400 && req.method === "POST" && /^\/api\/(infinitepay|asaas|mercadopago)(\/|$)/.test(url.pathname)) logoAoOlist(env, ctx);
       if (pub) { for (const [k, v] of Object.entries(h)) pub.headers.set(k, v); return pub; }
       if (url.pathname.startsWith("/api/assistente/")) return await portaAssistente(env, req, url); // chave própria, sem CORS: não é para navegador
       if (url.pathname.startsWith("/api/admin/")) {
@@ -894,6 +959,7 @@ export default {
         const origem = req.headers.get("Origin");
         if (req.method !== "GET" && origem && origem !== url.origin && !env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).includes(origem)) return json({ erro: "Origem não permitida." }, 403, h);
         const r = await painel(c);
+        if (r && ctx && r.status < 400 && req.method === "POST" && /^\/api\/admin\/(recebimentos|pedidos\/DG\d+\/(situacao|envio-olist|aprovacao-olist))$/.test(url.pathname)) logoAoOlist(env, ctx);
         if (r) { for (const [k, v] of Object.entries(h)) r.headers.set(k, v); return r; }
       }
       return json({ erro: "Não encontrado." }, 404, h);
@@ -905,9 +971,10 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+    if (ev.cron === "* * * * *") ctx.waitUntil(avisarLembretes(env).then(() => {}, (e) => console.log("lembretes", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
-    if (ev.cron === "* * * * *" && pedidosOlistExiste(env)) ctx.waitUntil(enviarPedidosOlist(env, 2, () => vendaDosPedidos(env)).then(() => {}, (e) => console.log("pedidos olist", e)));
+    if (ev.cron === "* * * * *" && pedidosOlistExiste(env)) ctx.waitUntil(vendasNoOlist(env));
     if (ev.cron === "* * * * *" && cancelarExiste(env)) ctx.waitUntil(andarCancelamentos(env).then(() => {}, (e) => console.log("cancelar olist", e)));
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(minutoOlistV3(env).then(() => {}, (e) => console.log("olist v3 varredura", e)));
     ctx.waitUntil((async () => {

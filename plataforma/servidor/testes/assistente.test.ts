@@ -126,7 +126,7 @@ describe("pedido", () => {
     expect(p.resumo).toMatchObject({ cliente: "TESTE CLAUDE", vendedor: "LILA", numeroSite: "463323", situacaoFinal: "entregue", repetidos: [] }); expect(p.resumo.total.replace(/\s/g, " ")).toBe("R$ 195,00");
     expect(await ok(p)).toMatchObject({ estado: "feita", olistNumero: "8000", resultado: { situacao: "Entregue", ligacaoGuardada: true } });
     expect(escritas).toEqual(["POST /pedidos", "PUT /pedidos/9000/situacao", "PUT /pedidos/9000/situacao"]);
-    expect(pedidos.get(9000).corpo).toMatchObject({ idContato: 11, vendedor: { id: 5 }, valorDesconto: 10, valorFrete: 5, itens: [{ produto: { id: 501 }, quantidade: 2, valorUnitario: 100 }], pagamento: { formaRecebimento: { id: 33 }, parcelas: [{ dias: 0, valor: 195 }] } });
+    expect(pedidos.get(9000).corpo).toMatchObject({ idContato: 11, vendedor: { id: 5 }, valorDesconto: 10, valorFrete: 5, itens: [{ produto: { id: 501 }, quantidade: 2, valorUnitario: 100 }], }); expect(pedidos.get(9000).corpo.pagamento).toEqual({ formaRecebimento: { id: 33 } });
     expect(await api("POST", "/pedidos/propor", venda({ numeroSite: "463323" }))).toMatchObject({ s: 409, erro: /já foi lançado.*8000/ });
     expect((await ok(await api("POST", "/situacao/propor", { numero: "8000", para: "cancelado" }))).estado).toBe("feita"); expect(pedidos.get(9000).situacao).toBe(2);
     expect((await api("POST", "/pedidos/propor", venda({ numeroSite: "463323" }))).s).toBe(200); // cancelado libera um novo

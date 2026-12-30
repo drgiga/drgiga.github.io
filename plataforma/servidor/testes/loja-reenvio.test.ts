@@ -8,7 +8,7 @@ import worker from "../src/index";
 import { importar } from "../src/catalogo";
 
 let pw: any = null; try { pw = createRequire(import.meta.url)("playwright"); } catch { /* sem navegador nesta máquina */ }
-const SITE = resolve(__dirname, "../../.."), LOJA = "https://drgiga.github.io", CHAVE = "drgiga:pedidos-a-enviar";
+const SITE = resolve(__dirname, "../../.."), LOJA = "https://drgigasuplementos.com.br", CHAVE = "drgiga:pedidos-a-enviar";
 const TIPOS: Record<string, string> = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", webp: "image/webp", png: "image/png", svg: "image/svg+xml", jpg: "image/jpeg" };
 let env: any, fim: any, nav: any, ctx: any, p: any, zap = 0, envios = 0;
 let painel: "fora" | "503" | "400" | "ok" | "grava-e-cai" = "ok";

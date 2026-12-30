@@ -41,8 +41,8 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     const semRolagemLateral = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector("[data-pdmenu]");
     // aba Testes > selecionar todos > Excluir
-    await p.click("[data-pdmenu]"); expect(await p.innerText('#layer [data-ofil="ts"]')).toContain("Pedidos de teste (43)"); await p.click('#layer [data-ofil="ts"]'); await p.click("[data-pselon]");
-    await p.click(".pselrow input"); await p.waitForSelector('[data-pb="del"]:enabled'); expect(await p.innerText("#main h1")).toBe("43 selecionados"); expect(await semRolagemLateral()).toBe(true); await foto("1-aba-testes");
+    await p.click("[data-pdmenu]"); expect(await p.innerText('#layer [data-ofil="ts"]')).toContain("Pedidos de teste (43)"); await p.click('#layer [data-ofil="ts"]');
+    await p.locator(".pcards .pckh").first().click(); await p.click("[data-pselt]"); expect(await p.innerText(".pbk-h b")).toContain("43 selecionados"); expect(await semRolagemLateral()).toBe(true); await foto("1-aba-testes");
     // junta também o de cliente e o que não tem a marca
     await p.evaluate((L: number[]) => { const P = (window as any).__painel; for (const n of L) P.S.psel[n] = 1; P.render(); }, [cliente.numero, semMarca.numero]);
     await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbdelgo]");
@@ -55,7 +55,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     expect((await env.DB.prepare("SELECT id FROM pedidos ORDER BY numero").all()).results.map((x: any) => x.id)).toEqual([recebido.id, espera.id, cliente.id, pago.id]);
     await foto("4-depois");
     // só cliente marcado: nada para excluir, e o botão leva ao cancelamento
-    await p.click(".tslk"); await p.click("[data-pselon]"); await p.click(`.pcards [data-psel="${cliente.numero}"]`); await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbcan]"); expect(await p.locator("[data-pbdelgo]").count()).toBe(0); await foto("5-cliente");
+    await p.click(".tslk"); await p.click(`.pcards [data-psel="${cliente.numero}"]`); await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbcan]"); expect(await p.locator("[data-pbdelgo]").count()).toBe(0); await foto("5-cliente");
     await p.click("[data-pbcan]"); await p.waitForSelector("[data-pbgo]"); await foto("6-cancelar"); await p.click("[data-pbgo]");
     await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(cliente.id).first()).situacao).toBe("cancelado");
     expect(await quantos()).toBe(4); expect(erros).toEqual([]);
@@ -88,7 +88,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     expect(await conta("0")).toBe("4"); expect(await cartoes()).toBe(4); expect(await nTestes()).toContain("(3)");
     await expect.poll(() => p.textContent("#bellN")).toBe("4"); await foto("s1-fila");
     // marcar vários: mostra os nomes, e nada muda antes de confirmar
-    await p.click("[data-pselon]"); for (const x of [t1, t2]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="st"]'); await foto("s2-situacao"); await p.click('[data-pbst="ts"]'); await p.waitForSelector("[data-pbtsgo]");
+    for (const x of [t1, t2]) await p.click(`.pcards [data-psel="${x.numero}"]`); await p.click('[data-pb="st"]'); await foto("s2-situacao"); await p.click('[data-pbst="ts"]'); await p.waitForSelector("[data-pbtsgo]");
     const s = await p.innerText("#layer .sbody"); expect(s).toContain("teste 1"); expect(s).toContain("Fernando Teste"); expect(s).not.toContain("Maria"); expect(s).toContain("a reserva continua até vencer"); expect(s).toContain("Tem pedido pago na lista"); await foto("s3-conferir");
     const marcados = async () => (await env.DB.prepare("SELECT id FROM pedidos WHERE teste=1 ORDER BY numero").all()).results.map((x: any) => x.id);
     expect(await marcados()).toEqual([m1.id, m2.id, m3.id]); await p.click("[data-pbtsgo]"); await expect.poll(marcados).toEqual([t1.id, t2.id, m1.id, m2.id, m3.id]);

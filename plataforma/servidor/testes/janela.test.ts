@@ -11,7 +11,7 @@ import { juntarContatosJanela, resultadoJanela, textoAceite } from "../src/janel
 import { clientesCompletos } from "../src/financeiro";
 
 const { chromium, devices } = createRequire(import.meta.url)("playwright");
-const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgiga.github.io", FOTOS = process.env.FOTOS;
+const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), PUB = resolve(__dirname, "../publico"), LOJA = "https://drgigasuplementos.com.br", FOTOS = process.env.FOTOS;
 const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const CUPONS = [{ codigo: "PRIMEIRA10", tipo: "percent", valor: 10, min: null, primeira: true, ativo: true }];
 const CFG = { ativo: true, segundos: 5, voltaDias: 30, cupom: "PRIMEIRA10", frase: "na sua primeira compra pelo site", letreiro: "Primeira compra? Ganhe {desconto}", email: true };
@@ -130,6 +130,23 @@ describe.skipIf(!existsSync(APP))("loja", () => {
     expect(t.envios.map((e) => e[0])).toEqual(["viu", "contato"]); expect(t.erros).toEqual([]); await t.fechar();
   }, 60_000);
 
+  // o teclado do iPhone só encolhe o visualViewport; aqui ele é simulado (o de verdade só se vê no aparelho)
+  for (const [nome, alto, desce] of [["iPhone 13", 390, 0], ["iPhone 13", 390, 120], ["iPhone SE", 270, 60]] as const) it(`teclado aberto: o botão do cupom fica à vista (${nome}, ${alto} px visíveis, tela ${desce} px abaixo)`, async () => {
+    const t = await abrir({ opt: devices[nome] }), { p, jan } = t; await t.passa(7); await jan.waitFor(); await jan.getByText("Ganho de Massa").click();
+    const botao = jan.getByText("Liberar meu cupom"), teclado = async (h: number | null, topo = 0) => { await p.evaluate(([a, b]) => { const v = window.visualViewport!; for (const [k, x] of [["height", a], ["offsetTop", b]] as const) if (a === null) delete (v as any)[k]; else Object.defineProperty(v, k, { value: x, configurable: true }); v.dispatchEvent(new Event("resize")); }, [h, topo]); await t.passa(0.1); };
+    const antes = await jan.boundingBox();
+    for (const id of ["#jd-fone", "#jd-email"]) {
+      await jan.locator(id).focus(); await teclado(alto, desce);
+      const b = (await botao.boundingBox())!, c = (await jan.locator(id).boundingBox())!;
+      expect(b.y).toBeGreaterThanOrEqual(desce); expect(b.y + b.height).toBeLessThanOrEqual(desce + alto); // botão inteiro acima do teclado
+      expect(c.y).toBeGreaterThanOrEqual(desce); expect(c.y + c.height).toBeLessThanOrEqual(b.y); // e o campo em uso não fica atrás dele
+      await t.foto(`teclado-${nome}-${alto}-${desce}-${id.slice(4)}`);
+    }
+    await jan.locator("#jd-fone").pressSequentially("81955554444"); await botao.click(); await jan.getByText("Pronto, o cupom é seu!").waitFor(); await teclado(null);
+    expect(await p.locator(".jd-tec").count()).toBe(0); expect(antes!.y + antes!.height).toBe(devices[nome].viewport.height); const d = (await jan.boundingBox())!; expect(d.y + d.height).toBe(devices[nome].viewport.height);
+    expect(t.erros).toEqual([]); await t.fechar();
+  }, 60_000);
+
   it("fechou: só volta depois dos 30 dias, e o Voltar do celular fecha a janela", async () => {
     const t = await abrir(); await t.passa(7); await t.jan.waitFor(); await t.p.goBack(); await t.passa(1); expect(await t.jan.count()).toBe(0); expect(t.p.url()).toContain(LOJA);
     await t.passa(30); expect(await t.jan.count()).toBe(0); await t.p.reload(); await t.passa(10); expect(await t.jan.count()).toBe(0);
@@ -182,10 +199,10 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("painel", () => 
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel.png"), fullPage: true });
     await p.locator('[data-sw="jn"]').dispatchEvent("click"); await p.locator("#pubGo").click(); await p.waitForTimeout(300); expect(await p.locator("#layer").innerText()).toContain("política de privacidade"); await p.locator("#layer [data-close]").last().click();
     await p.locator("[data-jnpol]").click(); const campo = p.locator('[data-lj="rod.rodape.priv"]'); await campo.fill("Nossa política."); await campo.blur();
-    await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").waitFor(); expect(await main.innerText()).toContain("Escrita em Loja > Rodapé"); await p.locator('[data-jn="segundos"]').selectOption("60");
-    await p.locator("#pubGo").click(); await p.locator("[data-pubok]").waitFor(); const res = await p.locator("#layer").innerText(); expect(res).toContain("A janela de desconto: volta a aparecer na loja"); expect(res).toContain("60 segundos");
+    await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").waitFor(); expect(await main.innerText()).toContain("Escrita em Loja > Rodapé"); expect(await p.locator('[data-jn="segundos"] option').allInnerTexts()).toEqual(["10 segundos", "15 segundos", "30 segundos", "1 minuto", "2 minutos"]); await p.locator('[data-jn="segundos"]').selectOption("10");
+    await p.locator("#pubGo").click(); await p.locator("[data-pubok]").waitFor(); const res = await p.locator("#layer").innerText(); expect(res).toContain("A janela de desconto: volta a aparecer na loja"); expect(res).toContain("10 segundos");
     await p.locator("[data-pubok]").click(); await expect.poll(() => pub).toBeTruthy(); expect(Object.keys(pub.config).sort()).toEqual(["janelaDesconto", "rodape"]);
-    expect(validarJanelaDesconto(pub.config.janelaDesconto, CUPONS, !!pub.config.rodape.privacidade)).toMatchObject({ ativo: true, segundos: 60, cupom: "PRIMEIRA10", email: true });
+    expect(validarJanelaDesconto(pub.config.janelaDesconto, CUPONS, !!pub.config.rodape.privacidade)).toMatchObject({ ativo: true, segundos: 10, cupom: "PRIMEIRA10", email: true });
     await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").click(); await p.waitForTimeout(400);
     expect(await main.innerText()).toMatch(/3 clientes · 1 pode receber/); // o "não quer mensagem" que a loja marcou vale mais que o aceite da janela
     expect(await p.locator(".rcr", { hasText: "Caio Lima" }).innerText()).toContain("não quer mensagem"); expect(await main.innerText()).toContain("(81) 91111-2222 · Energia"); expect(await p.locator('a[href*="wa.me"]').first().getAttribute("href")).toMatch(/text=Oi!$/);

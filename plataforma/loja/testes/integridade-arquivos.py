@@ -38,7 +38,7 @@ cfg = d["config"]
 cats = {c.get("chave") or c.get("key") for c in cfg.get("categorias", [])} if isinstance(cfg.get("categorias"), list) else None
 # páginas de SEO
 sm = open("sitemap.xml", encoding="utf-8").read()
-for u in re.findall(r"<loc>https://drgiga\.github\.io/([^<]*)</loc>", sm):
+for u in re.findall(r"<loc>https://drgigasuplementos\.com\.br/([^<]*)</loc>", sm):
     f = os.path.join(u, "index.html") if u.endswith("/") or u == "" else u
     if not os.path.exists(f or "index.html"): prob.append(f"sitemap aponta para {u} sem arquivo")
 ativos = [p for p in prods if p.get("at") is not False]
