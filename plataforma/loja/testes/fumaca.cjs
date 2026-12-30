@@ -8,6 +8,8 @@ const http = require("node:http"), fs = require("node:fs"), path = require("node
 const RAIZ = path.resolve(process.argv[2] || path.join(__dirname, "../../.."));
 const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml" };
 const dados = JSON.parse(fs.readFileSync(path.join(RAIZ, "dados.json"), "utf8"));
+// Pagamento online ligado (meta pagamento-servidor): o Pix vira "Pagar com Pix" e o pedido segue pelo "Prefiro finalizar pelo WhatsApp"
+const ONLINE = /<meta name="pagamento-servidor"/.test(fs.readFileSync(path.join(RAIZ, "index.html"), "utf8"));
 const junta = (a, b) => { for (const k in b) b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) ? junta((a[k] ??= {}), b[k]) : (a[k] = b[k]); };
 if (process.env.VARIAR) junta(dados.config, JSON.parse(process.env.VARIAR));
 const servidor = http.createServer((q, r) => {
@@ -63,10 +65,11 @@ const comSabor = bons.find((p) => (p.v ?? []).length > 1 && p.v.some((v) => v.st
       }
       await p.waitForTimeout(300); await seguir();
       await D.locator("label:visible,button:visible", { hasText: FORMAS[forma] }).first().click(); await p.waitForTimeout(300);
+      if (ONLINE && forma === "pix") confere((await D.locator("button:visible", { hasText: /pagar com pix/i }).count()) > 0, `${modo}: com o pagamento online ligado, o Pix mostra "Pagar com Pix"`);
       // dinheiro: a loja manda direto ao painel e o WhatsApp fica opcional (26/12; o painel pode desligar)
       const direto = D.locator("button:visible", { hasText: /finalizar pedido/i }).last();
       if (forma === "dinheiro" && (await direto.count())) { await direto.click(); await D.locator("#co-recebido a", { hasText: /WhatsApp/ }).first().click(); }
-      else await D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click();
+      else await D.locator("a:visible,button:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last().click();
       for (let i = 0; i < 20 && !wa.length; i++) await p.waitForTimeout(250);
       confere(/TOTAL:? ?R\$/i.test(wa[0] ?? ""), `${modo}: o pedido abre o WhatsApp com o total (${retirada ? "retirada" : "entrega"}, ${forma})`);
       } else console.log(`aviso: ${modo}: sem produto, forma de pagamento ou entrega ligada; pedido não testado`);

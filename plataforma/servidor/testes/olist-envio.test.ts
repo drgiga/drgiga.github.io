@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { ambiente } from "./ambiente";
 import { cifrar } from "../src/olist";
 import { enfileirarPedido, enviarPedidosOlist, seguradosPorItem, resolverEnvio, andarEnvio, cadastrosDoPedido, mudarPedidosOlist, cfgPedidosOlist } from "../src/olist-envio";
-import { vendasOlist } from "../src/index";
+import { vendaAntesDeEnviar, vendasOlist } from "../src/index";
 
 const TOTAL = Number(process.env.ENVIO_TOTAL ?? 40); // 23/12: rodado com 500; 28/12: com 60; na bateria de sempre, 40
 let env: any, fim: any; const erp: any[] = []; let sorte: () => string = () => "ok", filtroIgnorado = false, leituraFalha: () => boolean = () => false, posts = 0, seq = 0;
@@ -203,6 +203,26 @@ describe("pedido do site -> Olist", () => {
     const id = await pedido(), v = async () => new Map([[id, { numero: "7999", situacao: "Aprovado" }]]), np = posts; await enviarPedidosOlist(env, 5, v);
     expect(await envio(id)).toMatchObject({ estado: "parado", duvida: "repetido", erro: expect.stringMatching(/7999/) }); expect(posts).toBe(np);
     expect(await resolverEnvio(env, id, "enviar")).toBe(true); await jaPode(); await enviarPedidosOlist(env, 5, v); expect((await envio(id)).estado).toBe("conferido");
+  });
+  it("digitada no balcão ou sem telefone: também para e pergunta; outro nome, outro valor ou cancelada não seguram (30/12)", async () => {
+    const olha = () => vendaAntesDeEnviar(env), hoje = new Date().toISOString().slice(0, 10); let k = 88000;
+    const lanca = async (o: any) => { const id = ++k; await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,1,'x')").bind(id, String(id), hoje, o.nome, o.valor, o.sit ?? "Aprovado", o.fone ?? null).run(); await env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, origem, ecommerce, criado, em) VALUES (?,?,?,?,'x')").bind(id, o.origem ?? 0, o.ecommerce ?? null, null).run(); return id; };
+    const total = async (id: string) => (await env.DB.prepare("SELECT total FROM pedidos WHERE id=?").bind(id).first()).total;
+    const novo = async (nome: string, fone: string, frete: number) => { const id = await pedido({ situacao: "separando", frete, cliente: await cliente(nome, fone) }); await env.DB.prepare("UPDATE pedidos SET criado_em=? WHERE id=?").bind(new Date().toISOString(), id).run(); return { id, total: await total(id) }; };
+    // sem telefone, mesmo nome completo; e no balcão (PDV), mesmo celular
+    const a = await novo("Joana Prado Lima", "81927270001", 821), va = await lanca({ nome: "JOANA PRADO LIMA", valor: a.total });
+    const b = await novo("Rita Nunes", "81927270002", 822), vb = await lanca({ nome: "Consumidor", fone: "(81) 92727-0002", valor: b.total, origem: 1 });
+    // a primeira venda foi cancelada e a loja relançou no balcão, sem telefone
+    const c = await novo("Bia Souza Melo", "81927270003", 823); await lanca({ nome: "Bia Souza Melo", fone: "(81) 92727-0003", valor: c.total, sit: "Cancelado" }); const vc = await lanca({ nome: "Bia Souza Melo", valor: c.total, origem: 1 });
+    // estas não são o pedido
+    const d = await novo("Caio Reis", "81927270004", 824); await lanca({ nome: "Caio Reis Filho", valor: d.total }); await lanca({ nome: "Caio Reis", valor: d.total + 1 }); await lanca({ nome: "Caio Reis", valor: d.total, sit: "Cancelado" });
+    const np = posts; await enviarPedidosOlist(env, 10, olha);
+    for (const [x, v] of [[a, va], [b, vb], [c, vc]] as any) expect(await envio(x.id)).toMatchObject({ estado: "parado", duvida: "repetido", erro: expect.stringContaining(String(v)) });
+    expect((await envio(d.id)).estado).toBe("conferido"); expect(posts).toBe(np + 1);
+    // "É outra compra" manda uma vez; "É o mesmo pedido" não manda
+    await resolverEnvio(env, a.id, "enviar"); await resolverEnvio(env, b.id, "ja_lancado"); await jaPode(); await enviarPedidosOlist(env, 10, olha);
+    expect((await envio(a.id)).estado).toBe("conferido"); expect((await envio(b.id)).estado).toBe("conferido"); expect(posts).toBe(np + 2);
+    for (const t of ["olist_pedidos", "olist_pedido_origem"]) await env.DB.prepare(`DELETE FROM ${t} WHERE olist_id>88000`).run();
   });
   it("Olist sem guardar o número de ligação: acha pela observação e não repete", async () => {
     semLigacao = true; sorte = () => "caiu-depois"; const id = await pedido(), np = posts; expect((await mandar(id)).estado).toBe("incerto"); sorte = () => "ok";

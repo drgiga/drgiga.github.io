@@ -298,7 +298,7 @@ export async function andarEnvio(env: Env, e: Raw, vendas?: Vendas): Promise<str
     // o Claude pode estar lançando este mesmo pedido (assistente.ts), com o mesmo número de ligação
     if (await env.DB.prepare("SELECT 1 FROM assistente_propostas WHERE ref=? AND estado IN ('enviando','incerto')").bind(e.ref).first()) throw new Error("Este pedido está sendo lançado pelo Claude. Confiro de novo em seguida.");
     const v = e.repetido_ok ? undefined : (await vendas?.())?.get(e.pedido_id);
-    if (v && !/^cancel/i.test(txt(v.situacao))) throw new PrecisaDecidir(`A venda ${v.numero} do Olist parece ser este pedido (mesmo celular e valor).`, "repetido");
+    if (v && !/^cancel/i.test(txt(v.situacao))) throw new PrecisaDecidir(`A venda ${v.numero} do Olist parece ser este pedido (mesmo cliente e valor).`, "repetido");
     const corpo = await montarPedidoOlist(env, { ...p, frete_ok: e.frete_ok }, e.ref); // antes do cadastro: pedido que não pode ir não deixa cliente novo no Olist
     const modo = await exigirLigado(env, p.nome), idContato = await cadastroDoPedido(env, e, p, modo);
     await exigirLigado(env, p.nome);

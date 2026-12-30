@@ -391,6 +391,14 @@ describe.skipIf(!pronto)("no painel", () => {
       await p.click("[data-barmenu]"); expect(await p.textContent("#layer")).toContain("não lê as conversas"); expect(erros).toEqual([]);
     } finally { await p.setViewportSize({ width: 390, height: 844 }); }
   });
+  it("histórico comprido: Ver mais abre e Mostrar menos recolhe, na ficha do celular e na tela do computador", async () => {
+    expect((await api("PUT", "/api/admin/crm", { itens: Array.from({ length: 20 }, (_, i) => lemb({ id: "anotacao-" + i, tipo: "nota", quando: "", avisar: "", texto: "Nota " + i, em: new Date(Date.now() - i * 60e3).toISOString() })) })).s).toBe(200);
+    const n = (s: string) => p.$$eval(s + " .crmtl .crme", (l: any[]) => l.length), prova = async (s: string) => {
+      const antes = await n(s); await p.click(s + " [data-crmmais]"); expect(await n(s)).toBeGreaterThan(antes + 5); expect(await p.textContent(s + " [data-crmmais]")).toBe("Mostrar menos"); await p.click(s + " [data-crmmais]"); expect(await n(s)).toBe(antes); expect(await p.textContent(s + " [data-crmmais]")).toContain("Ver mais"); };
+    await abrir(); await ficha("Acaba Logo"); await prova("#layer"); await fechar(); await p.setViewportSize({ width: 1440, height: 900 });
+    try { await crm(); await p.click('#crmFila [data-crmsel="101"]'); await prova(".crmct"); expect(await p.$("#layer .sheet")).toBeNull(); } finally { await p.setViewportSize({ width: 390, height: 844 }); }
+    expect(erros).toEqual([]);
+  });
   it("tocar no aviso do celular abre o lembrete", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb()] }); await abrir("?lembrete=lembrete-1"); await p.waitForSelector("[data-crmfeito]"); expect(await p.textContent(".sheet")).toContain("Ver se o whey chegou");
   });

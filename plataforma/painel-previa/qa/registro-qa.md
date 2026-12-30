@@ -32,6 +32,8 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 | QA-19 | 29/12 | (antes de publicar) pedido com parte já recebida cancelava sem aviso, e o recebimento ficava ativo | Só o caminho do Olist conferia o recebimento; a mudança de situação não | Cancelar um pedido, vários de uma vez e a tela antiga aberta | O servidor barra e a janela diz o valor e leva ao Financeiro | `pedidos-dia.test.ts` | Corrigido |
 | QA-20 | 29/12 | (antes de publicar) sem a migração nova, a lista de Pedidos não abria | A coluna nova estava na consulta principal | Subida em que a migração falha | Sai só a coluna que falta | `painel-impressao.test.ts` | Corrigido |
 | QA-21 | 30/12 | Voltar difícil de achar nos pedidos de teste; tocar em "Pedidos" não saía dos testes | Setinha pequena sem contorno; o menu mantinha o filtro | Todas as telas com a setinha | Botão com nome da tela; menu e bloco voltam à fila | R28 |
+| QA-22 | 30/12 | Com a etapa vazia, todo filtro de Pedidos dava zero e parecia que os pedidos sumiram | O filtro só olhava a etapa aberta | Celular e computador; versões antigas também | Filtro procura em todas as etapas | R29 |
+| QA-23 | 30/12 | Filtro escolhido saía da tela; "Ver todos" sumia e a lista não recolhia; "Ver mais" do histórico não abria no computador | Redesenhar a tela zerava a rolagem das fileiras; o botão só existia com a lista fechada; o toque supunha a ficha em janela | Todas as fileiras e listas cortadas do painel | `filas`, `maisBt` e `recolher`, usados por todas | R30 |
 
 ## Falsos positivos conhecidos da varredura
 - "Produtos", "Todos", "Em oferta" em Produtos aparecem como "NOTHING": aba já ativa, ou todos os produtos de exemplo estão em oferta (a lista não muda).

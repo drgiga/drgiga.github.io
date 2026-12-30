@@ -34,7 +34,7 @@ const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await toca(D.locator("label:visible,button:visible", { hasText: /^\s*Pix/i }).first());
     const antes = await p.evaluate(() => JSON.parse(localStorage.getItem("drgiga-carrinho")).length);
     const cdp = await ctx.newCDPSession(p); await cdp.send("Emulation.setCPUThrottlingRate", { rate: lentidao });
-    await D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().evaluate((e) => e.click()); await p.waitForURL(/wa\.me|whatsapp/);
+    await D.locator("a:visible,button:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last().evaluate((e) => e.click()); await p.waitForURL(/wa\.me|whatsapp/);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }); await p.goto(BASE + "/"); await p.locator("main article").first().waitFor();
     const depois = await p.evaluate(() => ["drgiga-carrinho", "drgiga-pedidos"].map((k) => JSON.parse(localStorage.getItem(k) || "[]").length));
     await ctx.close(); return { antes, carrinho: depois[0], pedidos: depois[1] };

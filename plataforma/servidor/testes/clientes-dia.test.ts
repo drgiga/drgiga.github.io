@@ -153,7 +153,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
   it("lista grande abre de 200 em 200", async () => {
     await casa(); await ev(() => { const P = (window as any).__painel, c = P.S.cl[0]; (window as any).__cl = P.S.cl; P.S.cl = Array.from({ length: 500 }, (_, i) => ({ ...c, id: 9000 + i })); P.S.clModo = "todos"; P.render(); });
     const n = () => p.locator(".rclist .rcr").count(); expect(await n()).toBe(25);
-    for (const x of [225, 425, 500]) { await p.click("[data-clmais]"); expect(await n()).toBe(x); } expect(await p.locator("[data-clmais]").count()).toBe(0);
+    for (const x of [225, 425, 500]) { await p.click("[data-clmais]"); expect(await n()).toBe(x); } expect(await p.locator("[data-clmais]").allInnerTexts()).toEqual(["Mostrar menos"]); await p.click("[data-clmais]"); expect(await n()).toBe(25);
     await ev(() => { const P = (window as any).__painel; P.S.cl = (window as any).__cl; P.S.clMais = 0; P.render(); });
   });
   it("internet lenta ou caída: diz que está carregando, avisa a falha e tenta de novo; nunca mostra 0 clientes", async () => {

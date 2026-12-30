@@ -50,7 +50,7 @@ let falhas = 0; const ok = (c, m) => { if (!c) falhas++; console.log(c ? "ok   "
       // fecha para escolher mais produtos e volta: o toque desta compra continua valendo
       await t.comprar(); ok(!/2\. Entrega/.test(await t.titulo()) || (await t.marcadas()) === 1, `${modo}: na mesma compra não pergunta de novo`);
       if (!/3\. Pagamento/.test(await t.titulo())) await t.seguir();
-      await t.toca(t.D.locator("a:visible", { hasText: /enviar pedido/i }).last()); await t.p.waitForTimeout(500);
+      await t.toca(t.D.locator("a:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last()); await t.p.waitForTimeout(500);
       ok(/Entrega/i.test(t.wa[0] ?? "") && !/Retirada na loja/.test(t.wa[0]), `${modo}: o WhatsApp vai como entrega`);
       await t.comprar();
       ok(/2\. Entrega/.test(await t.titulo()) && (await t.marcadas()) === 0, `${modo}: na compra seguinte escolhe de novo, sem pular para o pagamento`);

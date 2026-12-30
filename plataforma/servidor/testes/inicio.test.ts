@@ -86,4 +86,14 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Início do pain
     for (const w of [320, 390, 768, 1024, 1440]) { await p.setViewportSize({ width: w, height: 850 }); await p.waitForTimeout(250); expect(await p.evaluate(() => document.documentElement.scrollWidth), "largura " + w).toBeLessThanOrEqual(w); }
     expect(erros).toEqual([]);
   });
+  it("acabando conta também o que só vendeu no Mercado Livre, sem mostrar essa venda (Fernando, 30/12)", async () => {
+    const s = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, v = S.pedidos[0]._itens[0].sku, L = S.produtos.filter((x: any) => x.site && !x.v && x.sku && x.sku !== v).slice(0, 3); L.forEach((x: any) => { x.st = 1; }); return L.map((x: any) => x.sku); });
+    const conta = async () => { await reler(); return Number(await p.innerText("[data-iniest] em")); }, antes = await conta();
+    const venda = (id: number, sku: string, sit: string, dias: number) => env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, canal, itens, itens_ok, lido_em) VALUES (?,?,date('now',?),'Cliente ML',1000,?,'Mercado Livre',?,1,'x')").bind(id, String(id), `-${dias} days`, sit, JSON.stringify([{ sku, nome: "Produto ML", q: 1, v: 1000 }])).run();
+    await venda(8801, s[0], "Aprovado", 3); await venda(8802, s[1], "Cancelado", 3); await venda(8803, s[2], "Entregue", 45); // cancelada e antiga não contam
+    expect(await conta()).toBe(antes + 1); expect(await p.evaluate(() => (window as any).__painel.S.skuMkt)).toEqual([s[0]]);
+    await p.click("[data-iniest]"); expect(await p.locator("#main .er2").count()).toBe(antes + 1);
+    expect(await p.evaluate(() => { const P = (window as any).__painel; P.S.ofil = "todos"; P.go("pedidos", ""); P.render(); return [P.S.pedOl.length, document.querySelector("#main")!.textContent!.includes("Cliente ML")]; })).toEqual([0, false]);
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id IN (8801,8802,8803)").run(); expect(erros).toEqual([]);
+  });
 }, 120_000);
