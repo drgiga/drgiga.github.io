@@ -5,6 +5,7 @@ import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./i
 import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago, cancelarPixMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
+import { aindaEsperam, avisePublico, cancelarAviso, limparAvise, marcarAvisado, paginaSair, painelAvise, pedirAviso, rodarAvise, salvarAjusteAvise, testarAviso } from "./aviseme";
 import { Est } from "./estado-sync";
 // Servidor da plataforma Dr. Giga. Rotas públicas (loja) e do painel (com login).
 import { paginaInstalar } from "./instalar";
@@ -182,6 +183,8 @@ async function historicoDosPedidos(env: Env) {
 const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
 async function vendaDosPedidos(env: Env) { const m = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m); return m; }
+/** Para o envio (30/12): a ligação certa e, na falta dela, o palpite (balcão ou sem telefone). O palpite só faz parar e perguntar à loja. */
+export async function vendaAntesDeEnviar(env: Env) { const m = new Map<string, Raw>(), palpites = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m, palpites); return new Map([...m, ...palpites]); }
 /** As vendas que aparecem na tela como feitas direto no Olist. */
 const vendasDiretas = async (env: Env): Promise<Raw[]> => vendasOlist(env, await pedidosParaJuntar(env));
 
@@ -200,7 +203,7 @@ export function vendaParecida(p: Raw, vendas: VendaLida[]): VendaLida | undefine
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
-export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>): Promise<Raw[]> {
+export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>, palpites?: Map<string, Raw>): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
@@ -242,11 +245,12 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   }
   // Lançada no balcão, ou sem telefone no Olist (29/12, Fernando: a mesma venda aparecia duas vezes): só com valor igual até no centavo,
   // até 1 dia, e o mesmo celular ou, faltando o telefone num dos lados, o mesmo nome completo. É palpite: vale só para não repetir na
-  // tela e nos totais, por isso não entra em `ligadas` (quem cancela ou envia ao Olist não age por palpite).
+  // tela e nos totais, por isso não entra em `ligadas` (quem cancela não age por palpite). O envio usa `palpites` só para parar e perguntar.
   for (const p of reais) {
-    if (juntados.has(p) || certas.has(p.id)) continue;
+    // no envio, a venda ligada mas cancelada não encerra a busca: a loja pode ter relançado no balcão
+    if (certas.has(p.id) || (juntados.has(p) && !(palpites && /^cancel/i.test(String(ligadas?.get(p.id)?.situacao ?? ""))))) continue;
     const x = vendaParecida(p, ol.filter((x) => !usadas.has(x.o.olist_id)));
-    if (x) usadas.add(x.o.olist_id);
+    if (x) { usadas.add(x.o.olist_id); palpites?.set(p.id, x.o); }
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
@@ -267,7 +271,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/saude")(c)) return json({ ok: true, servico: "drgiga-plataforma", pagamentoOnline: pagamentoOnlineAtivo(env), asaas: env.ASAAS_ENV });
   // Estoque ao vivo para a loja (22/12): só quando o painel é o dono do estoque; senão a loja fica com o do dados.json.
   if (rota("GET", "/api/estoque")(c)) {
-    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env), juntos: await juntosDaLoja(env) }, 200, { "Cache-Control": "public, max-age=60" });
+    if ((await env.KV.get("dono:estoque")) !== "plataforma") return json({ ativo: false, clube: await regrasPublicas(env), juntos: await juntosDaLoja(env), avise: await avisePublico(env) }, 200, { "Cache-Control": "public, max-age=60" });
     if (cacheEstoque && Date.now() - cacheEstoque.t < 15_000) return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
     const [ps, vs] = await Promise.all([
       env.DB.prepare("SELECT id, estoque, reservado FROM produtos").all<Raw>(),
@@ -277,7 +281,7 @@ async function publicas(c: Ctx): Promise<Response | null> {
     const p: Record<number, Raw> = {};
     for (const x of ps.results) p[x.id] = { st: livre(x.estoque, x.reservado) };
     for (const v of vs.results) ((p[v.produto_id] ??= {}).v ??= {})[v.rotulo] = livre(v.estoque, v.reservado);
-    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env), juntos: await juntosDaLoja(env) } }; // clube e juntos: uma consulta só para a loja saber de tudo
+    cacheEstoque = { t: Date.now(), corpo: { ativo: true, em: agora(), p, clube: await regrasPublicas(env), juntos: await juntosDaLoja(env), avise: await avisePublico(env) } }; // clube e juntos: uma consulta só para a loja saber de tudo
     return json(cacheEstoque.corpo, 200, { "Cache-Control": "public, max-age=10" });
   }
   // Cópia de segurança (24/12): o Drive da loja busca com a chave dele
@@ -295,6 +299,12 @@ async function publicas(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/copia/guardada")(c)) return json(await confirmarCopia(env, req, await lerJson(req, 1_000)));
   // Site em manutenção (22/12): a loja pergunta; cache curto para sair e voltar rápido
   if (rota("GET", "/api/loja/estado")(c)) return json(await estadoLoja(env, url.searchParams.get("ver")), 200, { "Cache-Control": "public, max-age=5" });
+  // Avise-me quando chegar (27/12)
+  if (rota("POST", "/api/avise")(c)) return json(await pedirAviso(env, await lerJson(req, 2_000), c.ip, url.origin));
+  if (rota("POST", "/api/avise/esperando")(c)) return json(await aindaEsperam(env, (await lerJson(req, 3_000)).tokens));
+  if (rota("POST", "/api/avise/cancelar")(c)) return json(await cancelarAviso(env, (await lerJson(req, 1_000)).token));
+  if (rota("GET", "/api/avise/sair")(c)) return paginaSair(url.searchParams.get("t") ?? "");
+  if (rota("POST", "/api/avise/sair")(c)) { await cancelarAviso(env, url.searchParams.get("t"), true); return paginaSair("", true); }
   // Clube de pontos (23/12): quem tem o link pessoal vê a própria conta (as regras vão junto do estoque ao vivo)
   if (url.pathname.startsWith("/api/clube/")) {
     const b = req.method === "POST" ? await lerJson(req, 2_000) : {};
@@ -493,6 +503,10 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json({ produtos: r.produtos });
   }
   if (rota("GET", "/api/admin/espelho")(c)) return json(await situacaoEspelho(env));
+  if (rota("GET", "/api/admin/avise")(c)) return json(await painelAvise(env));
+  if (rota("PUT", "/api/admin/avise")(c)) { const ajuste = await salvarAjusteAvise(env, await lerJson(req), por); cacheEstoque = null; return json({ ajuste }); }
+  if (rota("POST", "/api/admin/avise/teste")(c)) return json(await testarAviso(env, por, url.origin));
+  if (rota("POST", "/api/admin/avise/avisado")(c)) return json(await marcarAvisado(env, await lerJson(req), por));
   if (rota("GET", "/api/admin/clube")(c)) return json(await painelClube(env));
   if (rota("PUT", "/api/admin/clube/regras")(c)) {
     if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono muda as regras do clube.", 403);
@@ -916,7 +930,7 @@ let cacheEstoque: { t: number; corpo: Raw } | null = null;
  *  fila de cada minuto, que pega a vez no banco: os dois juntos não mandam duas vezes. Falha aqui não chega ao pedido; a fila tenta de novo. */
 const vendasNoOlist = async (env: Env) => {
   let andou = 0;
-  try { andou = (await enviarPedidosOlist(env, 2, () => vendaDosPedidos(env))).andou; } catch (e) { console.log("pedidos olist", e); }
+  try { andou = (await enviarPedidosOlist(env, 2, () => vendaAntesDeEnviar(env))).andou; } catch (e) { console.log("pedidos olist", e); }
   // o Cloudflare deixa 50 chamadas por vez, divididas com a leitura do estoque: se o envio já usou muitas, a aprovação fica para o próximo minuto
   if (andou <= 2) try { await aprovarVendasOlist(env); } catch (e) { console.log("aprovar olist", e); } // paga: aprova em seguida (29/12)
 };
@@ -961,6 +975,7 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+    if (ev.cron === "* * * * *") ctx.waitUntil(rodarAvise(env).then(() => {}, (e) => console.log("avise-me", e)));
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarLembretes(env).then(() => {}, (e) => console.log("lembretes", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto
     if (ev.cron === "* * * * *" && env.OLIST_CLIENT_ID) ctx.waitUntil(medirOlist(env).then(() => {}, (e) => console.log("medir olist", e)));
@@ -1006,6 +1021,7 @@ export default {
       // clube de pontos: pedidos a cada 5 min; balcão, aniversário e validade de hora em hora (não faz nada desligado)
       if (minuto % 5 === 0 && ev.cron === "* * * * *") { try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarClube(env, undefined, minuto === 0); } catch (e) { console.log("clube", e); } }
       if (ev.cron === "* * * * *") return; // a cada minuto só isso; o resto roda no de 3 em 3 horas
+      try { await limparAvise(env); } catch (e) { console.log("limpar avise-me", e); }
       await expirarReservas(env, async (id) => (await pagoNaEmpresa(env, id)) !== "nao");
       // Leve junto: refaz os pares das vendas de 3 em 3 horas, se o banco tem folga
       try { if (await podeGastar(env, LIMITE_FUNDO)) await apurarJuntos(env); } catch (e) { console.log("compram junto", e); }

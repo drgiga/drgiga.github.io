@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const AQUI = import.meta.dirname, SERVIDOR = join(AQUI, "../servidor");
 const porta = process.argv[2] ?? "8787", url = `http://localhost:${porta}`;
-const roda = (c, a, cwd = AQUI) => execFileSync(c, a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const roda = (c, a, cwd = AQUI) => execFileSync(c, a, { cwd, encoding: "utf8", maxBuffer: 64e6, stdio: ["ignore", "pipe", "inherit"] });
 
 if (!existsSync(join(SERVIDOR, "node_modules"))) roda("npm", ["ci", "--no-audit", "--no-fund"], SERVIDOR);
 console.log(roda("node", ["montar.mjs", url]).trim());

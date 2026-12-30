@@ -67,6 +67,7 @@ jobs:
           node $T/avisos-de-valor.cjs amostra || { echo "::error::a tela mostra um valor diferente do pedido: a loja NÃO foi publicada"; exit 1; }
           node $T/endereco-categoria.cjs amostra || { echo "::error::endereço da categoria falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/marcas.cjs amostra || { echo "::error::a busca por marcas falhou: a loja NÃO foi publicada"; exit 1; }
+          DADOS_JSON=$PWD/amostra/dados.json node $T/aviseme.cjs || { echo "::error::o Avise-me falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/compre-junto.cjs amostra || { echo "::error::o Compre junto falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/busca-banner-zap.cjs amostra || { echo "::error::busca, banner leve ou botão do WhatsApp falhou: a loja NÃO foi publicada"; exit 1; }
           node $T/rodape-cupom.cjs amostra || { echo "::error::o rodapé ou o cupom no carrinho falhou: a loja NÃO foi publicada"; exit 1; }

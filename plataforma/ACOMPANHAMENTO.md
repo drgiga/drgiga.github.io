@@ -12,6 +12,18 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
 
+## Avise-me quando chegar (27/12, pedido do Fernando)
+- O mesmo botão de antes agora abre uma janela na loja: o cliente deixa e-mail ou WhatsApp. O pedido vai para `avise_pedidos` (migração 0050, só tabela nova). Sem resposta do painel, vale o de antes (fica só no aparelho).
+- A cada minuto `src/aviseme.ts` olha o estoque livre (menos o reservado). Voltou e ficou 5 minutos: e-mail sozinho, um por pessoa, até 6 tentativas. Só WhatsApp, e-mail recusado ou e-mail desligado: vai para "Chegou, falta avisar". Acabou de novo antes de avisar: volta a esperar. Não mexe em estoque, preço nem pedido.
+- Nome, foto, link e preço do e-mail vêm do `dados.json` publicado (lido de `SITE_ARQUIVOS`; os links usam `SITE_URL`), com o desconto do Pix da loja.
+- CRM: se quem pediu já é cliente, o aviso vira anotação na ficha (`crm_registros`, tipo nota, `por` = Avise-me). Não conta no descanso entre mensagens de venda.
+- Limite por hora em cada internet e por dia em cada contato.
+- `src/email.ts` é a peça única de e-mail (`mandarEmail`, `moldura`), para as avaliações e avisos de pedido também. Ligada desde 29/12 (`avisos@` do domínio da loja, provada em 30/12). Se o e-mail for desligado, a loja pede só o WhatsApp, sozinha.
+- O contato é apagado 90 dias depois do aviso, um ano sem o produto voltar, ou na hora em que o cliente cancela (na loja ou no link do e-mail).
+- **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, mostrar também na lista de produtos no lugar do "Esgotado" (produto com vários sabores abre a página para escolher), e-mail sozinho, aviso no celular do dono, texto do aviso, e "Mandar teste" (o mesmo e-mail do cliente, só para o e-mail do login, sem contar nos números). WhatsApp sozinho depende do WhatsApp oficial.
+- Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
+- Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: 75301fc2 (a tabela pode ficar).
+
 ## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)
 - Devolvido (ok dele em 30/12): o cartão mostra "Devolvido · Cartão 3x (InfinitePay)"; dentro do pedido, valor, data e quem marcou ("avisado pela empresa" quando o aviso veio sozinho). Recebido na loja mostra só a forma. Empresa em `empresasDevolvidas` (`src/devolvidos.ts`), pela hora da devolução, para uma antiga não aparecer na nova.
 - Voltar: botão com contorno e o nome da tela de destino (`bkB`), igual nas telas do painel; o bloco e o menu "Pedidos" também tiram da lista de testes. Aprovado em 30/12. As setas de janelas e do editor da loja não mudaram.
@@ -199,6 +211,7 @@ Volta: bccce015. Só o painel, sem migração. Teste: `testes/painel-excluir-tes
 - Controles do painel (29/12): Configurar > Pedidos do site no Olist > "Aprovar a venda no Olist": quando o dinheiro entrar | eu aprovo no Olist.
 - PENDENTE, antes de "Ligado": conferir na API se a venda 7840 traz o número do pedido do site; provar no Olist de verdade a aprovação, a baixa (formato da data, conta de destino) e o cancelamento de venda aprovada e recebida (novo ok do Fernando; o cancelar ainda não estorna a conta); Pix e cartão em 3x; cliente que já tem o mesmo e-mail no Olist; pedido já digitado no balcão ou sem telefone (hoje só pega mesmo celular e valor).
 - Não provado ainda, só o teste real mostra: se o Olist guarda o nº de ligação sem o id do e-commerce (há reserva pela observação), se a venda "em aberto" baixa o estoque, se gera a conta a receber e se `/contatos` aceita o filtro por e-mail.
+- Venda já digitada à mão (30/12): antes de enviar, também procura a do balcão (PDV) e a sem telefone, pela regra `vendaParecida` (valor igual, até 1 dia, mesmo celular ou nome completo). É palpite: o envio só para e pergunta "É o mesmo pedido" ou "É outra compra"; o cancelamento continua sem agir por palpite. Limites: só vê a venda que o painel já leu do Olist; o valor tem que ser igual no centavo, então venda digitada sem o frete ou com desconto arredondado passa e iria repetida; com dois pedidos iguais do mesmo cliente no dia e só um digitado, a pergunta aparece no mais novo. Por isso, antes do "Ligado", avisar a equipe para não digitar no Olist pedido que veio do site. Sem controle novo e sem migração.
 - Testes: `olist-envio.test.ts`, `pedidos-olist-painel.test.ts`. Migração 0063. Volta: f47aa9aa.
 
 ## Financeiro > Registrar pagamento: pedido mais novo em cima (28/12, pedido do Fernando)
