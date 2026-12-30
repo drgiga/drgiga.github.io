@@ -65,6 +65,11 @@ let falhas = 0; const ok = (c, m) => { if (!c) falhas++; console.log(c ? "ok   "
         else ok((await t.marcadas()) === 1 && (await t.D.locator("#co-cep").count()) === 1, `${modo}: só entrega ligada, já vale`);
         await t.ctx.close();
       }
+      // chave desligada no painel (Entrega e retirada): já vem marcada, como antes
+      t = await abrir({ escolherEntrega: false }, { name: "Ana", phone: "(81) 99999-7777", delivery: "retirada" }); await t.comprar();
+      ok(/3\. Pagamento/.test(await t.titulo()) && /Retirada na loja/.test(await t.D.locator("[data-como-recebe]").innerText()), `${modo}: chave desligada, quem já comprou vai direto com a última escolha`); await t.ctx.close();
+      t = await abrir({ escolherEntrega: false }); await t.comprar(); await t.dados();
+      ok((await t.marcadas()) === 1 && (await t.D.locator("#co-cep").count()) === 1, `${modo}: chave desligada, cliente novo vê Entrega marcada`); await t.ctx.close();
     } catch (e) { ok(false, `${modo}: ${e.message.split("\n").slice(0, 3).join(" ")}`); }
   }
   await b.close(); process.exit(falhas ? 1 : 0);

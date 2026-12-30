@@ -478,12 +478,14 @@ export function CartSheet({
   // Entrega ou retirada (Fernando, 30/12): nada vem marcado, o cliente sempre toca. A da última compra é só um lembrete.
   // Com uma opção só ligada no painel, ela já vale.
   const podeEscolher = settings.deliveryEnabled && settings.pickupEnabled;
+  const sempreEscolhe = (settings as Settings & { alwaysChooseDelivery?: boolean }).alwaysChooseDelivery !== false; // desligado no painel: já vem marcada
   const [escolheu, setEscolheu] = useState(draft?.escolheu === true);
   const [delivery, setDelivery] = useState<"entrega" | "retirada">(() => {
     if (podeEscolher && draft?.escolheu) return draft.delivery;
+    if (podeEscolher && !sempreEscolhe && returning) return returning.delivery;
     return settings.deliveryEnabled ? "entrega" : "retirada";
   });
-  const receber = podeEscolher && !escolheu ? null : delivery;
+  const receber = podeEscolher && sempreEscolhe && !escolheu ? null : delivery;
   const escolherReceber = (d: "entrega" | "retirada") => {
     setDelivery(d);
     setEscolheu(true);
@@ -2876,7 +2878,7 @@ export function CartSheet({
                           <Icon size={19} aria-hidden /> {label}
                         </span>
                         <span className={`text-xs font-medium ${sel ? "text-white/70" : "text-[var(--dim)]"}`}>{hint}</span>
-                        {podeEscolher && returning?.delivery === key && (
+                        {podeEscolher && sempreEscolhe && returning?.delivery === key && (
                           <span className={`text-[11px] font-bold ${sel ? "text-white" : "text-[#128c4b]"}`}>Sua última escolha</span>
                         )}
                       </button>
