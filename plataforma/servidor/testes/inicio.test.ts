@@ -42,10 +42,10 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Início do pain
   it("cada passo conta certo, o atrasado fica vermelho e tocar abre os mesmos pedidos", async () => {
     const m = [["01", "novo", "pago", 180], ["02", "novo", "pago", 5], ["03", "novo", "aguardando", 60], ["04", "separando", "pago", 15], ["05", "saiu_entrega", "pago", 40], ["06", "pronto_retirada", "pago", 30], ["07", "nao_entregue", "pago", 20], ["08", "aguardando_pagamento", "aguardando", 10], ["09", "entregue", "pago", 9]] as const;
     for (const [ref, s, pg, min] of m) { const r = await enviar(ref, ref === "06" ? { delivery: "retirada", address: undefined } : {}); await por(r.id, s, pg, min); }
-    const din = await enviar("10", { delivery: "retirada", address: undefined, paymentMethod: "dinheiro" }); await por(din.id, "novo", "aguardando", 2);
+    const din = await enviar("10", { delivery: "retirada", address: undefined, paymentMethod: "dinheiro", direct: true }); await por(din.id, "novo", "aguardando", 2);
     await reler(); await foto("i2-com-pedidos");
     expect(await linha("at")).toMatchObject({ n: 1, t: expect.stringContaining("A entrega não deu certo · há 20 min") });
-    expect(await linha("sep")).toMatchObject({ n: 3, at: true, t: expect.stringMatching(/^É só separar 1 atrasado, há 3 h/) }); // em dinheiro também dá para separar, mas não está pago
+    expect(await linha("sep")).toMatchObject({ n: 3, at: true, t: expect.stringMatching(/^É só separar 1 atrasado, há 3 h/) }); // em dinheiro (direto do site, retirada) também dá para separar, mas não está pago
     expect(await linha("zap")).toMatchObject({ n: 1, at: false, t: expect.stringMatching(/Falta pagar R\$ 50,00 · há 1 h/) }); // quem ainda está pagando no site não entra
     expect(await linha("mon")).toMatchObject({ n: 1, at: false, t: expect.stringContaining("Há 15 min") }); expect(await linha("pro")).toMatchObject({ n: 2, at: false, t: expect.stringContaining("1 entrega, 1 retirada") });
     for (const k of ["at", "sep", "zap", "mon", "pro"]) {

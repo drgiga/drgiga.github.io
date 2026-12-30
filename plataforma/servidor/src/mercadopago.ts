@@ -7,7 +7,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro } from "./util";
 import { Est } from "./estado-sync";
-import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { avisarPagoEmDobro, mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
 import { jaDevolvido } from "./devolvidos";
 
 const API = "https://api.mercadopago.com";
@@ -85,7 +85,7 @@ export async function cancelarPixMercadoPago(env: Env, pedidoId: string) {
   if (!mercadoPagoPronto(env)) return;
   const pg = await Est.get(env, `mp:pix:${pedidoId}`);
   if (!pg) return;
-  const r = await mp(env, "PUT", `/v1/payments/${encodeURIComponent(pg)}`, { status: "cancelled" }).catch(() => null);
+  const r = await mp(env, "PUT", `/v1/payments/${encodeURIComponent(pg)}`, { status: "cancelled" }, undefined, 5000).catch(() => null); // 5 s: não prende o pedido novo
   if (r?.ok && r.out?.status === "cancelled") await evento(env, pedidoId, "Pix antigo cancelado no Mercado Pago (o cliente refez o pedido)");
   else console.log("mercadopago cancelar pix", pedidoId, r?.status, JSON.stringify(r?.out ?? {}).slice(0, 200));
 }
@@ -217,6 +217,7 @@ async function confirmarPagamento(env: Env, pg: Raw) {
       env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), id),
       env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado no Mercado Pago com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "mercadopago", agora()),
     ]);
+    await avisarPagoEmDobro(env, id);
   }
   return { ok: true, pago: true };
 }
