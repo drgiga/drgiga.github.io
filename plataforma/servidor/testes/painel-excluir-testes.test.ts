@@ -42,7 +42,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector("[data-pdmenu]");
     // aba Testes > selecionar todos > Excluir
     await p.click("[data-pdmenu]"); expect(await p.innerText('#layer [data-ofil="ts"]')).toContain("Pedidos de teste (43)"); await p.click('#layer [data-ofil="ts"]');
-    await p.locator(".pcards .pckh").first().click(); await p.click("[data-pselt]"); expect(await p.innerText(".pbk-h b")).toContain("43 selecionados"); expect(await semRolagemLateral()).toBe(true); await foto("1-aba-testes");
+    await p.click(".nv-g .pckh"); /* um toque marca o grupo todo, também o que passa dos 40 da tela */ expect(await p.innerText(".pbk-h b")).toContain("43 selecionados"); expect(await semRolagemLateral()).toBe(true); await foto("1-aba-testes");
     // junta também o de cliente e o que não tem a marca
     await p.evaluate((L: number[]) => { const P = (window as any).__painel; for (const n of L) P.S.psel[n] = 1; P.render(); }, [cliente.numero, semMarca.numero]);
     await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbdelgo]");
