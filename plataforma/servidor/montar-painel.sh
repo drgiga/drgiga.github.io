@@ -30,6 +30,8 @@ h, _n = _r2.subn(r"(?m)^const LJ_CATALOGO=\[.*\];$", "const LJ_CATALOGO=[];", h)
 # É por linha e não entende o código: em texto de várias linhas (entre crases), nunca comece uma linha com "// " ou "/*", porque ela some do painel sem aviso.
 import re as _re
 h = _re.sub(r"(?m)^[ \t]*/\*(?:(?!\*/)[\s\S])*\*/[ \t]*\n", "", h); h = _re.sub(r"(?m)^[ \t]*// [^\n]*\n", "", h)
+# Nos estilos, saem também os comentários e as quebras de linha entre regras (30/12), pelo mesmo limite. Só dentro de <style>.
+h = _re.sub(r"(<style[^>]*>)(.*?)(</style>)", lambda m: m[1] + _re.sub(r"(?<=[{};,])\n[ \t]*", "", _re.sub(r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/", "", m[2])) + m[3], h, flags=_re.S)
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]

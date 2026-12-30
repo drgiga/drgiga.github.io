@@ -5,12 +5,18 @@ Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJ
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
 ## Filtro escolhido sempre à vista e lista que recolhe (30/12, gravações do Fernando no iPhone)
-Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: R29 da prévia, `crm.test.ts`, `clientes-dia.test.ts` e `painel-real.test.ts`.
+Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: R30 da prévia, `crm.test.ts`, `clientes-dia.test.ts` e `painel-real.test.ts`.
 - **Fileiras que rolam de lado** (`filas`, chamada por `render` e `sheet`): ao redesenhar, cada fileira fica onde estava; se a escolha mudou, o filtro escolhido aparece inteiro. Se a pessoa só rolou a fileira, uma atualização da tela não a puxa de volta. Fileira nova: incluir a classe em `FILAS`.
 - **Listas cortadas** (`maisBt` e `recolher`): "Ver todos" e "Ver mais" viram "Mostrar menos" com a lista aberta (CRM, Negociações, Já chamei, histórico do cliente, Clientes e Lucro). Lista nova: usar `maisBt`.
 - Corrigido junto: no computador e na barra do WhatsApp, "Ver mais" do histórico do cliente dava erro e não abria.
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
+
+## Pedidos: filtro em todas as etapas (30/12, pedido do Fernando)
+- Causa: ele achou que os pedidos tinham sumido. Novos estava vazio e o filtro só procurava na etapa aberta, então tudo dava zero. Nada tinha sumido.
+- Agora o filtro procura em todas as etapas, como a busca (`S.pfT`, `pBusca`); tocar numa etapa estreita para ela. Testes, Cancelados e Todos seguem filtrando só a própria lista. No computador, com filtro, a lista substitui as colunas até limpar, como na busca.
+- O botão "Ver todos os pedidos" na etapa vazia foi proposto e ele não quis (30/12: "Talvez só lá nos filtros mesmo"). Todos os pedidos segue nos três pontinhos.
+- Peso: `montar-painel.sh` tira comentários e quebras de linha de dentro de `<style>` (cerca de 1,8 KB). Controles do painel: nenhum. Teste: R29.
 
 ## Avise-me quando chegar (27/12, pedido do Fernando)
 - O mesmo botão de antes agora abre uma janela na loja: o cliente deixa e-mail ou WhatsApp. O pedido vai para `avise_pedidos` (migração 0050, só tabela nova). Sem resposta do painel, vale o de antes (fica só no aparelho).
@@ -23,6 +29,13 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, mostrar também na lista de produtos no lugar do "Esgotado" (produto com vários sabores abre a página para escolher), e-mail sozinho, aviso no celular do dono, texto do aviso, e "Mandar teste" (o mesmo e-mail do cliente, só para o e-mail do login, sem contar nos números). WhatsApp sozinho depende do WhatsApp oficial.
 - Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
 - Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: 75301fc2 (a tabela pode ficar).
+
+## Marketplace fora do painel (30/12, pedido do Fernando: "Pode tirar Marketplace")
+Mercado Livre, Shopee e parecidos ficam só no Olist. Só o painel: servidor, loja e banco não mudam, nada foi apagado, sem migração. Volta: reverter o commit.
+- **Saiu:** Marketplace em Pedidos (três pontinhos), Início (origem das vendas), Relatórios, a chave do Financeiro, o grupo "Só marketplace" de Clientes (e a busca) e as compras de marketplace no histórico e nos produtos da ficha.
+- **Continua:** o servidor marca a venda (`marketplaceDaVenda`) e ela baixa o estoque como antes. O `real.js` não a põe em `S.pedOl`; `pedBase` e `rorOk` são a segunda trava. Sem essa marca, ela voltaria a somar como venda da loja. "Acabando" do Início e do Estoque segue contando produto vendido em marketplace: o `real.js` guarda só os códigos dos últimos 30 dias, sem cancelada (`S.skuMkt`, usado em `vendeu30`).
+- **Continua, por dentro:** quem só comprou em marketplace fica em `S.clMkt`, fora de grupo, total e mensagem. Anotação ou lembrete antigo dele ainda abre a ficha, que avisa para não chamar. A recompra segue sabendo que o cliente já recomprou por lá.
+- Controles do painel: nenhum novo; saiu a chave "Mostrar marketplace". Teste: `painel-real.test.ts` e `recompra.test.ts`.
 
 ## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)
 - Devolvido (ok dele em 30/12): o cartão mostra "Devolvido · Cartão 3x (InfinitePay)"; dentro do pedido, valor, data e quem marcou ("avisado pela empresa" quando o aviso veio sozinho). Recebido na loja mostra só a forma. Empresa em `empresasDevolvidas` (`src/devolvidos.ts`), pela hora da devolução, para uma antiga não aparecer na nova.
