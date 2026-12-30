@@ -3,4 +3,4 @@ Allow: /
 Disallow: /ajustes/
 Disallow: /teste-leitor/
 Disallow: /_ferramentas/
-Sitemap: https://drgiga.github.io/sitemap.xml
+Sitemap: https://drgigasuplementos.com.br/sitemap.xml
