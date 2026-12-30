@@ -3918,7 +3918,7 @@ function render(){
 }
 /* Busca parada no lugar (24/12, Fernando: "a tela mexe todinha"): quando a lista encolhia, a página ficava curta e pulava.
    Guarda a altura enquanto há busca e deixa o campo no mesmo ponto da tela. */
-/* voltar (gesto ou botão): o navegador só guarda a rolagem da página; a de #rol é guardada aqui, por tela */
+/* voltar (gesto ou botão): a rolagem de cada tela é guardada aqui, no celular e no computador */
 let rolGo=false;const rolPos={};
 /* rolagem da tela: no celular é a de #rol, no computador a da página */
 const rolProprio=()=>getComputedStyle($('#rol')).overflowY!='visible',rolY=()=>rolProprio()?$('#rol').scrollTop:scrollY,rolTo=y=>{if(rolProprio())$('#rol').scrollTop=y;else scrollTo(0,y)};
@@ -5115,13 +5115,14 @@ route();if(!location.hash&&(BARRA||innerWidth>860&&crmPrim())){tab='mais';sub='c
 /* Voltar do aparelho com uma ficha aberta fecha a ficha, e só o seguinte muda de tela (Fernando, 30/12).
    Abrir ficha põe um passo a mais no histórico (mesmo endereço); fechada pelo X, esse passo sobra e é pulado sozinho na volta. */
 (()=>{const ab=()=>$('#layer .sheet'),marca=()=>{if(!history.state)history.replaceState({v:1},'')},poe=()=>{if(ab()&&!history.state?.ficha){marca();history.pushState({ficha:1},'')}};let h=location.hash;marca();
+ history.scrollRestoration='manual'; // a rolagem de cada tela é a de rolPos: a do navegador devolvia a da primeira ficha aberta
  new MutationObserver(poe).observe($('#layer'),{childList:true});
  const fecha=()=>{const g=$('#layer [data-gkeep]'),v=$('#layer .sh .shbk'),x=$('#layer .sheet [data-close]');if(g)g.click();else if(v)v.click();else if(x)x.click();else closeSheet()};
  addEventListener('popstate',()=>{if(!history.state){marca();h=location.hash;return} // endereço novo (menu ou link), não é voltar: todo passo já visitado tem marca
   const de=h;h=location.hash;
   if(ab()){if(history.state?.ficha&&h==de)return;if(h!=de){history.pushState({v:1},'',location.pathname+location.search+de);h=de;rolGo=true}fecha();poe()}
   else if(h==de&&!history.state?.ficha)history.back()})})();
-addEventListener('hashchange',()=>{const pelaTela=rolGo;rolGo=false;route();render();if(!pelaTela&&rolProprio())rolTo(rolPos[tab+'|'+sub]||0)});
+addEventListener('hashchange',()=>{const pelaTela=rolGo;rolGo=false;route();render();if(!pelaTela)rolTo(rolPos[tab+'|'+sub]||0)});
 addEventListener('resize',()=>{clearTimeout(window.__rt);window.__rt=setTimeout(render,150)});
 render();
 }

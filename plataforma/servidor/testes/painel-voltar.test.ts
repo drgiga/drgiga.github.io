@@ -60,6 +60,12 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("dois aparelhos 
     await ir("pedidos"); await ficha(); await p.evaluate(() => { location.hash = "#mais"; }); await p.waitForTimeout(250); expect((await aqui())[0]).toBe("#mais");
     // dentro da ficha: volta para a ficha, depois fecha
     await ir("pedidos"); await ficha(); await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`); await p.waitForSelector(`[data-dost="${a.numero}|1"]`); await volta(); let n = 0; while ((await aqui())[1] && n++ < 3) await volta(); expect(await aqui()).toEqual(["#pedidos", false]); expect(n).toBeLessThan(3);
+    // a lista fica onde estava, mesmo quando outra ficha já tinha sido aberta em outro ponto; e cada tela volta no seu ponto
+    await ir("clientes"); await ir("pedidos"); await p.evaluate(() => { const P = (window as any).__painel; P.S.pedidos = [...P.S.pedidos, ...Array.from({ length: 40 }, (_, i) => ({ ...P.S.pedidos[0], n: 90000 + i }))]; P.render(); const f = document.createElement("div"); f.style.height = "3000px"; document.querySelector("#main")!.after(f); });
+    const rola = (y: number) => p.evaluate((v: number) => { const r = document.querySelector("#rol")!; if (getComputedStyle(r).overflowY !== "visible") r.scrollTop = v; else scrollTo(0, v); }, y), onde = () => p.evaluate(() => { const r = document.querySelector("#rol")!; return Math.round(getComputedStyle(r).overflowY !== "visible" ? r.scrollTop : scrollY); });
+    const abre = async () => { await p.evaluate((x: number) => { const b = document.createElement("button"); b.dataset.ped = String(x); document.querySelector("#main")!.append(b); b.click(); b.remove(); }, a.numero); await p.waitForSelector("#layer .st-h"); };
+    await rola(100); await abre(); await p.click("#layer .sh [data-close]"); await p.waitForTimeout(100); await rola(600); await p.waitForTimeout(100); await abre(); expect(await volta()).toEqual(["#pedidos", false]); expect(await onde()).toBe(600);
+    await ir("produtos"); expect(await onde()).toBe(0); await volta(); expect(await aqui()).toEqual(["#pedidos", false]); expect(await onde()).toBe(600);
     // mexeu e não salvou: pergunta antes de perder
     await p.evaluate(() => (window as any).__painel.go("produtos")); await p.waitForTimeout(100);
     await p.evaluate(() => { const P = (window as any).__painel; P.sheet("Editar teste", '<div class="sbody"><input id="xq" value="a"></div>'); (document.querySelector("#layer [role=dialog]") as any).dataset.guard = "1"; P.S._g0 = "a"; });
