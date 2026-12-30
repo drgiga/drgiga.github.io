@@ -29,7 +29,7 @@ const TIPOS = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await toca(p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last());
     await seguir(); await D.locator("input[name=customerName]").fill("Teste da Loja"); await D.locator("input[name=customerPhone]").fill("81999998888");
     await seguir();
-    if (longe) { await D.locator("input[name=cep]").pressSequentially("01310100"); await p.waitForTimeout(1500); await D.locator("input[name=addressNumber]").fill("100"); } else await toca(D.locator("button:visible", { hasText: /Retirada/ }).first());
+    if (longe) { await toca(D.locator("#co-receber button", { hasText: /Entrega/ })); await D.locator("input[name=cep]").pressSequentially("01310100"); await p.waitForTimeout(1500); await D.locator("input[name=addressNumber]").fill("100"); } else await toca(D.locator("button:visible", { hasText: /Retirada/ }).first());
     await seguir();
     await toca(D.locator("label:visible,button:visible", { hasText: /^\s*Pix/i }).first());
     const antes = await p.evaluate(() => JSON.parse(localStorage.getItem("drgiga-carrinho")).length);

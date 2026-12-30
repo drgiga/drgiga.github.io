@@ -269,6 +269,8 @@ type CheckoutDraft = {
   phone: string;
   email?: string;
   delivery: "entrega" | "retirada";
+  // o cliente tocou em Entrega ou Retirada nesta compra (rascunho antigo não tem a marca: escolhe de novo)
+  escolheu?: boolean;
   cep: string;
   street: string;
   addressNumber: string;
@@ -295,6 +297,11 @@ function writeCheckoutDraft(d: CheckoutDraft | null) {
   } catch {
     /* sem armazenamento: segue sem rascunho */
   }
+}
+// Carrinho vazio (pedido enviado ou pago): a próxima compra escolhe de novo entre entrega e retirada.
+export function esquecerEscolhaEntrega() {
+  const d = readCheckoutDraft();
+  if (d?.escolheu) writeCheckoutDraft({ ...d, escolheu: false });
 }
 
 /* --------------------------- Pedido / checkout --------------------------- */
@@ -468,12 +475,20 @@ export function CartSheet({
   const convidaClube = !!clube && !contaClube && !clubePediu;
   const cpfOn = cpfCfg.on || convidaClube;
   const cpfEnvio = cpfOn && isValidCpf(cpf) ? { cpf: cpf.replace(/\D/g, "") } : {};
+  // Entrega ou retirada (Fernando, 30/12): nada vem marcado, o cliente sempre toca. A da última compra é só um lembrete.
+  // Com uma opção só ligada no painel, ela já vale.
+  const podeEscolher = settings.deliveryEnabled && settings.pickupEnabled;
+  const [escolheu, setEscolheu] = useState(draft?.escolheu === true);
   const [delivery, setDelivery] = useState<"entrega" | "retirada">(() => {
-    if (draft?.delivery === "retirada" && settings.pickupEnabled) return "retirada";
-    if (draft?.delivery === "entrega") return "entrega";
-    if (returning?.delivery === "retirada" && settings.pickupEnabled) return "retirada";
+    if (podeEscolher && draft?.escolheu) return draft.delivery;
     return settings.deliveryEnabled ? "entrega" : "retirada";
   });
+  const receber = podeEscolher && !escolheu ? null : delivery;
+  const escolherReceber = (d: "entrega" | "retirada") => {
+    setDelivery(d);
+    setEscolheu(true);
+    setFormError("");
+  };
   // CEP já informado na faixa do topo (ou num pedido anterior) vem
   // preenchido; o endereço é buscado de novo ao abrir.
   const [cep, setCep] = useState(() =>
@@ -523,6 +538,7 @@ export function CartSheet({
       phone,
       email,
       delivery,
+      escolheu,
       cep: cep.replace(/\D/g, ""),
       street,
       addressNumber,
@@ -533,7 +549,7 @@ export function CartSheet({
       reference,
       notes,
     });
-  }, [step, name, phone, email, delivery, cep, street, addressNumber, complement, neighborhood, city, stateUf, reference, notes]);
+  }, [step, name, phone, email, delivery, escolheu, cep, street, addressNumber, complement, neighborhood, city, stateUf, reference, notes]);
   const [couponInput, setCouponInput] = useState("");
   const [cartCouponOpen, setCartCouponOpen] = useState(false);
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
@@ -871,7 +887,7 @@ export function CartSheet({
       ? haversineKm(originLat, originLng, customerCoords.lat, customerCoords.lng)
       : null;
   const shippingQuote =
-    delivery === "entrega"
+    receber === "entrega"
       ? quoteShipping(settings, neighborhood, distanceKm, payableCents)
       : null;
   const shippingFeeCents = shippingQuote?.status === "fee" ? (shippingQuote.feeCents ?? 0) : 0;
@@ -971,7 +987,9 @@ export function CartSheet({
     }
   }, [appliedCoupon, items.length]);
   const freightLabel =
-    delivery === "retirada"
+    receber === null
+      ? "Depende da sua escolha"
+      : receber === "retirada"
       ? "Sem custo (retirada na loja)"
       : shippingQuote?.status === "free"
         ? "Grátis"
@@ -1101,7 +1119,10 @@ export function CartSheet({
   };
 
   const entregaError = (): CheckoutFieldError | null => {
-    if (delivery !== "entrega") return null;
+    if (receber === null) {
+      return { step: "entrega", fieldId: "co-receber", message: "Escolha como quer receber: entrega ou retirada." };
+    }
+    if (receber !== "entrega") return null;
     if (cep.replace(/\D/g, "").length !== 8) {
       return {
         step: "entrega",
@@ -1394,6 +1415,7 @@ export function CartSheet({
     setAddressNumber("");
     setComplement("");
     setReference("");
+    setEscolheu(false);
     setFormError("");
     setStep("dados");
   };
@@ -2265,8 +2287,9 @@ export function CartSheet({
       </div>
       <div className="flex items-start justify-between gap-3 p-3">
         <p className="min-w-0">
-          <span className="block text-xs font-bold uppercase text-[var(--dim)]">
-            {delivery === "entrega" ? "Entrega" : "Retirada"}
+          <span className="mb-0.5 flex items-center gap-2 text-base font-bold" data-como-recebe>
+            {delivery === "entrega" ? <Truck size={18} className="shrink-0" aria-hidden /> : <Store size={18} className="shrink-0" aria-hidden />}
+            {delivery === "entrega" ? "Entrega no seu endereço" : "Retirada na loja"}
           </span>
           {delivery === "entrega" ? (
             <>
@@ -2279,7 +2302,12 @@ export function CartSheet({
               </span>
             </>
           ) : (
-            "Retirada na loja, sem custo"
+            <>
+              Você busca em {(settings as Settings & { pickupAddress?: string }).pickupAddress || "Candeias, Jaboatão dos Guararapes/PE"}
+              <span className="block text-xs font-semibold text-[var(--dim)]">
+                Sem custo{settings.openingHours.trim() ? ` · ${settings.openingHours.trim()}` : ""}
+              </span>
+            </>
           )}
         </p>
         <button
@@ -2294,6 +2322,20 @@ export function CartSheet({
         </button>
       </div>
     </div>
+  );
+
+  // Logo acima do botão de enviar ou pagar: a última coisa que ele lê é onde vai receber.
+  const ondeRecebe = (
+    <p className="mb-2 flex items-start gap-1.5 text-[13px] leading-snug" data-onde-recebe>
+      {delivery === "entrega" ? <Truck size={15} className="mt-0.5 shrink-0" aria-hidden /> : <Store size={15} className="mt-0.5 shrink-0" aria-hidden />}
+      <span className="min-w-0">
+        {delivery === "entrega" ? (
+          <><strong>Entrega</strong> em {street.trim()}, {addressNumber.trim()}, {neighborhood.trim()}</>
+        ) : (
+          <><strong>Retirada na loja</strong>, você vem buscar</>
+        )}
+      </span>
+    </p>
   );
 
   const cartFreteBox = (
@@ -2806,52 +2848,43 @@ export function CartSheet({
               }}
               className="flex flex-col gap-4"
             >
-              <fieldset>
+              <fieldset id="co-receber">
                 <legend className="text-base font-bold">Como você quer receber?</legend>
                 <div
-                  className={`mt-2 grid gap-2 ${
-                    settings.deliveryEnabled && settings.pickupEnabled
-                      ? "grid-cols-2"
-                      : "grid-cols-1"
-                  }`}
+                  className={`mt-2 grid gap-2 ${podeEscolher ? "grid-cols-2" : "grid-cols-1"}`}
                 >
-                  {settings.deliveryEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => setDelivery("entrega")}
-                    aria-pressed={delivery === "entrega"}
-                    className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl border-2 px-3 py-3 font-bold ${
-                      delivery === "entrega" ? "border-black bg-black text-white" : "border-[var(--border)]"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Truck size={19} aria-hidden /> Entrega
-                    </span>
-                    <span className={`text-xs font-medium ${delivery === "entrega" ? "text-white/70" : "text-[var(--dim)]"}`}>
-                      Receba em casa
-                    </span>
-                  </button>
-                  )}
-                  {settings.pickupEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => setDelivery("retirada")}
-                    aria-pressed={delivery === "retirada"}
-                    className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl border-2 px-3 py-3 font-bold ${
-                      delivery === "retirada" ? "border-black bg-black text-white" : "border-[var(--border)]"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Store size={19} aria-hidden /> Retirada
-                    </span>
-                    <span className={`text-xs font-medium ${delivery === "retirada" ? "text-white/70" : "text-[var(--dim)]"}`}>
-                      Pegue na loja
-                    </span>
-                  </button>
-                  )}
+                  {([["entrega", "Entrega", "Receba em casa", Truck, settings.deliveryEnabled], ["retirada", "Retirada", "Pegue na loja", Store, settings.pickupEnabled]] as const).map(([key, label, hint, Icon, on]) => {
+                    if (!on) return null;
+                    const sel = receber === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => escolherReceber(key)}
+                        aria-pressed={sel}
+                        className={`flex min-h-[92px] flex-col items-center justify-center gap-1 rounded-2xl border-2 px-3 py-3 font-bold ${
+                          sel ? "border-black bg-black text-white" : formError && receber === null ? "border-[var(--accent)] bg-white" : "border-[var(--border)] bg-white"
+                        }`}
+                      >
+                        <span
+                          aria-hidden
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${sel ? "border-white" : "border-[var(--dim)]"}`}
+                        >
+                          {sel && <span className="h-2.5 w-2.5 rounded-full bg-white" />}
+                        </span>
+                        <span className="flex items-center gap-2">
+                          <Icon size={19} aria-hidden /> {label}
+                        </span>
+                        <span className={`text-xs font-medium ${sel ? "text-white/70" : "text-[var(--dim)]"}`}>{hint}</span>
+                        {podeEscolher && returning?.delivery === key && (
+                          <span className={`text-[11px] font-bold ${sel ? "text-white" : "text-[#128c4b]"}`}>Sua última escolha</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </fieldset>
-              {delivery === "entrega" && (
+              {receber === "entrega" && (
                 <>
                   <div>
                     <label htmlFor="co-cep" className="text-base font-bold">CEP</label>
@@ -3020,7 +3053,7 @@ export function CartSheet({
                 </>
               )}
 
-              {delivery === "retirada" && (
+              {receber === "retirada" && (
                 <div className="rounded-2xl bg-[var(--space-surface-alt)] p-4 text-sm">
                   <p className="flex items-start gap-2">
                     <MapPin size={17} className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden />
@@ -3278,6 +3311,7 @@ export function CartSheet({
 
               {clube && noClube && pontosPedido > 0 && <RendePontos r={clube} pontos={pontosPedido} retirada={delivery === "retirada"} />}
 
+              <div className="-mb-3">{ondeRecebe}</div>
               {orderWhatsappUrl && payOnline ? payButton() : orderWhatsappUrl ? (
                 // Link de verdade, com a mensagem do pedido já na
                 // URL e atualizada ao digitar: tocar abre o
@@ -3519,6 +3553,7 @@ export function CartSheet({
                 )}
               </span>
             </div>
+            {ondeRecebe}
             {sendOrderLink()}
           </div>
         )}
@@ -3544,7 +3579,7 @@ export function CartSheet({
             ) : (
               <>
                 {summary}
-                {step === "pagamento" && sendOrderLink()}
+                {step === "pagamento" && <div>{ondeRecebe}{sendOrderLink()}</div>}
               </>
             )}
             {trustBlock}
