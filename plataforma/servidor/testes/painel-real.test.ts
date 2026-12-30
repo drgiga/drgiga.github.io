@@ -270,7 +270,7 @@ describe.skipIf(!pronto)("painel real", () => {
       const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => (P.S.oor === "mkt" ? -1 : ((m.querySelector("[data-pfopen]") as HTMLElement).click(), +(document.querySelector(`#layer [data-oor="${k}"] small`)?.textContent ?? -1))), menu = () => { (m.querySelector("[data-pdmenu]") as HTMLElement).click(); const t = document.querySelector('#layer [data-oor="mkt"]')?.textContent ?? ""; P.closeSheet(); return t; }; return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: m.querySelectorAll(".pcard").length, todas: b("todas"), olist: b("Olist"), mkt: menu(), site: b("Site"), txt: (m as HTMLElement).innerText }; };
       P.go("pedidos", ""); const lista = ve(); S.oor = "mkt"; const so = ve(); S.oor = "todas";
       const rel: any = {}; for (const k of ["todas", "Site", "PDV", "Olist", "mkt"]) { S.ror = k; const r = S.relReal("hoje"); rel[k] = r.T.vendas; if (k === "mkt") rel.reg = r.real.reg; }
-      S.ror = "todas"; P.go("inicio", ""); P.render(); rel.botao = !!document.querySelector('#main [data-ror="mkt"]'); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.closeSheet(); P.render();
+      S.ror = "todas"; P.go("inicio", ""); P.render(); (document.querySelector("#main [data-irorab]") as HTMLElement).click(); rel.botao = !!document.querySelector('#layer [data-iror="mkt"]'); P.closeSheet(); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.closeSheet(); P.render();
       return { lista, so, sem, rel }; });
     expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: expect.stringContaining("(1)"), todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
     expect(mk.so).toMatchObject({ ml: true, direta: false, aba: 1 }); expect(mk.so.txt).toContain("Mercado Livre");
@@ -442,8 +442,8 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.waitForSelector("#rl-faixa");
     const est = async () => (await (await worker.fetch(new Request(BASE + "/api/loja/estado"), env)).json()).manutencao;
     await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.waitForTimeout(300);
-    const b = p.locator(".ih2site");
-    expect(await b.textContent()).toContain("Site no ar");
+    const b = p.locator("#main .lst:not(.on)"), eti = async () => { await p.evaluate(() => (window as any).__painel.go("inicio", "")); const t = await p.textContent(".hjs"); await p.click(".hjs"); return t; };
+    expect(await eti()).toContain("Site no ar"); // a etiqueta só mostra o estado e leva a Dados da loja (30/12)
     if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/site-botao-inicio.png" });
     await b.click(); await p.waitForSelector("#lstConf");
     if (process.env.FOTOS) { await p.waitForTimeout(600); await p.screenshot({ path: process.env.FOTOS + "/site-botao-confirmar.png" }); }
@@ -451,11 +451,11 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(await est()).toBe(false); // sem digitar MANUTENÇÃO, não sai do ar
     await p.fill("#lstConf", "MANUTENÇÃO"); await p.click("[data-lstok]");
     await expect.poll(est, { timeout: 10000 }).toBe(true);
-    await expect.poll(() => b.textContent()).toContain("Site em manutenção");
+    await expect.poll(eti).toContain("Site em manutenção");
     if (process.env.FOTOS) { await p.waitForTimeout(400); await p.screenshot({ path: process.env.FOTOS + "/site-botao-manutencao.png" }); }
     await b.click(); await p.click("[data-lstok]"); // voltar ao ar não pede palavra
     await expect.poll(est, { timeout: 10000 }).toBe(false);
-    await expect.poll(() => b.textContent()).toContain("Site no ar");
+    await expect.poll(eti).toContain("Site no ar");
     expect(erros).toEqual([]);
   }, 90_000);
 

@@ -10,6 +10,18 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Marcar o grupo (ele disse "Fica melhor né", 30/12): no celular o título de cada grupo ganhou "Marcar todos" com caixinha, à esquerda, na linha das caixinhas dos pedidos (nome e lugar escolhidos por ele); o nome do grupo fica à direita, como o computador já tinha no alto da coluna (`pTds`). Marca só o grupo; venda do Olist fica de fora. Aprovado em 30/12.
 - Controles do painel: nenhum ajuste novo. Teste: R28 da prévia e `pedidos-dia.test.ts`.
 
+## Início pelo caminho do pedido do site (30/12, imagem aprovada pelo Fernando no cartão das 02h27)
+Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: `testes/inicio.test.ts`.
+- **Pedidos do site**, nesta ordem: Precisa de atenção (só aparece quando tem), Pago é só separar, Combinado no WhatsApp, Separando, Pronto. Cada linha tem a quantidade e há quanto tempo o mais antigo espera. Os grupos são `PINI`, usados também como filtro da tela de Pedidos: o número do Início é o que abre ao tocar. Pelo menu, Pedidos abre sem esse filtro.
+- Se houver pedido em dinheiro ou com dia combinado, o título vira "É só separar" e a linha diz quantos são pagos. Quem ainda está pagando no site não entra.
+- **Vermelho = atrasado.** Conta o tempo com a loja aberta, lido de Dados da loja > Horário (`horLoja`; se não entender, conta o dia todo e avisa). No WhatsApp são horas corridas, como a reserva. Dia combinado no futuro não atrasa; Correios também não.
+- **Controles:** Configurar > Página inicial (painel_estado > recompra > cfg.ini). Padrão: 1 h para separar, 1 h separando, 2 h na entrega, 2 h na retirada, 24 h no WhatsApp.
+- **Estoque:** acabando, só dos produtos vendidos em 30 dias (`vendeu30`); abre o Estoque com esse filtro, que sai num toque.
+- **Vendas:** a origem é um botão só, que abre em Site e não muda o filtro dos Relatórios.
+- **Saiu do Início:** tirar do ar (a etiqueta leva a Dados da loja), Vender no balcão (fica em Criar e no fim do menu do computador), clientes para chamar e lembretes (CRM), sem foto e sem descrição (Produtos), e a explicação das origens (agora na janela do botão).
+- Se os pedidos não carregarem, o Início diz isso e oferece tentar de novo; nunca "Nenhum pedido esperando".
+- As janelas ficam em `publico/painel/inicio.js`, por causa do limite de 1 MB da página.
+
 ## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
 Código em `servidor/publico/painel/automacoes.js`, fora da página por causa do limite de 1 MB. Não aparece na barra do WhatsApp nem na prévia solta.
 Volta: reverter o commit. Sem migração. Teste: "automações" em `testes/crm.test.ts`. Só o painel; servidor e loja não mudam.
