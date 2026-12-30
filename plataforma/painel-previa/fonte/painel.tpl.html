@@ -1427,7 +1427,7 @@ const NEXTL={7:'Postado',1:'Separar',2:'Saiu p/ entrega',6:'Pronto p/ retirar',3
 /* Pedidos: filtros, seleção em massa, alertas e cartões no celular (Fernando escolheu 1, 2, 4 e 7 em 20/12) */
 const hm=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+String(m%60).padStart(2,'0'):'');
 function alertsOf(p){const a=[];if(p.canc&&S.cancTxt)a.push(['wa',S.cancTxt(p)]);if(p.envio&&S.envTxt&&S.envTxt(p))a.push(['wa',S.envTxt(p)]);if(p.st==5&&p.pg=='pago')a.push(['er','Cancelado, mas está pago']);if(p.ol||p.st==5||[3,4].includes(p.st))return a;if(p.atencao)a.push(['er','Confira o pagamento']);if(p.falta)a.push([stOf(p)==9?'er':'wa',esc(p.falta)]);
- if(p.avisos)p.avisos.forEach(t=>{if(p.sitS=='novo'||t.startsWith('NÃO COBRE'))a.push(['er',esc(t.split(':')[0])])}); // pago em dobro: aparece até a entrega
+ if(p.avisos)p.avisos.forEach(t=>{if(p.sitS=='novo'||pNao(t))a.push(['er',esc(t.split(':')[0])])}); // pago em dobro: aparece até a entrega
  if(p.pg=='aguardando'&&/^Pix/.test(p.pag)&&p.min>=120)a.push(['er',`Pix não pago há ${hm(p.min)}`]);
  if(p.pg=='aguardando'&&p.resH!=null&&p.resH<=6)a.push(['wa',`Reserva do estoque vence em ${p.resH} h`]);
  if(p.parado>=1440)a.push(['wa',`Parado em ${STAT[stOf(p)][0]} há ${Math.floor(p.parado/1440)} dia${p.parado>=2880?'s':''}`]);return a}
@@ -1904,7 +1904,7 @@ const iniMin=(k,p)=>(k=='at'?p.pg=='estornado'?p.devMin:p.sitMin:k=='sep'?p.pg==
 function iniAtrasa(k,p,m){const c=iniCfg();if(k=='at'||p.prev&&p.prev>diaLocal())return false;if(k=='zap')return m>c.zap*60;
  if(k=='pro'&&[7,8].includes(p.st))return false;/* nos Correios não depende da loja */if(p.prev&&p.prev<diaLocal())return true;
  const n=Date.now();return minLoja(n-m*6e4,n)>c[k=='pro'?isRet(p)?'ret':'rua':k]}
-const pMotivo=p=>p.pg=='estornado'?'Pagamento devolvido':p.st==5&&p.pg=='pago'?'Cancelado, falta devolver o dinheiro':stOf(p)==9?'A entrega não deu certo':p.canc?'Falta cancelar no Olist':p.envio&&S.envTxt&&S.envTxt(p)?'Confira o envio ao Olist':'Confira o pagamento';
+const pMotivo=p=>p.pg=='estornado'?'Pagamento devolvido':p.st==5&&p.pg=='pago'?'Cancelado, falta devolver o dinheiro':stOf(p)==9?'A entrega não deu certo':p.canc?'Falta cancelar no Olist':p.envio&&S.envTxt&&S.envTxt(p)?'Confira o envio ao Olist':p.avisos?.some(pNao)?'Não cobre sem conferir: já foi pago em outro pedido':'Confira o pagamento';
 function iniLinha([k,nm,f]){const L=naFila().filter(f).map(p=>[p,iniMin(k,p)]).sort((a,b)=>b[1]-a[1]),n=L.length;if(!n&&k=='at')return'';
  const A=L.filter(([p,m])=>iniAtrasa(k,p,m)),q=(X,g)=>X.filter(x=>g(x[0])).length,ha=X=>(X.length>1?'o mais antigo ':'')+'há '+pHa(Math.round(X[0][1]));
  const pg=q(L,p=>p.pg=='pago'),R=q(L,isRet),C=q(L,p=>[7,8].includes(p.st)),E=n-R-C,pl=(x,a,b)=>x?x+' '+(x==1?a:b):'';
@@ -1946,7 +1946,8 @@ const pLarga=()=>innerWidth>=1100; // colunas lado a lado só quando cabem; abai
 const pBusca=()=>!!norm(S.pq).trim();
 const pColunas=()=>pLarga()&&['0','1','2'].includes(S.ofil)&&S.oor!='mkt'&&!pBusca();
 // pedido que trava a operação: vai para "Resolver agora"
-const pProb=p=>!p.ol&&(!!(p.envio&&S.envTxt&&S.envTxt(p))||!!(p.canc&&S.cancTxt)||(p.st==5?p.pg=='pago':![3,4].includes(p.st)&&(stOf(p)==9||p.pg=='estornado'||!!p.atencao)));
+const pNao=t=>t.startsWith('NÃO COBRE'); // o cliente já pagou a mesma compra em outro pedido
+const pProb=p=>!p.ol&&(!!(p.envio&&S.envTxt&&S.envTxt(p))||!!(p.canc&&S.cancTxt)||(p.st==5?p.pg=='pago':![3,4].includes(p.st)&&(stOf(p)==9||p.pg=='estornado'||!!p.atencao||!!p.avisos?.some(pNao))));
 // filtros de um toque
 const PPL=[['','Todos',()=>true],['pago','Pagos',p=>p.pg=='pago'],['falta','Falta pagar',p=>p.pg=='aguardando'&&p.st!=5],['ent','Entrega',p=>!p.ol&&!isRet(p)],['ret','Retirada',p=>!p.ol&&isRet(p)]];
 const pPil=p=>(PPL.concat(PINI).find(x=>x[0]==(S.ppl||''))||PPL[0])[2](p);

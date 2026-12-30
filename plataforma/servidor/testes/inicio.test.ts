@@ -55,6 +55,14 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Início do pain
     // pelo menu, Pedidos abre inteiro, sem o filtro que veio do Início
     await p.click('[data-ini="at"]'); await p.click('#bot [data-go="inicio"]'); await p.click('#bot [data-go="pedidos"]'); expect(await p.locator(".nv-pl [data-ppl=at]").count()).toBe(0); expect(await p.locator(".nv-et [data-ofil='0'].on").count()).toBe(1);
   });
+  it("compra já paga em outro pedido (NÃO COBRE) aparece em Precisa de atenção, não em Para separar, e sai quando o pedido termina", async () => {
+    await reler(); const at = (await linha("at")).n, sep = (await linha("sep")).n, r = await enviar("11", { delivery: "retirada", address: undefined, paymentMethod: "dinheiro", direct: true }); await por(r.id, "novo", "aguardando", 200);
+    await reler(); expect((await linha("sep")).n).toBe(sep + 1);
+    await env.DB.prepare("UPDATE pedidos SET aviso='NÃO COBRE sem conferir: o cliente já pagou R$ 50,00 pelo site no pedido nº 1, da mesma compra.' WHERE id=?").bind(r.id).run(); await reler();
+    expect((await linha("at")).n).toBe(at + 1); await env.DB.prepare("UPDATE pedidos SET situacao='entregue' WHERE situacao='nao_entregue'").run(); await reler(); // sozinho, o motivo dele aparece
+    expect(await linha("at")).toMatchObject({ n: 1, t: expect.stringContaining("Não cobre sem conferir: já foi pago em outro pedido") }); expect((await linha("sep")).n).toBe(sep); await foto("i6-nao-cobre");
+    await por(r.id, "separando", "aguardando", 200); await reler(); expect((await linha("at")).n).toBe(1); await por(r.id, "retirado", "pago", 200); await reler(); expect(await p.locator('[data-ini="at"]').count()).toBe(0);
+  });
   it("os prazos mudam em Configurar, ficam guardados e não apagam os outros ajustes", async () => {
     await p.evaluate(() => { const P = (window as any).__painel; P.S.rec = { ...P.S.rec, cfg: { desc: 9 } }; P.go("mais", ""); }); await p.click("[data-inicfg]"); await foto("i3-prazos");
     expect(await p.innerText("#layer")).toContain("conta o dia todo"); await p.selectOption('[data-inip="sep"]', "240"); await p.click("[data-inicfgok]");
