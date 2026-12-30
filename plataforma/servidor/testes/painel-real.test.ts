@@ -263,27 +263,28 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(orig.pdv).toMatchObject({ pedidos: 1, vendas: 5000 });
     expect(orig.olist).toMatchObject({ pedidos: 1, vendas: 7000 });
     expect(orig.todas).toMatchObject({ pedidos: banco.n + 2, vendas: banco.v + 12000 });
-    // 28/12: venda de marketplace fora da lista e das contagens de Pedidos; só no botão Marketplace. Nos totais do Início e dos Relatórios também só entra no botão próprio.
-    const mk = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, antes = S.pedOl;
-      const ol = (n: string, mkt: string) => ({ ol: true, id: n, n, or: "Olist", mkt, cli: "Cliente " + n, tel: "—", quando: "", tot: 1000, pag: "Pix", ent: "Olist", sit: "Entregue", st: 3, dias: 0, min: 5, _em: Date.now() - 300000, _forma: "pix", _retira: false, _bairro: "", itens: [], _itens: [] });
-      S.pedOl = [ol("7701", "Mercado Livre"), ol("7702", "")]; S.ofil = "todos";
-      const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => (P.S.oor === "mkt" ? -1 : ((m.querySelector("[data-pfopen]") as HTMLElement).click(), +(document.querySelector(`#layer [data-oor="${k}"] small`)?.textContent ?? -1))), menu = () => { (m.querySelector("[data-pdmenu]") as HTMLElement).click(); const t = document.querySelector('#layer [data-oor="mkt"]')?.textContent ?? ""; P.closeSheet(); return t; }; return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: m.querySelectorAll(".pcard").length, todas: b("todas"), olist: b("Olist"), mkt: menu(), site: b("Site"), txt: (m as HTMLElement).innerText }; };
-      P.go("pedidos", ""); const lista = ve(); S.oor = "mkt"; const so = ve(); S.oor = "todas";
-      const rel: any = {}; for (const k of ["todas", "Site", "PDV", "Olist", "mkt"]) { S.ror = k; const r = S.relReal("hoje"); rel[k] = r.T.vendas; if (k === "mkt") rel.reg = r.real.reg; }
-      S.ror = "todas"; P.go("inicio", ""); P.render(); (document.querySelector("#main [data-irorab]") as HTMLElement).click(); rel.botao = !!document.querySelector('#layer [data-iror="mkt"]'); P.closeSheet(); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.closeSheet(); P.render();
-      return { lista, so, sem, rel }; });
-    expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: expect.stringContaining("(1)"), todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
-    expect(mk.so).toMatchObject({ ml: true, direta: false, aba: 1 }); expect(mk.so.txt).toContain("Mercado Livre");
-    expect(mk.sem.mkt).toBe(""); // sem venda de marketplace, sem botão
-    expect(mk.rel).toMatchObject({ Site: banco.v, PDV: 0, Olist: 1000, mkt: 1000, todas: banco.v + 1000, botao: true });
-    expect(mk.rel.reg).toEqual([["Mercado Livre", 1000]]);
-    // Financeiro: começa sem o marketplace; ligando, mostra à parte (sem mudar o "a receber") e continua ligado depois de recarregar
-    const ligaMk = () => p.evaluate(() => { const P = (window as any).__painel; P.S.pedOl = [{ ol: true, id: 1, n: "7701", or: "Olist", mkt: "Mercado Livre", cli: "x", tel: "", quando: "", tot: 123456, pag: "", ent: "", sit: "", st: 3, dias: 0, min: 0, _em: Date.now(), itens: [], _itens: [] }]; P.go("receber", ""); P.render(); });
-    const hero = () => p.locator("#main .pxhero").innerText(), total = () => p.locator("#main .pxbig").innerText();
-    await ligaMk(); expect(await hero()).not.toContain("marketplace"); const aRec = await total();
-    await p.locator("#main .fnmk").click(); await expect.poll(hero).toMatch(/1\.234,56\s+em 1 venda de marketplace/); expect(await total()).toBe(aRec);
-    await p.reload(); await p.waitForTimeout(1500); await ligaMk(); expect(await hero()).toContain("marketplace");
-    await p.locator("#main .fnmk").click(); await expect.poll(hero).not.toContain("marketplace");
+    // 30/12 (Fernando): marketplace não aparece em lugar nenhum do painel. O servidor segue marcando a venda; a tela não a recebe, e Pedidos, Início, Relatórios e Financeiro não têm botão nem valor dela
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, canal, itens_ok, lido_em) VALUES (7701,'7701',date('now'),'Cliente ML',1000,'Aprovado','Mercado Livre',0,'x'), (7702,'7702',date('now'),'Cliente direto',1000,'Entregue',NULL,0,'x'), (7703,'7703',date('now'),'Cliente PDV',3000,'Entregue',NULL,0,'x')").run();
+    await env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, em) VALUES (7703,'7703',1,'x')").run();
+    await p.reload(); await p.waitForTimeout(1500);
+    const mk = await p.evaluate(async () => { const P = (window as any).__painel, S = P.S, r: any = {}, main = () => document.querySelector("#main") as HTMLElement, caixa = () => (document.querySelector("#layer") as HTMLElement).innerText;
+      r.servidor = (await (await fetch("/api/admin/pedidos?completo=1")).json()).olist.map((o: any) => [String(o.numero), o.mkt]).sort();
+      r.tela = S.pedOl.map((o: any) => [o.n, o.or]).sort();
+      S.ofil = "todos"; P.go("pedidos", ""); P.render(); r.lista = main().innerText; r.cartoes = main().querySelectorAll(".pcard").length;
+      (main().querySelector("[data-pdmenu]") as HTMLElement).click(); r.menu = caixa(); P.closeSheet();
+      (main().querySelector("[data-pfopen]") as HTMLElement).click(); r.filtro = caixa(); P.closeSheet();
+      r.v = {}; for (const k of ["todas", "Site", "PDV", "Olist"]) { S.ror = k; r.v[k] = S.relReal("hoje").T.vendas; } S.ror = "todas";
+      P.go("inicio", ""); P.render(); (main().querySelector("[data-irorab]") as HTMLElement).click(); r.inicio = caixa(); P.closeSheet();
+      P.go("relatorios", ""); P.render(); r.rel = main().innerText; r.origens = [...main().querySelectorAll("[data-ror]")].map((b: any) => b.dataset.ror);
+      P.go("receber", ""); P.render(); r.fin = main().innerText; return r; });
+    expect(mk.servidor).toEqual([["7701", "Mercado Livre"], ["7702", ""], ["7703", ""]]);
+    expect(mk.tela).toEqual([["7702", "Olist"], ["7703", "PDV"]]);
+    expect(mk.lista).toContain("Cliente direto"); expect(mk.lista).toContain("Cliente PDV"); expect(mk.lista).not.toContain("Cliente ML");
+    expect(mk.v).toEqual({ todas: banco.v + 4000, Site: banco.v, PDV: 3000, Olist: 1000 });
+    expect(mk.origens).toEqual(["todas", "Site", "PDV", "Olist"]);
+    for (const k of ["lista", "menu", "filtro", "inicio", "rel", "fin"]) expect(mk[k], k).not.toMatch(/marketplace|mercado livre|shopee/i);
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id IN (7701,7702,7703)").run(); await env.DB.prepare("DELETE FROM olist_pedido_origem WHERE olist_id=7703").run();
+    await p.reload(); await p.waitForTimeout(1500);
     await p.evaluate(() => (window as any).__painel.go("relatorios", "")); await p.waitForTimeout(600);
     const txt = await p.textContent("#main");
     expect(txt).not.toContain("Números de exemplo"); expect(txt).not.toContain("Conversão"); expect(txt).toContain("visitas do site ainda não são medidas");
