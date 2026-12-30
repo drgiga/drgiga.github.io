@@ -81,6 +81,16 @@ const confere = (ok, nome) => { console.log(ok ? "ok   " : "FALHA", nome); if (!
       confere((await p.evaluate(() => localStorage.getItem("drgiga-cupom") || "")).includes("TESTE10"), `${n}: o cupom segue para as próximas etapas`);
       confere(!erros.length, `${n}: sem erro na compra ${erros[0] ?? ""}`); await c.close();
     }
+    // Link compartilhado pelo painel (30/12): /?cupom=CÓDIGO aplica sozinho; tirar o cupom e recarregar não traz de volta.
+    { const compra = (p) => p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click(), tirar = (p) => p.getByRole("button", { name: "Remover cupom TESTE10" });
+      const { p, c, erros } = await abre(opt, null, "?cupom=teste10"); await p.locator("[data-comprar]").first().waitFor({ state: "attached" });
+      await p.goto(BASE + `produto/${pasta}/`); await compra(p); await tirar(p).waitFor(); confere(true, `${n}: link do cupom abre a loja vazia e o cupom entra com o primeiro produto`);
+      await p.goto(BASE + "?cupom=teste10"); await p.locator("main").first().waitFor(); await p.goto(BASE + `produto/${pasta}/?cupom=teste10`); await compra(p); await tirar(p).click();
+      await p.reload(); await p.locator("main").first().waitFor(); await compra(p); await p.getByRole("button", { name: "Tem cupom?" }).waitFor(); await p.waitForTimeout(500);
+      confere((await tirar(p).count()) === 0, `${n}: cupom tirado pelo cliente não volta ao recarregar`); confere(!erros.length, `${n}: link do cupom sem erro ${erros[0] ?? ""}`); await c.close(); }
+    { const { p, c, erros } = await abre(opt, null, `produto/${pasta}/?cupom=NAOEXISTE`); await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click();
+      await p.getByRole("button", { name: /finalizar compra/i }).last().waitFor(); await p.waitForTimeout(600);
+      confere((await p.evaluate(() => (localStorage.getItem("drgiga-cupom") || "") + (localStorage.getItem("drgiga-janela-cupom") || ""))) === "" && !erros.length, `${n}: cupom do link que não existe não atrapalha a compra`); await c.close(); }
   }));
   await b.close(); srv.close(); console.log(ruim ? `${ruim} falha(s)` : "Tudo certo"); process.exit(ruim ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
