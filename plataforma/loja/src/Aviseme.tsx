@@ -1,5 +1,5 @@
 // Janela do "Avise-me quando chegar" (imagem aprovada por Fernando em 27/12): deixa e-mail ou WhatsApp sem sair da loja.
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Bell, Check } from "lucide-react";
 import { formatPhoneBR, flavorImage, type Product, productImage, SheetShell, useBackLayer, useSheetDismiss } from "./comum";
@@ -17,6 +17,8 @@ const CSS = `
 .avm-b{margin-top:18px;min-height:54px;width:100%;border-radius:14px;background:#00a651;color:#fff;font-weight:900;font-size:17px;text-transform:uppercase}.avm-b.k{background:#111}.avm-b:disabled{opacity:.6}
 .avm-m{font-size:13px;line-height:1.4;color:#5f5f66;text-align:center;margin:11px 0 0}.avm-c{display:block;margin:6px auto 0;min-height:44px;padding:0 12px;font-size:14.5px;font-weight:700;text-decoration:underline;color:#44444a}
 .avm-ok{width:66px;height:66px;border-radius:50%;background:#00a651;color:#fff;display:grid;place-items:center;margin:4px auto 14px;animation:avm-pop .45s cubic-bezier(.2,1.5,.4,1) both}.avm-f{text-align:center}.avm-f .avm-s{font-size:16px;overflow-wrap:anywhere}
+/* teclado aberto: a janela cabe na parte visível e o botão fica preso acima do teclado */
+.avm-tec .avm-x{top:4px;right:12px;width:36px;height:36px;font-size:20px}.avm-tec{bottom:auto!important;box-shadow:0 0 0 100vmax rgba(0,0,0,.55)}.avm-tec .sheet-up{max-height:100%!important;animation:none}.avm-tec .avm-b{position:sticky;bottom:10px;z-index:2;box-shadow:0 0 0 10px #fff}
 @keyframes avm-pop{from{transform:scale(0)}}@media(prefers-reduced-motion:reduce){.avm-ok{animation:none}}
 `;
 
@@ -51,6 +53,27 @@ export function AvisemeSheet({ product, flavor, onClose }: { product: Product; f
   const [erro, setErro] = useState<{ t: string; campo?: string } | null>(null), [indo, setIndo] = useState(false);
   // o "Aviso ligado" guardado no aparelho ainda vale no painel? Se já foi avisado, mostra o formulário de novo
   useEffect(() => { if (watch) void conferirAvisos(product.id, [flavor]).then(() => { if (!avisoLigado(product.id, flavor)) setFeito(false); }); }, []);
+  // Teclado do iPhone (o mesmo caso da janela de desconto, 29/12): ele cobre a tela sem encolher a página, e o botão sumia atrás.
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport, w = caixa.current, fundo = w?.closest<HTMLElement>("[role=dialog]");
+    if (!vv || !w || !fundo) return;
+    let quadro = 0;
+    const ajustar = () => {
+      const campo = document.activeElement, digita = campo instanceof HTMLInputElement && w.contains(campo);
+      const aberto = (digita || fundo.classList.contains("avm-tec")) && vv.scale < 1.05 && vv.height < document.documentElement.clientHeight - 120;
+      fundo.classList.toggle("avm-tec", aberto);
+      fundo.style.top = aberto ? `${vv.offsetTop}px` : ""; fundo.style.height = aberto ? `${vv.height}px` : "";
+      return aberto && digita ? campo : null;
+    };
+    const mudou = () => { cancelAnimationFrame(quadro); quadro = requestAnimationFrame(() => {
+      const campo = ajustar(), alto = campo?.labels?.[0] ?? campo, rola = campo?.closest(".avm");
+      if (alto && rola) rola.scrollTop += alto.getBoundingClientRect().top - rola.getBoundingClientRect().top - 4;
+    }); };
+    const rolou = () => { ajustar(); }; // rolagem do dedo: acompanha a tela sem puxar o campo de volta
+    vv.addEventListener("resize", mudou); vv.addEventListener("scroll", rolou); w.addEventListener("focusin", mudou); w.addEventListener("focusout", mudou);
+    return () => { cancelAnimationFrame(quadro); vv.removeEventListener("resize", mudou); vv.removeEventListener("scroll", rolou); w.removeEventListener("focusin", mudou); w.removeEventListener("focusout", mudou); };
+  }, []);
   const nome = product.name.split(" / ")[0], foto = (flavor && flavorImage(product, flavor)) || productImage(product);
 
   const enviar = async (e: FormEvent) => {
@@ -75,7 +98,7 @@ export function AvisemeSheet({ product, flavor, onClose }: { product: Product; f
   return (
     <SheetShell label="Avise-me quando chegar" onClose={onClose} sheetStyle={sheetStyle}>
       <style>{CSS}</style>
-      <div style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <div ref={caixa} style={{ position: "relative", display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div className="avm-g" {...dragHandlers}><i /></div>
         <button type="button" className="avm-x" aria-label="Fechar" onClick={onClose}>×</button>
         {feito ? (
