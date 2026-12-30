@@ -1,0 +1,33 @@
+# Monta a lista de Pedidos do painel com o banco real e mostra só contagens (30/12). Só leitura: nada é gravado nem publicado.
+# Roda quando plataforma/servidor/.pedidos-lista muda. A primeira linha dele é o commit do servidor a conferir.
+name: Servidor (conferir a lista de pedidos)
+on:
+  push:
+    branches: [oficial, claude/project-thread-j4h6wa]
+    paths: ["plataforma/servidor/.pedidos-lista"]
+permissions:
+  contents: read
+concurrency: servidor-pedidos-lista
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Conferir
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          export BANCO=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          H=$(head -1 .pedidos-lista | grep -oE '^[0-9a-f]{8,40}$'); git checkout -q "$H" -- src
+          echo "export { pedidosCompletos };" >> src/index.ts
+          npx esbuild src/index.ts --bundle --format=esm --platform=node --external:cloudflare:* --log-level=error --outfile=/tmp/servidor.mjs
+          node conferir/pedidos-lista.mjs /tmp/servidor.mjs
