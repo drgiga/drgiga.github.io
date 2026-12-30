@@ -534,8 +534,9 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     // para a ficha por situação (28/12): há quanto tempo está na etapa, quando pagou e quando o dinheiro voltou
     if (p.controla_estoque === 0) o.semEst = true; // chegou pelo WhatsApp: o estoque não é mexido por este pedido
     if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); }
-    if (p.pago_em) o.pagoQ = quando(p.pago_em);
-    if (p.devolvido_em) o.devQ = quando(p.devolvido_em);
+    const haMin = (d) => Math.max(0, Math.round((agoraMs - Date.parse(d)) / 60000)); // para o tempo de espera no Início
+    if (p.pago_em) { o.pagoQ = quando(p.pago_em); o.pagoMin = haMin(p.pago_em); }
+    if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); }
     if (p.atencao) o.atencao = p.atencao;
     if (p.situacao === "aguardando_pagamento") o.falta = "Esperando o pagamento no site";
     if (p.observacao) o.obs = p.observacao;
@@ -596,7 +597,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     notasPed = notas;
     situacoes = r.situacoes || {};
     const agoraMs = Date.parse(r.agora) || Date.now();
-    S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs));
+    S.pedidos = r.itens.map((p) => converterPedido(p, agoraMs)); S.pedLido = true;
     if (conf && fotoItens) juntarConferidos(conf); // conferido em outro aparelho aparece aqui
     for (const [n, v] of digitando) { const p = S.pedidos.find((x) => x.n === n); if (p) p.nota = v; } // o que ainda não gravou continua na tela
     // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
