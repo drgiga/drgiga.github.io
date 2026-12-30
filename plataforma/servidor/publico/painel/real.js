@@ -598,7 +598,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (conf && fotoItens) juntarConferidos(conf); // conferido em outro aparelho aparece aqui
     for (const [n, v] of digitando) { const p = S.pedidos.find((x) => x.n === n); if (p) p.nota = v; } // o que ainda não gravou continua na tela
     // vendas do Olist e do PDV (23/12): só para ver; a venda do site já lançada no Olist não repete (o servidor tira)
-    S.pedOl = (r.olist || []).map((o) => converterOlist(o, agoraMs));
+    // venda de marketplace não aparece no painel, ele vê no Olist (Fernando, 30/12). O servidor segue marcando (o.mkt) e contando o estoque
+    S.pedOl = (r.olist || []).filter((o) => !o.mkt).map((o) => converterOlist(o, agoraMs));
     await carregarRecebimentos(); // o "a receber" de exemplo não vale no modo real
     render(); adiantarMapas();
   }
@@ -1406,7 +1407,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const FORMA_REL = { pix: ["Pix", "com o desconto do Pix"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
   function relatorioReal(per) {
-    // 24/12 (Fernando): somam também Olist e PDV, com o filtro de origem (Todas / Site / PDV Olist / Digitadas no Olist); 28/12: marketplace fora de Todas, só no botão próprio
+    // 24/12 (Fernando): somam também Olist e PDV, com o filtro de origem (Todas / Site / PDV Olist / Digitadas no Olist); 28/12: marketplace fora de tudo desde 30/12
     const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && !p.teste).concat(S.pedOl || []).filter((p) => p.st !== 5 && p._em && rorOk(p));
     const dia0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
     let buckets = [], prevB = [], lbl, cmp;
@@ -1433,7 +1434,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const imgDe = (sku) => { const pr = (S.produtos || []).find((x) => x.sku === sku || (sku && sku.startsWith(x.sku))); return pr && IMG ? IMG[pr.k] : undefined; };
     const top = somar(doPeriodo.flatMap((p) => p._itens.map((i) => [i.nome, i.q]))).slice(0, 6).map(([n, v]) => [n, v, imgDe(doPeriodo.flatMap((p) => p._itens).find((i) => i.nome === n)?.sku)]);
     const sab = somar(doPeriodo.flatMap((p) => p._itens.map((i) => [i.sab, i.q]))).slice(0, 5);
-    const reg = somar(doPeriodo.map((p) => [p.ol ? (p.mkt ? p.mkt : p.or === "PDV" ? "PDV Olist" : "Pedido digitado no Olist") : p._retira ? "Retirada na loja" : p._bairro || "Entrega (sem bairro)", p.tot])).slice(0, 6);
+    const reg = somar(doPeriodo.map((p) => [p.ol ? (p.or === "PDV" ? "PDV Olist" : "Pedido digitado no Olist") : p._retira ? "Retirada na loja" : p._bairro || "Entrega (sem bairro)", p.tot])).slice(0, 6);
     const pag = Object.entries(FORMA_REL).map(([k, [n, d]]) => [n, doPeriodo.filter((p) => p._forma === k).reduce((a, p) => a + p.tot, 0), d]);
     const outras = doPeriodo.filter((p) => !FORMA_REL[p._forma]).reduce((a, p) => a + p.tot, 0); // forma vazia ou "múltiplas" no Olist
     if (outras) pag.push(["Outras / não informada", outras, "forma não informada no Olist"]);
