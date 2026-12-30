@@ -191,6 +191,7 @@ Volta: bccce015. Só o painel, sem migração. Teste: `testes/painel-excluir-tes
 - Controles do painel (29/12): Configurar > Pedidos do site no Olist > "Aprovar a venda no Olist": quando o dinheiro entrar | eu aprovo no Olist.
 - PENDENTE, antes de "Ligado": conferir na API se a venda 7840 traz o número do pedido do site; provar no Olist de verdade a aprovação, a baixa (formato da data, conta de destino) e o cancelamento de venda aprovada e recebida (novo ok do Fernando; o cancelar ainda não estorna a conta); Pix e cartão em 3x; cliente que já tem o mesmo e-mail no Olist; pedido já digitado no balcão ou sem telefone (hoje só pega mesmo celular e valor).
 - Não provado ainda, só o teste real mostra: se o Olist guarda o nº de ligação sem o id do e-commerce (há reserva pela observação), se a venda "em aberto" baixa o estoque, se gera a conta a receber e se `/contatos` aceita o filtro por e-mail.
+- Venda já digitada à mão (30/12): antes de enviar, também procura a do balcão (PDV) e a sem telefone, pela regra `vendaParecida` (valor igual, até 1 dia, mesmo celular ou nome completo). É palpite: o envio só para e pergunta "É o mesmo pedido" ou "É outra compra"; o cancelamento continua sem agir por palpite. Limite: só vê a venda que o painel já leu do Olist. Sem controle novo e sem migração.
 - Testes: `olist-envio.test.ts`, `pedidos-olist-painel.test.ts`. Migração 0063. Volta: f47aa9aa.
 
 ## Financeiro > Registrar pagamento: pedido mais novo em cima (28/12, pedido do Fernando)

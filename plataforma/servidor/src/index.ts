@@ -182,6 +182,8 @@ async function historicoDosPedidos(env: Env) {
 const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
 async function vendaDosPedidos(env: Env) { const m = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m); return m; }
+/** Para o envio (30/12): a ligação certa e, na falta dela, o palpite (balcão ou sem telefone). O palpite só faz parar e perguntar à loja. */
+export async function vendaAntesDeEnviar(env: Env) { const m = new Map<string, Raw>(), palpites = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m, palpites); return new Map([...m, ...palpites]); }
 /** As vendas que aparecem na tela como feitas direto no Olist. */
 const vendasDiretas = async (env: Env): Promise<Raw[]> => vendasOlist(env, await pedidosParaJuntar(env));
 
@@ -200,7 +202,7 @@ export function vendaParecida(p: Raw, vendas: VendaLida[]): VendaLida | undefine
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
-export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>): Promise<Raw[]> {
+export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>, palpites?: Map<string, Raw>): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
   const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
     FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
@@ -242,11 +244,12 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   }
   // Lançada no balcão, ou sem telefone no Olist (29/12, Fernando: a mesma venda aparecia duas vezes): só com valor igual até no centavo,
   // até 1 dia, e o mesmo celular ou, faltando o telefone num dos lados, o mesmo nome completo. É palpite: vale só para não repetir na
-  // tela e nos totais, por isso não entra em `ligadas` (quem cancela ou envia ao Olist não age por palpite).
+  // tela e nos totais, por isso não entra em `ligadas` (quem cancela não age por palpite). O envio usa `palpites` só para parar e perguntar.
   for (const p of reais) {
-    if (juntados.has(p) || certas.has(p.id)) continue;
+    // no envio, a venda ligada mas cancelada não encerra a busca: a loja pode ter relançado no balcão
+    if (certas.has(p.id) || (juntados.has(p) && !(palpites && /^cancel/i.test(String(ligadas?.get(p.id)?.situacao ?? ""))))) continue;
     const x = vendaParecida(p, ol.filter((x) => !usadas.has(x.o.olist_id)));
-    if (x) usadas.add(x.o.olist_id);
+    if (x) { usadas.add(x.o.olist_id); palpites?.set(p.id, x.o); }
   }
   const mesmo = (o: Raw) => usadas.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
@@ -916,7 +919,7 @@ let cacheEstoque: { t: number; corpo: Raw } | null = null;
  *  fila de cada minuto, que pega a vez no banco: os dois juntos não mandam duas vezes. Falha aqui não chega ao pedido; a fila tenta de novo. */
 const vendasNoOlist = async (env: Env) => {
   let andou = 0;
-  try { andou = (await enviarPedidosOlist(env, 2, () => vendaDosPedidos(env))).andou; } catch (e) { console.log("pedidos olist", e); }
+  try { andou = (await enviarPedidosOlist(env, 2, () => vendaAntesDeEnviar(env))).andou; } catch (e) { console.log("pedidos olist", e); }
   // o Cloudflare deixa 50 chamadas por vez, divididas com a leitura do estoque: se o envio já usou muitas, a aprovação fica para o próximo minuto
   if (andou <= 2) try { await aprovarVendasOlist(env); } catch (e) { console.log("aprovar olist", e); } // paga: aprova em seguida (29/12)
 };
