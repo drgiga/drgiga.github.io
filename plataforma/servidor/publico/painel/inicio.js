@@ -3,7 +3,7 @@
 (() => {
 "use strict";
 const INI=window.__painel.INI,{I,S,ROR,closeSheet,esc,horLoja,iniCfg,iniRor,recSet,render,sheet,toast}=INI.p();
-function iniRorSheet(){const D={todas:'Site, presencial e digitadas. Marketplace fica fora',Site:'Pedidos feitos na loja online. Lançou no Olist depois, conta uma vez só',PDV:'Vendas do PDV do Olist, dos últimos 60 dias',Olist:'Lançadas à mão no Olist, dos últimos 60 dias',mkt:'Mercado Livre, Shopee e parecidos'};
+function iniRorSheet(){const D={todas:'Site, PDV Olist e digitadas. Marketplace fica fora',Site:'Pedidos feitos na loja online. Lançou no Olist depois, conta uma vez só',PDV:'Vendas do PDV do Olist, dos últimos 60 dias',Olist:'Lançadas à mão no Olist, dos últimos 60 dias',mkt:'Mercado Livre, Shopee e parecidos'};
  sheet('Vendas de onde?',`<div class="sbody"><div class="am">${ROR.concat((S.pedOl||[]).some(p=>p.mkt)?[['mkt','Marketplace']]:[]).map(([k,l])=>`<button class="am-i ${iniRor()==k?'on':''}" data-iror="${k}" aria-pressed="${iniRor()==k}"><span>${l}<small>${D[k]}</small></span>${iniRor()==k?I('check','s'):''}</button>`).join('')}</div></div>`)}
 // prazos do vermelho: Configurar > Página inicial
 function iniCfgSheet(){const c=iniCfg(),s=(k,l,o,f)=>`<label class="f">${l}<select class="in" data-inip="${k}">${o.map(n=>`<option value="${n}" ${c[k]==n?'selected':''}>${f(n)}</option>`).join('')}</select></label>`,H=n=>n<60?n+' minutos':n/60+(n==60?' hora':' horas'),m=[30,60,120,180,240,480,1440];
