@@ -1487,7 +1487,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       semItens: conta.filter((p) => !p.itens.length).length, // venda ainda sem itens lidos: não dá para dizer que marca foi
       soMkt: c.pedidos.length && c.pedidos.every((p) => p.mkt) ? ult.mkt : "",
       lendo: c.pedidos.some((p) => p.lendo) && c.pedidos.every((p) => p.mkt || p.lendo), // canal ainda não lido no Olist: espera para saber se é marketplace
-      site: c.site, idO: c.idOlist, optout: clubeVale ? !c.clube.promo : !!c.janela && !c.janela.aceite && String(c.criado_em) >= c.janela.em /* chegou pela janela da loja sem marcar a caixinha: não recebe promoção */, clubeNao: clubeVale && !c.clube.promo, janela: c.janela || null, env: null, orig: c.site ? "Site" : c.olist ? "Balcão" : "WhatsApp", real: true,
+      site: c.site, idO: c.idOlist, optout: clubeVale ? !c.clube.promo : !!c.janela && !c.janela.aceite && String(c.criado_em) >= c.janela.em /* chegou pela janela da loja sem marcar a caixinha: não recebe promoção */, clubeNao: clubeVale && !c.clube.promo, janela: c.janela || null, env: null, orig: c.site ? "Site" : c.olist ? "Olist" : "WhatsApp", real: true,
     };
     if (c.olist) Object.assign(o, { // ficha do Olist (22/12)
       doc: c.olist.doc || "", tipo: c.olist.tipo || "Física", fant: c.olist.fant || "", fone: c.olist.fone ? fone(c.olist.fone) : "",
