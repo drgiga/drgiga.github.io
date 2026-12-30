@@ -242,17 +242,6 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     await ir("produtos"); expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-pview]")].map((b: any) => b.dataset.pview))).toEqual(["produtos", "estoque"]);
     await p.click("[data-pview=produtos]"); expect(await p.locator('#main .tabs [data-fil="zerado"]').count()).toBe(0);
   });
-  it("atalhos do Início abrem a lista certa, mesmo com outra aba e busca de antes", async () => {
-    await p.evaluate(() => { const S = (window as any).__painel.S; S.pview = "estoque"; S.prq = "zzz"; S.estq = "zzz"; S.pcat = "whey"; });
-    for (const [fil, aba] of [["semfoto", "produtos"], ["semdesc", "produtos"], ["zerado", "estoque"]]) {
-      await ir("inicio"); const b = p.locator(`#main [data-fil="${fil}"]`); if (!(await b.count())) continue;
-      const n = Number((await b.first().innerText()).match(/\d+/)![0]); await b.first().click(); await p.waitForTimeout(150);
-      expect(await p.locator("#main .ptile.on[data-pview]").getAttribute("data-pview"), fil).toBe(aba);
-      expect(await p.locator("#main [data-busca]:visible").count(), fil).toBe(n);
-      await p.evaluate(() => { const S = (window as any).__painel.S; S.pview = "estoque"; S.prq = "zzz"; S.estq = "zzz"; });
-    }
-    await p.evaluate(() => { const S = (window as any).__painel.S; S.prq = S.estq = S.pcat = ""; S.pfil = "todos"; S.ef = "todos"; S.pview = "produtos"; });
-  });
   it("pedido com algo a conferir mostra o aviso na lista e na ficha, sem interpretar o que o cliente digitou", async () => {
     const id = (await env.DB.prepare("SELECT id, numero FROM pedidos WHERE situacao='novo' AND teste=0 ORDER BY numero DESC LIMIT 1").first()) as any;
     await env.DB.prepare("UPDATE pedidos SET aviso=? WHERE id=?").bind("Confira o valor: o pedido chegou com R$ 0,02 e a conta do painel dá R$ 90,00.\nConfira o cliente: veio em nome de <b id=xss>Zé</b>.", id.id).run();

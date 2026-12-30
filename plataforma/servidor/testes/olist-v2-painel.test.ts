@@ -62,16 +62,16 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
     await p.waitForSelector("#rl-faixa"); await p.click('[data-act="criar"]'); expect(await p.locator(".vbal").count()).toBe(0);
     await p.waitForSelector("#rl-ol2", { state: "attached" });
-    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.waitForSelector(".vbh"); // aparece ao fechar a janela
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.waitForSelector("nav.side .vbs", { state: "attached" }); // aparece ao fechar a janela
     // na abertura seguinte já vem pronto, antes da resposta
-    atraso = 8000; await p.reload(); await p.waitForSelector(".vbh", { state: "attached", timeout: 6000 }); expect(await p.locator("#rl-ol2").count()).toBe(0); atraso = 0; // a capa de abertura ainda pode estar por cima
+    atraso = 8000; await p.reload(); await p.waitForSelector("nav.side .vbs", { state: "attached", timeout: 6000 }); expect(await p.locator("#rl-ol2").count()).toBe(0); atraso = 0; // a capa de abertura ainda pode estar por cima
     await p.reload(); await p.waitForSelector("#rl-ol2", { state: "attached" });
-    // Vender no balcão (28/12): Olist ligado = botão no Início e em Criar, só abre o PDV do Olist
-    await p.waitForSelector(".vbh");
-    expect(await p.getAttribute(".vbh", "href")).toBe("https://erp.olist.com/pdv"); expect(await p.getAttribute(".vbh", "rel")).toBe("noopener");
+    // Vender no balcão (28/12): Olist ligado = item no menu do computador e em Criar, fora do Início (30/12); só abre o PDV do Olist
+    expect(await p.locator("#main .vbal").count()).toBe(0);
+    expect(await p.getAttribute("nav.side .vbs", "href")).toBe("https://erp.olist.com/pdv"); expect(await p.getAttribute("nav.side .vbs", "rel")).toBe("noopener");
     await p.click('[data-act="criar"]'); await p.waitForSelector(".vbc"); expect(await p.locator('[data-go="pdv"]').count()).toBe(0);
     await p.evaluate(() => (window as any).__painel.closeSheet());
-    await p.setViewportSize({ width: 1280, height: 800 }); expect(await p.isVisible("nav.side .vbs")).toBe(true); expect(await p.isVisible(".vbh")).toBe(false); await p.setViewportSize({ width: 390, height: 844 });
+    await p.setViewportSize({ width: 1280, height: 800 }); expect(await p.isVisible("nav.side .vbs")).toBe(true); await p.setViewportSize({ width: 390, height: 844 });
     await p.click("#rl-mais"); await p.click("#rl-ol2");
     await p.waitForSelector("#rl-ol2-ler");
     expect(await p.textContent("#rl-ol2-c")).toContain("Nada muda na loja");
