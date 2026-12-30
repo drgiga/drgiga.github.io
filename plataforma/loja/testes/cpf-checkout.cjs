@@ -35,7 +35,7 @@ for(const [modo,opt] of [['celular',devices['iPhone 13']],['pc',{viewport:{width
  // cliente que volta, já informou
  await abrir();await escolher();ok(!/Informar CPF/.test(await D.innerText())&&/3\. Pagamento|Contato/i.test(await D.innerText()),modo+': voltou e já informou, sem insistir');
  // cliente que volta sem CPF
- await p.evaluate(()=>{const k='drgiga-cliente',v=JSON.parse(localStorage[k]);delete v.cpfOk;localStorage[k]=JSON.stringify(v)});await p.reload();await abrir();await escolher();
+ await p.evaluate(()=>{const k='drgiga-cliente',v=JSON.parse(localStorage[k]);delete v.cpfOk;localStorage[k]=JSON.stringify(v)});await p.reload();await abrir();
  ok(/Informar CPF/.test(await D.innerText()),modo+': voltou sem CPF, atalho aparece');await p.waitForTimeout(3500);await p.screenshot({path:`${modo}-volta.png`});
  await D.locator('button',{hasText:'Informar CPF'}).click();await p.waitForTimeout(900);ok(await p.evaluate(()=>document.activeElement?.id)==='co-cpf',modo+': atalho leva ao campo');
  console.log(modo,'erros JS',errs);await c.close()}
