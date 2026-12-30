@@ -563,6 +563,12 @@ describe.skipIf(!pronto)("painel real", () => {
       for (const k of ["img", "imgCel"]) { await p.setInputFiles(`[data-ljimg="${base}.${k}"]`, { name: k + ".png", mimeType: "image/png", buffer: k === "img" ? png : Buffer.concat([png, Buffer.from([0])]) }); await expect.poll(() => p.evaluate(([b, k]: any) => { const S = (window as any).__painel.S; return !!b.split(".").reduce((o: any, x: string) => o[x], S.lj)[k]; }, [base, k])).toBe(true); }
       await p.fill(`[data-lj="${base}.t"]`, "Banner com sabor");
       await p.selectOption(`[data-lj="${base}.dt"]`, "produto"); await p.selectOption(`[data-lj="${base}.dv"]`, comSabor.sku);
+      { // a lista do link é a dos produtos da loja (30/12: era uma lista fixa de exemplo), e um código que saiu da loja continua aparecendo como escolhido
+        const op = () => p.$$eval(`[data-lj="${base}.dv"] option`, (l: any[]) => l.map((x) => x.value).filter(Boolean)), sel = () => p.inputValue(`[data-lj="${base}.dv"]`);
+        const loja = await p.evaluate(() => (window as any).__painel.S.produtos.map((x: any) => x.sku)); expect((await op()).sort()).toEqual(loja.sort());
+        const troca = (v: string) => p.evaluate(([b, v]: any) => { const P = (window as any).__painel; b.split(".").reduce((o: any, x: string) => o[x], P.S.lj).dv = v; P.render(); }, [base, v]);
+        await troca("SKU-QUE-SAIU"); expect(await sel()).toBe("SKU-QUE-SAIU"); await troca(comSabor.sku); expect(await sel()).toBe(comSabor.sku);
+      }
       await p.selectOption(`[data-lj="${base}.sab"]`, comSabor.v[1].l);
       if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/banner-novo.png" });
       await p.evaluate((b: string) => { const P = (window as any).__painel; b.split(".").reduce((o: any, x) => o[x], P.S.lj).on = true; }, base);

@@ -23,6 +23,9 @@ for k, u in _j.loads(_t).items():
     (_d / nome).write_bytes(dados); _novo[k] = "/painel/img/" + nome
 assert h.count(_t) == 1
 h = h.replace(_t, _j.dumps(_novo))
+# Catálogo de exemplo da prévia (30/12): o painel real usa os produtos da loja (ljProds), então a lista fixa não vai para o ar.
+import re as _r2
+h, _n = _r2.subn(r"(?m)^const LJ_CATALOGO=\[.*\];$", "const LJ_CATALOGO=[];", h); assert _n == 1
 # Linhas que são só comentário ficam na fonte e não vão para o ar (29/12): a página estava no limite de 1 MB do teste de abertura.
 # É por linha e não entende o código: em texto de várias linhas (entre crases), nunca comece uma linha com "// " ou "/*", porque ela some do painel sem aviso.
 import re as _re

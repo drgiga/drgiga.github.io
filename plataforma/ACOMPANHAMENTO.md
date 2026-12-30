@@ -4,6 +4,14 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Filtro escolhido sempre à vista e lista que recolhe (30/12, gravações do Fernando no iPhone)
+Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: R29 da prévia, `crm.test.ts`, `clientes-dia.test.ts` e `painel-real.test.ts`.
+- **Fileiras que rolam de lado** (`filas`, chamada por `render` e `sheet`): ao redesenhar, cada fileira fica onde estava; se a escolha mudou, o filtro escolhido aparece inteiro. Se a pessoa só rolou a fileira, uma atualização da tela não a puxa de volta. Fileira nova: incluir a classe em `FILAS`.
+- **Listas cortadas** (`maisBt` e `recolher`): "Ver todos" e "Ver mais" viram "Mostrar menos" com a lista aberta (CRM, Negociações, Já chamei, histórico do cliente, Clientes e Lucro). Lista nova: usar `maisBt`.
+- Corrigido junto: no computador e na barra do WhatsApp, "Ver mais" do histórico do cliente dava erro e não abria.
+- Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
+- **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
+
 ## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)
 - Devolvido (ok dele em 30/12): o cartão mostra "Devolvido · Cartão 3x (InfinitePay)"; dentro do pedido, valor, data e quem marcou ("avisado pela empresa" quando o aviso veio sozinho). Recebido na loja mostra só a forma. Empresa em `empresasDevolvidas` (`src/devolvidos.ts`), pela hora da devolução, para uma antiga não aparecer na nova.
 - Voltar: botão com contorno e o nome da tela de destino (`bkB`), igual nas telas do painel; o bloco e o menu "Pedidos" também tiram da lista de testes. Aprovado em 30/12. As setas de janelas e do editor da loja não mudaram.
