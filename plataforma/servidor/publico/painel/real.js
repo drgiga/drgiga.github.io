@@ -1512,7 +1512,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [], cad: "",
       ped: conta.length, dias: ult ? dias(ult.em) : null, tot: conta.reduce((a, p) => a + p.total, 0),
       compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em), em: String(p.em || "").slice(0, 10), m: p.mkt || "" }))),
-      peds: c.pedidos.filter((p) => p.em).map((p) => ({ em: p.em, tot: p.total, m: p.mkt || "", site: /^DG/.test(String(p.id)), it: p.itens.map((i) => (i.q > 1 ? i.q + "x " : "") + i.nome) })), // histórico da ficha (28/12)
+      peds: c.pedidos.filter((p) => p.em).map((p) => ({ id: String(p.id), num: p.numero || "", em: p.em, tot: p.total, m: p.mkt || "", site: /^DG/.test(String(p.id)), it: p.itens.map((i) => (i.q > 1 ? i.q + "x " : "") + i.nome) })), // histórico da ficha (28/12)
       semItens: conta.filter((p) => !p.itens.length).length, // venda ainda sem itens lidos: não dá para dizer que marca foi
       soMkt: c.pedidos.length && c.pedidos.every((p) => p.mkt) ? ult.mkt : "",
       lendo: c.pedidos.some((p) => p.lendo) && c.pedidos.every((p) => p.mkt || p.lendo), // canal ainda não lido no Olist: espera para saber se é marketplace
