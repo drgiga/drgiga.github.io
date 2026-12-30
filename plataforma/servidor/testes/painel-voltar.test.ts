@@ -56,6 +56,8 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("dois aparelhos 
     await ir("pedidos"); for (let i = 0; i < 3; i++) { await ficha(); await p.click("#layer .sh [data-close]"); } expect(await volta()).toEqual(["#inicio", false]);
     // ficha aberta, fechada, outra tela, e de volta
     await ir("pedidos"); await ficha(); await p.click("#layer .sh [data-close]"); await ir("clientes"); expect(await volta()).toEqual(["#pedidos", false]); expect(await volta()).toEqual(["#inicio", false]);
+    // endereço novo com a ficha aberta (link ou aviso) não é voltar: a tela muda
+    await ir("pedidos"); await ficha(); await p.evaluate(() => { location.hash = "#mais"; }); await p.waitForTimeout(250); expect((await aqui())[0]).toBe("#mais");
     // dentro da ficha: volta para a ficha, depois fecha
     await ir("pedidos"); await ficha(); await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`); await p.waitForSelector(`[data-dost="${a.numero}|1"]`); await volta(); let n = 0; while ((await aqui())[1] && n++ < 3) await volta(); expect(await aqui()).toEqual(["#pedidos", false]); expect(n).toBeLessThan(3);
     // mexeu e não salvou: pergunta antes de perder

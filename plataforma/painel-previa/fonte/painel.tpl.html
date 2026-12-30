@@ -5111,12 +5111,12 @@ const route=()=>{const h=location.hash.slice(1);if(['inicio','pedidos','produtos
 route();if(!location.hash&&(BARRA||innerWidth>860&&crmPrim())){tab='mais';sub='crm'} // no computador da loja o painel abre no CRM (Ajustar o CRM)
 /* Voltar do aparelho com uma ficha aberta fecha a ficha, e só o seguinte muda de tela (Fernando, 30/12).
    Abrir ficha põe um passo a mais no histórico (mesmo endereço); fechada pelo X, esse passo sobra e é pulado sozinho na volta. */
-(()=>{const ab=()=>$('#layer .sheet'),poe=()=>{if(ab()&&!history.state?.ficha)history.pushState({ficha:1},'')};let h=location.hash;
+(()=>{const ab=()=>$('#layer .sheet'),marca=()=>{if(!history.state)history.replaceState({v:1},'')},poe=()=>{if(ab()&&!history.state?.ficha){marca();history.pushState({ficha:1},'')}};let h=location.hash;marca();
  new MutationObserver(poe).observe($('#layer'),{childList:true});
  const fecha=()=>{const g=$('#layer [data-gkeep]'),v=$('#layer .sh .shbk'),x=$('#layer .sheet [data-close]');if(g)g.click();else if(v)v.click();else if(x)x.click();else closeSheet()};
- addEventListener('popstate',()=>{if(rolGo){h=location.hash;return} // foi o painel que mudou de tela
+ addEventListener('popstate',()=>{if(!history.state){marca();h=location.hash;return} // endereço novo (menu ou link), não é voltar: todo passo já visitado tem marca
   const de=h;h=location.hash;
-  if(ab()){if(history.state?.ficha&&h==de)return;if(h!=de){history.pushState(null,'',location.pathname+location.search+de);h=de;rolGo=true}fecha();poe()}
+  if(ab()){if(history.state?.ficha&&h==de)return;if(h!=de){history.pushState({v:1},'',location.pathname+location.search+de);h=de;rolGo=true}fecha();poe()}
   else if(h==de&&!history.state?.ficha)history.back()})})();
 addEventListener('hashchange',()=>{const pelaTela=rolGo;rolGo=false;route();render();if(!pelaTela&&rolProprio())rolTo(rolPos[tab+'|'+sub]||0)});
 addEventListener('resize',()=>{clearTimeout(window.__rt);window.__rt=setTimeout(render,150)});
