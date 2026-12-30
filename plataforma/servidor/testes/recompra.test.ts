@@ -150,16 +150,18 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     // a mesma regra vale para "Mandar promoção"
     const n = await p.evaluate(() => { const S = (window as any).__painel.S; return [S.cl.some((c: any) => c.id == 140), S.clMkt.find((c: any) => c.id == 140).soMkt]; }); expect(n).toEqual([false, "Mercado Livre"]); // à parte: fora de grupo e total (28/12)
     await p.click('[data-crmg=""]'); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]').catch(() => {});
-    const t = await p.locator(".sheet").innerText(); expect(t).toContain("marketplace");
+    const t = await p.locator(".sheet").innerText(); expect(t).toContain("Quem não quer mensagem"); expect(t).not.toContain("marketplace");
   });
-  it("só marketplace: grupo à parte, fora dos totais, achável pela busca; quem também comprou direto conta só as diretas (Fernando, 28/12)", async () => {
+  it("só marketplace: não aparece em Clientes, nem na busca (Fernando, 30/12); quem também comprou direto conta e mostra só as diretas", async () => {
     await p.keyboard.press("Escape"); await p.evaluate(() => { const P = (window as any).__painel; P.closeSheet?.(); P.S.clModo = ""; P.S.clQ = ""; P.go("clientes"); });
     const x = await p.evaluate(() => { const S = (window as any).__painel.S, a = S.cl.find((c: any) => c.id == 142); return { ped: a.ped, tot: a.tot, dias: a.dias, mk: S.clMkt.length, total: S.cl.length }; });
     expect(x).toMatchObject({ ped: 1, tot: 9000, mk: 1 });
-    expect([49, 50]).toContain(x.dias); expect(await p.locator(".cnres").innerText()).toContain(String(x.total)); expect(await p.locator('[data-clmodo="mkt"] em').innerText()).toBe("1");
+    expect([49, 50]).toContain(x.dias); expect(await p.locator(".cnres").innerText()).toContain(String(x.total)); expect(await p.locator('[data-clmodo="mkt"]').count()).toBe(0); expect(await p.locator("#main").innerText()).not.toMatch(/marketplace|mercado livre/i);
+    await p.fill("#clQ", "Tambem Direto"); await p.click('[data-clv="142"]'); await p.waitForSelector(".sheet .crmtl"); expect(await p.locator(".sheet .crmtl").innerText()).toContain("Comprou"); expect(await p.locator(".sheet").innerText()).not.toContain("Mercado Livre");
+    await p.click('.sheet [data-crmaba$="|prod"]'); expect(await p.locator(".sheet").innerText()).not.toContain("Mercado Livre"); await p.keyboard.press("Escape"); await p.fill("#clQ", "");
     // a ficha de quem só comprou em marketplace abre, guarda a anotação e continua fora do CRM (junção com o CRM, 28/12)
-    await p.evaluate(() => { const P = (window as any).__painel, c = P.S.clMkt[0]; P.S.crm = [{ id: "mk-nota-1", tipo: "nota", cl: String(c.id), fone: "", nome: c.nome, txt: "Perguntou da loja", quando: "", avisar: "", feito: "", em: new Date().toISOString() }, ...(P.S.crm || [])]; P.crmMexeu?.(); P.S.clModo = "mkt"; P.go("clientes"); });
-    await p.click('[data-clv="140"]'); await p.waitForSelector(".sheet .crmtl"); expect(await p.locator(".sheet .crmtl").innerText()).toContain("Perguntou da loja"); expect(await p.locator(".sheet [data-crmwa], .sheet [data-negnova]").count()).toBe(0);
+    await p.evaluate(() => { const P = (window as any).__painel, c = P.S.clMkt[0]; P.S.crm = [{ id: "mk-nota-1", tipo: "nota", cl: String(c.id), fone: "", nome: c.nome, txt: "Perguntou da loja", quando: "", avisar: "", feito: "", em: new Date().toISOString() }, ...(P.S.crm || [])]; P.crmMexeu?.(); const b = document.createElement("button"); b.dataset.clv = String(c.id); document.querySelector("#main")!.append(b); b.click(); }); // sem lista que mostre: abre a ficha direto
+     await p.waitForSelector(".sheet .crmtl"); expect(await p.locator(".sheet .crmtl").innerText()).toContain("Perguntou da loja"); expect(await p.locator(".sheet [data-crmwa], .sheet [data-negnova]").count()).toBe(0);
     await p.keyboard.press("Escape"); await p.evaluate(() => (window as any).__painel.go("crm")); await p.waitForSelector(".crm3, .crmmt2, .crmct"); expect(await p.locator("#main").innerText()).not.toContain("So Mercado");
     // lembrete e negociação antigos dele: a tela abre e deixa resolver, sem travar e sem oferecer mensagem
     await p.evaluate(() => { const P = (window as any).__painel, c = P.S.clMkt[0], h = new Date(Date.now() - 5 * 864e5).toISOString(), r = (id: string, m: any) => ({ id, cl: String(c.id), fone: "", nome: c.nome, quando: "", avisar: "", feito: "", em: h, ...m });
@@ -168,8 +170,7 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     await p.evaluate(() => (window as any).__painel.closeSheet?.()); await p.click('[data-crmtab="neg"]'); await p.click('[data-neg="mk-neg-1"]'); await p.waitForSelector(".sheet #ngT"); expect(erros).toEqual([]);
     await p.keyboard.press("Escape"); await p.evaluate(() => { const P = (window as any).__painel; P.S.crm = P.S.crm.filter((r: any) => !/^mk-/.test(r.id)); P.S.clModo = ""; P.go("clientes"); });
     if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO, fullPage: true });
-    await p.click('[data-clmodo="mkt"]'); expect(await p.locator(".rclist").innerText()).toContain("So Mercado"); expect(await p.locator("[data-clcamp]").count()).toBe(0);
-    await p.click('[data-clmodo=""]'); await p.fill("#clQ", "So Mercado"); await p.click('[data-clv="140"]'); await p.waitForSelector(".sheet"); expect(await p.locator(".sheet").innerText()).toContain("Mercado Livre");
+    await p.fill("#clQ", "So Mercado"); await p.waitForTimeout(300); expect(await p.locator('[data-clv="140"]').count()).toBe(0);
     await p.evaluate(() => { const P = (window as any).__painel; P.closeSheet(); P.S.clQ = ""; });
   });
   it("Só Byopure: entra no lugar de Academias e times; outra marca ou item sem marca fica fora (Fernando, 28/12)", async () => {
