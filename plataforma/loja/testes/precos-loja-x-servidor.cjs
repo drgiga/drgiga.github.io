@@ -44,7 +44,8 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
     await ctx.route(host(/^(wa\.me|api\.whatsapp\.com)$/), (r) => { wa.push(r.request().url()); r.fulfill({ body: "ok" }); });
     // cópia do pedido para o painel (22/12): interceptada, nada sai daqui
     await ctx.route(host(/workers\.dev$/), (r) => {
-      if (r.request().method() === "POST") painel.push(r.request().postData());
+      // só a cópia do pedido; com o pagamento online ligado a loja também conta o funil no mesmo servidor
+      if (r.request().method() === "POST" && new URL(r.request().url()).pathname === "/api/pedido/site") painel.push(r.request().postData());
       r.fulfill({ status: 200, body: r.request().method() === "POST" ? "{}" : '{"ativo":false}', headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" } });
     });
     const p = await ctx.newPage();
@@ -84,7 +85,7 @@ const CENARIOS = process.env.SO ? TODOS.filter((c, i) => process.env.SO.split(",
         await dlg.locator('#coupon-pagamento').fill(cen.cupom);
         await dlg.locator('button[aria-label="Aplicar cupom de desconto"]').click(); await p.waitForTimeout(900);
       }
-      await dlg.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click(); await p.waitForTimeout(1500);
+      await dlg.locator("a:visible,button:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last().click(); await p.waitForTimeout(1500);
       if (!wa.length) throw new Error("WhatsApp não abriu");
       const msg = decodeURIComponent(wa.at(-1).split("text=")[1] || "");
       const linha = (re) => (msg.split("\n").find((l) => re.test(l)) || "");

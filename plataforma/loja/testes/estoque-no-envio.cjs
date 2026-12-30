@@ -43,7 +43,7 @@ let falhou = 0; const ok = (c, m) => { if (!c) falhou++; console.log(c ? "ok   "
     await D.locator("input[name=customerName]").fill("Maria Silva"); await D.locator("input[name=customerPhone]").pressSequentially("81999998888"); await cont(); await p.waitForTimeout(700);
     await D.locator("label:visible,button:visible", { hasText: /Retirar|Retirada/i }).first().click(); await p.waitForTimeout(300);
     s.r = resposta; await cont(); await p.waitForTimeout(1200);
-    await fn({ p, D, wa, painel, s, enviar: async () => { await D.locator("a:visible", { hasText: /enviar pedido/i }).last().click(); await p.waitForTimeout(1200); } });
+    await fn({ p, D, wa, painel, s, enviar: async () => { await D.locator("a:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last().click(); await p.waitForTimeout(1200); } });
     ok(!erros.length, "sem erro de JavaScript " + erros.join("|")); await c.close();
   };
   for (const [modo, opt] of [["celular", devices["iPhone 13"]], ["pc", { viewport: { width: 1366, height: 768 }, deviceScaleFactor: 2 }]]) {

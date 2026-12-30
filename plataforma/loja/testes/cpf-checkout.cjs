@@ -30,7 +30,7 @@ for(const [modo,opt] of [['celular',devices['iPhone 13']],['pc',{viewport:{width
  await D.locator('label:visible,button:visible',{hasText:/Retirar|Retirada/i}).first().click();await p.waitForTimeout(400);await cont();await p.waitForTimeout(1200);
  ok(/CPF 529\.982\.247-25/.test(await D.innerText()),modo+': CPF na revisão');await p.screenshot({path:`${modo}-revisao.png`});
  const st=await p.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}));ok(!/529\D?982/.test(st),modo+': número não fica no aparelho');
- await D.locator('a:visible,button:visible',{hasText:/enviar pedido/i}).last().click();await p.waitForTimeout(1500);
+ await D.locator('a:visible,button:visible',{hasText:/enviar pedido|prefiro finalizar pelo whatsapp/i}).last().click();await p.waitForTimeout(1500);
  ok(env.length===1&&env[0].cpf==='52998224725',modo+': painel recebe só dígitos');ok(wa.length>0&&!/529\D?982/.test(wa.join()),modo+': CPF fora do WhatsApp');
  // cliente que volta, já informou
  await abrir();await escolher();ok(!/Informar CPF/.test(await D.innerText())&&/3\. Pagamento|Contato/i.test(await D.innerText()),modo+': voltou e já informou, sem insistir');
