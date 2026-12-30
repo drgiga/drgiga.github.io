@@ -127,7 +127,7 @@ const lerSite = (env: Env): Promise<Raw> => fetch(`${siteArquivos(env)}/dados.js
 /** Histórico do CRM: quem já é cliente fica com a linha do aviso na ficha. É anotação, não mensagem de venda: não conta no descanso. */
 const anotarNoCrm = (env: Env, a: Raw, canal: string) => env.DB.prepare(`INSERT OR IGNORE INTO crm_registros (id, tipo, cliente, fone, nome, texto, por, criado_em, atualizado_em)
   SELECT ?1, 'nota', CAST(c.id AS TEXT), substr(c.telefone, -8), COALESCE(NULLIF(c.nome, ''), 'Cliente'), ?2, 'Avise-me', ?3, ?3 FROM clientes c WHERE (?4 IS NOT NULL AND lower(c.email)=?4) OR (?5 IS NOT NULL AND substr(c.telefone, -11)=?5) LIMIT 1`)
-  .bind(`avise-me-${a.id}`, `Avise-me: avisado por ${canal} que chegou ${a.nome}${a.rotulo ? ", " + a.rotulo : ""}`.slice(0, 500), agora(), a.email ?? null, a.telefone ?? null).run().then(() => {}, (e) => console.log("avise-me no CRM", e));
+  .bind(`avise-me-${a.id}`, `Avise-me: avisado por ${canal} que voltou ao estoque: ${a.nome}${a.rotulo ? ", " + a.rotulo : ""}`.slice(0, 500), agora(), a.email ?? null, a.telefone ?? null).run().then(() => {}, (e) => console.log("avise-me no CRM", e));
 
 /** A cada minuto: vê o que voltou e avisa. Pode rodar em paralelo: cada pedido é separado por um só. */
 export async function rodarAvise(env: Env, t = Date.now()) {
@@ -172,7 +172,7 @@ export async function rodarAvise(env: Env, t = Date.now()) {
     const nomes = new Map((await env.DB.prepare(`SELECT id, nome FROM produtos WHERE id IN (${[...conta.values()].map(() => "?").slice(0, 90).join(",")})`).bind(...[...conta.values()].slice(0, 90).map((x) => x.id)).all<Raw>()).results.map((x) => [x.id, String(x.nome).split(" / ")[0]]));
     const l = [...conta.values()], tot = (k: "email" | "manual") => l.reduce((s, x) => s + x[k], 0), m = tot("manual"), e = tot("email");
     const partes = [e ? `${e} ${e === 1 ? "cliente avisado" : "clientes avisados"} por e-mail` : "", m ? `${m} para você avisar` : ""].filter(Boolean).join(", ");
-    await avisarLoja(env, { titulo: l.length === 1 ? `Chegou: ${nomes.get(l[0].id) ?? "produto"}${l[0].rotulo ? `, ${l[0].rotulo}` : ""}` : `Chegaram ${l.length} produtos esperados`, texto: partes, tag: "avise", url: "/painel/?avise=1" }).catch((x) => console.log("avise celular", x));
+    await avisarLoja(env, { titulo: l.length === 1 ? `Voltou ao estoque: ${nomes.get(l[0].id) ?? "produto"}${l[0].rotulo ? `, ${l[0].rotulo}` : ""}` : `${l.length} produtos esperados voltaram ao estoque`, texto: partes, tag: "avise", url: "/painel/?avise=1" }).catch((x) => console.log("avise celular", x));
   }
   return { emails, chegou: manual.length };
 }
@@ -195,7 +195,7 @@ export async function testarAviso(env: Env, para: string, base: string) {
 /** Tela do painel: quem espera, o que chegou e falta avisar, e o resultado de 30 dias. */
 export async function painelAvise(env: Env, t = Date.now()) {
   const mes = new Date(t - 30 * DIA).toISOString(), quem = "COALESCE(a.email, a.telefone)";
-  const [ajuste, esperando, faltam, feitos, compras] = await Promise.all([
+  const [ajuste, esperando, faltam, feitos, compras, lista] = await Promise.all([
     ajusteAvise(env),
     // e = pessoas com e-mail; pessoas repetidas contam uma vez
     env.DB.prepare(`SELECT a.produto_id, a.rotulo, p.nome, p.sku, COALESCE(v.foto, json_extract(p.extra,'$.img')) AS img, COUNT(DISTINCT ${quem}) AS n, COUNT(DISTINCT a.email) AS e, MIN(a.criado_em) AS desde
@@ -206,11 +206,15 @@ export async function painelAvise(env: Env, t = Date.now()) {
     // comprou o mesmo produto depois do aviso, com o mesmo e-mail ou celular
     env.DB.prepare(`SELECT COUNT(DISTINCT a.produto_id||'|'||a.rotulo||'|'||${quem}) AS n FROM avise_pedidos a JOIN pedido_itens i ON i.produto_id=a.produto_id JOIN pedidos d ON d.id=i.pedido_id AND d.criado_em>a.avisado_em AND d.teste=0 AND d.situacao NOT IN ('cancelado','expirado')
       JOIN clientes c ON c.id=d.cliente_id AND ((a.telefone IS NOT NULL AND substr(c.telefone,-11)=a.telefone) OR (a.email IS NOT NULL AND lower(c.email)=a.email)) WHERE a.estado='avisado' AND a.canal<>'teste' AND a.avisado_em>=?`).bind(mes).first<{ n: number }>(),
+    // quem já foi avisado, um por pessoa e produto, o mais novo primeiro (o contato some 90 dias depois do aviso)
+    env.DB.prepare(`SELECT a.rotulo, a.email, a.telefone, a.canal, p.nome, COALESCE(v.foto, json_extract(p.extra,'$.img')) AS img, MAX(a.avisado_em) AS em
+      FROM avise_pedidos a LEFT JOIN produtos p ON p.id=a.produto_id LEFT JOIN variacoes v ON v.produto_id=a.produto_id AND v.rotulo=a.rotulo WHERE a.estado='avisado' AND a.canal<>'teste' GROUP BY a.produto_id, a.rotulo, ${quem} ORDER BY em DESC LIMIT 200`).all<Raw>(),
   ]);
   const link = (x: Raw) => `${env.SITE_URL}/produto/${slug(x.nome ?? "").slice(0, 80).replace(/-+$/, "") || "produto"}-${slug(x.sku ?? "") || x.produto_id}/`;
   return {
     ajuste, padrao: TEXTO_PADRAO, emailLigado: emailLigado(env), total: esperando.results.reduce((s, x) => s + x.n, 0), avisados: feitos?.n ?? 0, compraram: compras?.n ?? 0,
     esperando: esperando.results.map((x) => ({ ...x, nome: String(x.nome ?? "Produto fora do catálogo").split(" / ")[0] })),
+    feitos: lista.results.map((x) => ({ ...x, nome: String(x.nome ?? "Produto fora do catálogo").split(" / ")[0] })),
     faltam: faltam.results.map((x) => ({ ...x, nome: String(x.nome ?? "Produto").split(" / ")[0], texto: `Oi! ${textoAvise(ajuste.texto, String(x.nome ?? "O produto").split(" / ")[0], x.rotulo)} ${link(x)}` })),
   };
 }

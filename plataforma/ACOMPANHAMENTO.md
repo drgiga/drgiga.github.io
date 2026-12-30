@@ -6,13 +6,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 ## Avise-me quando chegar (27/12, pedido do Fernando)
 - O mesmo botão de antes agora abre uma janela na loja: o cliente deixa e-mail ou WhatsApp. O pedido vai para `avise_pedidos` (migração 0050, só tabela nova). Sem resposta do painel, vale o de antes (fica só no aparelho).
-- A cada minuto `src/aviseme.ts` olha o estoque livre (menos o reservado). Voltou e ficou 5 minutos: e-mail sozinho, um por pessoa, até 6 tentativas. Só WhatsApp, e-mail recusado ou e-mail desligado: vai para "Chegou, falta avisar". Acabou de novo antes de avisar: volta a esperar. Não mexe em estoque, preço nem pedido.
+- A cada minuto `src/aviseme.ts` olha o estoque livre (menos o reservado). Voltou e ficou 5 minutos: e-mail sozinho, um por pessoa, até 6 tentativas. Só WhatsApp, e-mail recusado ou e-mail desligado: vai para "Voltou ao estoque: falta avisar". Acabou de novo antes de avisar: volta a esperar. Não mexe em estoque, preço nem pedido.
 - Nome, foto, link e preço do e-mail vêm do `dados.json` publicado (lido de `SITE_ARQUIVOS`; os links usam `SITE_URL`), com o desconto do Pix da loja.
 - CRM: se quem pediu já é cliente, o aviso vira anotação na ficha (`crm_registros`, tipo nota, `por` = Avise-me). Não conta no descanso entre mensagens de venda.
 - Limite por hora em cada internet e por dia em cada contato.
 - `src/email.ts` é a peça única de e-mail (`mandarEmail`, `moldura`), para as avaliações e avisos de pedido também. Ligada desde 29/12 (`avisos@` do domínio da loja, provada em 30/12). Se o e-mail for desligado, a loja pede só o WhatsApp, sozinha.
 - O contato é apagado 90 dias depois do aviso, um ano sem o produto voltar, ou na hora em que o cliente cancela (na loja ou no link do e-mail).
 - **Controles do painel** (Gerenciar > Avise-me > Ajustar): ligar o botão na loja, mostrar também na lista de produtos no lugar do "Esgotado" (produto com vários sabores abre a página para escolher), e-mail sozinho, aviso no celular do dono, texto do aviso, e "Mandar teste" (o mesmo e-mail do cliente, só para o e-mail do login, sem contar nos números). WhatsApp sozinho depende do WhatsApp oficial.
+- A tela do painel tem duas listas (nomes escolhidos pelo Fernando em 30/12; "chegou" confundia com entrega): "Voltou ao estoque: falta avisar" e "Voltou ao estoque: já avisados", com contato, produto, por onde foi, dia e hora. "Avisado" = o serviço de e-mail aceitou; devolução posterior e spam não aparecem.
 - Ambiente de teste: os e-mails aparecem em `/teste/emails`, e o aviso sai na hora em que o estoque muda no painel de teste.
 - Testes: `servidor/testes/aviseme.test.ts`, `servidor/testes/painel-aviseme.test.ts`, `loja/testes/aviseme.cjs`. Voltar atrás: 75301fc2 (a tabela pode ficar).
 ## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)

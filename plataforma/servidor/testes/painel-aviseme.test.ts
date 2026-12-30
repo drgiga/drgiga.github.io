@@ -9,7 +9,7 @@ const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json")
 let nav: any;
 async function abrir(o: { largura?: number; caminho?: string; falha?: boolean; atraso?: number; emailLigado?: boolean } = {}) {
   const x = (id: number, c: any) => ({ id, produto_id: 1, rotulo: "Coco", nome: "Whey <b>X</b>", img: "c/1.webp", telefone: null, email: null, chegou_em: "2026-12-27T12:00:00Z", texto: "Oi! Whey & Coco voltou.", ...c });
-  const s = { falha: !!o.falha, mandou: [] as any[], d: { ajuste: { ativo: true, lista: true, email: true, celular: true, texto: "{produto} voltou!" }, padrao: "Original {produto}", emailLigado: o.emailLigado !== false, total: 42, avisados: 3, compraram: 1,
+  const s = { falha: !!o.falha, mandou: [] as any[], d: { ajuste: { ativo: true, lista: true, email: true, celular: true, texto: "{produto} voltou!" }, feitos: o.feitos, padrao: "Original {produto}", emailLigado: o.emailLigado !== false, total: 42, avisados: 3, compraram: 1,
     faltam: [x(1, { telefone: "81988887777" }), x(2, { email: "ana@b.com" })], esperando: Array.from({ length: 40 }, (_, i) => ({ produto_id: i, rotulo: i ? "" : "Morango", nome: "Produto " + i, img: null, n: 3, e: 1 })) } };
   const ctx = await nav.newContext({ viewport: { width: o.largura ?? 390, height: 844 }, serviceWorkers: "block" }), p = await ctx.newPage(), erros: string[] = [], saiu: string[] = [];
   p.on("pageerror", (e: any) => erros.push(String(e)));
@@ -42,7 +42,7 @@ afterAll(async () => { await nav?.close(); });
 
 describe.skipIf(!pronto)("Avise-me no painel", () => {
   it.each([360, 390, 1280])("lista, contas e quem falta avisar, sem estourar a tela (%i)", async (largura) => {
-    const { p, erros, ir, fim } = await abrir({ largura, atraso: 300 }); await ir(); await p.getByText("Chegou, falta avisar").waitFor();
+    const { p, erros, ir, fim } = await abrir({ largura, atraso: 300 }); await ir(); await p.getByText("Voltou ao estoque: falta avisar").waitFor();
     const t = await p.locator("body").innerText(); for (const x of ["42", "(81) 98888-7777", "ana@b.com", "Whey <b>X</b>, Coco", "1 por e-mail, 2 só WhatsApp"]) expect(t).toContain(x);
     expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await p.getByText("Produto 39").scrollIntoViewIfNeeded(); expect(await p.getByText("Produto 39").isVisible()).toBe(true); expect(erros).toEqual([]); await fim();
@@ -50,6 +50,16 @@ describe.skipIf(!pronto)("Avise-me no painel", () => {
   it("Avisar abre o WhatsApp na mesma aba e marca; o X pede confirmação antes de tirar", async () => {
     const { p, s, saiu, erros, ir, fim } = await abrir(); await ir(); const x = p.locator("[data-avmtirar='2']"); await x.click(); expect(s.mandou).toEqual([]); await x.click(); await expect.poll(() => s.mandou).toEqual([["POST", "/avisado", { id: 2, tirar: true }]]);
     await p.locator("[data-avmok='1']").click(); await expect.poll(() => saiu).toEqual(["https://wa.me/5581988887777?text=Oi! Whey & Coco voltou."]); await expect.poll(() => s.mandou.at(-1)).toEqual(["POST", "/avisado", { id: 1, tirar: false }]); expect(erros).toEqual([]); await fim();
+  });
+  it("já avisados: contato, produto, por onde foi e quando; mostra 5 e abre o resto", async () => {
+    const em = "2026-12-30T12:05:00Z", f = (c: any) => ({ rotulo: "Chocolate", nome: "Whey <b>2W</b> 907g", img: null, email: null, telefone: null, canal: "email", em, ...c });
+    const feitos = [f({ email: "ana@exemplo.com", telefone: "81911112222" }), f({ telefone: "81933334444", canal: "whatsapp" }), f({ email: "bia@exemplo.com", canal: "whatsapp" }), ...[1, 2, 3, 4].map((i) => f({ email: `c${i}@exemplo.com`, rotulo: "" }))];
+    const { p, erros, ir, fim } = await abrir({ feitos }); await ir(); const c = p.locator(".card", { hasText: "Voltou ao estoque: já avisados" }).last(), t = await c.innerText();
+    expect(t).toContain("ana@exemplo.com"); expect(t).toContain("E-mail automático"); expect(t).toContain("(81) 93333-4444"); expect(t).toContain("E-mail da loja"); expect(t).not.toContain("81911112222"); expect(t).toContain("Whey <b>2W</b> 907g, Chocolate");
+    expect(await c.locator(".avr").count()).toBe(5); if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO, fullPage: true });
+    await c.getByText("Ver todos (7)").click(); expect(await p.locator(".card", { hasText: "Voltou ao estoque: já avisados" }).last().locator(".avr").count()).toBe(7);
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); expect(await p.locator("body").innerText()).not.toMatch(/chegou/i); expect(erros).toEqual([]); await fim();
+    const v = await abrir({}); await v.ir(); expect(await v.p.getByText("já avisados").count()).toBe(0); await v.fim();
   });
   it("mandar teste: um envio por toque, diz para onde foi; sem e-mail ligado o botão não aparece", async () => {
     const { p, s, erros, ir, fim } = await abrir({}); await ir(); await p.click("[data-avmaj]"); await p.click("[data-avmtst]"); await p.getByText("Teste enviado para dono@exemplo.com").first().waitFor();
@@ -64,11 +74,11 @@ describe.skipIf(!pronto)("Avise-me no painel", () => {
     await p.getByText("O Avise-me está desligado na loja.").waitFor(); expect(erros).toEqual([]); await fim();
   });
   it("sem resposta: avisa e tenta de novo; não recusa gravação em silêncio", async () => {
-    const { p, s, erros, ir, fim } = await abrir({ falha: true }); await ir(); await p.getByText("Não consegui carregar").waitFor(); s.falha = false; await p.click("[data-avmrec]"); await p.getByText("Chegou, falta avisar").waitFor();
+    const { p, s, erros, ir, fim } = await abrir({ falha: true }); await ir(); await p.getByText("Não consegui carregar").waitFor(); s.falha = false; await p.click("[data-avmrec]"); await p.getByText("Voltou ao estoque: falta avisar").waitFor();
     await p.click("[data-avmaj]"); s.falha = true; await p.locator("[data-avm=celular]").uncheck({ force: true }); await expect.poll(() => p.locator("[data-avm=celular]").isChecked()).toBe(true); await p.getByText("Fora do ar").first().waitFor(); expect(erros).toEqual([]); await fim();
   });
   it("tocar no aviso do celular abre a tela; o Início mostra quem falta avisar", async () => {
-    const { p, erros, fim } = await abrir({ caminho: "/painel/?avise=1" }); await p.getByText("Chegou, falta avisar").waitFor(); expect(p.url()).not.toContain("avise=1");
-    await p.evaluate(() => (window as any).__painel.go("inicio")); await p.evaluate(() => { const g = (window as any).__painel; g.S.pview = "interessados"; g.go("produtos"); }); await p.getByText("Mais pedidos").waitFor(); expect(erros).toEqual([]); await fim();
+    const { p, erros, fim } = await abrir({ caminho: "/painel/?avise=1" }); await p.getByText("Voltou ao estoque: falta avisar").waitFor(); expect(p.url()).not.toContain("avise=1");
+    await p.evaluate(() => (window as any).__painel.go("inicio")); await p.evaluate(() => { const g = (window as any).__painel; g.S.pview = "interessados"; g.go("produtos"); }); await p.getByText("Mais esperados").waitFor(); expect(erros).toEqual([]); await fim();
   });
 });

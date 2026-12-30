@@ -26,8 +26,13 @@
   const item = (x) => `<div class="r avr">${foto(x)}<div class="t"><b>${esc(x.nome)}</b><small>${x.rotulo ? esc(x.rotulo) + " · " : ""}${canais(x)}</small></div><b class="avn">${x.n}</b></div>`;
   const falta = (x) => {
     const zap = x.telefone, href = zap ? `https://wa.me/55${zap}?text=${encodeURIComponent(x.texto)}` : `mailto:${encodeURIComponent(x.email)}?subject=${encodeURIComponent("Chegou! " + x.nome)}&body=${encodeURIComponent(x.texto)}`;
-    return `<div class="r avr">${foto(x)}<div class="t"><b>${zap ? fone(zap) : esc(x.email)}</b><small>${esc(x.nome)}${x.rotulo ? ", " + esc(x.rotulo) : ""} · chegou em ${dia(x.chegou_em)}</small></div><a class="btn go" data-avmok="${x.id}" href="${esc(href)}">${zap ? I("zap", "s") : ""}Avisar</a><button class="avx" data-avmtirar="${x.id}" aria-label="Tirar da lista">×</button></div>`;
+    return `<div class="r avr">${foto(x)}<div class="t"><b>${zap ? fone(zap) : esc(x.email)}</b><small>${esc(x.nome)}${x.rotulo ? ", " + esc(x.rotulo) : ""} · voltou em ${dia(x.chegou_em)}</small></div><a class="btn go" data-avmok="${x.id}" href="${esc(href)}">${zap ? I("zap", "s") : ""}Avisar</a><button class="avx" data-avmtirar="${x.id}" aria-label="Tirar da lista">×</button></div>`;
   };
+  const quando = (iso) => dia(iso) + ", " + new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }).replace(":", "h");
+  // por onde foi: o e-mail sai sozinho; o resto a loja mandou à mão
+  const feito = (x) => { const m = x.canal === "email", zap = !m && x.telefone; return `<div class="r avr">${foto(x)}<div class="t"><b>${zap ? fone(zap) : esc(x.email)}</b><small>${esc(x.nome)}${x.rotulo ? ", " + esc(x.rotulo) : ""}</small><small>${m ? "E-mail automático" : zap ? "WhatsApp" : "E-mail da loja"} · ${quando(x.em)}</small></div></div>`; };
+  let todos = false;
+  const jaForam = () => { const l = D.feitos ?? [], v = todos ? l : l.slice(0, 5); return l.length ? P.card("Voltou ao estoque: já avisados", `<div class="rows">${v.map(feito).join("")}</div>${l.length > v.length ? `<button class="btn t" data-avmtodos style="width:100%;min-height:48px">Ver todos (${l.length})</button>` : ""}`) : ""; };
   S.aviseTela = (seg) => {
     const topo = P.ph("Gerenciar", D ? `<button class="btn s" data-avmaj>${I("filtro", "s")}Ajustar</button>` : "") + seg;
     if (!D || Date.now() - lidoEm > 5000) { if (!falha || D) carregar(); }
@@ -35,8 +40,9 @@
     if (!D) return topo + vazio("Carregando...");
     return topo + (D.ajuste.ativo ? "" : '<div class="rl-av"><span>O Avise-me está desligado na loja.</span><button data-avmaj>Ajustar</button></div>')
       + P.card("", `<div class="av3"><div><b>${D.total}</b><span>esperando</span></div><div><b>${D.avisados}</b><span>avisados em 30 dias</span></div><div><b>${D.compraram}</b><span>compraram depois</span></div></div>`)
-      + (D.faltam.length ? P.card("Chegou, falta avisar", `<div class="rows">${D.faltam.map(falta).join("")}</div>`) : "")
-      + (D.esperando.length ? P.card("Mais pedidos", `<div class="rows">${D.esperando.map(item).join("")}</div>`) : vazio("Ninguém esperando agora. Quando um cliente tocar em Avise-me na loja, ele aparece aqui."));
+      + (D.faltam.length ? P.card("Voltou ao estoque: falta avisar", `<div class="rows">${D.faltam.map(falta).join("")}</div>`) : "")
+      + jaForam()
+      + (D.esperando.length ? P.card("Mais esperados", `<div class="rows">${D.esperando.map(item).join("")}</div>`) : vazio("Ninguém esperando agora. Quando um cliente tocar em Avise-me na loja, ele aparece aqui."));
   };
   const chave = (k, on, rot, trava) => `<label class="sw"><input type="checkbox" data-avm="${k}" ${on ? "checked" : ""} ${trava ? "disabled" : ""} aria-label="${esc(rot)}"><i></i></label>`;
   const linha = (t, d, x) => `<div class="r"><div class="t"><b>${t}</b><small>${d}</small></div>${x}</div>`;
@@ -48,7 +54,7 @@ ${linha("Avise-me na lista de produtos", "No lugar do botão Esgotado", chave("l
 ${linha("Avisar por e-mail sozinho", D.emailLigado ? "Sai quando o estoque volta" : "Falta ligar o domínio da loja. Até lá, a loja pede só o WhatsApp", chave("email", D.emailLigado && a.email, "Avisar por e-mail sozinho", !D.emailLigado))}
 ${D.emailLigado ? linha("Ver como chega", "Manda um aviso de teste para o e-mail do seu login", '<button class="btn s" data-avmtst>Mandar teste</button>') : ""}
 ${linha("Avisar por WhatsApp sozinho", "Depende do WhatsApp oficial", chave("zap", false, "Avisar por WhatsApp sozinho", true))}
-${linha("Me avisar no celular", "Quando chegar produto com gente esperando", chave("celular", a.celular, "Me avisar no celular"))}</div></div>
+${linha("Me avisar no celular", "Quando voltar ao estoque com gente esperando", chave("celular", a.celular, "Me avisar no celular"))}</div></div>
 <label class="f">Texto do aviso<textarea class="in" id="avmT" rows="4" maxlength="400">${esc(a.texto)}</textarea><small class="tiny" style="margin:0">{produto} vira o nome do produto com o sabor. {sabor} vira só o sabor.</small></label></div>`,
       `<button class="btn t" data-avmpad>Texto original</button><span style="flex:1"></span><button class="btn s" data-close>Fechar</button><button class="btn p" data-avmtx>Salvar texto</button>`);
   }
@@ -59,12 +65,13 @@ ${linha("Me avisar no celular", "Quando chegar produto com gente esperando", cha
     API("", "PUT", { [k]: on }).then((j) => { D.ajuste = j.ajuste; toast(k === "ativo" ? (on ? "Avise-me ligado na loja" : "Avise-me desligado na loja") : "Salvo"); render(); }).catch((e) => { ev.target.checked = !on; falhou(e); });
   }, true);
   document.addEventListener("click", (ev) => {
-    const t = ev.target.closest?.("[data-avmaj],[data-avmrec],[data-avmok],[data-avmtirar],[data-avmtx],[data-avmpad],[data-avmtst]"); if (!t) return;
+    const t = ev.target.closest?.("[data-avmaj],[data-avmrec],[data-avmok],[data-avmtirar],[data-avmtx],[data-avmpad],[data-avmtst],[data-avmtodos]"); if (!t) return;
     const d = t.dataset; ev.stopImmediatePropagation();
     if (d.avmok === undefined) ev.preventDefault(); // "Avisar" segue o link e, junto, sai da lista
     const sair = (id, tirar) => { D.faltam = D.faltam.filter((x) => x.id !== +id); S.avFaltam = D.faltam.length; API("/avisado", "POST", { id: +id, tirar }).then(() => { toast(tirar ? "Tirado da lista" : "Marcado como avisado"); carregar(); }, (e) => { falhou(e); carregar(); }); };
     if (d.avmok) return sair(d.avmok, false); // manda antes de a página sair para o WhatsApp (keepalive termina o envio)
     if (d.avmtirar) { if (d.certeza) return sair(d.avmtirar, true); d.certeza = "1"; t.textContent = "Tirar?"; t.style.cssText = "width:auto;font-size:14px;font-weight:700"; return; }
+    if (d.avmtodos !== undefined) { todos = true; return render(); }
     if (d.avmaj !== undefined) return ajustar();
     if (d.avmrec !== undefined) { falha = ""; return void carregar().then(render); }
     if (d.avmtst !== undefined) {

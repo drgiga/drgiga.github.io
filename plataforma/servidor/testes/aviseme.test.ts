@@ -144,12 +144,20 @@ describe("cancelar, ajustes e prazos", () => {
     erroEmail = "E_RATE_LIMIT_EXCEEDED"; expect((await teste()).status).toBe(502); erroEmail = null; for (let i = 0; i < 3; i++) await teste(); expect((await teste()).status).toBe(429);
     env.EMAIL = undefined; expect((await teste()).status).toBe(409);
   });
+  it("já avisados: uma linha por pessoa e produto, com o meio e a hora; teste e quem espera ficam fora", async () => {
+    await pedir({ email: "ana@b.com", telefone: "81911112222" }); await pedir({ email: "ana@b.com" }); await pedir({ telefone: "81933334444" }); await pedir({ sabor: "", email: "bia@b.com" }); await env.DB.prepare("UPDATE avise_pedidos SET estado='esperando' WHERE email='bia@b.com'").run();
+    await api("POST", "/api/admin/avise/teste", {}); await estoque(0, "Coco"); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN);
+    const p = await painelAvise(env); expect(p.faltam.map((x: any) => x.telefone)).toEqual(["81933334444"]); // quem deixou os dois recebeu o e-mail e não volta para a fila
+    await api("POST", "/api/admin/avise/avisado", { id: p.faltam[0]!.id }); const f = (await api("GET", "/api/admin/avise")).j.feitos;
+    expect(f.filter((x: any) => x.rotulo).map((x: any) => [x.canal, x.canal === "email" ? x.email : x.telefone, x.nome])).toEqual([["whatsapp", "81933334444", "Whey 2W 907g"], ["email", "ana@b.com", "Whey 2W 907g"]]);
+    expect(JSON.stringify(f)).not.toContain("dono@exemplo.com"); expect(f.every((x: any) => x.em)).toBe(true);
+  });
   it("quem já é cliente fica com a anotação no CRM, e ela não conta como mensagem de venda", async () => {
     await env.DB.prepare("DELETE FROM crm_registros").run();
     await env.DB.prepare("INSERT INTO clientes (id, telefone, nome, email, criado_em) VALUES (50,'5581955554444','Caio','Caio@b.com','x')").run();
     await pedir({ email: "caio@b.com" }); await pedir({ email: "estranho@b.com" }); await pedir({ telefone: "81955554444" }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); expect(saiu).toHaveLength(2);
     const crm = async () => (await env.DB.prepare("SELECT tipo, cliente, fone, nome, texto FROM crm_registros ORDER BY criado_em, id").all()).results as any[];
-    expect(await crm()).toEqual([{ tipo: "nota", cliente: "50", fone: "55554444", nome: "Caio", texto: "Avise-me: avisado por e-mail que chegou Whey 2W 907g, Leitinho" }]);
+    expect(await crm()).toEqual([{ tipo: "nota", cliente: "50", fone: "55554444", nome: "Caio", texto: "Avise-me: avisado por e-mail que voltou ao estoque: Whey 2W 907g, Leitinho" }]);
     await api("POST", "/api/admin/avise/avisado", { id: (await painelAvise(env)).faltam[0].id }); expect((await crm()).map((x) => [x.tipo, x.texto.slice(0, 30)])).toContainEqual(["nota", "Avise-me: avisado por WhatsApp"]);
   });
   it("e-mail desligado no painel: todos vão para a fila da loja", async () => {
