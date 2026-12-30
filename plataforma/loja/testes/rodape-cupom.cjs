@@ -88,6 +88,15 @@ const confere = (ok, nome) => { console.log(ok ? "ok   " : "FALHA", nome); if (!
       await p.goto(BASE + "?cupom=teste10"); await p.locator("main").first().waitFor(); await p.goto(BASE + `produto/${pasta}/?cupom=teste10`); await compra(p); await tirar(p).click();
       await p.reload(); await p.locator("main").first().waitFor(); await compra(p); await p.getByRole("button", { name: "Tem cupom?" }).waitFor(); await p.waitForTimeout(500);
       confere((await tirar(p).count()) === 0, `${n}: cupom tirado pelo cliente não volta ao recarregar`); confere(!erros.length, `${n}: link do cupom sem erro ${erros[0] ?? ""}`); await c.close(); }
+    // Pedido mínimo: no primeiro produto falta valor; o cupom espera e entra ao aumentar no carrinho ou ao comprar outro.
+    for (const como of ["no carrinho", "comprando de novo"]) {
+      const v = prod.pp > 0 && prod.pp < prod.pr ? prod.pp : prod.pr, compra = () => p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click();
+      const { p, c, erros } = await abre(opt, (k) => (k.cupons = [{ ...CUPOM, min: v + 100 }]), `produto/${pasta}/?cupom=TESTE10`); await compra();
+      const D = p.locator("[role=dialog]").first(), tirar = p.getByRole("button", { name: "Remover cupom TESTE10" }); await D.getByText(/Faltam R\$\s1,00/).waitFor(); confere((await tirar.count()) === 0, `${n}: abaixo do mínimo o cupom do link avisa quanto falta`);
+      if (como === "no carrinho") await D.getByRole("button", { name: /aumentar|mais um|adicionar mais/i }).first().click();
+      else { await p.goto(BASE + `produto/${pasta}/`); await compra(); }
+      await tirar.waitFor(); await p.waitForTimeout(300); confere((await D.getByText(/Faltam R\$\s1,00/).count()) === 0 && !erros.length, `${n}: chegou ao mínimo ${como}, o cupom do link entra sozinho ${erros[0] ?? ""}`); await c.close();
+    }
     { const { p, c, erros } = await abre(opt, null, `produto/${pasta}/?cupom=NAOEXISTE`); await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click();
       await p.getByRole("button", { name: /finalizar compra/i }).last().waitFor(); await p.waitForTimeout(600);
       confere((await p.evaluate(() => (localStorage.getItem("drgiga-cupom") || "") + (localStorage.getItem("drgiga-janela-cupom") || ""))) === "" && !erros.length, `${n}: cupom do link que não existe não atrapalha a compra`); await c.close(); }

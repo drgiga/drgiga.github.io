@@ -6,7 +6,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 ## Compartilhar cupom com um toque (30/12, pedido pelo Fernando)
 - Painel > Cupons: botão Compartilhar em cada cupom ligado (WhatsApp, Instagram, Facebook, Telegram, copiar), com mensagem pronta e editável. Cupom de página manda `/?nutri=` ou `/?cliente=`; os outros, `/?cupom=CÓDIGO`. Vencido ou ainda não publicado avisa em vez de enviar. No celular a lista virou cartões.
-- Loja: `/?cupom=CÓDIGO` guarda o cupom e o carrinho confere e aplica (`startCouponLink`, comum.tsx), só na primeira abertura do link. A janela de desconto não aparece para quem chegou assim. Nada muda na aparência.
+- Loja: `/?cupom=CÓDIGO` guarda o cupom e o carrinho confere e aplica (`startCouponLink`, comum.tsx), só na primeira abertura do link. Abaixo do pedido mínimo o cupom espera e entra quando o valor chega. A janela de desconto não aparece para quem chegou assim. Nada muda na aparência.
 - Link de kit com cupom: voltou a levar `?cupom=` (a troca de domínio tinha parado isso).
 - Testes: `servidor/testes/painel-cupom-compartilhar.test.ts` e `loja/testes/rodape-cupom.cjs`. Volta: reverter este commit (antes: 88fd55b1).
 
