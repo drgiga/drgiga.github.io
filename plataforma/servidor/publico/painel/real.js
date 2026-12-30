@@ -534,7 +534,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.situacao === "nao_entregue") { o.falhou = p.sit_nota || ""; o.falta = "A entrega não deu certo" + (p.sit_nota ? ": " + p.sit_nota : ""); }
     // para a ficha por situação (28/12): há quanto tempo está na etapa, quando pagou e quando o dinheiro voltou
     if (p.controla_estoque === 0) o.semEst = true; // chegou pelo WhatsApp: o estoque não é mexido por este pedido
-    if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); }
+    if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); if (p.sit_por && !/@/.test(p.sit_por)) o.sitPor = String(p.sit_por).trim().split(/\s+/)[0]; }
     const haMin = (d) => Math.max(0, Math.round((agoraMs - Date.parse(d)) / 60000)); // para o tempo de espera no Início
     if (p.pago_em) { o.pagoQ = quando(p.pago_em); o.pagoMin = haMin(p.pago_em); }
     if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); o.devE = p.devolvido_empresa || ""; o.devP = p.devolvido_por || ""; }
@@ -629,19 +629,31 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   async function mudarSituacao(n, st, extra = {}) {
     const p = S.pedidos.find((x) => x.n === n), para = paraServidor(p, st);
     if (!para) throw new Error("Situação desconhecida.");
-    await API(`/api/admin/pedidos/${pedReal[n]}/situacao`, { method: "POST", body: JSON.stringify({ para, ...extra }) });
+    return await API(`/api/admin/pedidos/${pedReal[n]}/situacao`, { method: "POST", body: JSON.stringify({ para, ...extra }) });
   }
   async function aplicar(lista, depois) {
     await conferirMudancas(); // pagamento lançado agora há pouco grava antes: a leitura do fim troca a lista inteira
     // lista: [[número, st, extra]]; grava um de cada vez e recarrega do servidor (estoque e reserva mudam junto)
-    let ok = 0; const erros = [];
+    let ok = 0; const erros = [], ja = [];
     for (const [n, st, extra] of lista) {
-      try { await mudarSituacao(n, st, extra); ok++; } catch (e) { if (e.status === 401) return location.reload(); erros.push(`#${n}: ${e.message}`); }
+      // outra pessoa já tinha feito: não conta como feito agora. O próprio toque repetido (menos de 20 s) passa sem aviso.
+      try { const r = await mudarSituacao(n, st, extra); if (r?.igual && !(r.eu && Date.now() - Date.parse(r.em) < 20000)) ja.push([n, st, r]); else ok++; } catch (e) { if (e.status === 401) return location.reload(); erros.push(`#${n}: ${e.message}`); }
     }
     await carregarPedidos().catch(() => {});
     await carregar().catch(() => {}); // estoque pode ter mudado (separar baixa, cancelar devolve)
     depois?.();
+    if (ja.length) return avisarJa(ja, erros, ok);
     if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? `#${lista[0][0]}: ${window.__painel.STAT[lista[0][1]][0]}.` : `${ok} pedidos atualizados.`);
+  }
+  // dois aparelhos no mesmo pedido (30/12): o segundo fica sabendo quem já está com ele
+  function avisarJa(ja, erros, ok) {
+    const P = window.__painel, um = ja.length === 1, sep = ja.every(([, st]) => st === 1), desde = (r) => r.em ? ", desde " + quando(r.em).replace("Hoje, ", "hoje às ").replace("Ontem, ", "ontem às ") : "";
+    const linha = ([n, st, r]) => `<p style="margin:0 0 10px;font-size:15px;line-height:1.45"><b>#${n}</b>: ${st === 1
+      ? r.eu ? `já estava em separação com o seu nome${desde(r)}. Pode ter sido em outro aparelho.` : `${esc(r.quem || "outra pessoa")} já está separando${desde(r)}.`
+      : `já estava como "${esc(P.STAT[st][0])}"${r.quem ? `, por ${r.eu ? "você" : esc(r.quem)}` : ""}${desde(r)}.`}</p>`;
+    P.sheet(um && sep ? "Este pedido já está sendo separado" : um ? "Este pedido já tinha mudado" : "Alguns pedidos já tinham mudado",
+      `<div class="sbody" data-jasep>${ja.map(linha).join("")}${sep ? '<p class="sub" style="margin:0">Combine quem termina, para o pedido não ser separado duas vezes.</p>' : ""}${ok ? `<p class="sub">${ok === 1 ? "O outro pedido foi atualizado." : `Os outros ${ok} pedidos foram atualizados.`}</p>` : ""}${erros.length ? `<p class="ljwarn">${esc(erros.join(" · "))}</p>` : ""}</div>`,
+      `<span style="flex:1"></span>${um ? `<button class="btn s" data-ped="${ja[0][0]}">Ver o pedido</button>` : ""}<button class="btn p" data-close>Entendi</button>`);
   }
   // marcar vários como teste, ou voltar um para a fila (28/12); o que o servidor recusar continua como estava e é dito
   async function marcarTestes(L, teste) {
