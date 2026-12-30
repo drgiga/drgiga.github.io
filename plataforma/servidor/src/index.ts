@@ -52,6 +52,7 @@ import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mu
 import { tipoVariacao } from "./tipo-variacao";
 import { aceitarPedidoSenha, mandarLinkSenha, senhaNovaPeloLink, senhaPorEmail } from "./senha-email";
 import { salvarVariacoes, fotoVariacao, guardarFoto, salvarFotos, fotosVistas } from "./variacoes";
+import { empresasDevolvidas } from "./devolvidos";
 import { validarCupons, validarFrete, validarPagamento, validarLetreiro, validarLoja, validarAparencia, validarBanners, validarBannersMeio, validarMarcas, validarTemas, validarCompreJunto, validarBusca, validarBotaoWhatsapp, validarRodape, validarJanelaDesconto, validarBeneficios, validarParcerias, validarObjetivos, validarProdutoPatch } from "./validar";
 
 type Ctx = { env: Env; req: Request; url: URL; admin: Admin | null; ip: string; depois: (p: Promise<unknown>) => unknown };
@@ -156,22 +157,25 @@ async function pedidosCompletos(env: Env) {
   for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
   // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
   const h = await historicoDosPedidos(env);
-  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, atencao: x.atencao }); }
+  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, devolvido_empresa: x.devolvido_empresa, devolvido_por: x.devolvido_por, atencao: x.atencao }); }
   const situacoes = Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s]));
   const olist = (await vendasOlist(env, site)).map((o) => canc.has("OL" + o.olist_id) ? { ...o, canc: canc.get("OL" + o.olist_id) } : o);
   return { itens: site, olist, situacoes, agora: agora() };
 }
 /** O que o histórico conta sobre cada pedido da lista: a última mudança de situação, o pagamento e a devolução. */
 async function historicoDosPedidos(env: Env) {
-  const ev = (await env.DB.prepare(`SELECT pedido_id, de, para, nota, em FROM pedido_eventos WHERE pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300)
+  const ev = (await env.DB.prepare(`SELECT pedido_id, de, para, nota, COALESCE((SELECT nome FROM admins WHERE email=por), por) AS por, em FROM pedido_eventos WHERE pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300)
     AND (de IS NOT para OR nota LIKE '%estornado%' OR nota LIKE 'Contestação%' OR nota LIKE 'Dinheiro devolvido%' OR nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%' OR nota LIKE 'Aviso conferido%') ORDER BY id`).all<Raw>()).results;
-  const m = new Map<string, Raw>();
+  const m = new Map<string, Raw>(), dev = await empresasDevolvidas(env);
   for (const e of ev) {
     const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
     if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota }; if (e.para === "pago") x.pago_em = e.em; }
     else if (e.nota.startsWith("Aviso conferido")) delete x.atencao; // "Já resolvi" no painel
     else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
-    else { x.devolvido_em = e.em; delete x.atencao; }
+    else { // de qual empresa era o pagamento: o aviso dela diz no texto; no "Devolvi o dinheiro", vale o pagamento aposentado naquela hora
+      const avisou = /Mercado Pago|InfinitePay|Asaas/.exec(e.nota)?.[0];
+      Object.assign(x, { devolvido_em: e.em, devolvido_empresa: avisou ?? dev.get(e.pedido_id + e.em) ?? null, devolvido_por: avisou ? null : e.por }); delete x.atencao;
+    }
   }
   return m;
 }

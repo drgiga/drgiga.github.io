@@ -1933,7 +1933,8 @@ const pFalta=p=>p.pg=='aguardando'&&rcSaldo(p)>0;
 const pVal=p=>brl(rcSaldo(p))+(p.freteConf?' + frete':'');
 const pUlt=p=>{const r=(S.recs||[]).filter(r=>r.n==p.n&&!r.desf).slice(-1)[0];return r?rcDataBR(r.em).slice(0,5)+(r.em[10]=='T'?', '+r.em.slice(11,16):''):''};
 // linha do pagamento no cartão: verde pago, amarelo a cobrar na entrega ou retirada, vermelho falta ou voltou
-function pLinha(p){if(p.pg=='pago')return['ok','Pago · '+pForma(p)];if(p.pg=='estornado')return['fa','Pagamento devolvido'];if(p.st==5)return null;
+const pDv=p=>'Devolvido · '+pForma(p)+(p.devE?` (${p.devE})`:''),pDvQ=p=>p.devQ?`Devolvido ${pQd(p.devQ)}${p.devP?', marcado por '+p.devP:p.devE?', avisado pela empresa':''}. `:'';
+function pLinha(p){if(p.pg=='pago')return['ok','Pago · '+pForma(p)];if(p.pg=='estornado')return['fa',pDv(p)];if(p.st==5)return null;
  if(p.sitS=='aguardando_pagamento')return['en','Esperando pagar no site · '+pForma(p)];const pt=rcPago(p)?'Falta '+pVal(p):'';
  if(p.vence)return[p.vence<rcHoje()?'fa':'en',`${p.vence<rcHoje()?'Venceu em':'Combinado para'} ${rcDataBR(p.vence).slice(0,5)}${pt?' · '+pt:''}`];
  if(p.comEnt)return['en','Dinheiro com '+p.comEnt];if([3,4].includes(p.st))return['fa',`${pt||'Falta receber'} · ${pForma(p)}`];
@@ -2045,8 +2046,8 @@ function mbCard(p){if(!isMoto(p)||p.st==5)return'';
 // Ficha do pedido (28/12): em cada situação, o que precisa ser visto e os botões que fazem sentido ali. [cor, título, destaque, texto]
 function pSit(p){const s=stOf(p),q=p.sitQ?pQd(p.sitQ):'',fr=p.freteConf?' O frete ainda está a confirmar.':'',tr=p.troco>0&&p.troco>rcSaldo(p)?` Troco para ${brl(p.troco)}${p.freteConf?'':': '+brl(p.troco-rcSaldo(p))}.`:'';
  const paga=p.pg=='pago'?'Já está pago: não cobre nada.':p.comEnt?`O dinheiro está com ${p.comEnt}.`:`${pDin(p)?'Cobrar '+pVal(p)+' em dinheiro.':'Ainda falta receber '+pVal(p)+' ('+pForma(p)+').'}${tr}`;
- if(p.st==5)return p.pg=='pago'?['fa','Cancelado, mas está pago','Devolver '+brl(p.tot),'Devolva o dinheiro ao cliente na empresa de pagamento e depois toque em "Devolvi o dinheiro".']:['ci',p.sitS=='expirado'?'Não pagou no prazo':'Pedido cancelado',q?'Desde '+q:'Cancelado',p.pg=='estornado'?'O dinheiro foi devolvido.':''];
- if(p.pg=='estornado')return['fa','Pagamento devolvido',brl(p.tot),`${p.devQ?'Devolvido '+pQd(p.devQ)+'. ':''}${[3,4].includes(p.st)?'O pedido já foi entregue: fale com o cliente.':[2,7,8].includes(s)?'O pedido já saiu da loja: fale com o cliente.':'Não entregue antes de resolver.'}`];
+ if(p.st==5)return p.pg=='pago'?['fa','Cancelado, mas está pago','Devolver '+brl(p.tot),'Devolva o dinheiro ao cliente na empresa de pagamento e depois toque em "Devolvi o dinheiro".']:['ci',p.sitS=='expirado'?'Não pagou no prazo':'Pedido cancelado',q?'Desde '+q:'Cancelado',p.pg=='estornado'?`${brl(p.tot)} · ${pDv(p)}. ${pDvQ(p)}`:''];
+ if(p.pg=='estornado')return['fa',pDv(p),brl(p.tot),`${pDvQ(p)}${[3,4].includes(p.st)?'O pedido já foi entregue: fale com o cliente.':[2,7,8].includes(s)?'O pedido já saiu da loja: fale com o cliente.':'Não entregue antes de resolver.'}`];
  if(s==9)return['fa','A entrega não deu certo',p.falhou||'Combine um novo horário',`${q?'Marcado '+q+'. ':''}${paga}`];
  if([3,4].includes(p.st))return pFalta(p)?['am',s==4?'Retirado, falta receber':'Entregue, falta receber',pVal(p),`${q?(s==4?'Retirado ':'Entregue ')+q+'. ':''}${p.vence?'Combinado para '+rcDataBR(p.vence)+'.':'Quando receber, registre aqui.'}`]:['ok','Concluído',(s==4?'Retirado':'Entregue')+(q?' '+q:''),`Pago: ${brl(p.tot)} (${pForma(p)}).`];
  if(s==2)return['az','Na rua',p.sitMin!=null?'Saiu há '+pHa(p.sitMin):'Saiu para entrega',paga];

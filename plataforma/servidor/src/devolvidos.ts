@@ -38,3 +38,10 @@ export async function jaDevolvido(env: Env, ...refs: (string | null | undefined)
   try { return !!(await env.DB.prepare(`SELECT 1 AS x FROM pagamentos_devolvidos WHERE ref IN (${l.map(() => "?").join(",")}) LIMIT 1`).bind(...l).first<Raw>()); }
   catch (e) { if (semA0066(e)) return false; throw e; }
 }
+
+/** Empresa de cada pagamento devolvido pelo painel, por pedido + hora (a mesma hora do evento "Dinheiro devolvido"). */
+export async function empresasDevolvidas(env: Env) {
+  const nome = (ref: string) => ref.startsWith("mp:") ? "Mercado Pago" : ref.startsWith("ip:") ? "InfinitePay" : "Asaas";
+  try { return new Map((await env.DB.prepare("SELECT ref, pedido_id, em FROM pagamentos_devolvidos WHERE pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300)").all<Raw>()).results.map((r) => [r.pedido_id + r.em, nome(r.ref)])); }
+  catch (e) { if (semA0066(e)) return new Map<string, string>(); throw e; }
+}
