@@ -253,6 +253,17 @@ describe.skipIf(!pronto)("no painel", () => {
     await p.waitForTimeout(500); expect(await p.textContent(".sheet h2")).toBe(`Enviando 2 de ${n}`); expect(await nome()).not.toBe(a); expect(await p.isVisible("[data-cpcop]")).toBe(true);
     await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.texto === "Promoção")).toHaveLength(1); await fechar(); expect(erros).toEqual([]);
   });
+  it("contador do dia na promoção: conta o que já saiu hoje, avisa em 50 e não bloqueia (30/12)", async () => {
+    const antiga = new Date(Date.now() - 3 * 864e5).toISOString();
+    await api("PUT", "/api/admin/crm", { itens: [] }); await abrir(); await crm();
+    const com = (n: number) => p.evaluate(([n, velha]: any) => { const S = (window as any).__painel.S; S.crm = [...Array.from({ length: n }, (_, i) => ({ id: "x" + i, tipo: "msg", txt: "Promoção", cliente: "z" + i, em: new Date().toISOString() })), { id: "v", tipo: "msg", txt: "Promoção", cliente: "zz", em: velha }, { id: "c", tipo: "conversa", txt: "Conversa", cliente: "zc", em: new Date().toISOString() }]; }, [n, antiga]);
+    const comeca = async () => { await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); const t = await p.innerText("#cpDia"); await p.click("[data-cpgo]"); expect(await p.innerText("#cpDia")).toBe(t); return t; };
+    await com(1); expect(await comeca()).toBe("1 enviada hoje"); await fechar(); await com(49); expect(await comeca()).toBe("49 enviadas hoje");
+    const [m] = await Promise.all([ctx.waitForEvent("page"), p.click("[data-cpsent]")]); await m.close(); await p.waitForTimeout(500);
+    expect(await p.innerText("#cpDia")).toContain("50 enviadas hoje. Melhor continuar amanhã"); expect(await p.isVisible("[data-cpsent]")).toBe(true); // avisa, mas o envio segue livre
+    await fechar(); await abrir(); await crm(); await p.click("[data-crmcfg]"); expect(await p.inputValue("#crmMx")).toBe("50"); await p.selectOption("#crmMx", "0"); await p.click("[data-crmcfgok]"); await com(80); expect(await comeca()).toBe("80 enviadas hoje"); await fechar();
+    await p.click("[data-crmcfg]"); await p.selectOption("#crmMx", "50"); await p.click("[data-crmcfgok]"); await gravou(); expect(erros).toEqual([]);
+  });
   it("negociação: pessoa nova, muda de etapa, motivo, e some da fila quando fecha", async () => {
     await abrir(); await crm("neg"); await p.click("[data-negnova]"); await p.click("[data-negok]"); expect(await p.$("#ngQ.err")).toBeTruthy();
     await p.fill("#ngQ", "Pessoa Nova"); await p.fill("#ngF", "81 97777-1234"); await p.fill("#ngT", "Whey <b>isolado</b>"); await p.fill("#ngV", "189,90"); await p.click("[data-negok]"); await gravou();

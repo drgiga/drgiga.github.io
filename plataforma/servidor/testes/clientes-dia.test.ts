@@ -144,6 +144,34 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await p.click(".cnm summary"); await p.selectOption('[data-clf="tipo"]', "Jurídica"); expect(await p.locator('[data-clf="cidade"]').isVisible()).toBe(true); expect(await p.locator(".clfxn").innerText()).toBe("1 cliente");
     await p.click(".clfxv"); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA"]);
   });
+  it("tipo de cadastro: fornecedor sai das listas, dos totais e das mensagens, com etiqueta, e volta quando a pessoa quiser (30/12)", async () => {
+    const tipo = async (id: number, v: string) => { await ev((i: number) => { const b = document.createElement("button"); b.dataset.clv = String(i); document.querySelector("#main")!.append(b); b.click(); }, id); await p.click('#layer [data-crmaba$="|dados"]'); await p.selectOption("#layer [data-clcadm]", v); await ev(() => (window as any).__painelReal.conferirMudancas()); };
+    const extra = async () => (await lerEstado(env)).clExtra?.["104"], promo = async () => { await casa(); await p.click("[data-clpromo]"); const t = await p.innerText("#layer"); await ev(() => (window as any).__painel.closeSheet(true)); return t; };
+    await casa(); expect(await p.innerText("#main")).toMatch(/5\s+clientes/); expect(await p.innerText("#main")).not.toContain("Fora da lista de clientes"); expect(await promo()).toMatch(/Todos que aceitam mensagem\s+5/);
+    await tipo(104, "forn"); expect(await extra()).toEqual({ cad: "forn" }); expect(await p.locator(".sheet .clhd").innerText()).toContain("Fornecedor");
+    await casa(); expect(await p.innerText("#main")).toMatch(/4\s+clientes/); expect(await promo()).toMatch(/Todos que aceitam mensagem\s+4/);
+    // continua fora depois de reler do servidor; acha pela busca, com a etiqueta
+    await ev(() => { document.querySelector<HTMLElement>("[data-clsync]")!.click(); }); await p.waitForTimeout(600); await casa(); expect(await p.innerText("#main")).toMatch(/4\s+clientes/);
+    await p.fill("#clQ", "xpto"); expect(await p.innerText("#main")).toMatch(/Fora da lista de clientes[\s\S]*ACADEMIA XPTO LTDA[\s\S]*Fornecedor/);
+    await casa(); await p.click('[data-clmodo="fora"]'); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA"]); expect(await p.locator(".clqk").innerText()).toMatch(/Todos 1\s+Fornecedor 1/); expect(await p.locator(".rclist a").count()).toBe(0);
+    // cliente empresa que compra na loja segue na lista, com etiqueta
+    await tipo(104, "emp"); await casa(); expect(await p.innerText("#main")).toMatch(/5\s+clientes/); await p.fill("#clQ", "xpto"); expect(await p.innerText(".rclist")).toContain("Cliente empresa");
+    await tipo(104, ""); expect(await extra()).toBeUndefined(); await casa(); expect(await p.innerText("#main")).toMatch(/5\s+clientes/);
+  });
+  it("fora da lista: sem sugestão de venda, sem valor na lista; empresa que só comprou em marketplace também sai (30/12)", async () => {
+    const r = await ev(() => { const P = (window as any).__painel, S = P.S, T = [...S.cl, ...(S.clFora || []), ...S.clMkt], a = T.find((c: any) => c.id == 101), b = T.find((c: any) => c.id == 104); a.cad = "forn"; b.cad = "emp"; b.soMkt = "Shopee"; S.clReparte(T); P.closeSheet(true); S.clModo = "fora"; S.clQ = ""; P.go("clientes");
+      return { fora: S.clFora.map((c: any) => c.id).sort(), lista: S.cl.length, mkt: S.clMkt.length }; });
+    expect(r).toEqual({ fora: [101, 104], lista: 3, mkt: 0 }); expect(await p.innerText(".rclist")).not.toContain("R$");
+    await p.click('.rclist [data-clv="101"]'); const t = await p.innerText("#layer"); expect(t).toContain("não entra em mensagem de venda"); expect(t).not.toMatch(/Agradeça|Ofereça|Chame de volta/);
+    await ev(() => { const P = (window as any).__painel, S = P.S, T = [...S.cl, ...S.clFora, ...S.clMkt]; for (const c of T) { c.cad = ""; if (c.id == 104) c.soMkt = ""; } S.clReparte(T); P.closeSheet(true); });
+  });
+  it("inativo é quem passou de 6 meses sem comprar, comprou uma ou dez vezes; o prazo muda nos ajustes (30/12)", async () => {
+    const grupo = (ped: number, dias: number) => ev(([f, d]: number[]) => { const P = (window as any).__painel, S = P.S, velho = S.cl; S.cl = [{ ...velho[0], ped: f, dias: d, cad: "", soMkt: "" }]; S.clModo = ""; S.clQ = ""; P.go("clientes"); const g = [...document.querySelectorAll(".cng [data-clmodo^='s:']")].filter((x: any) => x.querySelector("em")?.textContent === "1").map((x: any) => x.dataset.clmodo); S.cl = velho; return g.join(); }, [ped, dias]);
+    for (const [f, d, g] of [[1, 119, "atencao"], [1, 121, "risco"], [1, 183, "risco"], [1, 184, "inativos"], [5, 121, "risco"], [5, 183, "risco"], [5, 184, "inativos"], [5, 230, "inativos"], [5, 20, "campeoes"], [1, 20, "novos"]] as [number, number, string][]) expect(await grupo(f, d), f + "x " + d).toBe("s:" + g);
+    await ev(() => (window as any).__painel.go("mais")); await p.click("[data-crmcfg]"); expect(await p.inputValue("#crmIn")).toBe("6"); await p.selectOption("#crmIn", "8"); await p.click("[data-crmcfgok]"); await ev(() => (window as any).__painelReal.conferirMudancas());
+    expect((await lerEstado(env)).recompra?.cfg?.crm?.inaM).toBe(8); expect(await grupo(5, 230)).toBe("s:risco"); expect(await p.innerText("#main")).toContain("De 4 a 8 meses sem comprar");
+    await ev(() => (window as any).__painel.go("mais")); await p.click("[data-crmcfg]"); await p.selectOption("#crmIn", "6"); await p.click("[data-crmcfgok]"); await ev(() => (window as any).__painelReal.conferirMudancas());
+  });
   it("selo de grupo e aniversário juntos: a última compra continua à vista", async () => {
     await p.setViewportSize({ width: 390, height: 844 }); await casa();
     await ev(() => { const P = (window as any).__painel, c = P.S.cl.find((x: any) => x.id == 104 || x.nome.startsWith("ACADEMIA")); c.nome = "ACADEMIA XPTO LTDA"; P.render(); });
@@ -165,5 +193,13 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await q.evaluate(() => { const P = (window as any).__painel; P.go("crm"); }); expect(await t()).toContain("Carregando clientes...");
     modo = "ok"; solta(); await q.click("[data-cltenta]"); await expect.poll(() => q.evaluate(() => (window as any).__painel.S.clEst)).toBe("");
     await q.evaluate(() => { const P = (window as any).__painel; P.S.clModo = ""; P.go("clientes"); }); expect(await t()).toMatch(/5\s+clientes/); await q.close();
+  });
+  it("o total já comprado fica só no Top 20 e dentro do contato (Fernando, 30/12)", async () => {
+    await casa(); const din = () => p.locator(".rclist").innerText(); expect(await din()).toContain("Natália da Silva"); expect(await din()).not.toContain("R$");
+    for (const m of ["todos", "s:fieis", "fieis", "sumidos", "nunca", "aniv"]) { await ev((k: string) => { const P = (window as any).__painel; P.S.clModo = k; P.render(); }, m); expect(await p.locator("#main").innerText(), m).not.toContain("R$"); }
+    await casa(); await p.fill("#clQ", "natalia"); expect(await din()).not.toContain("R$");
+    await casa(); await p.click('.cng [data-clmodo="top"]'); const v = await p.locator(".rclist .num").allInnerTexts(); expect(v.length).toBe(4); expect(v[0]).toContain("900,00"); expect(v.every((x: string) => x.includes("R$"))).toBe(true);
+    await p.locator(".rclist [data-clv]").first().click(); const k = await p.locator(".sheet .cltot").innerText(); expect(k).toContain("Total já comprado"); expect(k).toContain("900,00");
+    await ev(() => (window as any).__painel.closeSheet(true)); await p.click("#sBtn"); await p.fill("#gq", "carla"); expect(await p.locator("#gres [data-clv]").innerText()).not.toContain("R$");
   });
 });
