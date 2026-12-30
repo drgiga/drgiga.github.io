@@ -280,7 +280,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     await recarregar(); await ir("produtos"); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
     // categoria sem subcategoria: o segundo campo some; Descartar volta
     await p.selectOption("#plCat", "acessorios"); expect(await p.isVisible("#plSub")).toBe(false); expect(await p.textContent("#plInfo")).toContain("Nenhum");
-    await p.click("#layer [data-act=pSave]"); await p.evaluate(() => (document.getElementById("pubDis") as any).click()); await p.waitForTimeout(600); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
+    await p.click("#layer [data-act=pSave]"); await p.evaluate(() => { (document.getElementById("pubDis") as any).click(); (document.querySelector("[data-pubdescok]") as any).click(); }); await p.waitForTimeout(600); await abrir(); expect(await p.inputValue("#plSub")).toBe("energia-pre-treino");
     await p.selectOption("#plCat", "perder-peso"); await p.selectOption("#plSub", "peso-termogenico"); await p.click("#layer [data-act=pSave]"); await publicar(); expect(noSite()).toBe("peso-termogenico");
     // estoque separado do Olist: avisa ao trocar de lado
     await (await import("../src/estado-sync")).Est.put(env, "olist2:fora", '["acessorios"]');
