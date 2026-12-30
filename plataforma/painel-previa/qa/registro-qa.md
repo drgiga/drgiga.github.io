@@ -31,6 +31,7 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 | QA-18 | 29/12 | (antes de publicar) botão vermelho travado parecia liberado | Sem estilo próprio quando desabilitado | Todas as janelas com botão vermelho | Fica apagado; com impedimento, nem aparece | `pedidos-dia.test.ts` | Corrigido |
 | QA-19 | 29/12 | (antes de publicar) pedido com parte já recebida cancelava sem aviso, e o recebimento ficava ativo | Só o caminho do Olist conferia o recebimento; a mudança de situação não | Cancelar um pedido, vários de uma vez e a tela antiga aberta | O servidor barra e a janela diz o valor e leva ao Financeiro | `pedidos-dia.test.ts` | Corrigido |
 | QA-20 | 29/12 | (antes de publicar) sem a migração nova, a lista de Pedidos não abria | A coluna nova estava na consulta principal | Subida em que a migração falha | Sai só a coluna que falta | `painel-impressao.test.ts` | Corrigido |
+| QA-21 | 30/12 | Voltar difícil de achar nos pedidos de teste; tocar em "Pedidos" não saía dos testes | Setinha pequena sem contorno; o menu mantinha o filtro | Todas as telas com a setinha | Botão com nome da tela; menu e bloco voltam à fila | R28 |
 
 ## Falsos positivos conhecidos da varredura
 - "Produtos", "Todos", "Em oferta" em Produtos aparecem como "NOTHING": aba já ativa, ou todos os produtos de exemplo estão em oferta (a lista não muda).

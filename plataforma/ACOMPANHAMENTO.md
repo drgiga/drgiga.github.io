@@ -4,6 +4,11 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)
+- Devolvido (ok dele em 30/12): o cartão mostra "Devolvido · Cartão 3x (InfinitePay)"; dentro do pedido, valor, data e quem marcou ("avisado pela empresa" quando o aviso veio sozinho). Recebido na loja mostra só a forma. Empresa em `empresasDevolvidas` (`src/devolvidos.ts`), pela hora da devolução, para uma antiga não aparecer na nova.
+- Voltar: botão com contorno e o nome da tela de destino (`bkB`), igual nas telas do painel; o bloco e o menu "Pedidos" também tiram da lista de testes. Imagem enviada, publicação depende do ok dele. As setas de janelas e do editor da loja não mudaram.
+- Controles do painel: nenhum ajuste novo. Teste: R28 da prévia e `pedidos-dia.test.ts`.
+
 ## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
 Código em `servidor/publico/painel/automacoes.js`, fora da página por causa do limite de 1 MB. Não aparece na barra do WhatsApp nem na prévia solta.
 Volta: reverter o commit. Sem migração. Teste: "automações" em `testes/crm.test.ts`. Só o painel; servidor e loja não mudam.
