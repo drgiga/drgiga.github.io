@@ -7,8 +7,9 @@ import { gravarBase } from "../servidor/src/publicar";
 import { adminDaSessao } from "../servidor/src/auth";
 import { json } from "../servidor/src/util";
 import type { Raw } from "../servidor/src/tipos";
+import { rodarAvise } from "../servidor/src/aviseme";
 import { contarJuntos } from "../servidor/src/junto";
-import { paginaTeste, paginaZap } from "./paginas";
+import { paginaEmails, paginaTeste, paginaZap } from "./paginas";
 
 const pacote = async (env: EnvTeste, f: string): Promise<Raw> => (await doPacote(env, `_teste/${f}`)).json();
 
@@ -44,6 +45,16 @@ export async function recomecar(env: EnvTeste, ctx?: ExecutionContext) {
     if (x.ok) pedidos++; else console.log("pedido de exemplo recusado", await x.text());
   }
   return { ok: true, produtos: r.produtos, pedidos };
+}
+
+/** E-mail de mentira: em vez de sair, fica guardado aqui e aparece em /teste/emails. Só endereços do teste, nunca de cliente. */
+function emailDeTeste(env: EnvTeste) {
+  env.EMAIL_REMETENTE = "avisos@loja-de-teste.exemplo";
+  env.EMAIL = { async send(m) {
+    const l: Raw[] = JSON.parse((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='teste:emails'").first<{ valor: string }>())?.valor ?? "[]");
+    l.unshift({ em: new Date().toISOString(), para: m.to, assunto: m.subject, html: m.html });
+    await env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES ('teste:emails',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em").bind(JSON.stringify(l.slice(0, 10)), new Date().toISOString()).run();
+  } };
 }
 
 /** Leve junto pelas vendas: aqui não há vendas de verdade para contar, então os pares saem destas vendas inventadas. */
@@ -84,16 +95,17 @@ async function crmDeExemplo(env: EnvTeste) {
 
 const html = (corpo: string, status = 200) => new Response(corpo, { status, headers: {
   "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'none'; img-src 'self' https:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 } });
 
 export default {
   async fetch(req: Request, env: EnvTeste, ctx: ExecutionContext): Promise<Response> {
-    trancarSaida(env);
+    trancarSaida(env); emailDeTeste(env);
     const url = new URL(req.url), p = url.pathname;
     if (p === "/teste" || p === "/teste/") return html(paginaTeste(await pacote(env, "versao.json"), env.TESTE_EMAIL));
     // o que está em teste agora, para o botão do painel de verdade (é o mesmo título que a central já mostra; nada de login)
     if (p === "/teste/agora.json") return new Response(JSON.stringify({ titulo: (await pacote(env, "versao.json")).titulo }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+    if (p === "/teste/emails") return html(paginaEmails(JSON.parse((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='teste:emails'").first<{ valor: string }>())?.valor ?? "[]")));
     if (p.startsWith("/teste/zap/")) return html(paginaZap(p.slice("/teste/zap/".length), url.searchParams.get("text") ?? ""));
     if (p === "/api/teste/preparar" && req.method === "POST") {
       // sem login, só age com o banco vazio (primeira subida)
@@ -111,7 +123,13 @@ export default {
     if (p === "/dados.json") return new Response(await dadosDaLoja(env), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache" } });
     if (p === "/api/estoque" || p === "/api/admin/juntos") await vendasDeExemplo(env);
     if (["/api/admin/crm", "/api/admin/clientes", "/api/admin/estado"].includes(p) && req.method === "GET") await crmDeExemplo(env).catch((e) => console.log("exemplos do CRM", e)); // sem eles, o CRM só abre vazio
-    if (p.startsWith("/api/") || p === "/instalar" || p === "/convite") return servidor.fetch(req, env, ctx);
+    if (p.startsWith("/api/") || p === "/instalar" || p === "/convite") {
+      const r = await servidor.fetch(req, env, ctx);
+      // aqui não há tarefa de cada minuto: mudou o estoque no painel de teste, quem pediu aviso é avisado na hora
+      if (r.ok && req.method === "POST" && p === "/api/admin/estoque") ctx.waitUntil(rodarAvise(env).then(() => {}, (e) => console.log("avise-me", e)));
+      return r;
+    }
+
     const foto = /^\/(v|banners|parceiros)\/[^/]+$/.test(p) ? await fotoPublicada(env, p.slice(1)) : null;
     if (foto) return foto;
     // igual ao GitHub Pages: endereço sem arquivo abre o 404.html, que é a própria loja
@@ -119,7 +137,7 @@ export default {
     return new Response(nf.body, { status: 404, headers: nf.headers });
   },
   async scheduled(ev: ScheduledEvent, env: EnvTeste, ctx: ExecutionContext) {
-    trancarSaida(env);
+    trancarSaida(env); emailDeTeste(env);
     return servidor.scheduled(ev, env, ctx);
   },
 };

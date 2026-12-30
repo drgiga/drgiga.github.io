@@ -39,7 +39,7 @@ id = "PREENCHER_NO_DEPLOY"
 crons = ["17 */3 * * *", "* * * * *"]
 
 # E-mails da loja pelo Email Sending da Cloudflare, no domínio drgigasuplementos.com.br (Fernando ligou lá em 29/12). Só sai deste remetente.
-# Hoje quem usa é o "Esqueci minha senha" do painel. Para desligar tudo: pôr # nas três linhas abaixo (o código de instalação continua valendo).
+# Quem usa: "Esqueci minha senha" do painel e o Avise-me da loja (este também desliga no painel, em Ajustar). Para desligar tudo: pôr # nas três linhas abaixo (o código de instalação continua valendo).
 [[send_email]]
 name = "EMAIL"
 allowed_sender_addresses = ["avisos@drgigasuplementos.com.br"]

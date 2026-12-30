@@ -1,6 +1,7 @@
 import { janelaDaConfig } from "./janela";
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
+import { definirAvise } from "./aviseme";
 import { temaDeHoje } from "../temas";
 import { reservaPropria, servidorPagamento } from "./pagamento-online";
 import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
@@ -89,6 +90,7 @@ function loadData(): Promise<Raw> {
     ])
       .then(([d, vivo]) => {
         definirRegrasClube(vivo?.clube);
+        definirAvise(vivo?.avise);
         // o que os clientes mais compram juntos (27/12), junto do estoque; sem resposta, vale a regra por categoria
         if (d?.config && vivo?.juntos) d.config.juntosDasVendas = vivo.juntos;
         return aplicarEstoqueAoVivo(d, vivo);

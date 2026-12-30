@@ -13,7 +13,7 @@ export async function listarCrm(env: Env) {
   const itens = (await env.DB.prepare(`SELECT id, tipo, cliente, fone, nome, texto, quando, avisar_em, feito_em, etapa, etapa_em, valor, motivo, (SELECT nome FROM admins WHERE email=por) AS por, criado_em FROM crm_registros
     WHERE id IN (SELECT id FROM crm_registros ORDER BY criado_em DESC LIMIT ${LIMITE}) OR (tipo='lembrete' AND feito_em IS NULL) OR (tipo='neg' AND etapa NOT IN ('fechou','nao')) ORDER BY criado_em DESC`).all<Raw>()).results;
   // com uma pessoa só no painel, o nome em cada linha não ajuda
-  const varios = (await env.DB.prepare("SELECT COUNT(DISTINCT por) AS n FROM crm_registros").first<{ n: number }>())!.n > 1;
+  const varios = (await env.DB.prepare("SELECT COUNT(DISTINCT por) AS n FROM crm_registros WHERE por<>'Avise-me'").first<{ n: number }>())!.n > 1;
   const et = await env.DB.prepare("SELECT json_extract(valor, '$.etapas') AS e FROM painel_estado WHERE chave='recompra'").first<{ e: string | null }>();
   return { itens: varios ? itens : itens.map((x) => ({ ...x, por: null })), etapas: et?.e ? JSON.parse(et.e) : null };
 }

@@ -55,6 +55,7 @@ for (const f of arquivos(SAI)) {
   let t = antes;
   // a mudança de endereço não vale aqui: com os endereços trocados, a loja de teste mandaria para ela mesma sem parar
   if (f.endsWith(".html")) t = t.replace(/<meta name="loja-endereco"[^>]*>\n?/g, "");
+  if (f === join(SAI, "endereco.js")) t = "/* sem efeito no ambiente de teste */\n";
   for (const [de, para] of TROCAS) t = t.replaceAll(de, para);
   if (f.endsWith(".html")) {
     if (t.split("</body>").length !== 2) throw new Error("página sem </body> único: " + f);
