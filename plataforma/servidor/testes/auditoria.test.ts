@@ -21,7 +21,8 @@ const chamar = async (metodo: string, caminho: string, corpo?: unknown, extra: R
 };
 
 beforeAll(async () => {
-  ({ env, fim } = await ambiente({ ASAAS_API_KEY: "chave-sandbox-falsa", ASAAS_WEBHOOK_TOKEN: "senha-webhook-teste", PAGAMENTO_ONLINE: "ligado" }));
+  ({ env, fim } = await ambiente({ ASAAS_API_KEY_PRODUCAO: "chave-real-falsa", ASAAS_WEBHOOK_TOKEN_PRODUCAO: "senha-webhook-teste", ASAAS_ENV: "producao", PAGAMENTO_ONLINE: "ligado" }));
+  await env.KV.put("ajuste:empresasPagamento", JSON.stringify({ pix: "infinitepay", cartao: "asaas" })); // estes testes são do cartão pelo Asaas
   await importar(env, dados, "teste");
   vi.stubGlobal("fetch", async (url: any, init?: any) => {
     const u = String(url);
@@ -31,7 +32,7 @@ beforeAll(async () => {
       const f = resolve(RAIZ, "cep", m[1] + ".json");
       return existsSync(f) ? new Response(readFileSync(f)) : new Response("", { status: 404 });
     }
-    if (u.startsWith("https://api-sandbox.asaas.com/v3/checkouts")) { checkoutN++; return new Response(JSON.stringify({ id: "chk_a" + checkoutN, link: "https://sandbox.asaas.com/c/a" + checkoutN })); }
+    if (u.startsWith("https://api.asaas.com/v3/checkouts")) { checkoutN++; return new Response(JSON.stringify({ id: "chk_a" + checkoutN, link: "https://sandbox.asaas.com/c/a" + checkoutN })); }
     throw new Error("rede externa chamada no teste: " + u); // testes não dependem de internet
   });
 }, 60_000);
@@ -121,7 +122,7 @@ describe("mudança de situação ao mesmo tempo", () => {
 describe("webhook do Asaas", () => {
   const H = { "asaas-access-token": "senha-webhook-teste" };
   it("dois avisos iguais ao mesmo tempo: processa um", async () => {
-    const r = await chamar("POST", "/api/pedido", pedido("81944440000", { online: true }));
+    const r = await chamar("POST", "/api/pedido", pedido("81944440000", { online: true, paymentMethod: "cartao" }));
     const ev = { id: "evt_dup_1", event: "CHECKOUT_PAID", checkout: { id: "chk_a" + checkoutN } };
     const rs = await Promise.all([chamar("POST", "/api/asaas/webhook", ev, H), chamar("POST", "/api/asaas/webhook", ev, H)]);
     expect(rs.filter((x) => x.corpo.resultado === "pago").length).toBe(1);
@@ -129,7 +130,7 @@ describe("webhook do Asaas", () => {
     expect(n).toBe(1);
   });
   it("pagamento que chega com o pedido já expirado fica registrado com alerta", async () => {
-    const r = await chamar("POST", "/api/pedido", pedido("81944440001", { online: true }));
+    const r = await chamar("POST", "/api/pedido", pedido("81944440001", { online: true, paymentMethod: "cartao" }));
     await env.DB.prepare("UPDATE pedidos SET reserva_expira_em='2000-01-01T00:00:00Z' WHERE id=?").bind(r.corpo.id).run();
     await expirarReservas(env);
     const w = await chamar("POST", "/api/asaas/webhook", { id: "evt_tarde_1", event: "CHECKOUT_PAID", checkout: { id: "chk_a" + checkoutN } }, H);

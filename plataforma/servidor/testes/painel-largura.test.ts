@@ -109,12 +109,12 @@ describe.skipIf(!pronto)("painel parado na largura do iPhone", () => {
       await p.click(`[data-vdev=${d}]`);
       const r = await p.evaluate(() => { // nada entre a prévia e a página pode rolar sozinho
         const out: string[] = [];
-        for (let e: any = document.querySelector("#ljPrev .mk .ez"); e && e !== document.body; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) out.push(e.className || e.id);
+        for (let e: any = document.querySelector("#ljPrev .mk .ez"); e && e.id !== "rol" && e !== document.body; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) out.push(e.className || e.id);
         return out;
       });
       expect({ d, r }).toEqual({ d, r: [] });
-      await p.evaluate(() => scrollTo(0, 0)); await p.mouse.move(195, 600); await p.mouse.wheel(0, 300); await p.waitForTimeout(300);
-      expect(await p.evaluate(() => scrollY)).toBeGreaterThan(250);
+      await p.evaluate(() => { document.querySelector("#rol")!.scrollTop = 0; }); await p.mouse.move(195, 600); await p.mouse.wheel(0, 300); await p.waitForTimeout(300);
+      expect(await p.evaluate(() => document.querySelector("#rol")!.scrollTop)).toBeGreaterThan(250); expect(await p.evaluate(() => scrollY)).toBe(0);
     }
     // no PC a prévia rola dentro da caixa, até o fim, nas duas opções (Computador ficava cortada na metade)
     await p.setViewportSize({ width: 1440, height: 844 }); await p.evaluate(() => { (window as any).__painel.go("vitrine", ""); scrollTo(0, 0); });

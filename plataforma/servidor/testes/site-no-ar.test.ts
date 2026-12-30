@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "../src/site-no-ar";
+import { linhaDoCep } from "../src/pedidos";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste", pronto = existsSync(resolve(PUB, "painel/index.html"));
@@ -31,6 +32,10 @@ it("chegou ao site: olha só as partes publicadas, sem se prender ao estoque", a
   branch = d("novo", 5, 900); noAr = d("velho", 5, null); status = 200;
   expect([await chegouAoSite(env, ["letreiroTopo"], []), await chegouAoSite(env, [], [1]), await chegouAoSite(env, ["cupons"], [2])]).toEqual([false, false, true]);
   noAr = d("novo", 3, 900); expect(await chegouAoSite(env, ["letreiroTopo"], [1])).toBe(true); // só o estoque ainda está diferente
+  // zero lactose mora na configuração: só o produto igual não basta para dizer "já está no ar"
+  const z = (k: string[]) => JSON.stringify({ config: { subcategoriasExtrasPorSku: { A: k } }, produtos: [{ id: 1, sku: "A", pr: 1 }] }), kx = ["subcategoriasExtrasPorSku"];
+  branch = z(["proteinas-zero-lactose"]); noAr = z([]); expect([await chegouAoSite(env, kx, [1]), await chegouAoSite(env, [], [1])]).toEqual([false, true]);
+  noAr = branch; expect(await chegouAoSite(env, kx, [1])).toBe(true);
   status = 500; expect(await chegouAoSite(env, ["letreiroTopo"], [])).toBe(null); status = 200; [branch, noAr] = antes;
 });
 
@@ -58,3 +63,13 @@ it.skipIf(!pronto)("o painel mostra o aviso no celular e no PC, sem estourar a l
   }
   await nav.close();
 }, 60_000);
+
+it("domínio próprio: o servidor lê os arquivos onde a loja está publicada, não no endereço do cliente", async () => {
+  const lidos: string[] = [], antes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (u: any) => { lidos.push(String(u)); return antes(u); });
+  const novo = { ...env, SITE_URL: "https://loja-propria.com.br", SITE_ARQUIVOS: "https://drgiga.github.io/" };
+  noAr = branch; await conferirSiteNoAr(novo); await linhaDoCep(novo, "99990000");
+  vi.stubGlobal("fetch", antes);
+  expect(lidos.some((u) => u.startsWith("https://drgiga.github.io/dados.json"))).toBe(true); expect(lidos).toContain("https://drgiga.github.io/cep/99b.json");
+  expect(lidos.filter((u) => u.includes("loja-propria"))).toEqual([]);
+});

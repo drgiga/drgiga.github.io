@@ -25,7 +25,7 @@ export function validarSenhaNova(s: string) {
   if (typeof s !== "string" || s.length < 10) throw new ErroUsuario("A senha precisa ter pelo menos 10 caracteres.", 400, "senha");
   if (/^(.)\1+$/.test(s) || /^(0123456789\d*|1234567890\d*|senha\d*|password\d*|drgiga\d*|qwerty\w*)$/i.test(s)) throw new ErroUsuario("Essa senha é fácil demais de adivinhar.", 400, "senha");
 }
-const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+export const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 async function conferirSetup(env: Env, setupToken: string, ip: string) {
   if (await bloqueado(env, `setup:${ip}`)) throw new ErroUsuario("Muitas tentativas. Espere 15 minutos e tente de novo.", 429);
@@ -43,11 +43,11 @@ export async function criarDono(env: Env, setupToken: string, email: string, nom
   await env.DB.prepare("INSERT INTO admins (email, nome, senha_hash, papel, criado_em) VALUES (?,?,?,?,?)").bind(email, nome.trim(), await hashSenha(senha), "dono", agora()).run();
 }
 
-async function bloqueado(env: Env, chave: string) {
+export async function bloqueado(env: Env, chave: string) {
   const r = await env.DB.prepare("SELECT falhas, bloqueado_ate FROM tentativas_login WHERE chave=?").bind(chave).first<{ falhas: number; bloqueado_ate: string | null }>();
   return r?.bloqueado_ate && r.bloqueado_ate > agora();
 }
-async function falhou(env: Env, chave: string) {
+export async function falhou(env: Env, chave: string) {
   const r = await env.DB.prepare("SELECT falhas FROM tentativas_login WHERE chave=?").bind(chave).first<{ falhas: number }>();
   const f = (r?.falhas ?? 0) + 1;
   const ate = f >= 5 ? new Date(Date.now() + 15 * 60_000).toISOString() : null;
@@ -75,13 +75,18 @@ export async function adminDaSessao(env: Env, req: Request): Promise<Admin | nul
   return await env.DB.prepare("SELECT a.id, a.email, a.nome, a.papel FROM sessoes s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=? AND s.expira_em>? AND a.ativo=1")
     .bind(await sha256Hex(token), agora()).first<Admin>();
 }
-export async function sair(env: Env, req: Request) {
+/** Identifica a entrada no painel sem guardar o código dela. */
+export async function hashSessao(req: Request) {
   const token = /(?:^|;\s*)dg_sessao=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
-  if (token) await env.DB.prepare("DELETE FROM sessoes WHERE token_hash=?").bind(await sha256Hex(token)).run();
+  return token ? await sha256Hex(token) : null;
+}
+export async function sair(env: Env, req: Request) {
+  const h = await hashSessao(req);
+  if (h) await env.DB.batch(["DELETE FROM sessoes WHERE token_hash=?", "DELETE FROM avisos_aparelhos WHERE sessao=?"].map((q) => env.DB.prepare(q).bind(h)));
 }
 
 /**
- * "Esqueci a senha" do dono: sem e-mail configurado, a prova é o código de instalação (SETUP_TOKEN, só o dono sabe;
+ * "Esqueci a senha" do dono com o código de instalação: é a reserva do link por e-mail (senha-email.ts) e o único caminho enquanto o e-mail não está ligado. A prova é o código de instalação (SETUP_TOKEN, só o dono sabe;
  * pode ser trocado no GitHub > Secrets e a subida automática grava o novo). Troca a senha, derruba todas as sessões e não mexe em nenhum outro dado.
  */
 export async function redefinirSenhaDono(env: Env, setupToken: string, email: string, senha: string, ip: string) {

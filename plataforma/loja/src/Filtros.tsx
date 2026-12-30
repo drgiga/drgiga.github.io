@@ -1,7 +1,7 @@
 // Filtros e ordenação das listas de produtos.
 import { ChevronDown, X, SlidersHorizontal } from "lucide-react";
 import { effectivePrice, pixDiscountFor } from "./contas";
-import { isOutOfStock, type Product, type Settings, useBackLayer } from "./comum";
+import { type Category, inSubcategory, isOutOfStock, type Product, type Settings, useBackLayer } from "./comum";
 import {
   type CategorySort,
 } from "./navegacao";
@@ -34,29 +34,39 @@ export type LfState = {
   brands: string[];
   price: string;
   stockOnly: boolean;
+  /** Característica marcada no produto (zero lactose); "" = sem filtro. */
+  mark: Category | "";
   sort: CategorySort;
 };
 
-export function lfApply(list: Product[], f: LfState, settings: Settings, skip?: "brands" | "price" | "stock"): Product[] {
+type MarkOption = { key: Category; label: string } | null;
+
+export function lfApply(list: Product[], f: LfState, settings: Settings, skip?: "brands" | "price" | "stock" | "mark"): Product[] {
   return list.filter(
     (p) =>
       (skip === "brands" || f.brands.length === 0 || f.brands.includes(p.brand)) &&
       (skip === "price" || lfInBand(p, f.price, settings)) &&
-      (skip === "stock" || !f.stockOnly || !isOutOfStock(p)),
+      (skip === "stock" || !f.stockOnly || !isOutOfStock(p)) &&
+      (skip === "mark" || !f.mark || inSubcategory(p, f.mark)),
   );
 }
 
 // Barra de filtros (fica grudada com os tipos, abaixo do cabeçalho).
 export function FilterBar({
+  base,
+  markOption,
   f,
   set,
   onOpen,
 }: {
+  base: Product[];
+  markOption: MarkOption;
   f: LfState;
   set: (patch: Partial<LfState>) => void;
   onOpen: () => void;
 }) {
-  const n = f.brands.length + (f.price ? 1 : 0) + (f.stockOnly ? 1 : 0);
+  const n = f.brands.length + (f.price ? 1 : 0) + (f.stockOnly ? 1 : 0) + (f.mark ? 1 : 0);
+  const markCount = markOption ? base.filter((p) => inSubcategory(p, markOption.key)).length : 0;
   const sortLabel = LF_SORTS.find((s) => s.key === f.sort)?.label ?? "Recomendados";
   return (
     <div className="lf-bar" role="group" aria-label="Filtros e ordem">
@@ -80,6 +90,23 @@ export function FilterBar({
         <ChevronDown size={13} aria-hidden />
         <span className="sr-only">{sortLabel}</span>
       </label>
+      {markOption && (markCount > 0 || f.mark) && (
+        <button
+          type="button"
+          className={`lf-chip ${f.mark ? "lf-on" : ""}`}
+          aria-pressed={!!f.mark}
+          onClick={() => set({ mark: f.mark ? "" : markOption.key })}
+        >
+          {markOption.label}
+          {f.mark ? (
+            <span className="lf-x" aria-hidden>
+              <X size={13} strokeWidth={2.5} />
+            </span>
+          ) : (
+            <span>{markCount}</span>
+          )}
+        </button>
+      )}
       {f.brands.map((b) => (
         <button key={b} type="button" className="lf-chip lf-on" onClick={() => set({ brands: f.brands.filter((x) => x !== b) })} aria-label={`Tirar filtro ${b}`}>
           {b}
@@ -112,12 +139,14 @@ export function FilterBar({
 // quantidade de produtos ao vivo (o número pula a cada toque).
 export function FilterSheet({
   base,
+  markOption,
   f,
   set,
   settings,
   onClose,
 }: {
   base: Product[];
+  markOption: MarkOption;
   f: LfState;
   set: (patch: Partial<LfState>) => void;
   settings: Settings;
@@ -149,6 +178,16 @@ export function FilterSheet({
               </button>
             </div>
           </div>
+          {markOption && base.some((p) => inSubcategory(p, markOption.key)) && (
+            <div className="lf-sec">
+              <h3>Característica</h3>
+              <div className="lf-opts">
+                <button type="button" className="lf-opt" aria-pressed={!!f.mark} onClick={() => set({ mark: f.mark ? "" : markOption.key })}>
+                  {markOption.label} <small>{lfApply(base, f, settings, "mark").filter((p) => inSubcategory(p, markOption.key)).length}</small>
+                </button>
+              </div>
+            </div>
+          )}
           {brands.length > 1 && (
             <div className="lf-sec">
               <h3>Marca</h3>
@@ -199,7 +238,7 @@ export function FilterSheet({
           </div>
         </div>
         <div className="lf-foot">
-          <button type="button" className="lf-clear" onClick={() => set({ brands: [], price: "", stockOnly: false, sort: "padrao" })}>
+          <button type="button" className="lf-clear" onClick={() => set({ brands: [], price: "", stockOnly: false, mark: "", sort: "padrao" })}>
             Limpar
           </button>
           <button type="button" className="lf-go" disabled={total === 0} onClick={onClose}>

@@ -1,0 +1,31 @@
+# Conta as vendas de marketplace dos últimos 60 dias, pelo canal ou pelo formato do número (28/12). Só leitura, só contagens.
+# Roda quando plataforma/servidor/.marketplace muda.
+name: Servidor (contar marketplace)
+on:
+  push:
+    branches: [oficial]
+    paths: ["plataforma/servidor/.marketplace"]
+permissions:
+  contents: read
+concurrency: servidor-marketplace
+jobs:
+  contar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Contar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          npx esbuild src/olist-v2-clientes.ts --bundle --format=esm --platform=node --log-level=error --outfile=/tmp/regra.mjs
+          node conferir/marketplace.mjs /tmp/regra.mjs

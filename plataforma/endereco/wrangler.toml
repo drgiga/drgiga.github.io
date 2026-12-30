@@ -1,0 +1,12 @@
+# Mostra a loja no domínio próprio. Leia o alto do entrada.ts. Sem segredo, sem banco.
+# O domínio (com e sem www) é ligado na Cloudflare: Workers > drgiga-loja > Settings > Domains & Routes > Add > Custom domain.
+# Fica fora daqui de propósito: assim a subida não mexe no DNS do domínio.
+name = "drgiga-loja"
+main = "entrada.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+ORIGEM = "https://drgiga.github.io"
+DOMINIO = "drgigasuplementos.com.br"
+ABERTO = "sim"   # "sim" no dia da mudança, com o ok do Fernando

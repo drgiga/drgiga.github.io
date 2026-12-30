@@ -1,28 +1,32 @@
 // Carrinho e finalização da compra: a janela que abre no "Seu pedido" (itens, dados, entrega, cupom, pagamento, envio pelo WhatsApp).
 // As contas ficam em contas.ts; o fechamento do pedido, em shim/local-api.ts.
+import { CUPOM_JANELA_KEY } from "./shim/janela";
 import { enviarPedidoAoPainel } from "./shim/painel-pedido";
 import { estoqueDeAgora } from "./shim/local-api";
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   ArrowRight, Banknote, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, CreditCard, MapPin, MessageCircle, Package, Plus,
-  QrCode, Share2, ShoppingCart, Store, TicketPercent, Trash2, TriangleAlert, Truck, X, ShieldCheck, Lock,
+  QrCode, Loader2, Share2, ShoppingCart, Store, TicketPercent, Trash2, TriangleAlert, Truck, X, ShieldCheck, Lock,
 } from "lucide-react";
-import { QueroParticipar, RendePontos, UsarCredito } from "./Clube";
+import { QueroParticipar, RendeCarrinho, RendePontos, UsarCredito } from "./Clube";
 import { amigoClube, carregarConta, creditoPara, jaPediuClube, marcarPediuClube, pontosDaCompra, previaClube, tokenClube } from "./shim/clube";
 import { useClube } from "./shim/clube-react";
 import { buildReceiptMessage, type ReceiptData } from "./shim/receipt";
+import { recusadosNoKit } from "./CompreJunto";
 import { api } from "./api";
 import {
   avistaDiscountFor, cartMath, cartUnitPrice, couponPctOf, effectivePrice, hasCashDiscount, haversineKm, installmentFor, lessPercent, productUnitsInCart,
   qtyPercentFor, qtyTiersFor, quoteShipping, splitCouponOff, variantOf, type CupomConta,
 } from "./contas";
-import { iniciarPagamentoOnline, servidorPagamento } from "./shim/pagamento-online";
+import { iniciarPagamentoOnline, servidorPagamento, empresasPagamento, avisarChegadaPagamento, avisarFinalizarWhatsapp, pararPagamento, PagamentoParado, NOME_EMPRESA, type EmpresasPagamento } from "./shim/pagamento-online";
+import { abrirPagamentoDentro } from "./shim/pagamento-dentro";
 import { confetti, countTo } from "./shim/delight";
 import { couponPop } from "./shim/delight-ui";
 import {
   brl, buildListMessage, type CartLine, COUPON_INFO_KEY, type DeviceOrder, FIELDS, flavorImage, flavorOptions, flavorStock, formatCepDigits,
-  formatCpf, formatPhoneBR, freeShippingTarget, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, PARTNER, pctLabel, type Product,
+  formatCpf, formatPhoneBR, freeShippingTarget, groupCategoryOf, helpUrl, inStorefront, isOutOfStock, isValidCpf, mainCategoryOf, NO_SUGGEST_MAINS, PARTNER, pctLabel, type Product,
   QuantityStepper, readDeviceOrders, readSavedCep, savedCepShipping, type SavedCouponInfo, type Settings, SheetShell, ShippingBandsList, useBackLayer,
   useSavedCep, useSheetDismiss, visitPrice, whatsappLinkProps, whatsappUrl, writeSavedCep,
 } from "./comum";
@@ -100,11 +104,14 @@ function writeSavedCustomer(c: SavedCustomer | null) {
 // E-mail no checkout (Fernando, 21/12): config.checkoutEmail
 // {ativo, obrigatorio}. Sem a chave no dados.json: campo aparece e é
 // opcional. Controle no painel (Configurar > Pedido e checkout).
-function checkoutEmailConfig(settings: unknown): { on: boolean; required: boolean } {
-  const c = (settings as { checkoutEmail?: { ativo?: boolean; obrigatorio?: boolean } | null } | undefined)
+// 26/12 (Fernando: "Sim"): no pagamento online (Pix ou cartão pagos no site) o e-mail é obrigatório,
+// mesmo com o campo desligado ou opcional; no pedido pelo WhatsApp/dinheiro segue a regra acima.
+// obrigatorioOnline: false no painel desliga isso.
+function checkoutEmailConfig(settings: unknown): { on: boolean; required: boolean; requiredOnline: boolean } {
+  const c = (settings as { checkoutEmail?: { ativo?: boolean; obrigatorio?: boolean; obrigatorioOnline?: boolean } | null } | undefined)
     ?.checkoutEmail;
   const on = c?.ativo !== false;
-  return { on, required: on && c?.obrigatorio === true };
+  return { on, required: on && c?.obrigatorio === true, requiredOnline: c?.obrigatorioOnline !== false };
 }
 // CPF opcional no checkout (Fernando, 23/12): config.checkoutCpf
 // {ativo, dica}. SEM a chave = desligado (a loja fica como era).
@@ -133,8 +140,6 @@ const COMPLEMENT_HINTS: Record<string, string[]> = {
   snacks: ["proteinas", "snacks"],
   acessorios: ["proteinas", "creatina-aminoacidos"],
 };
-// Nunca sugerimos sozinhos: pré-hormonais e "outros".
-const NO_SUGGEST_MAINS = new Set(["pre-hormonais", "outros"]);
 
 function suggestCompletions(
   products: Product[],
@@ -144,6 +149,7 @@ function suggestCompletions(
   limit = 8,
 ): { product: Product; flavor: string; priceCents: number; unlocksFree: boolean }[] {
   const inCart = new Set(cart.map((l) => l.productId));
+  const recusados = recusadosNoKit(); // o que ele desmarcou no Compre junto não volta aqui em seguida
   const cartProducts = products.filter((p) => inCart.has(p.id));
   const cartMains = new Set(cartProducts.map((p) => mainCategoryOf(p.category) as string));
   const wanted = new Set<string>();
@@ -153,8 +159,9 @@ function suggestCompletions(
     .filter(
       (p) =>
         !inCart.has(p.id) &&
+        !recusados.has(p.id) &&
         // Nada do mesmo tipo do que já está no carrinho (2 creatinas, 2 wheys).
-        !cartProducts.some((c) => c.category === p.category) &&
+        !cartProducts.some((c) => groupCategoryOf(c.category) === groupCategoryOf(p.category)) &&
         inStorefront(p, settings) &&
         !isOutOfStock(p) &&
         !NO_SUGGEST_MAINS.has(mainCategoryOf(p.category)),
@@ -196,9 +203,9 @@ function suggestCompletions(
       if (out.length >= limit) break;
       const k = `${mainCategoryOf(x.product.category)}|${x.product.brand}`;
       if (seen.has(k)) continue;
-      if (pass === 0 && usedCat.has(String(x.product.category))) continue;
+      if (pass === 0 && usedCat.has(groupCategoryOf(x.product.category))) continue;
       seen.add(k);
-      usedCat.add(String(x.product.category));
+      usedCat.add(groupCategoryOf(x.product.category));
       out.push({ product: x.product, flavor: x.flavor, priceCents: x.priceCents, unlocksFree: x.unlocksFree });
     }
   }
@@ -528,12 +535,26 @@ export function CartSheet({
     });
   }, [step, name, phone, email, delivery, cep, street, addressNumber, complement, neighborhood, city, stateUf, reference, notes]);
   const [couponInput, setCouponInput] = useState("");
+  const [cartCouponOpen, setCartCouponOpen] = useState(false);
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [couponMessage, setCouponMessage] = useState<{ kind: "ok" | "erro"; text: string } | null>(
     null,
   );
   const [formError, setFormError] = useState("");
   const [payBusy, setPayBusy] = useState(false);
+  // demorou demais (servidor sem responder): depois de 20 s o aviso oferece tentar de novo ou cancelar (supervisor 29/12);
+  // enquanto espera, o Esc do computador não fecha o carrinho por trás
+  const [payDemorando, setPayDemorando] = useState(false), [payVez, setPayVez] = useState(0);
+  useEffect(() => {
+    setPayDemorando(false);
+    if (!payBusy) return;
+    const t = setTimeout(() => setPayDemorando(true), 20_000);
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); } };
+    addEventListener("keydown", esc, true);
+    return () => { clearTimeout(t); removeEventListener("keydown", esc, true); };
+  }, [payBusy, payVez]);
+  // voltou da página de pagamento pelo botão do celular (a página volta da memória): tira o aviso "abrindo o pagamento"
+  useEffect(() => { const f = (e: PageTransitionEvent) => { if (e.persisted) setPayBusy(false); }; addEventListener("pageshow", f); return () => removeEventListener("pageshow", f); }, []);
   // Fernando 22/12: com pagamento online, cartão presencial só na retirada (na entrega o cartão é online).
   // Depois (22/12 04h19): só "Cartão de crédito" (online), sem cartão presencial em nenhuma modalidade.
   useEffect(() => {
@@ -829,9 +850,12 @@ export function CartSheet({
   // Quanto o Pix/dinheiro economiza em relação ao cartão (igual ao desconto do Pix, menos quando o cupom fica de fora).
   const pixSavesCents = Math.max(0, cardPayableCents - clubeCents - pixFinalCents);
   const finalPayableCents = hasCashDiscount(payment) ? pixFinalCents : cardPayableCents - clubeCents;
-  const pontosPedido = clube && !appliedCoupon
-    ? pontosDaCompra(clube, finalPayableCents, items.map((i) => ({ skus: [i.product.sku, ...i.product.variants.map((v) => (v as { sku?: string }).sku)], total: linePrice(i.product, i.line.flavor) * i.line.qty })))
+  const pontosDe = (pagoCents: number) => clube && !appliedCoupon
+    ? pontosDaCompra(clube, pagoCents, items.map((i) => ({ skus: [i.product.sku, ...i.product.variants.map((v) => (v as { sku?: string }).sku)], total: linePrice(i.product, i.line.flavor) * i.line.qty })))
     : 0;
+  const pontosPedido = pontosDe(finalPayableCents);
+  // No carrinho a forma de pagamento ainda não foi escolhida: mostra o que rende na mais barata, para não prometer a mais.
+  const pontosCarrinho = pontosDe(Math.min(pixFinalCents, cardPayableCents));
   const noClube = !!contaClube || clubePediu || (querClube && isValidCpf(cpf));
   const maxInstallments = settings.paymentConditions.visible
     ? settings.paymentConditions.maxInstallments
@@ -896,6 +920,7 @@ export function CartSheet({
         writeCouponInfo(null);
         try {
           window.localStorage.removeItem("drgiga-cupom");
+          if (window.localStorage.getItem(CUPOM_JANELA_KEY) === data.code) window.localStorage.removeItem(CUPOM_JANELA_KEY);
         } catch {
           // ignore
         }
@@ -915,6 +940,7 @@ export function CartSheet({
     writeCouponInfo(null);
     try {
       window.localStorage.removeItem("drgiga-cupom");
+      window.localStorage.removeItem(CUPOM_JANELA_KEY);
     } catch {
       // ignore
     }
@@ -927,7 +953,7 @@ export function CartSheet({
     if (couponRestoredRef.current) return;
     couponRestoredRef.current = true;
     try {
-      const stored = window.localStorage.getItem("drgiga-cupom") || PARTNER?.code;
+      const stored = window.localStorage.getItem("drgiga-cupom") || PARTNER?.code || window.localStorage.getItem(CUPOM_JANELA_KEY);
       if (stored && items.length > 0) applyCoupon.mutate(stored);
     } catch {
       // Sem armazenamento: segue sem cupom guardado.
@@ -995,6 +1021,7 @@ export function CartSheet({
       });
       try {
         window.localStorage.setItem("drgiga-carrinho", "[]");
+        window.localStorage.removeItem(CUPOM_JANELA_KEY);
       } catch {
         // Sem armazenamento não há carrinho guardado para limpar.
       }
@@ -1301,7 +1328,7 @@ export function CartSheet({
               }`
             : payment === "dinheiro"
               ? "Dinheiro"
-              : "Pagar online",
+              : "Cartão de crédito (a loja manda o link de pagamento)", // cartão online fechado pelo WhatsApp (28/12)
       paymentNote:
         payment === "dinheiro"
           ? changeFor.trim() && inputToCents(changeFor)
@@ -1403,7 +1430,7 @@ export function CartSheet({
           delivery === "entrega"
             ? { cep: cep.trim(), street: street.trim(), number: addressNumber.trim(), complement: complement.trim(), neighborhood: neighborhood.trim(), city: city.trim(), state: stateUf.trim().toUpperCase(), reference: reference.trim() }
             : null,
-        paymentMethod: payment,
+        paymentMethod: payment === "online" ? "cartao" : payment, // cartão online fechado pelo WhatsApp (28/12): entra como cartão, com o total do cartão
         installments: payment === "cartao" ? chosenInstallments : 1,
         couponCode: appliedCoupon && discountCents > 0 ? appliedCoupon.code : "",
         // o cupom aplicado mesmo quando o "leve mais" venceu: a venda continua contando para o parceiro (só o painel usa)
@@ -1414,6 +1441,8 @@ export function CartSheet({
         discountCents: appliedCoupon && discountCents > 0 ? discountCents : 0,
         pixDiscountCents: hasCashDiscount(payment) ? pixDiscountCents : 0,
         shippingFeeCents: delivery === "entrega" ? shippingFeeCents : 0,
+        freightToConfirm: delivery === "entrega" && shippingQuote?.status !== "free" && shippingQuote?.status !== "fee",
+        ...(payment === "dinheiro" ? { changeForCents: (changeFor.trim() && inputToCents(changeFor)) || 0 } : {}),
         totalCents: grandTotalCents,
       });
       placeOrder.mutate();
@@ -1424,6 +1453,9 @@ export function CartSheet({
   // a barra fixa de baixo (mesmo botão) some, pra não ficar repetido;
   // volta quando ele sai da tela.
   const [inlineSendVisible, setInlineSendVisible] = useState(false);
+  // campo de e-mail na etapa Pagamento: aparece quando o pagamento online pede e-mail e ele ainda não está certo;
+  // fica à vista até sair da etapa (não some no meio da digitação)
+  const [emailNoPagamento, setEmailNoPagamento] = useState(false);
   useEffect(() => {
     setInlineSendVisible(false);
     if (step !== "pagamento" || !orderWhatsappUrl) return;
@@ -1441,22 +1473,51 @@ export function CartSheet({
   // do PC (varredura de compra, 17/12/2026): o cliente não precisa
   // rolar até o fim do formulário pra achar o ENVIAR.
   const payOnline = PAG_ONLINE && (payment === "pix" || payment === "online");
-  const startOnlinePayment = async () => {
+  // 28/12 (Fernando): aviso antes do botão quando o pagamento é na página da empresa; e o funil conta quem chegou aqui
+  const [empresas, setEmpresas] = useState<EmpresasPagamento | null>(null);
+  const [payFalhou, setPayFalhou] = useState(false);
+  const [empresasRespondeu, setEmpresasRespondeu] = useState(false); // o botão do WhatsApp espera a resposta (ou a falha) para não piscar
+  useEffect(() => {
+    if (!PAG_ONLINE || step !== "pagamento") return;
+    let vivo = true;
+    void empresasPagamento().then((e) => {
+      if (!vivo) return;
+      setEmpresas(e);
+      setEmpresasRespondeu(true);
+      // 28/12 (Fernando: "demora muito para ir para a tela do pagamento"): já abre a conexão com a página da empresa enquanto
+      // o cliente confere o pedido; ao tocar em pagar, ela carrega mais rápido
+      const destino = [e?.pix, e?.cartao].includes("infinitepay") ? "https://checkout.infinitepay.io" : [e?.pix, e?.cartao].includes("asaas") ? "https://www.asaas.com" : "";
+      if (destino && !document.querySelector(`link[rel=preconnect][href="${destino}"]`)) { const l = document.createElement("link"); l.rel = "preconnect"; l.href = destino; document.head.appendChild(l); }
+    });
+    return () => { vivo = false; };
+  }, [step]);
+  useEffect(() => { if (step === "pagamento" && payOnline) avisarChegadaPagamento(); }, [step, payOnline]); // só com Pix ou cartão escolhido
+  const empresaFora = payOnline && empresas?.aviso !== false ? NOME_EMPRESA[(payment === "pix" ? empresas?.pix : empresas?.cartao) ?? ""] : undefined;
+  const emailOnlineObr = payOnline && emailCfg.requiredOnline;
+  const startOnlinePayment = async (deNovo = false) => {
     const error = checkoutError();
     if (error) {
       showFieldError(error);
       return;
     }
-    if (payBusy) return;
+    if (emailOnlineObr && !isValidEmail(email)) {
+      setEmailNoPagamento(true);
+      setFormError(email.trim() ? "Esse e-mail parece incompleto. Confere se tem @ e o final (ex.: .com)." : "Para pagar pelo site, coloque seu e-mail: é por ele que chega a confirmação do pagamento.");
+      setTimeout(() => { const el = document.getElementById("co-email-pag"); el?.scrollIntoView({ block: "center", behavior: "smooth" }); (el as HTMLInputElement | null)?.focus(); }, 50);
+      return;
+    }
+    if (payBusy && !deNovo) return;
     setFormError("");
+    setPayFalhou(false);
     setPayBusy(true);
+    setPayVez((n) => n + 1);
     rememberCustomer();
     try {
-      await iniciarPagamentoOnline(
+      const foi = await iniciarPagamentoOnline(
         {
           name: name.trim(),
           phone: phone.trim(),
-          email: emailCfg.on ? email.trim() : "",
+          email: emailCfg.on || emailOnlineObr ? email.trim() : "",
           ...cpfEnvio,
         ...clubeEnvio,
           delivery,
@@ -1476,26 +1537,46 @@ export function CartSheet({
         },
         payment === "online" ? "cartao" : "pix",
         orderWhatsappUrl ?? "",
+        abrirPagamentoDentro,
       );
+      // Mercado Pago: o pagamento abriu por cima da loja. Na InfinitePay a página dela ainda está carregando: o aviso fica
+      // até a troca de página (supervisor 29/12); se o cliente voltar pelo botão do celular, o pageshow tira
+      if (foi === "dentro") setPayBusy(false);
     } catch (e: any) {
+      if (e instanceof PagamentoParado) return; // o cliente tocou em "Tentar de novo" ou "Cancelar": quem cuida é o botão
       setPayBusy(false);
+      setPayFalhou(true); // só agora aparece a saída pelo WhatsApp (Fernando 28/12: no pagamento online, conversa só depois de pagar)
       setFormError(String(e?.message ?? "Não foi possível abrir o pagamento. Envie o pedido pelo WhatsApp."));
     }
   };
   const payButton = (extraClass = "") => (
     <div className={`flex flex-col items-stretch gap-1.5 ${extraClass}`}>
+      {empresaFora && (
+        <p className="flex items-start justify-center gap-1.5 px-1 text-center text-[12.5px] leading-snug text-neutral-600" data-aviso-pagina-empresa>
+          <Lock size={14} className="mt-[1px] shrink-0 text-[#128c4b]" aria-hidden />
+          <span>Você vai pagar na página segura {empresaFora[0]} <b className="font-semibold text-neutral-800">{empresaFora[1]}</b> e depois volta para cá.</span>
+        </p>
+      )}
       <button
         type="button"
         onClick={() => void startOnlinePayment()}
         disabled={payBusy}
         className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#00a651] font-display text-base font-extrabold uppercase text-white"
       >
-        {payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
-        {payBusy ? "Abrindo pagamento…" : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
+        {payBusy ? <Loader2 size={19} className="animate-spin" aria-hidden /> : payment === "pix" ? <QrCode size={19} aria-hidden /> : <CreditCard size={19} aria-hidden />}
+        {payBusy ? (payment === "pix" ? "Gerando o Pix…" : "Abrindo pagamento…") : payment === "pix" ? "Pagar com Pix" : "Pagar no cartão"}
       </button>
-      {orderWhatsappUrl && (
-        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
-          ou enviar pelo WhatsApp e pagar depois
+      {orderWhatsappUrl && payFalhou && (
+        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={handleOrderLinkClick} data-whatsapp-falha className="py-1 text-center text-[13px] font-semibold text-[#128c4b] underline underline-offset-2">
+          Enviar o pedido pelo WhatsApp
+        </a>
+      )}
+      {/* Fernando 28/12 15h34: o Pagar continua o principal; embaixo, um botão menor para quem prefere fechar com a loja.
+          Vai como pedido comum de WhatsApp (sem pagamento aberto, não aparece como pago); a loja manda a cobrança por lá. */}
+      {orderWhatsappUrl && !payFalhou && empresasRespondeu && empresas?.zap !== false && (
+        <a href={orderWhatsappUrl} {...whatsappLinkProps()} onClick={(e) => { handleOrderLinkClick(e); if (!e.defaultPrevented) avisarFinalizarWhatsapp(); }} data-finalizar-whatsapp aria-disabled={payBusy || undefined} className={`mt-0.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border-2 border-[#1fa855] bg-white text-[14px] font-bold text-[#128c4b] ${payBusy ? "pointer-events-none opacity-50" : ""}`}>
+          <MessageCircle size={17} aria-hidden />
+          Prefiro finalizar pelo WhatsApp
         </a>
       )}
     </div>
@@ -1717,7 +1798,7 @@ export function CartSheet({
                 if (couponInput.trim()) applyCoupon.mutate(couponInput.trim(), { onSuccess: (d) => d.valid && couponPop() });
               }
             }}
-            placeholder="Ex.: PRIMEIRA10"
+            placeholder="Digite o cupom"
             autoCapitalize="characters"
             autoComplete="off"
             className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base font-bold uppercase outline-none focus:border-black"
@@ -1754,6 +1835,62 @@ export function CartSheet({
           {couponMessage.text}
         </p>
       )}
+    </div>
+  );
+
+  // Cupom já no carrinho: uma linha discreta que abre o campo. Mesmo cupom e mesma conta do pagamento.
+  const couponInCart = (settings as Settings & { couponInCart?: boolean }).couponInCart === true;
+  const applyTyped = () => {
+    const code = couponInput.trim();
+    if (code) applyCoupon.mutate(code, { onSuccess: (d) => d.valid && couponPop() });
+  };
+  const cartCouponNote = !appliedCoupon
+    ? couponMessage?.kind === "erro" ? couponMessage.text : ""
+    : couponMinMissing > 0
+      ? `Faltam ${brl(couponMinMissing)} em produtos para usar este cupom.`
+      : couponLoses
+        ? "Não soma com o desconto que você já tem, que é maior."
+        : !couponHasItems
+          ? "Não vale para os produtos deste pedido."
+          : "";
+  const cartCoupon = couponInCart && (
+    <div className="mb-2 text-[13px]">
+      {appliedCoupon ? (
+        <div className="flex min-h-9 items-center justify-between gap-3 font-semibold text-[#128c4b]">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <TicketPercent size={16} className="shrink-0" aria-hidden />
+            <span className="truncate">Cupom {appliedCoupon.code}</span>
+            <button type="button" onClick={removeCoupon} aria-label={`Remover cupom ${appliedCoupon.code}`} className="min-h-9 px-1.5 font-medium text-[var(--dim)] underline underline-offset-2">
+              tirar
+            </button>
+          </span>
+          {discountCents > 0 && <span className="shrink-0">-{brl(discountCents)}</span>}
+        </div>
+      ) : cartCouponOpen ? (
+        <div className="flex gap-2">
+          <input
+            id="coupon-pedido"
+            aria-label="Código do cupom"
+            autoFocus
+            value={couponInput}
+            onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyTyped(); } }}
+            placeholder="Digite o cupom"
+            autoCapitalize="characters"
+            autoComplete="off"
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] px-3 text-base font-bold uppercase outline-none placeholder:font-normal placeholder:normal-case focus:border-black"
+          />
+          <button type="button" disabled={!couponInput.trim() || applyCoupon.isPending} onClick={applyTyped} className="min-h-11 shrink-0 rounded-xl bg-black px-4 font-bold text-white disabled:opacity-50">
+            {applyCoupon.isPending ? "Conferindo…" : "Aplicar"}
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setCartCouponOpen(true)} className="flex min-h-9 items-center gap-1.5 font-semibold">
+          <TicketPercent size={16} className="text-[var(--accent)]" aria-hidden />
+          <span className="underline underline-offset-4">Tem cupom?</span>
+        </button>
+      )}
+      {cartCouponNote && <p role="alert" className="mt-1 text-[12.5px] font-semibold text-[var(--accent)]">{cartCouponNote}</p>}
     </div>
   );
 
@@ -2258,6 +2395,26 @@ export function CartSheet({
 
   return (
     <SheetShell label="Pedido" onClose={onClose} sheetStyle={sheetStyle} wide={hasAside} side>
+        {/* Fernando 29/12: depois de tocar em pagar, a tela parecia travada. Aviso por cima de tudo na hora do toque, que também
+            impede tocar de novo ou sair sem querer enquanto o pagamento abre */}
+        {payBusy && createPortal(
+        <div role="status" aria-live="polite" data-abrindo-pagamento style={{ zIndex: 2147483000 }} className="fixed inset-0 flex items-center justify-center bg-black/45 px-6">
+        <div className="flex w-full max-w-[320px] flex-col items-center gap-3 rounded-2xl bg-white px-6 py-7 text-center shadow-xl">
+          <Loader2 size={40} className="animate-spin text-[#00a651]" aria-hidden />
+          <p className="font-display text-[17px] font-extrabold text-neutral-900">{payment === "pix" ? "Gerando seu Pix…" : "Abrindo o pagamento…"}</p>
+          {payDemorando ? (
+            <>
+              <p className="text-[13.5px] leading-snug text-neutral-600">Está demorando mais que o normal. Se tocar em tentar de novo, não sai pedido repetido.</p>
+              <button type="button" data-pagar-de-novo onClick={() => { pararPagamento(); setPayDemorando(false); void startOnlinePayment(true); }} className="mt-1 min-h-12 w-full rounded-full bg-[#00a651] font-display text-[15px] font-extrabold uppercase text-white">Tentar de novo</button>
+              <button type="button" onClick={() => { pararPagamento(); setPayBusy(false); setPayFalhou(true); setFormError("O pagamento não abriu. Tente de novo ou envie o pedido pelo WhatsApp."); }} className="min-h-11 w-full rounded-full border-2 border-neutral-300 text-[14px] font-bold text-neutral-700">Cancelar</button>
+            </>
+          ) : (
+            <p className="text-[13.5px] leading-snug text-neutral-600">Leva só alguns segundos. Não feche nem saia desta tela.</p>
+          )}
+        </div>
+        </div>,
+          document.body,
+        )}
         <div className="shrink-0 border-b border-[var(--border)] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex items-center justify-between gap-2.5">
             <h2 className="flex min-w-0 flex-1 items-center gap-2 font-display text-[17px] font-black leading-tight">
@@ -3094,11 +3251,32 @@ export function CartSheet({
                 />
               </div>
 
+              {emailOnlineObr && (emailNoPagamento || !isValidEmail(email)) && (
+                <div>
+                  <label htmlFor="co-email-pag" className="text-base font-bold">Seu e-mail</label>
+                  <input
+                    id="co-email-pag"
+                    name="email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={email}
+                    onFocus={() => setEmailNoPagamento(true)}
+                    onChange={(e) => { setEmailNoPagamento(true); setEmail(e.target.value.replace(/\s/g, "")); }}
+                    placeholder="Ex.: maria@gmail.com"
+                    className="mt-1.5 min-h-[52px] w-full rounded-2xl border-2 border-[var(--border)] px-4 py-3 text-base outline-none focus:border-black"
+                  />
+                  <p className="mt-1 text-xs text-[var(--dim)]">Para pagar pelo site: é por ele que chega a confirmação do pagamento.</p>
+                </div>
+              )}
+
               {couponField("pagamento")}
 
               <div className="lg:hidden">{summary}</div>
 
-              {clube && noClube && pontosPedido > 0 && <RendePontos pontos={pontosPedido} carencia={clube.carencia} retirada={delivery === "retirada"} />}
+              {clube && noClube && pontosPedido > 0 && <RendePontos r={clube} pontos={pontosPedido} retirada={delivery === "retirada"} />}
 
               {orderWhatsappUrl && payOnline ? payButton() : orderWhatsappUrl ? (
                 // Link de verdade, com a mensagem do pedido já na
@@ -3293,7 +3471,8 @@ export function CartSheet({
                 <span>-{brl(qtyShownCents)}</span>
               </div>
             )}
-            {appliedCoupon && discountCents > 0 && (
+            {cartCoupon}
+            {!couponInCart && appliedCoupon && discountCents > 0 && (
               <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px] font-semibold text-[#128c4b]">
                 <span>{PARTNER && appliedCoupon.code === PARTNER.code ? `Cupom na linha ${PARTNER.brand}` : `Cupom ${appliedCoupon.code}`}</span>
                 <span>-{brl(discountCents)}</span>
@@ -3312,6 +3491,7 @@ export function CartSheet({
                 <span className="font-display text-[20px] font-black text-[#128c4b]">{brl(pixFinalCents)}</span>
               </div>
             )}
+            {clube && clube.carrinho !== false && pontosCarrinho > 0 && <RendeCarrinho r={clube} pontos={pontosCarrinho} />}
             {continueButton}
             <button
               type="button"

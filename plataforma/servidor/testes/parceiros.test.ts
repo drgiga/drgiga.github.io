@@ -102,7 +102,7 @@ describe("parceiros", () => {
     await situacao(antigo, "entregue");
     // leve mais venceu: o pedido vem sem cupom com desconto, mas conta para o parceiro, já com 6%
     await pedir({ couponCode: "", discountCents: 0, subtotalCents: 22077, pixDiscountCents: 1104, totalCents: 21973 });
-    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
+    await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="crm"]:visible'); await p.click('[data-go="parceiros"]:visible');
     await p.waitForSelector("[data-rpver]"); await expect.poll(() => p.textContent(".pxbig")).toContain("6,72");
     expect(await parceiro()).toMatchObject({ saldo: 672, aLiberar: Math.round(20973 * 0.06) });
     expect(await p.textContent(".pxhero")).toContain("Crédito na loja, não é dinheiro"); await foto("2-parceiros");
@@ -127,7 +127,7 @@ describe("parceiros", () => {
     expect(await publicar(env, "simular", "teste")).toMatchObject({ muda: false, conflitos: [] });
     const antesCopia = (await exportar(env)).config.cupons; await copiarDoSite(env, "teste", true);
     expect((await exportar(env)).config.cupons).toEqual(antesCopia);
-    expect(await p.textContent(".rl-pg .lk")).toBe("drgiga.github.io/?nutri=SAMUELNUTRI");
+    expect(await p.textContent(".rl-pg .lk")).toBe("drgigasuplementos.com.br/?nutri=SAMUELNUTRI");
     expect(await p.textContent(".sbody")).toContain(`em ${linha.length - 1} dos ${linha.length} produtos da linha Byopure`);
     // abrir e salvar sem mudar nada mantém a lista; mudar só o desconto também
     await p.click("[data-rpedit]"); expect(await p.isChecked(`[data-rpsku="${linha[0].sku}"]`)).toBe(false);
@@ -259,7 +259,7 @@ describe("parceiros", () => {
     expect(await p.locator("#rpP").count()).toBe(0); expect(await p.isVisible("#rpT")).toBe(false); expect(await p.textContent(".sheet")).not.toMatch(/nutricionista|crédito do parceiro/i);
     expect(await p.evaluate(() => ["rpD", "rpM", "rpPt", "rpPn"].map((i) => (document.getElementById(i) as any).value))).toEqual([String(pad.desconto), "Byopure", "Desconto especial para", "Cliente Parceiro Dr. Giga"]);
     await foto("c1-criar"); await p.click('[data-rpok="0"]'); await p.waitForSelector("[data-rpzap]"); await foto("c2-ficha");
-    expect(await p.textContent(".rl-pg .lk")).toBe("drgiga.github.io/?cliente=" + cod); expect(await p.textContent(".sheet")).not.toMatch(/nutricionista|crédito|o parceiro/i);
+    expect(await p.textContent(".rl-pg .lk")).toBe("drgigasuplementos.com.br/?cliente=" + cod); expect(await p.textContent(".sheet")).not.toMatch(/nutricionista|crédito|o parceiro/i);
     const c = await noSite(cod); expect(c).toMatchObject({ tipo: "percent", valor: pad.desconto, pcts: pad.pcts, ativo: true, pagina: { nome: "Cliente Parceiro Dr. Giga", titulo: "Desconto especial para", marca: "Byopure", tipo: "cli" } }); expect(c.skus.sort()).toEqual([...pad.skus].sort());
     expect(NO_SITE).not.toContain(cod); expect(JSON.stringify(JSON.parse(NO_SITE).config.cupons)).not.toMatch(/Cliente Parceiro/);
     // venda: conta para o link, com crédito zero, e o total de crédito dos parceiros não muda
@@ -267,7 +267,7 @@ describe("parceiros", () => {
     const ped = await pedir({ couponCode: cod, typedCoupon: cod, items: [{ productId: b.id, flavor: null, qty: 1, unitCents: 10000, name: b.n, sku: b.sku }], subtotalCents: 10000, discountCents: 2000, pixDiscountCents: 400, totalCents: 7600 }); await situacao(ped, "entregue");
     const doLink = async () => (await api("GET", "/api/admin/parceiros")).j.itens.find((x: any) => x.cupom === cod);
     expect(await doLink()).toMatchObject({ tipo: "cli", pct: 0, vendido: 7600, saldo: 0, aLiberar: 0, liberado: 0 });
-    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="clientes"]:visible'); await p.click('[data-go="parceiros"]:visible');
+    await p.click("[data-close]"); await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.click('[data-go="crm"]:visible'); await p.click('[data-go="parceiros"]:visible');
     const id = (await doLink()).id; await expect.poll(() => p.textContent(`[data-rpver="${id}"]`)).toContain("76,00"); expect(await topo()).toBe(antes); expect(await p.locator("[data-rpcli]").count()).toBe(0); await foto("c3-lista");
     // mudar o desconto dos clientes não mexe no dos nutricionistas
     await p.click(`[data-rpver="${id}"]`); await p.click("[data-rpedit]"); await p.fill("#rpD", "18"); await p.click(`[data-rpok="${id}"]`); await p.waitForSelector("[data-rpzap]");

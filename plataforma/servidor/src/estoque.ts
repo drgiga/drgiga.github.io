@@ -2,7 +2,7 @@
 // Ajuste no painel vai para o Olist como ENTRADA ou SAÍDA (soma com o que acontece lá, sem apagar nada),
 // a não ser que ele marque "só no site": aí vira ajuste local que se mantém por cima do número do Olist.
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, agora, auditar } from "./util";
+import { ErroUsuario, agora, auditar, auditarVarios } from "./util";
 import { olist, OlistIncerto } from "./olist";
 import { escritaOlistV2, parOlistV2, lancarEstoqueOlistV2, OlistIncertoV2 } from "./olist-v2";
 
@@ -103,16 +103,25 @@ export async function pendentesPorItem(env: Env) {
 // O preço NORMAL continua vindo do Olist (o painel não muda preço normal).
 
 export async function mudarPromocao(env: Env, id: number, promo: number | null, soSite: boolean, por: string) {
-  const p = await env.DB.prepare("SELECT preco, preco_promo FROM produtos WHERE id=?").bind(id).first<Raw>();
-  if (!p) throw new ErroUsuario("Produto não encontrado.", 404);
-  if (promo != null && !(Number.isInteger(promo) && promo > 0 && promo < p.preco)) throw new ErroUsuario("O preço promocional precisa ser maior que zero e menor que o preço normal.", 400, "preco_promo");
+  return mudarPromocoes(env, [{ id, promo }], soSite, por);
+}
+/** Muda a promoção de um ou de centenas de produtos com o mesmo número de consultas. Um valor inválido recusa todos, antes de gravar. */
+export async function mudarPromocoes(env: Env, l: { id: number; promo: number | null }[], soSite: boolean, por: string) {
+  const ps = new Map((await env.DB.prepare("SELECT id, preco, preco_promo FROM produtos WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(l.map((x) => x.id))).all<Raw>()).results.map((p) => [Number(p.id), p]));
+  for (const { id, promo } of l) {
+    const p = ps.get(id);
+    if (!p) throw new ErroUsuario("Produto não encontrado.", 404);
+    if (promo != null && !(Number.isInteger(promo) && promo > 0 && promo < p.preco)) throw new ErroUsuario("O preço promocional precisa ser maior que zero e menor que o preço normal.", 400, "preco_promo");
+  }
   const conectado = !!(await env.KV.get("olist:tokens"));
-  await env.DB.prepare("UPDATE produtos SET preco_promo=?, promo_local=?, promo_olist_status=?, promo_olist_erro=NULL, atualizado_em=? WHERE id=?")
-    .bind(promo, soSite ? 1 : 0, soSite || !conectado ? null : "pendente", agora(), id).run();
-  await auditar(env, por, "produto", String(id), soSite ? "promoção só no site" : "promoção", p.preco_promo, promo);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE produtos SET preco_promo=json_extract(j.value,'$.promo'), promo_local=?1, promo_olist_status=?2, promo_olist_erro=NULL, atualizado_em=?3 FROM json_each(?4) j WHERE produtos.id=json_extract(j.value,'$.id')")
+      .bind(soSite ? 1 : 0, soSite || !conectado ? null : "pendente", agora(), JSON.stringify(l)),
+    auditarVarios(env, por, "produto", l.map((x) => ({ chave: x.id, acao: soSite ? "promoção só no site" : "promoção", antes: ps.get(x.id)!.preco_promo, depois: x.promo }))),
+  ]);
   if (soSite) return { olist: "só no site" };
   if (!conectado) return { olist: "só na loja (Olist não conectado)" };
-  const e = await enviarPromosPendentes(env);
+  const e = await enviarPromosPendentes(env); // o que passar de 50 vai na próxima volta do cron
   return { olist: e.enviados ? "enviado" : e.motivo ?? "na fila" };
 }
 

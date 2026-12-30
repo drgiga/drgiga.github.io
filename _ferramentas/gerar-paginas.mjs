@@ -9,7 +9,7 @@ import { join } from "node:path";
 // RAIZ_SITE=<pasta>: gera na cópia montada para publicar (com o dados.json do ar), em vez de na raiz deste repositório.
 const CODIGO = new URL("..", import.meta.url).pathname;
 const RAIZ = process.env.RAIZ_SITE ?? CODIGO;
-const SITE = "https://drgiga.github.io";
+const SITE = "https://drgigasuplementos.com.br";
 const LOJA = "Dr. Giga Suplementos";
 const base = readFileSync(join(RAIZ, "index.html"), "utf8");
 if (!base.includes('<base href="/">')) throw new Error('index.html precisa ter <base href="/"> (senão fotos e app não carregam fora da raiz)');

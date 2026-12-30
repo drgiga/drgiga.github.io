@@ -8,12 +8,48 @@ import pathlib
 h = pathlib.Path("../painel-previa/dist/index.html").read_text(encoding="utf-8")
 assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 # a prévia guarda tudo dentro de um bloco; expõe só o necessário para a camada real (no mesmo ponto em que expõe o __qa)
-h = h.replace("window.__qa={", "window.__painel={S,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk};window.__qa={")
+h = h.replace("window.__qa={", "window.__painel={AUTOM,euSou,crmAbrir,crmMexeu,S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,STAT,nextSt,precRec,pndMotivo,precoCentral:prCentralCard};window.__qa={")
+# Imagens fora da página (28/12): embutidas, eram baixadas de novo a cada abertura do painel. Em arquivo próprio, com o nome tirado do conteúdo,
+# o celular guarda (ver _headers) e só baixa quando a tela mostra. A logo fica na página: aparece junto com o topo.
+import base64, hashlib as _h, json as _j, shutil
+_t = pathlib.Path("../painel-previa/fonte/img.json").read_text(encoding="utf-8").strip()
+_d = pathlib.Path("publico/painel/img"); shutil.rmtree(_d, ignore_errors=True); _d.mkdir()
+_novo = {}
+for k, u in _j.loads(_t).items():
+    tipo, _, b64 = u.partition(";base64,")
+    if k == "logo": _novo[k] = u; continue
+    assert tipo in ("data:image/webp", "data:image/png", "data:image/jpeg"), f"imagem {k}: tipo inesperado"
+    dados = base64.b64decode(b64, validate=True); nome = _h.sha256(dados).hexdigest()[:12] + "." + tipo.rsplit("/", 1)[1]
+    (_d / nome).write_bytes(dados); _novo[k] = "/painel/img/" + nome
+assert h.count(_t) == 1
+h = h.replace(_t, _j.dumps(_novo))
+# Linhas que são só comentário ficam na fonte e não vão para o ar (29/12): a página estava no limite de 1 MB do teste de abertura.
+# É por linha e não entende o código: em texto de várias linhas (entre crases), nunca comece uma linha com "// " ou "/*", porque ela some do painel sem aviso.
+import re as _re
+h = _re.sub(r"(?m)^[ \t]*/\*(?:(?!\*/)[\s\S])*\*/[ \t]*\n", "", h); h = _re.sub(r"(?m)^[ \t]*// [^\n]*\n", "", h)
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
 vc = __import__("hashlib").sha256(pathlib.Path("publico/painel/clube.js").read_bytes()).hexdigest()[:8]
 vb = __import__("hashlib").sha256(pathlib.Path("publico/painel/copia.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n</body>')
+va = __import__("hashlib").sha256(pathlib.Path("publico/painel/avisos.js").read_bytes()).hexdigest()[:8]
+vq = __import__("hashlib").sha256(pathlib.Path("publico/painel/equipe.js").read_bytes()).hexdigest()[:8]
+vs = __import__("hashlib").sha256(pathlib.Path("publico/painel/assistente.js").read_bytes()).hexdigest()[:8]
+vo = __import__("hashlib").sha256(pathlib.Path("publico/painel/cancelar.js").read_bytes()).hexdigest()[:8]
+ve = __import__("hashlib").sha256(pathlib.Path("publico/painel/envio.js").read_bytes()).hexdigest()[:8]
+vm = __import__("hashlib").sha256(pathlib.Path("publico/painel/automacoes.js").read_bytes()).hexdigest()[:8]
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={vq}"></script>\n<script src="/painel/cancelar.js?v={vo}"></script>\n<script src="/painel/envio.js?v={ve}"></script>\n<script src="/painel/automacoes.js?v={vm}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
+# Nada de exemplo no painel real (25/12): sem o aviso de prévia, e com uma capa até o real.js trazer os dados da loja (ele tira a capa).
+import re
+h, n = re.subn(r'<div class="demo">.*?</div>\n', "", h, count=1); assert n == 1 and h.count("<body>") == 1
+h = h.replace("<body>", """<body class="rl-abrindo">
+<style>body.rl-abrindo>:not(#rl-abrindo):not(#rl-login){visibility:hidden!important}
+#rl-abrindo{position:fixed;inset:0;z-index:9000;background:#f4f4f2;color:#5f5f66;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font:600 15px/1.4 Inter,system-ui,sans-serif}
+#rl-abrindo i{width:30px;height:30px;box-sizing:border-box;border-radius:50%;border:3px solid #0000001a;border-top-color:#d90429;animation:rlabre .9s linear infinite}
+#rl-abrindo.parou i{display:none}#rl-abrindo button{display:none;border:0;border-radius:10px;background:#111;color:#fff;font:inherit;padding:12px 18px}#rl-abrindo.demora button{display:block}
+@keyframes rlabre{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){#rl-abrindo i{animation-duration:4s}}</style>
+<div id="rl-abrindo" role="status"><i></i><span>Abrindo o painel...</span><button onclick="location.reload()">Tentar de novo</button></div>
+<script>window.__naoAbriu=function(m){var c=document.getElementById("rl-abrindo");if(!c)return;c.classList.add("demora","parou");c.querySelector("span").textContent=m};
+setTimeout(function(){var c=document.getElementById("rl-abrindo");if(!c||c.classList.contains("parou"))return;c.classList.add("demora");c.querySelector("span").textContent="Está demorando mais que o normal. Confira a internet."},15000)</script>""")
 # Jeito de aplicativo (Fernando, 22/12): sem zoom nenhum e, na Tela de Início do iPhone, abre em tela cheia com ícone próprio.
 vp = '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">'
 assert h.count(vp) == 1

@@ -52,13 +52,26 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
         const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname));
         return existsSync(f) ? rt.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : "text/html" }) : rt.fulfill({ status: 404, body: "" });
       }
+      if (u.pathname === "/api/admin/olist2" && atraso) await new Promise((ok) => setTimeout(ok, atraso));
       const r = await worker.fetch(new Request(q.url(), { method: q.method(), headers: q.headers(), body: q.postData() ?? undefined }), env);
       await rt.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) });
     });
+    let atraso = 2500; // internet lenta: a resposta do Olist chega com a janela "+ Criar" já aberta
     await p.goto(BASE + "/painel/");
     await p.waitForSelector("#rl-login");
     await p.fill("#rl-e", "dono@exemplo.com"); await p.fill("#rl-s", "Senha-forte-123"); await p.click("#rl-login form > button");
+    await p.waitForSelector("#rl-faixa"); await p.click('[data-act="criar"]'); expect(await p.locator(".vbal").count()).toBe(0);
     await p.waitForSelector("#rl-ol2", { state: "attached" });
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.waitForSelector(".vbh"); // aparece ao fechar a janela
+    // na abertura seguinte já vem pronto, antes da resposta
+    atraso = 8000; await p.reload(); await p.waitForSelector(".vbh", { state: "attached", timeout: 6000 }); expect(await p.locator("#rl-ol2").count()).toBe(0); atraso = 0; // a capa de abertura ainda pode estar por cima
+    await p.reload(); await p.waitForSelector("#rl-ol2", { state: "attached" });
+    // Vender no balcão (28/12): Olist ligado = botão no Início e em Criar, só abre o PDV do Olist
+    await p.waitForSelector(".vbh");
+    expect(await p.getAttribute(".vbh", "href")).toBe("https://erp.olist.com/pdv"); expect(await p.getAttribute(".vbh", "rel")).toBe("noopener");
+    await p.click('[data-act="criar"]'); await p.waitForSelector(".vbc"); expect(await p.locator('[data-go="pdv"]').count()).toBe(0);
+    await p.evaluate(() => (window as any).__painel.closeSheet());
+    await p.setViewportSize({ width: 1280, height: 800 }); expect(await p.isVisible("nav.side .vbs")).toBe(true); expect(await p.isVisible(".vbh")).toBe(false); await p.setViewportSize({ width: 390, height: 844 });
     await p.click("#rl-mais"); await p.click("#rl-ol2");
     await p.waitForSelector("#rl-ol2-ler");
     expect(await p.textContent("#rl-ol2-c")).toContain("Nada muda na loja");

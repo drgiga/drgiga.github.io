@@ -11,7 +11,7 @@ import { mudarSituacao } from "../src/pedidos";
 import { PADRAO, apurarClube, painelClube, mudarMembro, novoMembro, saldoDe, salvarRegras } from "../src/clube";
 
 const { chromium, devices } = createRequire(import.meta.url)("playwright");
-const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), LOJA = "https://drgiga.github.io";
+const SITE = resolve(__dirname, "../../.."), APP = resolve(SITE, "plataforma/loja/dist/app.js"), LOJA = "https://drgigasuplementos.com.br";
 const FOTOS = process.env.FOTOS;
 const TIPOS: Record<string, string> = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", webp: "image/webp", png: "image/png", svg: "image/svg+xml", jpg: "image/jpeg" };
 let env: any, fim: any, nav: any, whats: string[] = [];
@@ -47,7 +47,7 @@ async function abrir(caminho = "/", opt: any = devices["iPhone 13"]) {
     await p.goto(LOJA + "/#produto-whey-2w-concentrado-e-isolado-907g-zero-lactose-byopure-byo10"); await p.reload(); await p.waitForTimeout(1500);
     await p.locator("button").filter({ hasText: /^Chocolate$/ }).first().click();
     for (let i = 0; i < qtd; i++) { await p.locator("button:visible").filter({ hasText: /^\s*comprar(\s*[•·].*)?\s*$/i }).last().click(); await p.waitForTimeout(900); }
-    await continuar();
+    const linha = (await D.locator("button", { hasText: "Ganhe até" }).allInnerTexts()).join(" "); await continuar(); return linha;
   };
   const retirar = async () => { await D.locator("label:visible,button:visible", { hasText: /Retirar|Retirada/i }).first().click(); await p.waitForTimeout(300); await continuar(); };
   const enviar = async () => { await D.locator("a:visible", { hasText: /enviar pedido/i }).last().click(); await p.waitForTimeout(1200); };
@@ -69,10 +69,12 @@ describe.skipIf(!existsSync(APP))("clube na loja", () => {
 
   it("página do clube: o link de prévia mostra banner e cadastro; com o clube aberto, qualquer um se cadastra e o banner some", async () => {
     const lig = (await painelClube(env)).previa!.split("clube-teste=")[1];
-    const v = await abrir("/?clube-teste=" + lig, { viewport: { width: 1366, height: 900 } }); await v.p.waitForSelector(".bcl"); expect(v.p.url()).not.toContain("clube-teste"); await v.p.locator(".bcl").scrollIntoViewIfNeeded(); await v.foto("b1-pc-banner");
-    await v.p.click(".bcl"); await v.p.waitForSelector("[name=clb-nome]"); await v.foto("b2-pc-cadastro"); expect(await v.p.evaluate(() => { const e = document.querySelector(".clb-cx.g .clb-rola")!; return e.scrollHeight <= e.clientHeight + 1; })).toBe(true); expect(v.erros).toEqual([]); await v.fechar();
+    const v = await abrir("/?clube-teste=" + lig, { viewport: { width: 1366, height: 900 } }); await v.p.waitForSelector("[data-banner=clube]"); expect(v.p.url()).not.toContain("clube-teste"); await v.p.locator("[data-banner=clube]").scrollIntoViewIfNeeded(); await v.foto("b1-pc-banner");
+    await v.p.click("[data-banner=clube]"); await v.p.waitForSelector("[name=clb-nome]"); await v.foto("b2-pc-cadastro"); expect(await v.p.evaluate(() => { const e = document.querySelector(".clb-cx.g .clb-rola")!; return e.scrollHeight <= e.clientHeight + 1; })).toBe(true); expect(v.erros).toEqual([]); await v.fechar();
     await modo("ligado", { politica: "https://loja.exemplo/privacidade", dobro: { skus: ["BYO10"], dias: [] } }); await limparCache();
-    const a = await abrir(); await a.p.waitForSelector(".bcl"); await a.p.locator(".bcl").scrollIntoViewIfNeeded(); await a.foto("b3-banner"); await a.p.click(".bcl");
+    const a = await abrir(); await a.p.waitForSelector("[data-banner=clube]"); expect(await a.p.locator("[data-banner=clube]").innerText()).not.toMatch(/\d/); // sem números, a não ser que o painel mande
+    expect(await a.p.evaluate(() => { const t = [...document.querySelectorAll(".pfx-card")].map((e) => { const r = e.getBoundingClientRect(); return [(e as HTMLElement).dataset.banner ?? "", Math.round(r.width), Math.round(r.height)]; }); return [t.at(-1)![0], new Set(t.map((x) => x.slice(1).join())).size]; })).toEqual(["clube", 1]); // último da fila, do tamanho dos de parceria
+    await a.p.locator("[data-banner=clube]").scrollIntoViewIfNeeded(); await a.foto("b3-banner"); await a.p.click("[data-banner=clube]");
     const envia = () => a.p.click(".clb-f button[type=submit]"), erro = () => a.p.innerText("#clb-erro");
     await envia(); expect(await erro()).toMatch(/nome/); await a.p.fill("[name=clb-nome]", "Rita Alves"); await envia(); expect(await erro()).toMatch(/WhatsApp/);
     await a.p.locator("[name=clb-telefone]").pressSequentially("81966660001"); await a.p.locator("[name=clb-cpf]").pressSequentially("39053344704"); await envia(); expect(await erro()).toMatch(/CPF/); await a.foto("b4-erro");
@@ -82,14 +84,15 @@ describe.skipIf(!existsSync(APP))("clube na loja", () => {
     await a.foto("b5-cadastro"); await envia(); await a.p.waitForSelector("text=Cadastro recebido"); await a.foto("b6-recebido");
     expect(await membro("81966660001")).toMatchObject({ estado: "pendente", nascimento: "03-15", teste: 0 });
     expect(await a.p.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toMatch(/39053344705|390\.533|81966660001/);
-    await a.p.click("text=Ver produtos"); expect(await a.p.locator(".bcl").count()).toBe(0); await a.p.reload(); await a.p.waitForSelector("text=/comprar/i"); await a.p.waitForTimeout(1500); expect(await a.p.locator(".bcl").count()).toBe(0);
+    await a.p.click("text=Ver produtos"); expect(await a.p.locator("[data-banner=clube]").count()).toBe(0); await a.p.reload(); await a.p.waitForSelector("text=/comprar/i"); await a.p.waitForTimeout(1500); expect(await a.p.locator("[data-banner=clube]").count()).toBe(0);
     expect(a.erros).toEqual([]); await a.fechar();
-    await modo("ligado", { banner: { ativo: false, titulo: "Suas compras viram crédito" } }); await limparCache(); const d = await abrir(); await d.p.waitForTimeout(1500); expect(await d.p.locator(".bcl").count()).toBe(0); await d.fechar();
+    await modo("ligado", { banner: { ativo: true, titulo: "Suas compras viram crédito", numeros: true }, carrinho: false }); await limparCache(); const n = await abrir(); expect(await n.p.locator("[data-banner=clube]").innerText()).toMatch(/200 pontos = R\$\s6/i); await n.fechar();
+    await modo("ligado", { banner: { ativo: false, titulo: "Suas compras viram crédito" } }); await limparCache(); const d = await abrir(); await d.p.waitForTimeout(1500); expect(await d.p.locator("[data-banner=clube]").count()).toBe(0); await d.fechar();
   }, 150_000);
 
   it("ligado: entra pelo checkout, recebe os pontos, comemora e usa o crédito; servidor e loja fazem a mesma conta", async () => {
     await modo("ligado"); await limparCache();
-    const a = await abrir(); await a.carrinho();
+    const a = await abrir(); const linha = await a.carrinho();
     await a.D.locator("input[name=customerName]").fill("Maria Silva"); await a.D.locator("input[name=customerPhone]").pressSequentially("81999998888");
     expect(await a.p.isChecked("#co-clube")).toBe(false);
     await a.p.check("#co-clube"); await a.continuar(); expect(await a.D.innerText()).toMatch(/Para entrar no clube, coloque seu CPF/);
@@ -98,6 +101,7 @@ describe.skipIf(!existsSync(APP))("clube na loja", () => {
     await a.p.click(".clb-top [aria-label=Fechar]");
     await a.continuar(); await a.retirar();
     const rende = Number(/Esta compra rende (\d+) pontos/.exec(await a.D.innerText())![1]);
+    const vale = /que valem (R\$\s[\d,.]+)/.exec(await a.p.innerText(".clb-re"))![1]; expect(vale.replace(/\D/g, "")).toBe(String(rende * 3)); expect(linha).toContain(vale); expect(linha).toContain(`${rende} pontos`); // carrinho = pagamento no Pix
     await a.p.locator(".clb-re").scrollIntoViewIfNeeded(); await a.foto("3-rende");
     await a.enviar(); expect(whats.at(-1)).toContain("Quero participar do Clube Dr. Giga"); expect(whats.at(-1)).not.toContain("11144477735");
     const ped = await ultimo(), m = await membro("81999998888"); expect(m.estado).toBe("pendente");

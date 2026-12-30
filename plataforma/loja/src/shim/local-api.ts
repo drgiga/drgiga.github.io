@@ -1,5 +1,8 @@
+import { janelaDaConfig } from "./janela";
 import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
+import { temaDeHoje } from "../temas";
+import { reservaPropria } from "./pagamento-online";
 import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
 // "Servidor" do Muse rodando dentro do próprio site: lê dados.json e
 // descricoes.json (publicados junto do site) e refaz no navegador as
@@ -29,8 +32,24 @@ function estoqueAoVivo(prazo = 1500, cache: RequestCache = "default"): Promise<R
     return Promise.resolve(null);
   }
 }
-function aplicarEstoqueAoVivo(d: Raw, vivo: Raw): Raw {
-  if (!vivo || vivo.ativo !== true || !vivo.p || !Array.isArray(d?.produtos)) return d;
+// O estoque ao vivo já desconta o que o próprio cliente reservou num pagamento online ainda aberto. Soma de volta,
+// senão quem volta da página de pagamento sem pagar vê "Acabou" por causa do próprio pedido (25/12).
+function semReservaPropria(vivo: Raw): Raw {
+  const minha = reservaPropria();
+  if (!minha.size || !vivo?.p) return vivo;
+  const p: Raw = {};
+  for (const k of Object.keys(vivo.p)) p[k] = { ...vivo.p[k], ...(vivo.p[k]?.v ? { v: { ...vivo.p[k].v } } : {}) };
+  for (const [chave, qtd] of minha) {
+    const i = chave.indexOf("|"), id = chave.slice(0, i), sabor = chave.slice(i + 1), x = p[id];
+    if (!x) continue;
+    if (sabor && x.v && typeof x.v[sabor] === "number") x.v[sabor] += qtd;
+    else if (!sabor && typeof x.st === "number") x.st += qtd;
+  }
+  return { ...vivo, p };
+}
+function aplicarEstoqueAoVivo(d: Raw, vivo0: Raw): Raw {
+  if (!vivo0 || vivo0.ativo !== true || !vivo0.p || !Array.isArray(d?.produtos)) return d;
+  const vivo = semReservaPropria(vivo0);
   for (const p of d.produtos) {
     const x = vivo.p[p.id];
     if (!x) continue;
@@ -46,8 +65,9 @@ function aplicarEstoqueAoVivo(d: Raw, vivo: Raw): Raw {
 // Estoque de agora, para conferir o pedido antes do envio (24/12). null = o painel não respondeu ou não cuida do estoque:
 // aí o pedido segue como sempre. Item ausente ou sem controle de estoque também não trava nada.
 export async function estoqueDeAgora(): Promise<((id: number, sabor: string) => number | null) | null> {
-  const vivo = await estoqueAoVivo(4000, "no-store");
-  if (!vivo || vivo.ativo !== true || !vivo.p) return null;
+  const vivo0 = await estoqueAoVivo(4000, "no-store");
+  if (!vivo0 || vivo0.ativo !== true || !vivo0.p) return null;
+  const vivo = semReservaPropria(vivo0);
   return (id, sabor) => {
     const x = vivo.p[id], n = sabor ? x?.v?.[sabor] : x?.v ? null : x?.st;
     return typeof n === "number" ? n : null;
@@ -57,15 +77,20 @@ export async function estoqueDeAgora(): Promise<((id: number, sabor: string) => 
 let dataPromise: Promise<Raw> | null = null;
 function loadData(): Promise<Raw> {
   if (!dataPromise) {
+    // O index.html já pediu o catálogo enquanto o app.js baixava (28/12); se falhou lá ou é uma nova tentativa, pede aqui.
+    const w = globalThis as any, cedo: Promise<Raw | null> | undefined = w.__dados;
+    w.__dados = undefined;
     dataPromise = Promise.all([
-      fetch("dados.json", { cache: "no-cache" }).then((r) => {
+      Promise.resolve(cedo).then((d) => d || fetch("dados.json", { cache: "no-cache" }).then((r) => {
         if (!r.ok) throw new Error("Não foi possível carregar o catálogo.");
         return r.json();
-      }),
+      })),
       estoqueAoVivo(),
     ])
       .then(([d, vivo]) => {
         definirRegrasClube(vivo?.clube);
+        // o que os clientes mais compram juntos (27/12), junto do estoque; sem resposta, vale a regra por categoria
+        if (d?.config && vivo?.juntos) d.config.juntosDasVendas = vivo.juntos;
         return aplicarEstoqueAoVivo(d, vivo);
       })
       .then(async (d) => {
@@ -155,6 +180,14 @@ function toSettings(c: Raw) {
   return {
     // Desconto progressivo por quantidade (prévia 18/12/2026).
     qtyDiscount: c.descontoQuantidade ?? null,
+    // Compre junto na página do produto (27/12/2026): sem a chave = ligado, com os textos padrão e a regra por categoria.
+    buyTogether: { ...c.compreJunto, juntos: c.juntosDasVendas },
+    // Busca por necessidade (28/12/2026): "insônia", "dor nas juntas". Sem a chave = ligada.
+    searchNeeds: c.busca?.necessidades !== false,
+    // Botão flutuante do WhatsApp (28/12/2026). Sem a chave = escondido (Fernando, 28/12). Os outros links de WhatsApp não dependem dele.
+    whatsappButton: c.botaoWhatsapp?.visivel === true,
+    // Janela de desconto por objetivo (28/12/2026). Sem a chave = desligada.
+    discountWindow: janelaDaConfig(c, hojeRecife()),
     // E-mail no checkout e aviso "Seu carrinho está te esperando" (21/12/2026).
     checkoutEmail: c.checkoutEmail ?? null,
     // CPF opcional (23/12/2026): sem a chave = desligado.
@@ -164,6 +197,9 @@ function toSettings(c: Raw) {
     // Conferir o estoque antes do envio (painel: Configurar > Pedido e checkout; sem a chave = ligado).
     stockCheck: c.pagamento?.conferirEstoque !== false,
     cartReminder: c.carrinhoEspera ?? null,
+    // Rodapé (config.rodape) e campo de cupom no carrinho (config.pagamento.cupomNoCarrinho): sem a chave = ligados (aprovado em 28/12).
+    footer: c.rodape ?? {},
+    couponInCart: c.pagamento?.cupomNoCarrinho !== false,
     whatsappNumber: loja.whatsappNumero ?? "",
     asaasPaymentLink: loja.asaasLinkPagamento ?? "",
     publicStoreUrl: loja.urlPublicaLoja ?? "",
@@ -238,6 +274,8 @@ function toSettings(c: Raw) {
         background: /^#[0-9a-f]{6}$/i.test(m.fundo ?? "") ? String(m.fundo) : "#ffffff",
       })),
     },
+    // Tema de data (Carnaval...), null = nenhum hoje.
+    theme: temaDeHoje(c.temas),
     campaignRotationSeconds: c.bannersCampanha?.rotacaoSegundos ?? 5,
     benefits: {
       visible: c.faixaBeneficios?.visivel !== false,

@@ -53,7 +53,8 @@ afterAll(async () => { await nav?.close(); await fim?.(); });
 async function recarregar() { await p.goto(BASE + "/painel/"); await p.waitForSelector("#rl-faixa"); await p.waitForFunction(() => { const S = (window as any).__painel.S; return S.produtos.some((x: any) => x.real) && S.cl?.length && S.pedidos.length; }); await p.waitForTimeout(300); }
 const ir = async (t: string) => { await p.evaluate((t: string) => { const P = (window as any).__painel; P.closeSheet(); P.go(t, ""); }, t); await p.waitForTimeout(150); };
 const gravou = async () => { await p.waitForTimeout(500); await p.evaluate(() => (window as any).__painelReal.espera()); };
-const publicar = async () => { await p.click("#pubGo"); await p.click("[data-pubok]"); await p.waitForFunction(() => !(window as any).__painel.S.pend.length || (document.getElementById("pubGo") as any)?.disabled === false, null, { timeout: 15000 }); await p.waitForTimeout(200); };
+// espera a releitura depois de publicar também: tocar num produto no meio dela pega a lista sendo redesenhada
+const publicar = async () => { await p.click("#pubGo"); await p.click("[data-pubok]"); await p.waitForFunction(() => { const b = document.getElementById("pubGo") as any; return (!(window as any).__painel.S.pend.length || b?.disabled === false) && b?.textContent !== "Publicando..."; }, null, { timeout: 15000 }); await p.waitForTimeout(200); };
 
 describe("anotações gravadas por item", () => {
   it("mudar uma não apaga as outras; null apaga só aquela; chave e item inválidos são recusados", async () => {
@@ -101,6 +102,9 @@ describe("categoria do produto na publicação (Fernando 24/12)", () => {
 });
 
 describe.skipIf(!pronto)("telas do painel real", () => {
+  it("sem Olist ligado não há botão de vender no balcão (a venda daqui ainda não registra pedido)", async () => {
+    await ir("inicio"); expect(await p.locator(".vbal").count()).toBe(0);
+  });
   it("nenhuma tela mostra exemplo, 'versão final' ou botão que não faz nada", async () => {
     for (const t of ["inicio", "pedidos", "receber", "relatorios", "clientes", "produtos", "vendas", "compartilhar", "estoque", "pedido", "pagamento", "loja", "entrega", "acesso", "mais"]) {
       await ir(t);
@@ -121,7 +125,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     expect(await p.evaluate((n: number) => { const P = (window as any).__painel, x = P.S.pedidos.find((q: any) => q.n === n), r = P.S.pedidos.find((q: any) => q.ent.startsWith("Retirada")); return [P.S.podeIr(x, 1), P.S.podeIr(r, 7), P.S.podeIr(r, 3)]; }, n)).toEqual([true, false, false]);
     await mudarEstado(env, "pedNotas", { "777": "de outro aparelho" }, "x");
     await p.evaluate((n: number) => (window as any).__painel.pedSheet(n), n);
-    await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
+    await p.click(`[data-pnt="${n}"]`); await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
     const e = (await lerEstado(env)).pedNotas; expect([e["777"], e[n]]).toEqual(["de outro aparelho", "Portão azul"]);
   });
   it("nota de outro aparelho não some se tocar na tela com os pedidos demorando ou falhando", async () => {
@@ -189,7 +193,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     for (const [ver, campo] of [["estoque", "[data-estq]"], ["produtos", "[data-prq]"]]) for (const w of [390, 1366]) {
       await p.setViewportSize({ width: w, height: 800 }); await ir("produtos"); await p.click(`[data-pview=${ver}]`);
       const topo = () => p.evaluate((c: string) => Math.round(document.querySelector(c)!.getBoundingClientRect().top), campo), vis = () => p.evaluate(() => document.querySelectorAll("[data-busca]:not([hidden])").length);
-      await p.evaluate((c: string) => scrollTo(0, scrollY + document.querySelector(c)!.getBoundingClientRect().top - 90), campo); await p.focus(campo);
+      await p.evaluate((c: string) => { const r = document.querySelector("#rol")!, cel = innerWidth <= 860, d = document.querySelector(c)!.getBoundingClientRect().top - 90; if (cel) r.scrollTop += d; else scrollBy(0, d); }, campo); await p.focus(campo);
       const t0 = await topo(), tudo = await vis();
       for (const l of "camisas dr") { await p.keyboard.type(l); expect(await topo(), `${ver} ${w}: ${l}`).toBe(t0); }
       expect(await vis()).toBe(1);
@@ -206,11 +210,11 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     // cada aparelho tem a sua letra: com a Liberation Sans (a do GitHub) o X da busca era mais alto que o campo e a tela andava 1 px
     for (const letra of ["", "Liberation Sans"]) for (const [tela, campo] of [["clientes", "#clQ"], ["receber", "#rcQ"]]) for (const w of [390, 1366]) {
       await p.evaluate((l: string) => { document.getElementById("letra")?.remove(); if (l) { const s = document.createElement("style"); s.id = "letra"; s.textContent = `*{font-family:"${l}"!important}`; document.head.append(s); } }, letra);
-      await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(() => { const S = (window as any).__painel.S; S.clModo = ""; S.clQ = ""; S.fnModo = 0; S.rcQ = ""; S.rcBusca = false; }); await ir(tela); await p.evaluate(() => scrollTo(0, 0));
+      await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(() => { const S = (window as any).__painel.S; S.clModo = ""; S.clQ = ""; S.fnModo = 0; S.rcQ = ""; S.rcBusca = false; }); await ir(tela); await p.evaluate(() => { document.querySelector("#rol")!.scrollTop = 0; scrollTo(0, 0); });
       const topo = () => p.evaluate((c: string) => document.querySelector(c)!.getBoundingClientRect().top, campo), t0 = await topo();
       await p.evaluate((c: string) => (document.querySelector(c) as any).focus({ preventScroll: true }), campo);
       for (const l of "maria") { await p.keyboard.type(l); expect(await topo(), `${tela} ${w} ${letra}: ${l}`).toBe(t0); }
-      expect(await p.evaluate(() => scrollY)).toBe(0); expect(await p.locator("#main .rclist").textContent()).toContain("Maria Souza");
+      expect(await p.evaluate(() => scrollY + document.querySelector("#rol")!.scrollTop)).toBe(0); expect(await p.locator("#main .rclist").textContent()).toContain("Maria Souza");
       for (let i = 0; i < 5; i++) { await p.keyboard.press("Backspace"); expect(await topo()).toBe(t0); }
     }
     await p.evaluate(() => document.getElementById("letra")?.remove());
@@ -227,8 +231,8 @@ describe.skipIf(!pronto)("telas do painel real", () => {
   }, 30_000);
   it("menus enxutos (Fernando 24/12): só o que funciona, nada repetido, e atalho antigo cai na tela certa", async () => {
     const menu = () => p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go));
-    await ir("mais"); expect(await menu()).toEqual(["inicio", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
-    expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "estoque", "acesso"]);
+    await ir("mais"); expect(await menu()).toEqual(["inicio", "crm", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
+    expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "temas", "junto", "estoque", "acesso"]);
     for (const [velho, titulo] of [["cadastrar", "Cupons"], ["avaliacoes", "Configurar"], ["automaticas", "Configurar"], ["historico", "Configurar"], ["lucro", "Financeiro"]]) {
       await ir(velho); expect(await p.textContent("#main h1"), velho).toBe(titulo);
       await p.evaluate((h: string) => { location.hash = "inicio"; location.hash = h; }, velho); await p.waitForTimeout(150); expect(await p.textContent("#main h1"), "#" + velho).toBe(titulo);
@@ -286,5 +290,45 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     expect(await p.evaluate(() => { const l = document.querySelector("#layer [role=dialog]") as HTMLElement; return l.scrollWidth <= l.clientWidth + 1; })).toBe(true);
     await p.evaluate(() => (window as any).__painel.closeSheet()); await p.setViewportSize({ width: 390, height: 844 });
   }, 60_000);
+  it("Whey Protein com tipo e a chave Zero Lactose: cada um muda sozinho e só vai à loja no Publicar (Fernando 24/12)", async () => {
+    for (const s of readFileSync(resolve(__dirname, "../migrations/0043_whey_com_tipos.sql"), "utf8").replace(/^--.*$/gm, "").split(";").map((x) => x.trim()).filter(Boolean)) await env.DB.prepare(s).run();
+    const noSite = (sku: string) => [site.produtos.find((q: any) => q.sku === sku).c, site.config.subcategoriasExtrasPorSku[sku] ?? []];
+    const abrir = async (sku: string) => { await ir("produtos"); await p.click(`[data-prod="${sku}"] .t > b`); await p.waitForTimeout(100); };
+    const campos = async () => [await p.inputValue("#plCat"), await p.inputValue("#plSub"), (await p.locator("#plTipo").count()) ? await p.inputValue("#plTipo") : null, (await p.locator("[data-plmarca]").count()) ? await p.locator("[data-plmarca]").isChecked() : null];
+    const foto = async (n: string) => { if (process.env.FOTOCAT) { await p.locator("#plCat").evaluate((e: any) => e.closest(".card").scrollIntoView({ block: "center" })); await p.waitForTimeout(400); await p.screenshot({ path: `${process.env.FOTOCAT}-${n}.png` }); } };
+    const iso = "proteinas-isolado-hidrolisado", zero = "proteinas-zero-lactose", salvar = () => p.click("#layer [data-act=pSave]");
+    await recarregar(); await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, true]); expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Emagrecimento"]); await foto("tipo");
+    // tipos e marca não aparecem misturados na lista de subcategorias
+    expect(await p.locator("#plSub option").allInnerTexts()).toEqual(["Whey Protein", "Proteína da Carne", "Hipercalórico"]);
+    expect(await p.locator("#plTipo option").allInnerTexts()).toEqual(["Sem tipo definido", "Concentradas", "Isoladas", "3W", "Blends"]);
+    // só a marca
+    await p.locator("[data-plmarca]").uncheck({ force: true }); await salvar();
+    await p.click("#pubGo"); expect(await p.innerText("#layer .rl-mud")).toContain("deixa de ser Zero Lactose"); await p.evaluate(() => (window as any).__painel.closeSheet()); // o resumo diz o que muda
+    await p.waitForTimeout(500); await recarregar(); expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBeGreaterThan(0); // recarregar não perde a marca nem o tipo
+    await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, false]); await p.evaluate(() => (window as any).__painel.closeSheet());
+    await publicar(); expect(await p.evaluate(() => JSON.parse(localStorage.getItem("rl-envio-loja")!).config)).toEqual(["subcategoriasExtrasPorSku"]); // "já está no ar" espera esta parte também
+    expect(noSite("BYO20")).toEqual([iso, []]); expect(noSite("BYO10")).toEqual([iso, [zero]]);
+    // só o tipo; sem tipo definido fica em Whey Protein
+    await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, false]); await p.selectOption("#plTipo", "proteinas-3w"); expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Ganho de Massa"]); await salvar(); await publicar(); expect(noSite("BYO20")).toEqual(["proteinas-3w", []]);
+    await abrir("BYO20"); await p.selectOption("#plTipo", "proteinas-whey"); await salvar(); await publicar(); expect(noSite("BYO20")[0]).toBe("proteinas-whey");
+    // os dois juntos, e a loja fica como estava
+    await recarregar(); await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", "proteinas-whey", false]); await p.selectOption("#plTipo", iso); await p.locator("[data-plmarca]").check({ force: true }); await salvar(); await publicar(); expect(noSite("BYO20")).toEqual([iso, [zero]]);
+    // subcategoria sem tipos: o campo some; outra categoria: a chave some
+    await abrir("BYO04"); expect(await campos()).toEqual(["proteinas", "proteinas-carne", null, true]); await p.selectOption("#plCat", "snacks"); expect(await p.locator("#plTipo,[data-plmarca]").count()).toBe(0); await p.evaluate(() => (window as any).__painel.closeSheet());
+    // objetivo fixado (MD005) aparece de verdade
+    await abrir("MD005"); expect(await p.locator("#plInfo .bd").allInnerTexts()).toEqual(["Ganho de Massa"]); expect(await p.textContent("#plInfo")).toContain("está fixado"); await p.evaluate(() => (window as any).__painel.closeSheet());
+    // característica que não existe é recusada, e nada muda
+    const byo = site.produtos.find((q: any) => q.sku === "BYO20"), r = await api("POST", "/api/admin/config/publicar", { produtos: [{ id: byo.id, extras: ["nao-existe"] }] });
+    expect(r.st).toBe(400); expect(noSite("BYO20")).toEqual([iso, [zero]]);
+    // site fora do ar: o banco volta como estava
+    githubFora = true; expect((await api("POST", "/api/admin/config/publicar", { produtos: [{ id: byo.id, extras: [], categoria: "proteinas-3w" }] })).st).toBeGreaterThanOrEqual(400); githubFora = false;
+    await recarregar(); await abrir("BYO20"); expect(await campos()).toEqual(["proteinas", "proteinas-whey", iso, true]);
+    await p.setViewportSize({ width: 1366, height: 768 }); await abrir("BYO20"); await foto("tipo-pc"); expect(await p.evaluate(() => { const l = document.querySelector("#layer [role=dialog]") as HTMLElement; return l.scrollWidth <= l.clientWidth + 1; })).toBe(true);
+    await p.evaluate(() => (window as any).__painel.closeSheet()); await p.setViewportSize({ width: 390, height: 844 });
+    // Compartilhar: Whey Protein filtra todos os tipos juntos
+    await ir("compartilhar"); await p.locator("#main button", { hasText: /^\s*Produtos/ }).first().click(); await p.waitForTimeout(200);
+    await p.click('[data-shcf="proteinas"]'); await p.waitForTimeout(150); const t = await p.textContent("#main"); for (const x of ["Whey Protein: Concentradas", "Zero Lactose", "Proteína da Carne"]) expect(t).toContain(x);
+    await p.evaluate(() => { (window as any).__painel.S.share.cf = ""; });
+  }, 90_000);
   it("sem erro de tela em nada disso", () => { expect(erros).toEqual([]); expect(alertas).toEqual([]); });
 });

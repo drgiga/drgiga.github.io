@@ -14,6 +14,9 @@ export function json(body: unknown, status = 200, extra: Record<string, string> 
   });
 }
 
+/** Onde a loja está publicada, para o servidor ler os arquivos dela sem passar pelo domínio do cliente. */
+export const siteArquivos = (env: Env) => (env.SITE_ARQUIVOS || env.SITE_URL).replace(/\/+$/, "");
+
 export function cors(env: Env, req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") ?? "";
   const ok = env.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean).includes(origin);
@@ -44,6 +47,11 @@ export function iguaisSeguro(a: string, b: string) {
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
+
+/** Vários registros no histórico com um comando só (publicar centenas de produtos não pode gastar centenas de consultas). */
+export const auditarVarios = (env: Env, por: string, entidade: string, l: { chave: unknown; acao: string; antes: unknown; depois: unknown }[]) =>
+  env.DB.prepare("INSERT INTO auditoria (em, por, entidade, chave, acao, antes, depois) SELECT ?1, ?2, ?3, json_extract(value,'$.c'), json_extract(value,'$.a'), json_extract(value,'$.x'), json_extract(value,'$.y') FROM json_each(?4)")
+    .bind(agora(), por, entidade, JSON.stringify(l.map((r) => ({ c: String(r.chave), a: r.acao, x: r.antes === undefined ? null : JSON.stringify(r.antes), y: r.depois === undefined ? null : JSON.stringify(r.depois) }))));
 
 export async function auditar(env: Env, por: string, entidade: string, chave: string, acao: string, antes: unknown, depois: unknown) {
   await env.DB.prepare("INSERT INTO auditoria (em, por, entidade, chave, acao, antes, depois) VALUES (?,?,?,?,?,?,?)")

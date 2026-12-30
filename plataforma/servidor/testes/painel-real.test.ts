@@ -168,7 +168,8 @@ describe.skipIf(!pronto)("painel real", () => {
     const ped = (n: number) => p.evaluate((n: any) => (window as any).__painel.S.pedidos.find((x: any) => x.n === n), a.numero);
     expect((await ped(a.numero)).st).toBe(0);
     // Separar pelo botão da lista -> confirma
-    await p.click(`[data-setst="${a.numero}|1"]`);
+    await p.click(`.pcard[data-ped="${a.numero}"]`, { position: { x: 60, y: 20 } }); // ainda não pagou: o botão do cartão é cobrar; separar fica na ficha
+    await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`);
     await p.click(`[data-dost="${a.numero}|1"]`);
     await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE numero=?").bind(a.numero).first()).situacao, { timeout: 15000 }).toBe("separando");
     await expect.poll(async () => (await ped(a.numero)).st, { timeout: 15000 }).toBe(1);
@@ -240,6 +241,13 @@ describe.skipIf(!pronto)("painel real", () => {
     const olp = await p.evaluate(() => (window as any).__painel.S.pedOl.map((o: any) => [o.n, o.or, o.st]));
     expect(olp).toEqual([["9901", "PDV", 3]]);
     expect(await p.evaluate(() => Number.isFinite((window as any).__painel.S.pedOl[0]._em))).toBe(true); // só a data: meio-dia
+    // aprovada ou faturada no Olist = concluída, fora de Separando (Fernando, 28/12); no marketplace, aprovada ainda falta enviar
+    expect(await p.evaluate(() => { const s = (window as any).__painel.olSt; return ["Em aberto", "Aprovado", "Faturado", "Preparando envio", "Pronto para envio", "Enviado", "Entregue", "Não entregue", "Cancelado", null].map((x) => s(x)).concat(s("Aprovado", "Mercado Livre"), s("Faturado", "Shopee"), s("Entregue", "Shopee")); })).toEqual([0, 3, 3, 1, 2, 8, 3, 2, 5, 0, 1, 1, 3]);
+    const abas = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, antes = S.pedOl, f = S.ofil;
+      S.pedOl = [["1", "PDV", "Aprovado"], ["2", "Olist", "Aprovado"], ["3", "Olist", "Preparando envio"]].map(([n, or, sit]) => ({ ol: true, id: n, n: "88" + n, or, mkt: "", cli: "Aba " + n, tel: "", quando: "", tot: 100, pag: "", ent: "", sit, st: P.olSt(sit, ""), dias: 0, min: 0, _em: Date.now(), itens: [], _itens: [] }));
+      const ve = (k: string) => { S.ofil = k; P.go("pedidos", ""); P.render(); const h = document.querySelector("#main")!.innerHTML; return ["1", "2", "3"].filter((n) => h.includes("Aba " + n)); };
+      const r = { sep: ve("1"), fim: ve("f") }; S.pedOl = antes; S.ofil = f; P.render(); return r; });
+    expect(abas).toEqual({ sep: ["3"], fim: ["1", "2"] });
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=9901").run();
     await p.reload(); await p.waitForTimeout(1500);
     // 24/12: Olist e PDV somam, com o filtro de origem (cancelada não conta)
@@ -255,6 +263,27 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(orig.pdv).toMatchObject({ pedidos: 1, vendas: 5000 });
     expect(orig.olist).toMatchObject({ pedidos: 1, vendas: 7000 });
     expect(orig.todas).toMatchObject({ pedidos: banco.n + 2, vendas: banco.v + 12000 });
+    // 28/12: venda de marketplace fora da lista e das contagens de Pedidos; só no botão Marketplace. Nos totais do Início e dos Relatórios também só entra no botão próprio.
+    const mk = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, antes = S.pedOl;
+      const ol = (n: string, mkt: string) => ({ ol: true, id: n, n, or: "Olist", mkt, cli: "Cliente " + n, tel: "—", quando: "", tot: 1000, pag: "Pix", ent: "Olist", sit: "Entregue", st: 3, dias: 0, min: 5, _em: Date.now() - 300000, _forma: "pix", _retira: false, _bairro: "", itens: [], _itens: [] });
+      S.pedOl = [ol("7701", "Mercado Livre"), ol("7702", "")]; S.ofil = "todos";
+      const ve = () => { P.render(); const m = document.querySelector("#main")!, b = (k: string) => (P.S.oor === "mkt" ? -1 : ((m.querySelector("[data-pfopen]") as HTMLElement).click(), +(document.querySelector(`#layer [data-oor="${k}"] small`)?.textContent ?? -1))), menu = () => { (m.querySelector("[data-pdmenu]") as HTMLElement).click(); const t = document.querySelector('#layer [data-oor="mkt"]')?.textContent ?? ""; P.closeSheet(); return t; }; return { ml: m.innerHTML.includes("Cliente 7701"), direta: m.innerHTML.includes("Cliente 7702"), aba: m.querySelectorAll(".pcard").length, todas: b("todas"), olist: b("Olist"), mkt: menu(), site: b("Site"), txt: (m as HTMLElement).innerText }; };
+      P.go("pedidos", ""); const lista = ve(); S.oor = "mkt"; const so = ve(); S.oor = "todas";
+      const rel: any = {}; for (const k of ["todas", "Site", "PDV", "Olist", "mkt"]) { S.ror = k; const r = S.relReal("hoje"); rel[k] = r.T.vendas; if (k === "mkt") rel.reg = r.real.reg; }
+      S.ror = "todas"; P.go("inicio", ""); P.render(); rel.botao = !!document.querySelector('#main [data-ror="mkt"]'); P.go("pedidos", ""); S.pedOl = [ol("7702", "")]; const sem = ve(); S.pedOl = antes; P.closeSheet(); P.render();
+      return { lista, so, sem, rel }; });
+    expect(mk.lista).toMatchObject({ ml: false, direta: true, olist: 1, mkt: expect.stringContaining("(1)"), todas: mk.lista.site + 1, aba: mk.lista.site + 1 });
+    expect(mk.so).toMatchObject({ ml: true, direta: false, aba: 1 }); expect(mk.so.txt).toContain("Mercado Livre");
+    expect(mk.sem.mkt).toBe(""); // sem venda de marketplace, sem botão
+    expect(mk.rel).toMatchObject({ Site: banco.v, PDV: 0, Olist: 1000, mkt: 1000, todas: banco.v + 1000, botao: true });
+    expect(mk.rel.reg).toEqual([["Mercado Livre", 1000]]);
+    // Financeiro: começa sem o marketplace; ligando, mostra à parte (sem mudar o "a receber") e continua ligado depois de recarregar
+    const ligaMk = () => p.evaluate(() => { const P = (window as any).__painel; P.S.pedOl = [{ ol: true, id: 1, n: "7701", or: "Olist", mkt: "Mercado Livre", cli: "x", tel: "", quando: "", tot: 123456, pag: "", ent: "", sit: "", st: 3, dias: 0, min: 0, _em: Date.now(), itens: [], _itens: [] }]; P.go("receber", ""); P.render(); });
+    const hero = () => p.locator("#main .pxhero").innerText(), total = () => p.locator("#main .pxbig").innerText();
+    await ligaMk(); expect(await hero()).not.toContain("marketplace"); const aRec = await total();
+    await p.locator("#main .fnmk").click(); await expect.poll(hero).toMatch(/1\.234,56\s+em 1 venda de marketplace/); expect(await total()).toBe(aRec);
+    await p.reload(); await p.waitForTimeout(1500); await ligaMk(); expect(await hero()).toContain("marketplace");
+    await p.locator("#main .fnmk").click(); await expect.poll(hero).not.toContain("marketplace");
     await p.evaluate(() => (window as any).__painel.go("relatorios", "")); await p.waitForTimeout(600);
     const txt = await p.textContent("#main");
     expect(txt).not.toContain("Números de exemplo"); expect(txt).not.toContain("Conversão"); expect(txt).toContain("visitas do site ainda não são medidas");
@@ -265,7 +294,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => (window as any).__painel.go("clientes", ""));
     await p.click("[data-clsync]");
     await expect.poll(() => p.textContent("body"), { timeout: 15000 }).toContain("Clientes atualizados");
-    expect(await p.textContent("[data-clsync]")).toContain("Pedidos");
+    expect(await p.getAttribute("[data-clsync]", "aria-label")).toContain("Pedidos");
     for (const t of ["inicio", "clientes", "receber", "lucro", "relatorios"]) { await p.evaluate((t: any) => (window as any).__painel.go(t, ""), t); await p.waitForTimeout(200); }
     await p.evaluate(() => (window as any).__painel.go("clientes", "")); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-clientes.png" });
     await p.evaluate(() => { const S = (window as any).__painel.S; S.finAba = "receber"; (window as any).__painel.go("receber", ""); }); await p.waitForTimeout(800); await p.screenshot({ path: "/tmp/painel-real-financeiro.png" });
@@ -394,7 +423,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await expect.poll(est, { timeout: 10000 }).toBe(true);
     await p.waitForTimeout(200);
     const link = await p.locator('#main a[href*="?ver="]').getAttribute("href");
-    expect(link).toMatch(/^https:\/\/drgiga\.github\.io\/\?ver=[0-9a-f]{24}$/);
+    expect(link).toMatch(/^https:\/\/drgigasuplementos\.com\.br\/\?ver=[0-9a-f]{24}$/);
     const ver = new URL(link!).searchParams.get("ver");
     expect((await (await worker.fetch(new Request(BASE + "/api/loja/estado?ver=" + ver), env)).json()).manutencao).toBe(false);
     // recarregar mostra o estado do servidor
@@ -478,7 +507,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nPut + 2);
     expect(PUTS[nPut + 1]).toEqual(antes2a);
     PUTS.splice(nPut, 2); // o resto do teste conta as publicações a partir daqui
-    // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); mudar preço não vai (vem do Olist)
+    // 2b) produto: esconder do site e pôr promoção (o resto do produto e do site igual); produto que ainda não existe no site não vai (o preço vai: precos.test.ts)
     const [pa, pb] = orig.produtos.filter((x: any) => x.at !== false && !(x.pp > 0 && x.pp < x.pr) && x.pr > 1000).slice(0, 2);
     await publicar("const A=S.produtos.find(x=>x.sku===a[0]),B=S.produtos.find(x=>x.sku===a[1]);A.site=false;B.pp=B.pr-500", [pa.sku, pb.sku]);
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(3);
@@ -486,19 +515,19 @@ describe.skipIf(!pronto)("painel real", () => {
     depois.produtos.find((x: any) => x.sku === pa.sku).at = false;
     depois.produtos.find((x: any) => x.sku === pb.sku).pp = pb.pr - 500;
     expect(PUTS[2]).toEqual(depois);
-    await publicar("S.produtos.find(x=>x.sku===a).pr=1", pa.sku);
-    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("preço (vem do Olist)");
+    await publicar("S.produtos.push({...S.produtos.find(x=>x.sku===a),sku:'COPIA-1',n:'Cópia'})", pa.sku);
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("produto novo ou cópia");
     expect(PUTS.length).toBe(3);
     await descartar(p);
     await expect.poll(() => p.evaluate((k: any) => (window as any).__painel.S.produtos.find((x: any) => x.sku === k).pr, pa.sku), { timeout: 15000 }).toBe(pa.pr);
     // 2c) e-mail no checkout obrigatório: vira config.checkoutEmail; mensagem final (não vai) avisa
-    await publicar("S.ped.emailObr=true;S.ped.cpf=true;S.ped.cpfDica='Frase do CPF';S.ped.item=false;S.ped.estq=false;S.ped.msg='Outra mensagem'");
+    await publicar("S.ped.emailObr=true;S.ped.cpf=true;S.ped.cpfDica='Frase do CPF';S.ped.item=false;S.ped.estq=false;S.ped.cupC=false;S.ped.msg='Outra mensagem'");
     await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(4);
-    expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true });
+    expect(PUTS[3].config.checkoutEmail).toEqual({ ativo: true, obrigatorio: true, obrigatorioOnline: true });
     expect(PUTS[2].config.checkoutCpf).toBeUndefined(); // sem mexer, a chave não aparece no site
     expect(PUTS[3].config.checkoutCpf).toEqual({ ativo: true, dica: "Frase do CPF" });
-    expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false, conferirEstoque: false }); // desconto do cupom em cada item
-    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item e a conferência do estoque)");
+    expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false, conferirEstoque: false, cupomNoCarrinho: false }); // desconto do cupom em cada item
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque e o cupom no carrinho)");
     // 2d) editor da loja: abre com os banners, benefícios, parcerias e objetivos do site; muda texto e publica só isso
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
     const lj0 = await p.evaluate(() => { const S = (window as any).__painel.S, h = (t: string) => S.lj.home.find((x: any) => x.tipo === t).cfg; return { b: h("banners").itens.map((x: any) => x.t), pag: h("beneficios").pag, parc: h("parcerias").itens.map((x: any) => x.btn), obj: h("objetivos").itens.map((x: any) => x.l), msgs: S.letreiro.msgs.map((m: any) => m.t ?? m) }; });
@@ -595,7 +624,101 @@ describe.skipIf(!pronto)("painel real", () => {
       expect(K.itens.length).toBe(10); expect(K.itens[0]).toMatchObject({ marca: "Byopure", visivel: true, fundo: "#123456" }); expect(K.itens[0].logo).toMatch(/^banners\/[0-9a-f]{12}\.png$/);
       expect(K.itens[1]).toEqual({ marca: "Under Labz", visivel: false, logo: "banners/marca-under-labz.webp", fundo: "#111111" });
       expect({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, marcas: 0 } }).toEqual({ ...PUTS[nAntes + 1], config: { ...PUTS[nAntes + 1].config, marcas: 0 } }); // o resto igual
-      PUTS.splice(nAntes, 3);
+      // 2h) temas: abrem desligados mesmo sem a chave no site; por data exige as duas datas; publica só os temas
+      await p.waitForTimeout(500);
+      await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.locator('[data-go="mais"][data-sub="temas"]:visible').first().click(); await p.locator('[data-temo="0|datas"]').waitFor();
+      expect(await p.locator('[data-temo="0|desligado"]').getAttribute("aria-pressed")).toBe("true");
+      expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+      await p.locator('[data-temo="0|datas"]').click();
+      await p.locator('[data-tema="0|ate"]').fill("2027-01-10"); await p.locator('[data-tema="0|ate"]').dispatchEvent("change");
+      await expect.poll(() => p.locator(".err").allInnerTexts().then((l) => l.join())).toContain("depois do começo");
+      await p.locator('[data-tema="0|ate"]').fill("2027-02-08"); await p.locator('[data-tema="0|ate"]').dispatchEvent("change");
+      await expect.poll(() => p.locator('[data-tema]').count().then(async (n) => n === 4 && !(await p.locator(".err").count()))).toBe(true);
+      expect(await p.locator('[data-tema="0|frase"]').inputValue()).toBe(""); // sem frase, como o Fernando escolheu
+      await p.locator('[data-tema="0|frase"]').fill("Bom Carnaval"); await p.locator('[data-tema="0|frase"]').dispatchEvent("change");
+      await p.locator('[data-sw="tema_0_confete"]').evaluate((e: any) => e.click());
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/temas.png" });
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 4);
+      expect(alertas.at(-1)).toContain("Tema Carnaval"); expect(alertas.at(-1)).toContain("confete"); // o resumo diz o que muda
+      expect(PUTS[nAntes + 3].config.temas).toEqual({ itens: [{ id: "carnaval", modo: "datas", de: "2027-01-23", ate: "2027-02-08", frase: "Bom Carnaval", efeitos: { sombrinha: true, mascara: true, fitas: true, confete: false } }, { id: "saojoao", modo: "desligado", de: "2027-06-10", ate: "2027-06-29", frase: "", efeitos: { foguete: true, chapeu: true, bandeirinhas: true, faiscas: true } }] });
+      expect({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, temas: 0 } }).toEqual({ ...PUTS[nAntes + 2], config: { ...PUTS[nAntes + 2].config, temas: 0 } }); // o resto igual
+      // 2i) Compre junto: abre ligado sem a chave no site; kit de 2 a 4, título; publica só ele
+      await p.waitForTimeout(500);
+      await p.evaluate(() => (window as any).__painel.go("mais", "junto")); await p.locator('[data-juaba="kits"]').waitFor();
+      expect(await p.locator('[data-sw="junto"]').isChecked()).toBe(true);
+      expect(await p.evaluate(() => (window as any).__painel.S.pend.length)).toBe(0);
+      await p.locator('[data-juaba="vendas"]').click(); expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(false); await p.evaluate(() => (document.querySelector('[data-sw="juv"]') as any).click()); // acha e toca de uma vez: a tela pode se redesenhar entre um e outro
+      expect(await p.locator('[data-sw="juv"]').isChecked()).toBe(true);
+      await p.locator('[data-juaba="kits"]').click(); await p.locator('[data-jupick="0"]').click();
+      const ck = p.locator("#jul [data-jupk]"), skus = [await ck.nth(0).getAttribute("data-jupk"), await ck.nth(1).getAttribute("data-jupk")];
+      await ck.nth(0).check(); await p.locator("[data-juok]").click();
+      expect(await p.locator("#jul").count()).toBe(1); // com um só não fecha
+      await ck.nth(1).check(); await p.locator("[data-juok]").click(); await p.locator('[data-sw="ju_0"]').waitFor({ state: "attached" });
+      await p.locator('[data-juaba="tit"]').click(); await p.locator('[data-jutit="treino"]').fill("Kit da casa"); await p.locator('[data-jutit="treino"]').dispatchEvent("change");
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 5);
+      expect(alertas.at(-1)).toContain("Compre junto"); expect(alertas.at(-1)).toContain("Kit da casa");
+      expect(PUTS[nAntes + 4].config.compreJunto).toEqual({ ativo: true, vendas: true, titulos: { treino: "Kit da casa", definicao: "", saude: "" }, kits: [{ skus, ativo: true }] });
+      expect({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, compreJunto: 0 } }).toEqual({ ...PUTS[nAntes + 3], config: { ...PUTS[nAntes + 3].config, compreJunto: 0 } }); // o resto igual
+      // 2j) Busca por necessidade (28/12): Loja > Topo da loja; liga sem a chave no site; publica só ela
+      await p.waitForTimeout(500);
+      await p.evaluate(() => { const { S, V, go } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "topo"; (window as any).__painel.render(); });
+      await p.locator('[data-sw="buscanec"]').first().waitFor({ state: "attached" });
+      expect(await p.locator('[data-sw="buscanec"]').first().isChecked()).toBe(true);
+      await p.locator('[data-sw="buscanec"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 6);
+      expect(alertas.at(-1)).toContain("Busca por necessidade: desligado");
+      expect(PUTS[nAntes + 5].config.busca).toEqual({ necessidades: false });
+      expect({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, busca: 0 } }).toEqual({ ...PUTS[nAntes + 4], config: { ...PUTS[nAntes + 4].config, busca: 0 } }); // o resto igual
+      // 2k) Botão flutuante do WhatsApp (28/12): Loja > Botão do WhatsApp; desligado sem a chave no site; publica só ele e volta
+      const abrirZap = async () => {
+        await p.waitForTimeout(500);
+        await p.evaluate(() => { const { S, V, go, render } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "zap"; render(); });
+        await p.locator('[data-ljb="rod.zap.on"]').first().waitFor({ state: "attached" });
+      };
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(false);
+      expect(await p.locator('[data-lj="rod.zap.msg"]').count()).toBe(0); // o que a loja não lê não aparece
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/zap.png" });
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 7);
+      expect(alertas.at(-1)).toContain("O botão flutuante do WhatsApp"); expect(alertas.at(-1)).not.toContain("outras partes");
+      expect(PUTS[nAntes + 6].config.botaoWhatsapp).toEqual({ visivel: true });
+      expect({ ...PUTS[nAntes + 6], config: { ...PUTS[nAntes + 6].config, botaoWhatsapp: 0 } }).toEqual({ ...PUTS[nAntes + 5], config: { ...PUTS[nAntes + 5].config, botaoWhatsapp: 0 } }); // o resto igual
+      await abrirZap();
+      expect(await p.locator('[data-ljb="rod.zap.on"]').first().isChecked()).toBe(true); // reabre como está no site
+      await p.locator('[data-ljb="rod.zap.on"]').first().evaluate((e: any) => e.click());
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 8);
+      expect(PUTS[nAntes + 7].config.botaoWhatsapp).toEqual({ visivel: false });
+      // 2l) Rodapé (28/12): ligado sem a chave no site; CNPJ errado é recusado; publica só ele e reabre igual
+      const abrirRodape = async () => {
+        await p.waitForTimeout(500);
+        await p.evaluate(() => { const { S, V, go, render } = (window as any).__painel; go("vitrine", ""); V.vitrine(); S.ljSel = "rodape"; render(); });
+        await p.locator('[data-lj="rod.rodape.cnpj"]').first().waitFor();
+      };
+      await abrirRodape();
+      expect(await p.evaluate(() => (window as any).__painel.S.lj.rod.rodape)).toEqual({ on: true, sobre: "", cnpj: "", razao: "", insta: "", trocas: "", priv: "", end: true, hor: true, pag: true });
+      await p.locator('[data-lj="rod.rodape.cnpj"]').first().fill("11.222.333/0001-82");
+      await confirmar(p, alertas);
+      await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("CNPJ inválido");
+      expect(PUTS.length).toBe(nAntes + 8);
+      await abrirRodape();
+      await p.locator('[data-lj="rod.rodape.cnpj"]').first().fill("11222333000181");
+      await p.locator('[data-lj="rod.rodape.insta"]').first().fill("https://www.instagram.com/loja.exemplo/?hl=pt");
+      await p.locator('[data-lj="rod.rodape.trocas"]').first().fill("Texto de trocas");
+      if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/rodape.png" });
+      await confirmar(p, alertas);
+      await expect.poll(() => PUTS.length, { timeout: 15000 }).toBe(nAntes + 9);
+      expect(alertas.at(-1)).not.toContain("outras partes");
+      expect(PUTS[nAntes + 8].config.rodape).toEqual({ visivel: true, sobre: "", cnpj: "11.222.333/0001-81", razaoSocial: "", instagram: "loja.exemplo", trocas: "Texto de trocas", privacidade: "", mostrarEndereco: true, mostrarHorario: true, mostrarPagamento: true });
+      expect({ ...PUTS[nAntes + 8], config: { ...PUTS[nAntes + 8].config, rodape: 0 } }).toEqual({ ...PUTS[nAntes + 7], config: { ...PUTS[nAntes + 7].config, rodape: 0 } }); // o resto igual
+      await abrirRodape();
+      expect(await p.locator('[data-lj="rod.rodape.insta"]').first().inputValue()).toBe("@loja.exemplo");
+      PUTS.splice(nAntes, 9);
     }
     // parte do editor que ainda não publica: avisa
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(300);
