@@ -70,6 +70,7 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     expect(await p.locator("#main .vbal").count()).toBe(0);
     expect(await p.getAttribute("nav.side .vbs", "href")).toBe("https://erp.olist.com/pdv"); expect(await p.getAttribute("nav.side .vbs", "rel")).toBe("noopener");
     await p.click('[data-act="criar"]'); await p.waitForSelector(".vbc"); expect(await p.locator('[data-go="pdv"]').count()).toBe(0);
+    expect(await p.innerText(".vbc b")).toBe("PDV Olist"); expect(await p.getAttribute("nav.side .vbs", "aria-label")).toBe("PDV Olist"); // nome pedido pelo Fernando em 30/12
     await p.evaluate(() => (window as any).__painel.closeSheet());
     await p.setViewportSize({ width: 1280, height: 800 }); expect(await p.isVisible("nav.side .vbs")).toBe(true); await p.setViewportSize({ width: 390, height: 844 });
     await p.click("#rl-mais"); await p.click("#rl-ol2");
