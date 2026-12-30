@@ -6,9 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh >/dev/null
 mudou=""
+# o ?v= é conferido sempre, mesmo com o arquivo igual: numa junção o arquivo pode vir pronto e o index.html ficar com o número antigo (30/12)
 for f in app.js app.css; do
-  cmp -s "dist/$f" "../../$f" && continue
-  cp "dist/$f" "../../$f"; V=$(sha256sum "dist/$f" | cut -c1-8); mudou="$mudou $f (?v=$V)"
+  V=$(sha256sum "dist/$f" | cut -c1-8)
+  cmp -s "dist/$f" "../../$f" && grep -qF "$f?v=$V" ../../index.html && continue
+  cp "dist/$f" "../../$f"; mudou="$mudou $f (?v=$V)"
   sed -i -E "s/(${f/./\\.}\?v=)[0-9a-zA-Z]+/\1$V/" ../../index.html
 done
 if [ -z "$mudou" ]; then echo "app.js e app.css iguais: nada a preparar"; exit 0; fi
