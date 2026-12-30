@@ -1479,7 +1479,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const fotoFinanceiro = () => JSON.stringify({ d: (S.recs || []).filter((r) => r.desf).map((r) => r.id), v: (S.pedidos || []).filter((p) => p.real).map((p) => [p.n, p.vence || null]) });
   let fotoFin = "";
   const fone = (t) => { const d = String(t || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
-  const EXTRA_CL = ["tipo", "doc", "ie", "rg", "fant", "fone", "nasc", "sexo", "obs", "vend", "sit", "limite", "marc", "optout", "email", "cep", "end", "num", "comp", "bairro", "cidade", "uf"];
+  const EXTRA_CL = ["tipo", "doc", "ie", "rg", "fant", "fone", "nasc", "sexo", "obs", "vend", "sit", "limite", "marc", "optout", "cad", "email", "cep", "end", "num", "comp", "bairro", "cidade", "uf"];
   let estado = {};
   // cadastro todo em maiúsculas (ou minúsculas) vira nome escrito certo, na tela e na mensagem: "Oi, NATÁLIA!" parecia robô (28/12). Só a leitura: nada muda no Olist.
   const semGrito = (t) => {
@@ -1497,7 +1497,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const o = {
       id: c.id, nome: c.olist?.tipo === "Jurídica" ? c.nome : semGrito(c.nome), fant: "", tipo: "Física", doc: "", ie: "", rg: "", cel: fone(c.telefone), fone: "", email: c.email || "",
       cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: semGrito(e.neighborhood), cidade: semGrito(e.city), uf: e.state || "",
-      nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
+      nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [], cad: "",
       ped: conta.length, dias: ult ? dias(ult.em) : null, tot: conta.reduce((a, p) => a + p.total, 0),
       compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em), em: String(p.em || "").slice(0, 10), m: p.mkt || "" }))),
       peds: c.pedidos.filter((p) => p.em).map((p) => ({ em: p.em, tot: p.total, m: p.mkt || "", site: /^DG/.test(String(p.id)), it: p.itens.map((i) => (i.q > 1 ? i.q + "x " : "") + i.nome) })), // histórico da ficha (28/12)
@@ -1516,7 +1516,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     Object.assign(o, (c.janela && (estado.clExtra || {})[-c.janela.id]) || {}, (c.idOlist && (estado.clExtra || {})[c.idOlist]) || {}, (estado.clExtra || {})[c.id] || {}); // quem veio do Olist e depois comprou no site muda de número: o que você editou na ficha fica por cima
     return o;
   }
-  const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
+  const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clFora || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   let pedindoPor = false;
   // Histórico do CRM (28/12): anotações, lembretes e mensagens. fotoCrm = o que o servidor já tem; o resto ainda precisa ir.
@@ -1624,7 +1624,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     baseCl = JSON.parse(JSON.stringify(Object.fromEntries(orig.map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))]))));
     estado.clExtra = extra || {};
     const todos = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
-    S.clEst = ""; S.cl = todos.filter((c) => !c.soMkt); S.clMkt = todos.filter((c) => c.soMkt);
+    S.clEst = ""; S.clReparte(todos); // clientes, cadastros separados (fornecedor e outros) e só marketplace
     idAntigo = Object.fromEntries(r.itens.filter((c) => c.idOlist && (extra || {})[c.idOlist]).map((c) => [c.id, c.idOlist]));
     const novoId = new Map(r.itens.filter((c) => c.idOlist).map((c) => [c.idOlist, c.id]));
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
@@ -2294,7 +2294,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; S.clEst = "abrindo"; S.crm = []; S.carr = []; S.clSync = null; S.crmLendo = true; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clFora = []; S.clMkt = []; S.clEst = "abrindo"; S.crm = []; S.carr = []; S.clSync = null; S.crmLendo = true; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.eu = eu; window.__painel.euSou(eu.nome || eu.email);
     S.verCusto = eu.verCusto === true; // o servidor só manda o custo a quem pode ver
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga

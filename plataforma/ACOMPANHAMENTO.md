@@ -4,6 +4,11 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clientes: tipo de cadastro e "Fornecedores e outros" (30/12, pedido do Fernando)
+- `cad` na ficha (gravado em `clExtra`, por cliente): vazio = cliente; `forn`, `emp`, `ambos`, `duv`, `uso`. Fornecedor, em dúvida e despesa saem de `S.cl` e ficam em `S.clFora`: fora de grupos, listas, totais, CRM, recompra e promoção. Cliente empresa e "os dois" seguem na lista, com etiqueta; se só compraram em marketplace, vão para o grupo separado. Quem reparte é `S.clReparte` (painel.tpl.html).
+- Continuam achados pela busca de Clientes, pela lupa do topo e no CRM (nova negociação), sempre com a etiqueta. Muda em Ficha > Dados > Tipo de cadastro, nos dois sentidos. Pedidos, vendas e relatórios não mudam, e nada vai ao Olist.
+- Volta: reverter o commit. As marcas ficam guardadas e sem efeito.
+
 ## Dinheiro só na retirada e pedido em dinheiro direto (26/12, decidido pelo Fernando; entra no ar junto com o pagamento online)
 - Onde vale o dinheiro: `config.pagamento.dinheiroRetirada` e `dinheiroEntrega`. Sem a chave, retirada sempre e entrega só enquanto não há pagamento pelo site: ligar o pagamento online já tira o dinheiro da entrega, sem outro passo. A regra (`dinheiroOnde`) está igual em `servidor/src/preco.ts`, `loja/src/shim/local-api.ts` e `real.js`; quem mudar uma muda as três.
 - Pedido direto: com Dinheiro, a loja mostra "Finalizar pedido", espera o painel confirmar (até 12 s) e mostra "Pedido recebido!", com o WhatsApp opcional. Se não confirmar, volta o botão do WhatsApp e a cópia fica guardada para ir depois, sem duplicar.
