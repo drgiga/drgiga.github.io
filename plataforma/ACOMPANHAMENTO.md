@@ -7,6 +7,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Pedidos: voltar mais visível e devolvido com a forma de pagamento (30/12, pedidos do Fernando)
 - Devolvido (ok dele em 30/12): o cartão mostra "Devolvido · Cartão 3x (InfinitePay)"; dentro do pedido, valor, data e quem marcou ("avisado pela empresa" quando o aviso veio sozinho). Recebido na loja mostra só a forma. Empresa em `empresasDevolvidas` (`src/devolvidos.ts`), pela hora da devolução, para uma antiga não aparecer na nova.
 - Voltar: botão com contorno e o nome da tela de destino (`bkB`), igual nas telas do painel; o bloco e o menu "Pedidos" também tiram da lista de testes. Imagem enviada, publicação depende do ok dele. As setas de janelas e do editor da loja não mudaram.
+- Marcar o grupo (ele disse "Fica melhor né", 30/12): no celular o título de cada grupo ganhou a caixinha que o computador já tinha no alto da coluna (`pTds`). Marca só o grupo; venda do Olist fica de fora. Imagem enviada, publicação depende do ok dele.
 - Controles do painel: nenhum ajuste novo. Teste: R28 da prévia e `pedidos-dia.test.ts`.
 
 ## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
