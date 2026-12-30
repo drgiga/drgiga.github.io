@@ -72,4 +72,23 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("dois aparelhos 
     await p.fill("#xq", "b"); await volta(); expect(await p.innerText("#layer")).toContain("Sair sem salvar?"); await volta(); expect(await p.locator("#layer .gask").count()).toBe(0); expect(await p.inputValue("#xq")).toBe("b");
     await p.context().close();
   });
+  it("planilhas iguais à tela, total do Financeiro sem canceladas, compra do cliente abre o pedido (30/12)", async () => {
+    const a = await novo("7811", "(81) 98888-0011"), b = await novo("7812", "(81) 98888-0012"), c = await novo("7813", "(81) 98888-0013");
+    await mudar(dono, b.id, "cancelado"); for (const s of ["separando", "pronto_retirada", "retirado"]) await mudar(dono, c.id, s);
+    const p = await abrir(dono, "pedidos", { width: 1366, height: 768 }), baixa = async (sel: string) => { const [f] = await Promise.all([p.waitForEvent("download"), p.click(sel)]); return { nome: f.suggestedFilename(), l: readFileSync(await f.path(), "utf8").replace("\ufeff", "").split("\r\n") }; };
+    const naTela = await p.evaluate(() => [...document.querySelectorAll(".nv-col h2>span")].reduce((s, x: any) => s + +x.textContent, 0)); expect(await p.locator(".nv-col").count()).toBe(4);
+    await p.click("[data-pdmenu]"); const ped = await baixa('[data-act="pedCsv"]'); expect(ped.l.length - 1).toBe(naTela); expect(ped.l.join()).toContain('"Retirado"'); expect(ped.l.join()).not.toContain('"Cancelado"');
+    // Financeiro: em Todas, a cancelada aparece mas não soma
+    await p.evaluate(() => { const P = (window as any).__painel; P.S.fnModo = 1; P.S.fnSit = "tudo"; P.go("receber"); }); const ft = await p.innerText(".fnft"); expect(ft).toContain("sem a cancelada");
+    const fin = await baixa('[data-plan="receber"]'); expect(fin.nome).toMatch(/^financeiro-/); const val = (l: string) => +l.split('";"')[8].replace(",", "."), soma = fin.l.slice(1).filter((l) => !l.includes('"Cancelada"')).reduce((x, l) => x + val(l), 0); expect(fin.l.some((l) => l.includes('"Cancelada"'))).toBe(true); expect(ft.replace(/\u00a0/g, " ")).toContain("R$ " + soma.toFixed(2).replace(".", ","));
+    // Relatórios e Clientes
+    await p.evaluate(() => (window as any).__painel.go("relatorios")); const rel = await baixa('[data-plan="rel"]'); expect(rel.l.join("\n")).toContain('"Visão geral"'); expect(rel.l.join("\n")).toContain('"Formas de pagamento"');
+    await p.evaluate(() => (window as any).__painel.go("clientes")); await p.waitForFunction(() => (window as any).__painel.S.cl?.length && !(window as any).__painel.S.clEst); const n = await p.evaluate(() => (window as any).__painel.S.cl.length), cl = await baixa('[data-plan="clientes"]'); expect(cl.l.length - 1).toBe(n); expect(cl.l[0]).not.toMatch(/CPF|Documento/);
+    // compra na ficha
+    const id = await p.evaluate((num: number) => { const S = (window as any).__painel.S, o = S.pedidos.find((x: any) => x.n === num); return S.cl.find((x: any) => x.peds.some((y: any) => y.id === o.id))?.id; }, a.numero); expect(id).toBeTruthy();
+    const ficha = async () => { await p.evaluate((x: any) => { const b = document.createElement("button"); b.dataset.clv = String(x); document.querySelector("#main")!.append(b); b.click(); b.remove(); }, id); await p.click("#layer [data-clped]"); };
+    await ficha(); expect(await p.innerText("#layer .st-h")).toBeTruthy(); expect(await p.innerText("#layer")).toContain("#" + a.numero); await p.evaluate(() => (window as any).__painel.closeSheet(true));
+    await p.evaluate((x: any) => { const S = (window as any).__painel.S; S.cl.find((c: any) => c.id === x).peds.forEach((y: any) => { y.id = "antigo"; y.num = "77"; y.site = false; }); }, id); await ficha(); expect(await p.innerText("#layer")).toMatch(/Compra de[\s\S]*R\$\s50,00[\s\S]*nº 77/);
+    await p.context().close();
+  });
 });

@@ -4,6 +4,14 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Painel: descanso da promoção, planilhas e acertos (30/12, ok do Fernando)
+- Mandar promoção: quem recebeu volta para a lista depois de 15 dias (Configurar > CRM, `recompra.cfg.crm.promoD`). Quem nunca recebeu vem primeiro, depois quem recebeu há mais tempo. A tela mostra "Faltam" e "Já receberam", com a data em que cada um volta. O descanso geral (7 dias depois de qualquer mensagem de venda) continua valendo junto. O registro da promoção para um grupo passou a ser "Promoção: (grupo)"; os antigos, só com o nome do grupo, seguem reconhecidos.
+- Aniversário não espera descanso nenhum. O parabéns mandado pelo grupo Aniversariantes grava "Aniversário", como o do CRM, e não repete no ano.
+- Pedido novo: com o painel aberto, a pergunta ao servidor passou de 60 para 20 segundos (`avisos.js`). Segue esperando 5 segundos sem toque na tela para não atrapalhar quem está usando.
+- Baixar planilha (CSV, abre no Excel) em Pedidos, Financeiro, Relatórios e Clientes: sai o que está na tela, com filtro e busca. Em Pedidos no computador, a coluna Concluídos vai junto. A de Clientes não leva CPF nem CNPJ.
+- Financeiro > Todas: as canceladas aparecem, mas não entram na soma.
+- Ficha do cliente > Histórico: tocar na compra abre o pedido. Venda antiga que o painel não tem mais na lista abre um resumo.
+
 ## Painel: aviso de quem já está separando, voltar fecha a ficha e inativos com 6 meses (30/12, ok do Fernando)
 - Dois aparelhos no mesmo pedido: `POST /api/admin/pedidos/:id/situacao` para uma situação em que o pedido já está responde `igual` com `quem`, `em` e `eu`. O painel abre um aviso com o nome e a hora em vez de dizer que deu certo. O toque repetido da mesma pessoa em menos de 20 segundos passa sem aviso. A ficha em separação mostra "Separando com (nome)".
 - Voltar do aparelho com ficha aberta: abrir uma ficha põe um passo no histórico do navegador (mesmo endereço, `{ficha:1}`). O voltar toca na seta da ficha, se houver, ou no X, com a pergunta de "sair sem salvar" quando for o caso. Fechada pelo X, o passo que sobra é pulado sozinho.

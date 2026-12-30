@@ -111,7 +111,7 @@ ${linha("Pedido pelo WhatsApp", "Pix ou cartão combinado na conversa, ainda nã
   }
   navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.aviso === "abrir") e.data.lembrete ? window.__painel.crmAbrir(e.data.lembrete) : abrirPedido(e.data.pedido); else if (e.data?.aviso === "novo") conferir(); });
   document.addEventListener("visibilitychange", conferir);
-  setInterval(conferir, 60_000);
+  setInterval(conferir, 20_000); // pedido do site aparece rápido (Fernando, 30/12); a pergunta é leve: só os 50 últimos
 
   window.__avisosPronto = async () => {
     const u = new URLSearchParams(location.search), q = u.get("pedido"), lemb = u.get("lembrete");
