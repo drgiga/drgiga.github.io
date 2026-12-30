@@ -4,7 +4,7 @@
 // um token de uso único e manda ao servidor, que cobra o valor DO SERVIDOR.
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Lock, MessageCircle, X } from "lucide-react";
-import { RESERVA_MS, esquecerPagamento, pagamentoGuardado, retornoPagamento, servidorPagamento, situacaoPedido, type PagamentoDentro } from "./pagamento-online";
+import { RESERVA_MS, esquecerPagamento, pagamentoGuardado, whatsappPago, retornoPagamento, servidorPagamento, situacaoPedido, type PagamentoDentro } from "./pagamento-online";
 
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const EVENTO = "drgiga-pagar-dentro";
@@ -143,10 +143,11 @@ export function PagamentoDentroDaLoja() {
   }, [p, pago, aberto]);
 
   if (!p || !aberto) return null;
-  const fechar = () => { if (pago) { setP(null); location.reload(); return; } setAberto(false); setCartaoPronto(false); };
+  // pago: o X leva para a página inicial, que mostra que a compra terminou (Fernando 29/12); antes de pagar, só esconde
+  const fechar = () => { if (pago) { setP(null); location.assign(location.pathname.startsWith("/teste-pagamento/") ? "/teste-pagamento/" : "/"); return; } setAberto(false); setCartaoPronto(false); };
   const resta = p.mp.forma === "pix" ? Math.max(0, Math.floor((p.mp.expiraEm - agora) / 1000)) : 0;
-  // pago: só avisa; ainda não pago: "pagar depois" manda o pedido inteiro (a mensagem do checkout), não só o número
-  const wa = p.waUrl ? (pago ? p.waUrl.replace(/text=[^&]*/, "text=" + encodeURIComponent(`Oi! Fiz o pedido ${p.id} no site e já paguei.`)) : p.waUrl) : null;
+  // pago: o pedido montado com "JÁ PAGO" no começo; ainda não pago (só aparece se der erro, Fernando 28/12): manda o pedido inteiro (a mensagem do checkout), não só o número
+  const wa = p.waUrl ? (pago ? whatsappPago(p.waUrl, p.id, p.formaPaga === undefined ? p.mp.forma : p.formaPaga ?? undefined) : p.waUrl) : null;
   const copiar = async () => {
     if (p.mp.forma !== "pix") return;
     try { await navigator.clipboard.writeText(p.mp.qr); } catch {
@@ -170,7 +171,7 @@ export function PagamentoDentroDaLoja() {
             <p className="mt-2 text-[15px] text-[#555]">Pedido {p.id} · {brl(p.totalCents)}. A loja já recebeu e vai separar.</p>
             {wa && (
               <a href={wa} className="mt-5 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-full bg-[#1fa855] font-display text-base font-extrabold uppercase text-white">
-                <MessageCircle size={19} aria-hidden /> Avisar a loja no WhatsApp
+                <MessageCircle size={19} aria-hidden /> Falar com a loja sobre o pedido
               </a>
             )}
             <button type="button" onClick={fechar} className="mt-3 min-h-12 w-full rounded-full border-2 border-black font-display text-sm font-extrabold uppercase">Continuar comprando</button>
@@ -209,7 +210,7 @@ export function PagamentoDentroDaLoja() {
               <p className="mt-3 text-left text-[13px] leading-normal text-[#555]">Assim que o Pix cair, esta tela muda sozinha para <b>“Pagamento confirmado!”</b> e o pedido chega na loja. Não precisa mandar comprovante.</p>
             )}
             <div className="mt-3.5 flex items-center justify-center gap-1 text-xs text-[#666]"><Lock size={12} aria-hidden /> Pagamento processado pelo <b className="text-[#009ee3]">Mercado Pago</b></div>
-            {wa && <a href={wa} className="mt-3 block text-center text-[15px] font-bold text-[#14934a] underline">ou enviar pelo WhatsApp e pagar depois</a>}
+            {wa && erro && <a href={wa} className="mt-3 block text-center text-[15px] font-bold text-[#14934a] underline">Enviar o pedido pelo WhatsApp</a>}
           </>
         )}
       </div>

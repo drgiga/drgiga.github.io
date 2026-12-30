@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://drgiga-plataforma.teste";
 const DADOS = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
 const pronto = existsSync(resolve(PUB, "painel/index.html"));
-let rota: any, nav: any, ctx: any, versao = "", chegou = false, cair = false, vezes = 0, teste = "", config: any = DADOS.config, p: any, erros: string[] = [], avisos: string[] = [], publicado: any = null, soltar: () => void = () => {};
+let rota: any, nav: any, ctx: any, versao = "", chegou = false, cair = false, vezes = 0, teste = "", config: any = DADOS.config, segurar = "", solta: () => void = () => {}, parceiros: any[] = [], p: any, erros: string[] = [], avisos: string[] = [], publicado: any = null, soltar: () => void = () => {};
 const CAMPO = 'textarea[data-lj="cab.letreiro.msgs.0.t"]';
 // Ao abrir, o painel se redesenha mais uma vez 150 ms depois do "resize" do navegador. Num computador rápido isso caía no meio do toque: o botão
 // achado já tinha sido trocado, e o teste falhava sem defeito nenhum (24/12, 11 de 224 no GitHub). Aqui espera esse redesenho e o da troca de tela.
@@ -31,6 +31,8 @@ beforeAll(async () => {
   rota = async (r: any) => {
     const u = new URL(r.request().url()), j = (x: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(x) });
     if (u.origin !== BASE) return r.abort();
+    if (segurar && u.pathname === segurar) { segurar = ""; await new Promise<void>((ok) => { solta = ok; }); } // resposta presa até o teste soltar
+    if (u.pathname === "/api/admin/parceiros") return j({ itens: parceiros });
     if (u.pathname === "/api/admin/config/publicar") { vezes++; if (cair) return r.abort(); publicado = r.request().postDataJSON(); return j({ publicado: true, muda: true }); }
     if (u.pathname === "/api/admin/integracoes") return j(teste ? { teste } : {});
     if (u.pathname === "/teste/agora.json") return j({ titulo: "Loja: faixa nova [teste]" });
@@ -160,9 +162,47 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     await entrar(q); expect(avisos.length).toBe(1);
     // 9 guardado, depois 0 com uma imagem que não cabe: volta o 0, sem a imagem, e diz isso
     await abrirLetreiro(q); await mudar(9); await mudar(0, 6_000_000); expect(await guardado()).toMatchObject({ semImagem: true, est: { pix: 0 } });
-    await entrar(q); expect([await pix(), avisos.length]).toEqual([0, 2]); expect(avisos[1]).toContain("escolha a imagem de novo");
+    await entrar(q); expect([await pix(), avisos.length]).toEqual([0, 2]); expect(avisos[1]).toContain("escolha as imagens de novo");
     // nem sem a imagem coube: apaga o velho
     await q.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("cheio"); }; }); await mudar(4); expect(await guardado()).toBe(null);
     expect(erros).toEqual([]); await q.context().close();
   }, 90_000);
+
+  // 28/12: o toque já era recusado enquanto publica, mas o campo de texto aceitava. O que se digitava sumia quando a loja era relida.
+  const TIT = '[data-jutit="treino"]';
+  const digitar = async (q: any) => { const c = await q.locator(TIT).boundingBox(); await q.mouse.click(c.x + 20, c.y + 10); await q.keyboard.type("Digitado"); await q.keyboard.press("Tab"); };
+  const junto = (q: any) => q.evaluate(() => { const S = (window as any).__painel.S; return { pend: S.pend.length, tit: S.junto.titulos.treino, campo: (document.querySelector('[data-jutit="treino"]') as any).value }; });
+  const abrirTitulos = (q: any) => q.evaluate(async () => { await new Promise((ok) => setTimeout(ok, 200)); const P = (window as any).__painel; P.S._juAba = "tit"; P.go("mais", "junto"); P.render(); });
+  for (const [quando, onde] of [["o envio", "/api/admin/config/publicar"], ["a releitura da loja", "/api/admin/config"]])
+    it(`publicando, durante ${quando}: nenhum campo aceita mudança que depois sumiria; ao terminar, aceita e fica`, async () => {
+      const { q } = await nova(); await entrar(q); await abrirTitulos(q);
+      await q.evaluate(() => { const P = (window as any).__painel; P.S.pix = 7; P.S.pend.push("Pix"); P.render(); });
+      segurar = onde; solta = () => {}; const preso = q.waitForRequest((r: any) => new URL(r.url()).pathname === onde);
+      await q.locator("#pubGo").click(); await q.locator("[data-pubok]").click(); await preso; await q.waitForTimeout(100);
+      await digitar(q); expect(await q.locator("body").innerText()).toContain("Aguarde: publicando no site"); // diz por que não aceitou
+      expect(await junto(q)).toMatchObject({ tit: "", campo: "" });
+      solta(); await expect.poll(() => q.evaluate(() => (document.getElementById("main") as any).inert)).toBe(false);
+      expect(await junto(q)).toEqual({ pend: 0, tit: "", campo: "" });
+      await digitar(q); expect(await junto(q)).toEqual({ pend: 1, tit: "Digitado", campo: "Digitado" });
+      expect(erros).toEqual([]); await q.context().close();
+    }, 60_000);
+
+  it("o que estava sendo digitado ao tocar em Publicar entra na publicação (no iPhone o cursor não sai do campo)", async () => {
+    const { q } = await nova(); await entrar(q); await abrirTitulos(q);
+    await q.evaluate(() => { const P = (window as any).__painel; P.S.pix = 7; P.S.pend.push("Pix"); P.render(); });
+    await q.locator(TIT).click(); await q.keyboard.type("No meio"); expect((await junto(q)).tit).toBe("");
+    publicado = null; await q.evaluate(() => document.getElementById("pubGo")!.click()); expect(await q.innerText("#layer .rl-mud >> nth=-1")).toContain("No meio"); await q.locator("[data-pubok]").click(); // click() não tira o foco, como no Safari
+    await expect.poll(() => publicado?.config.compreJunto?.titulos.treino).toBe("No meio");
+    expect(erros).toEqual([]); await q.context().close();
+  }, 60_000);
+
+  it("ligar ou desligar o cupom de um parceiro também relê a loja: até terminar, nenhum campo aceita mudança", async () => {
+    const cupom = DADOS.config.cupons[0].codigo; parceiros = [{ id: 1, nome: "Ana Teste", tipo: "influ", cupom, pct: 5, saldo: 0, vendas: [], usos: [] }];
+    const { q } = await nova(); await entrar(q); await q.evaluate(() => (window as any).__painel.go("parceiros", "")); await q.locator('[data-rpver="1"]').first().waitFor();
+    await abrirTitulos(q); segurar = "/api/admin/config"; solta = () => {}; const preso = q.waitForRequest((r: any) => new URL(r.url()).pathname === "/api/admin/config");
+    await q.evaluate(() => { const b = document.createElement("button"); b.dataset.rplig = "1/1"; document.body.append(b); b.click(); b.remove(); }); await preso; await q.waitForTimeout(100);
+    await digitar(q); expect(await junto(q)).toEqual({ pend: 0, tit: "", campo: "" });
+    solta(); await expect.poll(() => q.evaluate(() => (document.getElementById("main") as any).inert)).toBe(false);
+    parceiros = []; expect(erros).toEqual([]); await q.context().close();
+  }, 60_000);
 });

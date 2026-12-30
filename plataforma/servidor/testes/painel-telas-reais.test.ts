@@ -102,6 +102,9 @@ describe("categoria do produto na publicação (Fernando 24/12)", () => {
 });
 
 describe.skipIf(!pronto)("telas do painel real", () => {
+  it("sem Olist ligado não há botão de vender no balcão (a venda daqui ainda não registra pedido)", async () => {
+    await ir("inicio"); expect(await p.locator(".vbal").count()).toBe(0);
+  });
   it("nenhuma tela mostra exemplo, 'versão final' ou botão que não faz nada", async () => {
     for (const t of ["inicio", "pedidos", "receber", "relatorios", "clientes", "produtos", "vendas", "compartilhar", "estoque", "pedido", "pagamento", "loja", "entrega", "acesso", "mais"]) {
       await ir(t);
@@ -122,7 +125,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     expect(await p.evaluate((n: number) => { const P = (window as any).__painel, x = P.S.pedidos.find((q: any) => q.n === n), r = P.S.pedidos.find((q: any) => q.ent.startsWith("Retirada")); return [P.S.podeIr(x, 1), P.S.podeIr(r, 7), P.S.podeIr(r, 3)]; }, n)).toEqual([true, false, false]);
     await mudarEstado(env, "pedNotas", { "777": "de outro aparelho" }, "x");
     await p.evaluate((n: number) => (window as any).__painel.pedSheet(n), n);
-    await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
+    await p.click(`[data-pnt="${n}"]`); await p.fill(`[data-pnota="${n}"]`, "Portão azul"); await p.waitForTimeout(1300); await gravou();
     const e = (await lerEstado(env)).pedNotas; expect([e["777"], e[n]]).toEqual(["de outro aparelho", "Portão azul"]);
   });
   it("nota de outro aparelho não some se tocar na tela com os pedidos demorando ou falhando", async () => {
@@ -228,8 +231,8 @@ describe.skipIf(!pronto)("telas do painel real", () => {
   }, 30_000);
   it("menus enxutos (Fernando 24/12): só o que funciona, nada repetido, e atalho antigo cai na tela certa", async () => {
     const menu = () => p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go));
-    await ir("mais"); expect(await menu()).toEqual(["inicio", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
-    expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "temas", "estoque", "acesso"]);
+    await ir("mais"); expect(await menu()).toEqual(["inicio", "crm", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
+    expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "temas", "junto", "estoque", "acesso"]);
     for (const [velho, titulo] of [["cadastrar", "Cupons"], ["avaliacoes", "Configurar"], ["automaticas", "Configurar"], ["historico", "Configurar"], ["lucro", "Financeiro"]]) {
       await ir(velho); expect(await p.textContent("#main h1"), velho).toBe(titulo);
       await p.evaluate((h: string) => { location.hash = "inicio"; location.hash = h; }, velho); await p.waitForTimeout(150); expect(await p.textContent("#main h1"), "#" + velho).toBe(titulo);

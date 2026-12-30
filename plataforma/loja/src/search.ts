@@ -56,6 +56,8 @@ export type SearchOutcome<T extends SearchableProduct> = {
   suggestion: string | null;
   /** true quando há resultado, mas só por aproximação/sinônimo. */
   approximate: boolean;
+  /** Busca por necessidade ("insônia", "dor nas juntas"): o assunto dos produtos mostrados. */
+  need?: string;
 };
 
 /** Minúsculas, sem acentos, pontuação vira espaço. */
@@ -417,11 +419,89 @@ function queryTerms(query: string): QueryTerm[] {
   return terms;
 }
 
+// Busca por necessidade (28/12/2026): quem digita o que sente ou quer ("insônia", "dor nas juntas", "cansaço"), e não o
+// nome do produto. Só entra quando a busca comum não acha nada exato; o que já funcionava continua igual.
+// `frases`: todas as palavras da frase precisam estar na busca. `produtos`: categoria (começo da chave) ou nome sem acento,
+// do mais direto ao menos direto; produto novo entra sozinho. Suplemento não trata doença: nada de "diabetes", "pressão",
+// "ansiedade" ou "depressão" aqui, e o texto da tela só diz o assunto, sem prometer efeito.
+const NEEDS: { label: string; frases: string[]; produtos: (string | RegExp)[] }[] = [
+  { label: "sono e descanso", frases: ["insonia", "dormir", "sono", "relaxar", "relaxamento", "descansar", "descanso"], produtos: ["saude-sono", "saude-magnesio", "hormonal-zma"] },
+  { label: "articulações", frases: ["junta", "articulacao", "articulacoes", "articular", "joelho", "cartilagem", "tendao"], produtos: [/colageno tipo (ii|2)\b/, /curcuma/, "saude-omega-3"] },
+  { label: "cabelo, pele e unhas", frases: ["cabelo", "pele", "unha"], produtos: [/biotina|verisol/, /colageno(?! tipo)/] },
+  { label: "digestão", frases: ["digestao", "digestivo", "digestiva", "intestino", "intestinal", "estomago"], produtos: ["saude-probioticos", /enzimas? digestiva/] },
+  { label: "imunidade", frases: ["imunidade", "imune", "imunologico"], produtos: [/vitamina c\b/, /vitamina d3?\b/, /zinco/, "saude-multivitaminico"] },
+  { label: "disposição e energia", frases: ["cansaco", "cansado", "cansada", "fadiga", "disposicao", "animo", "desanimo"], produtos: ["peso-cafeina", "energia-pre-treino", "energia-energetico", /\bb 12\b|\bb12\b|complexo b\b/, "saude-multivitaminico"] },
+  { label: "foco e concentração", frases: ["foco", "concentracao", "concentrar", "memoria", "estudar"], produtos: [/\bfocus\b/, "peso-cafeina", "saude-omega-3", /treonina/] },
+  { label: "cãibras e hidratação", frases: ["caibra", "caimbra", "hidratacao", "hidratar"], produtos: [/salt caps|hidrat/, "saude-magnesio"] },
+  { label: "libido e vigor", frases: ["libido", "vigor", "desejo sexual"], produtos: ["hormonal-maca-peruana", "hormonal-tribulus", "hormonal-long-jack"] },
+  { label: "retenção de líquido", frases: ["inchaco", "inchado", "inchada", "retencao"], produtos: ["peso-diuretico"] },
+  { label: "recuperação muscular", frases: ["recuperacao", "recuperar", "dor muscular", "dor musculo", "dor corpo"], produtos: [/glutamina|bcaa/, "amino-aminoacidos", "amino-creatina", "proteinas-"] },
+  { label: "ganho de massa", frases: ["massa", "musculo", "hipertrofia", "crescer", "ficar forte", "musculacao"], produtos: ["amino-creatina", "proteinas-"] },
+  { label: "perder peso", frases: ["barriga", "secar", "dieta", "definir", "definicao", "metabolismo"], produtos: ["peso-"] },
+];
+// Só enchem a frase: "remédio para insônia", "algo bom para dormir melhor".
+const NEED_FILLER = new Set(["remedio", "suplemento", "produto", "algo", "bom", "boa", "melhor", "melhorar", "dor", "dore", "mal", "muito", "muita", "falta", "ajuda", "ajudar", "nao", "consigo", "ter", "mais", "minha", "meu", "tomar", "queda", "preso", "ganhar", "perder", "ficar", "aumentar"]);
+
+// Doença, remédio, gravidez ou criança na frase desligam a necessidade: "pressão alta e cansaço" não pode mostrar cafeína.
+// Aí o cliente vê o convite para falar com a loja. Começo de palavra, sem acento.
+const NEED_STOP = new RegExp(
+  "\\b(" +
+    "pressao|hipertens|hipotens|tensao|diabet|glicemi|glicose|insulin|colesterol|triglicer|ansie|ansio|depress|depriv|panico|bipolar|esquizo|tdah|autis|epilep|convuls|" +
+    "gravid|gestant|gestac|amament|lactant|lactac|bebe|crianca|infantil|filh|adolescent|menor de|idos|" +
+    "corac|cardi|infart|arritm|avc|derrame|trombo|varize|circulac|sangu|anemi|hemorrag|cancer|tumor|quimio|radioter|" +
+    "rim|rins|rena[li]|figad|hepat|esteatos|pedra|vesicul|tireoid|tiroid|hormonio|ovario|menopaus|menstru|colica|endometri|prostat|impoten|eret|" +
+    "gastrit|ulcer|reflux|azia|diarr|vomit|nause|enjo|constipac|hemorroid|crohn|colite|celiac|" +
+    "artrit|artros|reumat|gota|fibromialg|osteopor|hernia|bursit|tendinit|lesao|lesoe|fratur|cirurg|operad|operac|inflam|infec|febre|gripe|covid|virus|asma|bronqu|alerg|" +
+    "alzheimer|parkinson|demenc|enxaquec|tontur|labirint|doenc|sindrom|cronic|tratament|tratar|curar|medic|antidepress|anticoagul|antibiot|rivotril|ozempic|mounjaro|wegovy|viagra|bariatric|anorex|bulimi|hiv|aids|alcool|ressaca|droga" +
+    ")",
+);
+// "Dor" só vale para junta e músculo: "dor de barriga" e "dor no estômago" não são emagrecer nem digestão.
+const PAIN_OK = ["articulações", "recuperação muscular"];
+
+function findNeed(terms: QueryTerm[]) {
+  // Uma letra errada só em palavra comprida ("insonea"); em curta, "tensão" virava "tendão".
+  const same = (typed: string, word: string) =>
+    typed === word || (typed.length >= 4 && word.startsWith(typed)) || (typed.length >= 7 && word.length >= 7 && editDistance(typed, word, 1) <= 1);
+  const pain = terms.some((t) => t.raw === "dor" || t.raw === "dore" || t.raw === "dolorido" || t.raw === "dolorida");
+  for (const need of NEEDS) {
+    if (pain && !PAIN_OK.includes(need.label)) continue;
+    for (const frase of need.frases) {
+      const words = frase.split(" ").map(singular);
+      if (!words.every((w) => terms.some((t) => same(t.raw, w)))) continue;
+      return { need, rest: terms.filter((t) => !NEED_FILLER.has(t.raw) && !words.some((w) => same(t.raw, w))).map((t) => t.raw) };
+    }
+  }
+  return null;
+}
+
+function searchByNeed<T extends SearchableProduct>(index: SearchIndexEntry<T>[], terms: QueryTerm[]): SearchOutcome<T> | null {
+  const found = findNeed(terms);
+  if (!found) return null;
+  const { need, rest } = found;
+  let results = index
+    .map((entry) => {
+      const name = normalizeSearchText(entry.product.name);
+      const rank = need.produtos.findIndex((p) => (typeof p === "string" ? entry.product.category.startsWith(p) : p.test(name)));
+      return { product: entry.product, score: rank < 0 ? 0 : 100 - rank, exact: true, order: entry.order };
+    })
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .map(({ product, score, exact }) => ({ product, score, exact }));
+  if (rest.length > 0) {
+    // "magnésio para insônia": fica com o magnésio, se houver.
+    const named = new Set(searchCatalog(index, rest.join(" "), false).results.map((r) => r.product));
+    const both = results.filter((r) => named.has(r.product));
+    if (both.length > 0) results = both;
+  }
+  return results.length > 0 ? { results, suggestion: null, approximate: false, need: need.label } : null;
+}
+
 const MATCH_THRESHOLD = 58;
 
 export function searchCatalog<T extends SearchableProduct>(
   index: SearchIndexEntry<T>[],
   query: string,
+  needs = true,
 ): SearchOutcome<T> {
   const terms = queryTerms(query);
   if (terms.length === 0) return { results: [], suggestion: null, approximate: false };
@@ -460,6 +540,10 @@ export function searchCatalog<T extends SearchableProduct>(
 
   scored.sort((a, b) => b.score - a.score || a.order - b.order);
   const results = scored.map(({ product, score, exact }) => ({ product, score, exact }));
+  // Doença na frase também não aceita produto por letra parecida ("tensão alta" achava testosterona) nem "Você quis dizer".
+  if (needs && !results[0]?.exact && NEED_STOP.test(normalizedQuery)) return { results: [], suggestion: null, approximate: false };
+  const byNeed = !needs || results[0]?.exact ? null : searchByNeed(index, terms);
+  if (byNeed) return byNeed;
   return {
     results,
     suggestion: suggestQuery(index, terms),

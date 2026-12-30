@@ -4,7 +4,6 @@ import {
   ArrowRight, Check, ChevronLeft, Clock, CreditCard, Heart, MessageCircle, Package, Plus, ShoppingCart, Store, TicketPercent, Trophy, Truck, Wallet,
   SlidersHorizontal,
 } from "lucide-react";
-import { BannerClube } from "./Clube";
 import { AllBrandsPage, BrandPage, BrandsCarousel, storefrontBrands } from "./Marcas";
 import { effectivePrice, formatKm, visibleShippingBands } from "./contas";
 import { type SearchOutcome } from "./search";
@@ -15,6 +14,7 @@ import {
 } from "./comum";
 import { PATH_ROUTES, ProductCard, productSlug } from "./cartao";
 import { ProductPage } from "./Produto";
+import { type PedidoAtual } from "./CompreJunto";
 import {
   BestSellersCarousel, type CampaignBanner, CampaignCarousel, CATEGORY_CARD_TINTS, CategoryCarousel, CategoryShowcase, type CategoryShowcaseBanner,
   type CategoryTile, ForYouSection, LaunchesCarousel, TrustStrip,
@@ -32,6 +32,7 @@ import {
 import {
   PartnerBanners,
 } from "./Parceria";
+import { type FooterConfig, Rodape } from "./Rodape";
 
 // Arte final dos quatro banners de categoria que o Fernando fez
 // no GPT e mandou no chat numa imagem só (15/12/2026), recortada
@@ -78,6 +79,7 @@ export function CatalogView({
   onSearchChange,
   onClearSearch,
   productPage,
+  pedido,
   productNotFound,
   onOpenProduct,
   onBackFromProduct,
@@ -103,6 +105,7 @@ export function CatalogView({
   // o lugar da vitrine sem desmontar esta vista — aba, subcategoria,
   // objetivo e busca ficam guardados pra volta.
   productPage: Product | null;
+  pedido: PedidoAtual;
   productNotFound: boolean;
   onOpenProduct: (product: Product) => void;
   onBackFromProduct: () => void;
@@ -825,9 +828,11 @@ export function CatalogView({
         ? "Catálogo"
         : (subcategoryLabel ?? currentMain?.label ?? "Catálogo");
   const sectionHint = searching
-    ? searchOutcome?.approximate
-      ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
-      : "Toque no produto para escolher o sabor e a quantidade."
+    ? searchOutcome?.need
+      ? `Produtos relacionados a ${searchOutcome.need}. Toque no produto para ver os detalhes.`
+      : searchOutcome?.approximate
+        ? "Mostrando os produtos mais parecidos com o que você digitou. Toque no produto para escolher o sabor e a quantidade."
+        : "Toque no produto para escolher o sabor e a quantidade."
     : currentGoal
       ? `${currentGoal.description} Toque no produto para escolher o sabor e a quantidade.`
       : tab === "geral"
@@ -893,6 +898,7 @@ export function CatalogView({
         onOpenCart={onOpenCart}
         products={active}
         onAddProduct={onAdd}
+        pedido={pedido}
       />
     );
   }
@@ -1022,8 +1028,10 @@ export function CatalogView({
     );
   }
 
+  const footerOn = !searching && !!(settings as Settings & { footer?: FooterConfig }).footer && (settings as Settings & { footer?: FooterConfig }).footer?.visivel !== false;
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-44 pt-4">
+    <>
+    <main className={`mx-auto max-w-5xl px-4 pt-4 ${footerOn ? "pb-14" : "pb-44"}`}>
       {/* Título da página inicial só para leitor de tela e Google (auditoria 21/12): a vitrine não tinha h1. Não aparece na tela. */}
       {isHome && <h1 className="sr-only">{(settings as Settings & { storeName?: string }).storeName || "Loja"}</h1>}
       {!currentGoal && settings.bannerText.trim() && (
@@ -1468,8 +1476,6 @@ export function CatalogView({
         />
       )}
 
-      {isHome && <BannerClube />}
-
       {isHome && showcaseBanners.length > 0 && (
         <CategoryShowcase
           banners={showcaseBanners}
@@ -1632,6 +1638,8 @@ export function CatalogView({
         />
       )}
     </main>
+    {footerOn && <Rodape settings={settings} />}
+    </>
   );
 }
 
@@ -1795,6 +1803,7 @@ function FavoritesPage({
                     type="button"
                     disabled={unavailable}
                     onClick={() => addAgain(product, item.flavor, item.qty)}
+                    data-comprar
                     aria-label={
                       unavailable
                         ? `${product.name} esgotado`

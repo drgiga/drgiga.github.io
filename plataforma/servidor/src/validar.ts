@@ -150,6 +150,57 @@ export function validarTemas(t: Raw) {
   if (itens.filter((x: Raw) => x.modo === "agora").length > 1) throw new ErroUsuario("Só um tema pode ficar ligado de cada vez.");
   return { itens };
 }
+/** Compre junto (27/12): lista na página do produto. Kits por SKU, de 2 a 4 produtos; só dizem o que anda junto, preço e estoque saem do catálogo. */
+export function validarCompreJunto(j: Raw) {
+  if (!j || typeof j !== "object") throw new ErroUsuario("Compre junto: ajuste inválido.");
+  for (const k of ["treino", "definicao", "saude"]) texto(j.titulos?.[k], 40, "Título do Compre junto");
+  const kits = j.kits ?? [];
+  if (!Array.isArray(kits) || kits.length > 60) throw new ErroUsuario("Compre junto: no máximo 60 kits.");
+  return {
+    ativo: j.ativo !== false,
+    vendas: j.vendas === true, // sem a chave = desligado: o dono vê os pares no painel antes de ligar
+    titulos: Object.fromEntries(["treino", "definicao", "saude"].map((k) => [k, String(j.titulos?.[k] ?? "").trim()])),
+    kits: kits.map((k: Raw) => {
+      const skus = Array.isArray(k?.skus) ? k.skus : [];
+      if (skus.length < 2 || skus.length > 4 || skus.some((s: unknown) => typeof s !== "string" || !s.trim() || s.length > 60) || new Set(skus).size !== skus.length) throw new ErroUsuario("Compre junto: cada kit tem de 2 a 4 produtos diferentes.");
+      return { skus, ativo: k.ativo !== false };
+    }),
+  };
+}
+/** Busca (28/12): "insônia" e parecidas mostram produtos relacionados. Sem a chave = ligada. */
+export const validarBusca = (b: Raw) => ({ necessidades: b?.necessidades !== false });
+// Botão flutuante do WhatsApp na loja (28/12): sem a chave = escondido
+export const validarBotaoWhatsapp = (b: Raw) => ({ visivel: b?.visivel === true });
+/** Janela de desconto (28/12): sem a chave = desligada. Só liga com a política de privacidade escrita (config.rodape) e um cupom que vale na loja. */
+export function validarJanelaDesconto(j: Raw, cupons: Raw[], politica: boolean) {
+  if (!j || typeof j !== "object" || Array.isArray(j)) throw new ErroUsuario("Janela de desconto: dados inválidos.");
+  const ativo = j.ativo === true, cupom = String(j.cupom ?? "").trim().toUpperCase(), frase = String(j.frase ?? "").trim(), letreiro = String(j.letreiro ?? "").trim();
+  const c = (Array.isArray(cupons) ? cupons : []).find((x) => String(x.codigo).toUpperCase() === cupom);
+  if (!int(j.segundos) || j.segundos < 5 || j.segundos > 600) throw new ErroUsuario("Janela de desconto: o tempo navegando vai de 5 a 600 segundos.", 400, "segundos");
+  if (!int(j.voltaDias) || j.voltaDias < 1 || j.voltaDias > 365) throw new ErroUsuario("Janela de desconto: para ver de novo, de 1 a 365 dias.", 400, "voltaDias");
+  texto(frase, 60, "Janela de desconto"); texto(letreiro, 80, "Janela de desconto");
+  if (j.foto && !/^(c|banners)\/[\w-]+\.(webp|jpg|png)$/.test(String(j.foto))) throw new ErroUsuario("Janela de desconto: escolha a foto de novo.", 400, "foto");
+  if (ativo && !politica) throw new ErroUsuario("Para mostrar a janela de desconto, escreva a política de privacidade em Loja > Rodapé.", 400, "politica");
+  if (ativo && !frase) throw new ErroUsuario("Janela de desconto: escreva a frase.", 400, "frase");
+  if (ativo && (!c || c.ativo === false || !["percent", "fixed"].includes(c.tipo) || c.selo || Array.isArray(c.skus))) throw new ErroUsuario("Janela de desconto: escolha um cupom ligado, que valha para a loja toda.", 400, "cupom");
+  return { ativo, segundos: j.segundos, voltaDias: j.voltaDias, cupom, frase, letreiro, email: j.email !== false, ...(j.foto ? { foto: String(j.foto) } : {}) };
+}
+const cnpjValido = (v: string) => {
+  const d = v.replace(/\D/g, "");
+  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+  const digito = (n: number) => { let soma = 0, peso = n - 7; for (let i = 0; i < n; i++) { soma += +d[i] * peso--; if (peso < 2) peso = 9; } const r = soma % 11; return r < 2 ? 0 : 11 - r; };
+  return digito(12) === +d[12] && digito(13) === +d[13];
+};
+/** Rodapé da loja (28/12): sem a chave = ligado, só com endereço, horário, WhatsApp e formas de pagamento. Campo vazio não aparece. */
+export function validarRodape(r: Raw) {
+  const t = (k: string, max: number, onde: string) => { texto(r?.[k], max, onde); return String(r?.[k] ?? "").trim(); };
+  let cnpj = t("cnpj", 18, "CNPJ"); const instagram = t("instagram", 30, "Instagram");
+  if (cnpj && !cnpjValido(cnpj)) throw new ErroUsuario("CNPJ inválido. Confira os 14 números.");
+  cnpj = cnpj.replace(/\D/g, "").replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  if (instagram && !/^[A-Za-z0-9._]+$/.test(instagram)) throw new ErroUsuario("Instagram inválido: use só o nome do perfil, como @sualoja.");
+  return { visivel: r?.visivel !== false, sobre: t("sobre", 240, "Frase sobre a loja"), cnpj, razaoSocial: t("razaoSocial", 120, "Razão social"), instagram, trocas: t("trocas", 4000, "Trocas e devoluções"), privacidade: t("privacidade", 8000, "Política de privacidade"),
+    mostrarEndereco: r?.mostrarEndereco !== false, mostrarHorario: r?.mostrarHorario !== false, mostrarPagamento: r?.mostrarPagamento !== false };
+}
 export function validarBeneficios(f: Raw) { texto(f?.textoEntrega, 200, "Faixa de benefícios"); texto(f?.textoPagamento, 200, "Faixa de benefícios"); texto(f?.textoRetirada, 200, "Faixa de benefícios"); return { ...f, visivel: f?.visivel !== false }; }
 export function validarParcerias(l: Raw) {
   if (!Array.isArray(l)) throw new ErroUsuario("Parcerias inválidas.");

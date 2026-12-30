@@ -2,6 +2,7 @@
 // e as preferências do painel (listas de clientes, marcadores, taxas e contas) guardadas no banco.
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar } from "./util";
+import { aposentarE, semA0066 } from "./devolvidos";
 
 const FORMAS = ["Pix", "Dinheiro", "Cartão", "Débito", "Crédito", "Boleto", "Transferência", "Outro"];
 const CANCELADOS = ["cancelado", "expirado"];
@@ -19,6 +20,10 @@ export async function listarRecebimentos(env: Env) {
 }
 
 export async function registrarRecebimento(env: Env, b: Raw, por: string) {
+  try { return await gravarRecebimento(env, b, por, true); }
+  catch (e) { if (!semA0066(e)) throw e; return gravarRecebimento(env, b, por, false); } // sem a coluna ainda: vale a trava pelo valor que falta
+}
+async function gravarRecebimento(env: Env, b: Raw, por: string, comChave: boolean) {
   const id = String(b.pedidoId ?? "");
   const p = await env.DB.prepare("SELECT id, total, situacao FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
@@ -27,11 +32,26 @@ export async function registrarRecebimento(env: Env, b: Raw, por: string) {
   const forma = FORMAS.includes(b.forma) ? b.forma : "Outro";
   const em = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(String(b.em ?? "")) ? String(b.em) : agora().slice(0, 16);
   const liquido = Number.isInteger(Number(b.liquido)) && Number(b.liquido) >= 0 ? Number(b.liquido) : valor;
-  const r = await env.DB.prepare(`INSERT INTO recebimentos (pedido_id, valor, forma, parcelas, conta, recebido_em, obs, liquido, por, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`)
-    .bind(id, valor, forma, b.parcelas ? Math.min(24, Math.max(1, Number(b.parcelas) || 1)) : null, b.conta ? String(b.conta).slice(0, 60) : null, em, String(b.obs ?? "").slice(0, 300) || null, liquido, por, agora()).first<{ id: number }>();
+  const chave = comChave && /^[\w:-]{1,60}$/.test(String(b.chave ?? "")) ? String(b.chave) : null;
+  // a mesma tentativa mandada de novo (a resposta se perdeu no caminho): devolve o que já está gravado
+  const igual = async () => chave ? await env.DB.prepare("SELECT id FROM recebimentos WHERE pedido_id=? AND chave=?").bind(id, chave).first<{ id: number }>() : null;
+  const ja = await igual();
+  if (ja) { await recalcularPagamento(env, id); return { ok: true, id: ja.id, repetido: true }; }
+  // confere e grava de uma vez: dois aparelhos ao mesmo tempo não passam do que falta receber
+  const r = await env.DB.prepare(`INSERT INTO recebimentos (pedido_id, valor, forma, parcelas, conta, recebido_em, obs, liquido, por, criado_em${comChave ? ", chave" : ""})
+    SELECT ?,?,?,?,?,?,?,?,?,?${comChave ? ",?" : ""} FROM pedidos p WHERE p.id=? AND p.pagamento_status<>'pago'
+      AND ?+COALESCE((SELECT SUM(valor) FROM recebimentos WHERE pedido_id=p.id AND desfeito_em IS NULL),0) <= p.total ON CONFLICT DO NOTHING RETURNING id`)
+    .bind(id, valor, forma, b.parcelas ? Math.min(24, Math.max(1, Number(b.parcelas) || 1)) : null, b.conta ? String(b.conta).slice(0, 60) : null, em, String(b.obs ?? "").slice(0, 300) || null, liquido, por, agora(), ...(comChave ? [chave] : []), id, valor).first<{ id: number }>();
+  if (!r) {
+    const outra = await igual(); // a mesma tentativa chegou duas vezes ao mesmo tempo
+    if (outra) return { ok: true, id: outra.id, repetido: true };
+    const s = await env.DB.prepare("SELECT p.total, p.pagamento_status AS st, COALESCE((SELECT SUM(valor) FROM recebimentos WHERE pedido_id=p.id AND desfeito_em IS NULL),0) AS v FROM pedidos p WHERE p.id=?").bind(id).first<Raw>();
+    const falta = Math.max(0, Number(s?.total ?? 0) - Number(s?.v ?? 0));
+    throw new ErroUsuario(s?.st === "pago" || !falta ? "Este pedido já está pago." : `É mais do que falta receber (R$ ${(falta / 100).toFixed(2).replace(".", ",")}).`, 409);
+  }
   await recalcularPagamento(env, id);
   await auditar(env, por, "pedido", id, "recebimento", null, { valor, forma, em });
-  return { ok: true, id: r!.id };
+  return { ok: true, id: r.id };
 }
 
 export async function desfazerRecebimento(env: Env, rid: number, por: string) {
@@ -41,6 +61,56 @@ export async function desfazerRecebimento(env: Env, rid: number, por: string) {
   await env.DB.prepare("UPDATE recebimentos SET desfeito_em=?, desfeito_por=? WHERE id=?").bind(agora(), por, rid).run();
   await recalcularPagamento(env, r.pedido_id);
   await auditar(env, por, "pedido", r.pedido_id, "recebimento desfeito", { id: rid, valor: r.valor }, null);
+  return { ok: true };
+}
+
+/** Dinheiro devolvido ao cliente (28/12): só anota, não devolve nada na empresa de pagamento. Os recebimentos do pedido saem do Financeiro
+ *  e o pedido pode ser cancelado. Quem avisa a devolução sozinha é a empresa (InfinitePay, Asaas, Mercado Pago); aqui é para o resto. */
+export async function marcarDevolvido(env: Env, id: string, por: string) {
+  const p = await env.DB.prepare("SELECT situacao, pagamento_status FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  if (p.pagamento_status === "estornado") return { ok: true, igual: true };
+  if (p.pagamento_status !== "pago") throw new ErroUsuario("Este pedido não está pago.", 409);
+  const t = agora();
+  const r = await aposentarE(env, id, "pago", por, t, () => [
+    env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado', atualizado_em=? WHERE id=? AND pagamento_status='pago'").bind(t, id),
+    env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT id, situacao, situacao, 'Dinheiro devolvido ao cliente (marcado no painel)', ?, ? FROM pedidos WHERE id=? AND changes()=1").bind(por, t, id),
+    env.DB.prepare("UPDATE recebimentos SET desfeito_em=?, desfeito_por=? WHERE pedido_id=? AND desfeito_em IS NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=? AND pagamento_status='estornado' AND atualizado_em=?)").bind(t, por, id, id, t),
+  ]);
+  if (!r[0].meta.changes) throw new ErroUsuario("O pagamento deste pedido acabou de mudar. Atualize a tela e confira.", 409);
+  await auditar(env, por, "pedido", id, "dinheiro devolvido", { pagamento: "pago" }, { pagamento: "estornado", recebimentosDesfeitos: r[2].meta.changes });
+  return { ok: true };
+}
+
+/** O dinheiro voltou para o cliente, mas ele ainda quer o pedido: volta a constar como a receber. */
+export async function cobrarDeNovo(env: Env, id: string, por: string) {
+  const p = await env.DB.prepare("SELECT situacao, pagamento_status FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  if (CANCELADOS.includes(p.situacao)) throw new ErroUsuario("Este pedido está cancelado.", 409);
+  if (p.pagamento_status === "pendente") return { ok: true, igual: true };
+  if (p.pagamento_status !== "estornado") throw new ErroUsuario("O pagamento deste pedido não foi devolvido.", 409);
+  const t = agora();
+  // devolução avisada pela empresa: o mesmo aviso, repetido, não derruba o pagamento novo
+  const r = await aposentarE(env, id, "estornado", por, t, () => [
+    env.DB.prepare("UPDATE pedidos SET pagamento_status='pendente', atualizado_em=? WHERE id=? AND pagamento_status='estornado'").bind(t, id),
+    env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT id, situacao, situacao, 'Vai ser cobrado de novo', ?, ? FROM pedidos WHERE id=? AND changes()=1").bind(por, t, id),
+  ]);
+  if (!r[0].meta.changes) throw new ErroUsuario("O pagamento deste pedido acabou de mudar. Atualize a tela e confira.", 409);
+  await recalcularPagamento(env, id); // pagou outra vez e o recebimento já estava lançado
+  await auditar(env, por, "pedido", id, "cobrar de novo", { pagamento: "estornado" }, { pagamento: "pendente" });
+  return { ok: true };
+}
+
+/** "Já resolvi" num aviso de pagamento (cobrança em dobro, estorno sem confirmação): sai do cartão e continua no histórico.
+ *  Só vale para o aviso que a loja leu: se chegou outro no meio, ele continua aparecendo. */
+export async function resolverAviso(env: Env, id: string, aviso: unknown, por: string) {
+  const p = await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(id).first<Raw>();
+  if (!p) throw new ErroUsuario("Pedido não encontrado.", 404);
+  const u = await env.DB.prepare("SELECT nota FROM pedido_eventos WHERE pedido_id=? AND (nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%' OR nota LIKE 'Aviso conferido%') ORDER BY id DESC LIMIT 1").bind(id).first<Raw>();
+  if (!u || u.nota.startsWith("Aviso conferido")) return { ok: true, igual: true };
+  if (u.nota !== aviso) throw new ErroUsuario("Chegou outro aviso neste pedido. Atualize a tela e confira.", 409);
+  await env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,'Aviso conferido (marcado no painel)',?,?)").bind(id, p.situacao, p.situacao, por, agora()).run();
+  await auditar(env, por, "pedido", id, "aviso conferido", { aviso: u.nota }, null);
   return { ok: true };
 }
 
@@ -55,6 +125,11 @@ export async function combinarVencimento(env: Env, pedidoId: string, vence: unkn
 
 /** Clientes a partir dos pedidos (cancelados e expirados não contam como compra). */
 export async function clientesCompletos(env: Env) {
+  const { juntarContatosJanela } = await import("./janela"); // quem pediu o cupom na janela da loja (28/12)
+  const { juntarPromoClube } = await import("./clube"); // quem entrou no clube sem aceitar promoções fica fora delas (28/12)
+  return juntarPromoClube(env, await juntarContatosJanela(env, await clientesDasCompras(env)));
+}
+async function clientesDasCompras(env: Env) {
   const [cs, ps, its] = await Promise.all([
     env.DB.prepare("SELECT id, telefone, nome, email, cpf, cpf_outro, criado_em, primeira_compra_em FROM clientes WHERE apagado_em IS NULL AND NOT (EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=1) AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.cliente_id=clientes.id AND p.teste=0))").all<Raw>(),
     env.DB.prepare("SELECT id, cliente_id, situacao, total, entrega, endereco, criado_em, ref_site FROM pedidos WHERE teste=0 ORDER BY criado_em").all<Raw>(),
@@ -81,7 +156,8 @@ export async function clientesCompletos(env: Env) {
   if (!doOlist.length) return { agora: agora(), fonte: "Pedidos", itens: doSite };
   const chaveFone = (t: unknown) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 8 ? d.slice(-8) : ""; };
   const porFone = new Map<string, Raw>(), porEmail = new Map<string, Raw>(), porDoc = new Map<string, Raw>();
-  for (const o of doOlist) {
+  // o mesmo celular em dois cadastros: vale o que tem mais compras
+  for (const o of [...doOlist].sort((a, b) => b.pedidos.length - a.pedidos.length)) {
     const d = String(o.olist?.doc ?? "").replace(/\D/g, ""); if (d && !porDoc.has(d)) porDoc.set(d, o);
     const f = chaveFone(o.telefone); if (f && !porFone.has(f)) porFone.set(f, o);
     const e = String(o.email ?? "").toLowerCase(); if (e && !porEmail.has(e)) porEmail.set(e, o);
@@ -102,14 +178,14 @@ export async function clientesCompletos(env: Env) {
 }
 
 // preferências do painel: só estas chaves, até 200 KB cada
-const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra"];
+const CHAVES = ["clListas", "clExtra", "rcTaxa", "fnContas", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra", "pedConf"];
 export async function lerEstado(env: Env) {
   const rows = (await env.DB.prepare("SELECT chave, valor FROM painel_estado").all<{ chave: string; valor: string }>()).results;
   return Object.fromEntries(rows.map((r) => [r.chave, JSON.parse(r.valor)]));
 }
 /** Muda só os itens informados de uma anotação do painel ({ item: valor }, null apaga). O resto fica como está,
  *  então pedido antigo que o painel não carregou, ou outro aparelho aberto, não perde nada (24/12). */
-const POR_ITEM = ["clExtra", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra"];
+const POR_ITEM = ["clExtra", "pedNotas", "prodExtra", "kits", "nfNotas", "nfMapa", "recompra", "pedConf"];
 export async function mudarEstado(env: Env, chave: string, itens: unknown, por: string) {
   if (!POR_ITEM.includes(chave)) throw new ErroUsuario("Ajuste desconhecido.", 404);
   if (!itens || typeof itens !== "object" || Array.isArray(itens)) throw new ErroUsuario("Dados inválidos.");

@@ -376,6 +376,9 @@ export function mainCategoryOf(category: Category): MainCategoryKey {
   return MAIN_BY_CATEGORY.get(category)?.key ?? "outros";
 }
 
+// Nunca sugerimos sozinhos (carrinho e Leve junto): pré-hormonais e "outros".
+export const NO_SUGGEST_MAINS = new Set<string>(["pre-hormonais", "outros"]);
+
 const SUB_BY_CATEGORY = new Map<Category, SubcategoryDef>(
   TAXONOMY.flatMap((main) => main.subcategories.map((sub) => [sub.key, sub] as const)),
 );
@@ -987,7 +990,7 @@ export function QuantityStepper({
 }
 
 // Endereço público que quem recebe abre (sem login do Claude).
-const SHARE_LIST_BASE = "https://drgiga.github.io/";
+const SHARE_LIST_BASE = "https://drgigasuplementos.com.br/";
 
 function lfB64Encode(text: string): string {
   let bin = "";

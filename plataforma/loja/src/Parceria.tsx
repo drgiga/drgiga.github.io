@@ -1,7 +1,7 @@
 // Parcerias: a página do parceiro (link com cupom), os banners "seja parceiro" e o formulário deles.
 import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  ArrowRight, Check, ClipboardCheck, Dumbbell, Flame, Handshake, HeartPulse, Leaf, LayoutGrid, MessageCircle, Trophy, Users, X, Zap,
+  ArrowRight, Check, ClipboardCheck, Dumbbell, Flame, Gift, Handshake, HeartPulse, Leaf, LayoutGrid, MessageCircle, ShoppingBag, Trophy, Users, Wallet, X, Zap,
 } from "lucide-react";
 import { couponPctOf, productUnitsInCart, skuCovered } from "./contas";
 import {
@@ -12,6 +12,8 @@ import { ProductCard } from "./cartao";
 import {
   NutriAppleIcon, WhatsAppGlyph,
 } from "./navegacao";
+import { useConviteClube } from "./Clube";
+import { abrirClube } from "./shim/clube";
 
 type PartnerBanner = Settings["partnerBanners"][number];
 
@@ -160,7 +162,7 @@ export function PartnerPage({
 }
 
 const PARTNER_BANNER_ART: Record<
-  PartnerBanner["id"],
+  PartnerBanner["id"] | "clube",
   {
     mark: string;
     light: boolean;
@@ -187,6 +189,17 @@ const PARTNER_BANNER_ART: Record<
       </span>
     ),
     chips: [Trophy, Flame, Users],
+  },
+  // Convite do clube de pontos, com a mesma cara dos outros dois (Fernando, 28/12)
+  clube: {
+    mark: "CLUBE",
+    light: true,
+    main: ({ className }) => (
+      <span className={`${className ?? ""} grid place-items-center`}>
+        <Wallet strokeWidth={1.7} aria-hidden className="pfx-beat h-[86%] w-[86%]" />
+      </span>
+    ),
+    chips: [ShoppingBag, Users, Gift],
   },
 };
 
@@ -520,7 +533,8 @@ export function PartnerBanners({
   banners: PartnerBanner[];
   whatsappNumber: string;
 }) {
-  const visible = banners
+  const clube = useConviteClube();
+  const visible: { banner: Pick<PartnerBanner, "eyebrow" | "title" | "buttonText"> & { id: PartnerBanner["id"] | "clube" }; href: string }[] = banners
     .filter(
       (banner) =>
         banner.visible && banner.title.trim() && banner.whatsappMessage.trim(),
@@ -533,6 +547,7 @@ export function PartnerBanners({
       (item): item is { banner: PartnerBanner; href: string } =>
         item.href !== null,
     );
+  if (clube) visible.push({ banner: { id: "clube", eyebrow: clube.conta || clube.nome, title: clube.titulo, buttonText: "Quero participar" }, href: "#clube" });
   const [fire, setFire] = useState<{ id: string; x: number; y: number; n: number } | null>(null);
   const [formFor, setFormFor] = useState<string | null>(null);
   // Voltando do WhatsApp (página restaurada do cache), limpa o efeito.
@@ -544,11 +559,12 @@ export function PartnerBanners({
   if (visible.length === 0) return null;
   const onBannerClick = (e: ReactMouseEvent<HTMLAnchorElement>, id: string, href: string) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    const hasForm = !!PARTNER_FORMS[id];
+    const hasForm = id === "clube" || !!PARTNER_FORMS[id];
+    const openForm = () => (id === "clube" ? abrirClube() : setFormFor(id));
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       if (hasForm) {
         e.preventDefault();
-        setFormFor(id);
+        openForm();
       }
       return;
     }
@@ -561,7 +577,7 @@ export function PartnerBanners({
     window.setTimeout(() => {
       if (hasForm) {
         setFire(null);
-        setFormFor(id);
+        openForm();
         return;
       }
       window.location.href = href;
@@ -587,7 +603,8 @@ export function PartnerBanners({
               {...whatsappLinkProps()}
               onClick={(e) => onBannerClick(e, banner.id, href)}
               data-fire={fx ? "" : undefined}
-              aria-label={`${banner.title} — ${PARTNER_FORMS[banner.id] ? "preencher cadastro rápido" : "chamar a loja no WhatsApp"}`}
+              data-banner={banner.id === "clube" ? "clube" : undefined}
+              aria-label={`${banner.title} — ${banner.id === "clube" ? "participar do clube" : PARTNER_FORMS[banner.id] ? "preencher cadastro rápido" : "chamar a loja no WhatsApp"}`}
               className={`pfx-card group relative isolate block aspect-[1.25/1] overflow-hidden rounded-[20px] shadow-[0_20px_40px_-22px_rgba(0,0,0,0.55)] transition-transform duration-200 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 sm:aspect-[2.4/1] lg:aspect-[3.1/1] ${
                 art.light ? "bg-[#f5efe6] text-[#0b0b0b]" : "bg-[#0b0b0b] text-white"
               }`}
@@ -685,7 +702,7 @@ export function PartnerBanners({
                 </span>
                 {banner.buttonText.trim() && (
                   <span className="pfx-btn mt-4 inline-flex min-h-10 items-center gap-1.5 self-start whitespace-nowrap rounded-full bg-[#00a651] pl-3 pr-3.5 font-display text-[11px] font-extrabold uppercase tracking-wide text-white shadow-[0_8px_18px_-8px_rgba(0,166,81,0.9)] transition-colors group-hover:bg-[#00b85a] sm:min-h-11 sm:px-5 sm:text-[13px] lg:mt-5">
-                    {PARTNER_FORMS[banner.id] ? <ClipboardCheck size={16} aria-hidden /> : <MessageCircle size={16} aria-hidden />}
+                    {banner.id === "clube" ? <Wallet size={16} aria-hidden /> : PARTNER_FORMS[banner.id] ? <ClipboardCheck size={16} aria-hidden /> : <MessageCircle size={16} aria-hidden />}
                     {PARTNER_FORMS[banner.id] ? "Fazer cadastro rápido" : banner.buttonText}
                     <ArrowRight
                       size={14}

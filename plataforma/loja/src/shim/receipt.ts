@@ -48,7 +48,7 @@ export type ReceiptData = {
 };
 
 export const RECEIPT_WIDTH = 32;
-export const RECEIPT_BASE_URL = "https://drgiga.github.io/";
+export const RECEIPT_BASE_URL = "https://drgigasuplementos.com.br/";
 
 function brl(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
@@ -307,7 +307,7 @@ export function renderReceiptPage(root: HTMLElement, d: ReceiptData) {
     <div class="rc-bar"><button id="rc-print">Imprimir</button><button class="alt" id="rc-copy">Copiar texto</button></div>
     <div class="rc">
       <h1>DR. GIGA SUPLEMENTOS</h1>
-      <div class="sub">drgiga.github.io</div>
+      <div class="sub">drgigasuplementos.com.br</div>
       <hr class="solid" />
       <div class="num"><b>PEDIDO #${esc(d.number)}</b><span>${esc(d.at)}</span></div>
       <div class="tag ${d.delivery === "entrega" ? "" : "ret"}">${d.delivery === "entrega" ? "ENTREGA" : "RETIRADA NA LOJA"}</div>

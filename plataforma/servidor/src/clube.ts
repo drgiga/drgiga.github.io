@@ -14,14 +14,15 @@ export interface Regras {
   meta: number; valor: number; validade: number; maxPct: number; carencia: number;
   extras: { entrada: number; aniversario: number; indicacao: number; indicacaoMin: number; indicacaoMes: number; teto: number };
   dobro: { skus: string[]; dias: number[] }; // dias: 0 = domingo
-  banner: { ativo: boolean; titulo: string }; // convite na página inicial, para quem ainda não participa
+  banner: { ativo: boolean; titulo: string; numeros: boolean }; // convite na página inicial, para quem ainda não participa; numeros = mostra "200 pontos, R$ 6"
+  carrinho: boolean; // linha "Ganhe até R$ X de volta" antes de finalizar a compra
   politica: string; // endereço da política de privacidade: sem ele o clube não abre ao público
   previa?: string; // segredo do link que mostra o clube em teste como um cliente novo veria
 }
 export const PADRAO: Regras = {
   modo: "desligado", nome: "Clube de pontos", meta: 200, valor: 600, validade: 90, maxPct: 20, carencia: 7,
   extras: { entrada: 100, aniversario: 100, indicacao: 200, indicacaoMin: 10_000, indicacaoMes: 3, teto: 20_000 },
-  dobro: { skus: [], dias: [] }, banner: { ativo: true, titulo: "Suas compras viram crédito" }, politica: "",
+  dobro: { skus: [], dias: [] }, banner: { ativo: true, titulo: "Suas compras viram crédito", numeros: false }, carrinho: true, politica: "",
 };
 const DIA = 864e5;
 const FINAIS = "('entregue','retirado')", CANCELADOS = "('cancelado','expirado')";
@@ -48,7 +49,7 @@ export function validarRegras(b: Raw): Regras {
   if (titulo.length < 3 || titulo.length > 50) throw new ErroUsuario("Frase do banner: de 3 a 50 letras.");
   if (politica && !/^https:\/\/[^\s"'<>]{4,300}$/.test(politica)) throw new ErroUsuario("Endereço da política de privacidade: comece com https://.");
   const r: Regras = {
-    banner: { ativo: b.banner?.ativo !== false, titulo }, politica,
+    banner: { ativo: b.banner?.ativo !== false, titulo, numeros: b.banner?.numeros === true }, carrinho: b.carrinho !== false, politica,
     modo: b.modo, nome, meta: n(b.meta, 10, 10_000, "Meta de pontos"), valor: n(b.valor, 100, 100_000, "Valor do crédito (centavos)"),
     validade: n(b.validade, 7, 730, "Validade em dias"), maxPct: n(b.maxPct, 1, 100, "Limite de uso por pedido (%)"), carencia: n(b.carencia, 0, 60, "Dias para liberar"),
     extras: { entrada: n(e.entrada, 0, 5000, "Pontos de entrada"), aniversario: n(e.aniversario, 0, 5000, "Pontos de aniversário"), indicacao: n(e.indicacao, 0, 5000, "Pontos por indicação"),
@@ -349,8 +350,26 @@ export async function cadastrarClube(env: Env, b: Raw, ip: string) {
     else if (um?.estado === "saiu") id = (await env.DB.prepare("UPDATE clube_membros SET estado='pendente', aceite_em=?, entrada_extra=0, cpf_ok=0 WHERE id=? RETURNING id").bind(t, um.id).first<Raw>())!.id;
     else if (um?.solto) id = um.id; // repetiu o próprio cadastro antes de comprar: vale o que escreveu por último
   } catch (e: any) { if (!/UNIQUE/.test(String(e?.message))) throw e; } // dois envios juntos: o primeiro valeu
-  if (id) await env.DB.prepare("UPDATE clube_membros SET nome=?, email=?, nascimento=?, nascimento_ano=?, nascimento_em=?, promo_em=? WHERE id=?").bind(nome.slice(0, 80), email.slice(0, 120) || null, nasc!.slice(5), +d[3], t, b.promo === true ? t : null, id).run();
+  if (id) await env.DB.prepare("UPDATE clube_membros SET nome=?, email=?, nascimento=?, nascimento_ano=?, nascimento_em=?, promo_em=?, promo_dito_em=? WHERE id=?").bind(nome.slice(0, 80), email.slice(0, 120) || null, nasc!.slice(5), +d[3], t, b.promo === true ? t : null, t, id).run();
   return { ok: true };
+}
+/** Quem se cadastrou pela página do clube respondeu à caixinha de promoções: a resposta vai junto da ficha em Clientes, para o painel
+ *  deixar fora das ofertas quem não marcou. Quem entrou no fim de um pedido não viu a caixinha e segue como qualquer cliente.
+ *  promo_dito_em = última vez que a pessoa enviou a página (repetir o cadastro não muda aceite_em). Quem saiu do clube conta como
+ *  "não marcou", com a data dessa resposta: sair não desfaz um aceite mais novo dado na janela de desconto. */
+export async function juntarPromoClube<T extends { itens: Raw[] }>(env: Env, lista: T): Promise<T> {
+  let ms: Raw[];
+  try { ms = (await env.DB.prepare("SELECT telefone, cpf, promo_em, COALESCE(promo_dito_em, aceite_em) AS dito FROM clube_membros WHERE teste=0 AND (origem='site' OR promo_dito_em IS NOT NULL)").all<Raw>()).results; }
+  catch (e) { console.log("clube promo", e); return lista; }
+  if (!ms.length) return lista;
+  // o Olist às vezes tem o celular sem o DDD ou sem o 9: compara os 8 últimos números, e o DDD quando os dois têm
+  const ddd = (d: string) => (d.length >= 10 ? d.slice(0, 2) : ""), porFone = new Map<string, Raw[]>(), porCpf = new Map<string, Raw>();
+  for (const m of ms) { const f = m.telefone.slice(-8); porFone.set(f, [...(porFone.get(f) ?? []), m]); porCpf.set(m.cpf, m); }
+  for (const x of lista.itens) {
+    const d = foneClube(x.telefone), m = (d.length >= 8 && porFone.get(d.slice(-8))?.find((k) => !ddd(d) || ddd(d) === ddd(k.telefone))) || (x.cpf && porCpf.get(String(x.cpf).replace(/\D/g, "")));
+    if (m) x.clube = { promo: !!m.promo_em, em: m.dito };
+  }
+  return lista;
 }
 /** Dia e mês, uma vez só (depois, só a loja muda). O ano não é pedido: não é preciso para o presente. */
 export async function aniversarioClube(env: Env, token: unknown, dia: unknown, mes: unknown) {

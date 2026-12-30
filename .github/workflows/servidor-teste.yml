@@ -9,12 +9,31 @@ on:
   workflow_dispatch:
   push:
     branches: [oficial]
-    paths: ["plataforma/servidor/**", "!plataforma/servidor/.conferir", "!plataforma/servidor/.medir", "!plataforma/servidor/.copia-teste", "plataforma/painel-previa/fonte/**", "plataforma/loja/src/shim/**", ".github/workflows/servidor-teste.yml"]
+    paths: ["plataforma/servidor/**", "!plataforma/servidor/.conferir", "!plataforma/servidor/.grupos", "!plataforma/servidor/.marketplace", "!plataforma/servidor/.medir", "!plataforma/servidor/.copia-teste", "!plataforma/servidor/conferir/**", "plataforma/painel-previa/fonte/**", "plataforma/loja/src/shim/**", ".github/workflows/servidor-teste.yml"]
 permissions:
   contents: read
 concurrency: servidor-teste
 jobs:
+  # Os testes em 4 partes ao mesmo tempo (28/12): numa máquina só passaram de 20 minutos e a subida foi cortada no meio.
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix: { parte: [1, 2, 3, 4] }
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: Montar o painel (prévia + camada real)
+        run: ./montar-painel.sh
+      - name: Testes, parte ${{ matrix.parte }} de 4
+        run: npx playwright install --with-deps chromium && npx vitest run --no-file-parallelism --shard=${{ matrix.parte }}/4
   subir:
+    needs: testes # as 4 partes precisam passar: se uma falhar, não sobe
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -38,8 +57,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Montar o painel (prévia + camada real)
         run: ./montar-painel.sh
-      - name: Testes (não sobe se algum falhar)
-        run: npx playwright install --with-deps chromium && npx vitest run --no-file-parallelism
       - name: Banco D1 e KV (cria se não existir) e preenche os ids
         run: |
           set -euo pipefail

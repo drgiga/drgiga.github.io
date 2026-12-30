@@ -8,6 +8,7 @@ import { adminDaSessao } from "../servidor/src/auth";
 import { json } from "../servidor/src/util";
 import type { Raw } from "../servidor/src/tipos";
 import { rodarAvise } from "../servidor/src/aviseme";
+import { contarJuntos } from "../servidor/src/junto";
 import { paginaEmails, paginaTeste, paginaZap } from "./paginas";
 
 const pacote = async (env: EnvTeste, f: string): Promise<Raw> => (await doPacote(env, `_teste/${f}`)).json();
@@ -56,6 +57,42 @@ function emailDeTeste(env: EnvTeste) {
   } };
 }
 
+/** Leve junto pelas vendas: aqui não há vendas de verdade para contar, então os pares saem destas vendas inventadas. */
+async function vendasDeExemplo(env: EnvTeste) {
+  if (await env.DB.prepare("SELECT 1 FROM estado_sync WHERE chave='junto:vendas'").first()) return;
+  const compras: [number, string[]][] = [[5, ["BYO10", "UND412"]], [4, ["BYO10", "BYO023"]], [4, ["VDX14", "BYO19"]], [3, ["VDX14", "BYO10"]]];
+  const ids = Object.fromEntries((await env.DB.prepare("SELECT id, sku FROM produtos WHERE sku IN ('BYO10','UND412','BYO023','VDX14','BYO19')").all<Raw>()).results.map((x) => [x.sku, x.id]));
+  const vendas = compras.flatMap(([n, skus], i) => Array.from({ length: n }, (_, j) => ({ quem: `exemplo ${i}-${j}`, ids: skus.map((s) => ids[s]).filter(Boolean) })));
+  await env.DB.prepare("INSERT OR IGNORE INTO estado_sync (chave, valor, em) VALUES ('junto:vendas',?,?)").bind(JSON.stringify({ em: new Date().toISOString(), ...contarJuntos(vendas) }), new Date().toISOString()).run();
+}
+
+/** CRM: clientes com compras antigas, lembretes e negociações inventados, para a fila do dia não abrir vazia. */
+async function crmDeExemplo(env: EnvTeste) {
+  if (await env.DB.prepare("SELECT 1 FROM estado_sync WHERE chave='teste:crm'").first()) return;
+  const t = Date.now(), ha = (d: number) => new Date(t - d * 864e5).toISOString(), dia = (d: number) => new Date(t - 3 * 36e5 - d * 864e5).toISOString().slice(0, 10), eu = env.TESTE_EMAIL;
+  const pr = Object.fromEntries((await env.DB.prepare("SELECT id, sku, nome FROM produtos WHERE sku IN ('VDX14','BYO10','BYO19')").all<Raw>()).results.map((x) => [x.sku, x]));
+  const gente: [string, [number, string, number][]][] = [["Camila Exemplo", [[6, "BYO10", 21990]]], ["Rafael Exemplo", [[20, "BYO19", 6990]]], ["Otávio Exemplo", [[48, "VDX14", 5900]]], ["Bianca Exemplo", [[52, "VDX14", 5900], [101, "VDX14", 5900]]],
+    ["Joana Exemplo", [[150, "BYO10", 21990], [190, "VDX14", 5900], [230, "BYO10", 21990]]], ["Pedro Exemplo", [[70, "BYO19", 6990]]], ["Diego Exemplo", [[15, "BYO19", 6990]]], ["Paula Exemplo", [[3, "BYO10", 21990]]]];
+  const st = [env.DB.prepare("INSERT OR IGNORE INTO estado_sync (chave, valor, em) VALUES ('teste:crm','1',?)").bind(ha(0))]; let n = 0;
+  gente.forEach(([nome, compras], i) => {
+    const id = 9001 + i, fone = "819910000" + String(i + 10);
+    st.push(env.DB.prepare("INSERT OR IGNORE INTO clientes (id, telefone, nome, criado_em) VALUES (?,?,?,?)").bind(id, fone, nome, ha(300)));
+    for (const [d, sku, v] of compras) if (pr[sku]) {
+      const ped = "exemplo-crm-" + ++n;
+      st.push(env.DB.prepare("INSERT OR IGNORE INTO pedidos (id, numero, cliente_id, situacao, pagamento_forma, pagamento_status, entrega, subtotal, desconto, desconto_pix, frete, total, criado_em, atualizado_em) VALUES (?,?,?,'entregue','pix','pago','retirada',?,0,0,0,?,?,?)").bind(ped, 100 + n, id, v, v, ha(d), ha(d)),
+        env.DB.prepare("INSERT OR IGNORE INTO pedido_itens (pedido_id, linha, produto_id, sku, nome, quantidade, unitario) SELECT id,1,?,?,?,1,? FROM pedidos WHERE id=?").bind(pr[sku].id, sku, pr[sku].nome, v, ped));
+    }
+  });
+  const reg = (i: number, id: string, tipo: string, texto: string, x: Raw = {}) => st.push(env.DB.prepare("INSERT OR IGNORE INTO crm_registros (id, tipo, cliente, fone, nome, texto, quando, etapa, etapa_em, valor, motivo, por, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind("exemplo-" + id, tipo, String(9001 + i), "910000" + String(i + 10), gente[i][0], texto, x.quando ?? null, x.etapa ?? null, x.etapa ? ha(x.d ?? 0) : null, x.valor ?? null, x.motivo ?? null, eu, ha(x.d ?? 0), ha(0)));
+  reg(0, "lemb-1", "lembrete", "Ver se o whey chegou bem", { quando: dia(0), d: 2 }); reg(0, "nota-1", "nota", "Treina de manhã e só gosta de chocolate", { d: 5 });
+  reg(1, "lemb-2", "lembrete", "Perguntar se gostou da beta alanina", { quando: dia(1), d: 8 }); reg(7, "msg-1", "msg", "Promoção", { d: 5 });
+  reg(6, "neg-1", "neg", "Whey isolado e creatina, entrega em Piedade", { etapa: "preco", valor: 38980, d: 3 }); reg(5, "neg-2", "neg", "Quer um pré-treino sem cafeína", { etapa: "perg", valor: 11990 }); reg(3, "neg-3", "neg", "Hipercalórico de 3 kg", { etapa: "nao", valor: 15000, motivo: "Preço", d: 1 });
+  // Joana faz aniversário hoje
+  st.push(env.DB.prepare("INSERT OR IGNORE INTO painel_estado (chave, valor, atualizado_em, por) VALUES ('clExtra',?,?,?)").bind(JSON.stringify({ 9005: { nasc: "1990-" + dia(0).slice(5) } }), ha(0), eu));
+  await env.DB.batch(st);
+}
+
 const html = (corpo: string, status = 200) => new Response(corpo, { status, headers: {
   "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; img-src 'self' https:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -84,12 +121,15 @@ export default {
       return json(await recomecar(env, ctx));
     }
     if (p === "/dados.json") return new Response(await dadosDaLoja(env), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache" } });
-    if (p.startsWith("/api/") || p === "/instalar") {
+    if (p === "/api/estoque" || p === "/api/admin/juntos") await vendasDeExemplo(env);
+    if (["/api/admin/crm", "/api/admin/clientes", "/api/admin/estado"].includes(p) && req.method === "GET") await crmDeExemplo(env).catch((e) => console.log("exemplos do CRM", e)); // sem eles, o CRM só abre vazio
+    if (p.startsWith("/api/") || p === "/instalar" || p === "/convite") {
       const r = await servidor.fetch(req, env, ctx);
       // aqui não há tarefa de cada minuto: mudou o estoque no painel de teste, quem pediu aviso é avisado na hora
       if (r.ok && req.method === "POST" && p === "/api/admin/estoque") ctx.waitUntil(rodarAvise(env).then(() => {}, (e) => console.log("avise-me", e)));
       return r;
     }
+
     const foto = /^\/(v|banners|parceiros)\/[^/]+$/.test(p) ? await fotoPublicada(env, p.slice(1)) : null;
     if (foto) return foto;
     // igual ao GitHub Pages: endereço sem arquivo abre o 404.html, que é a própria loja

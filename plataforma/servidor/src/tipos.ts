@@ -2,13 +2,16 @@ export interface Env {
   DB: D1Database;
   KV: KVNamespace;
   // variáveis (wrangler.toml)
-  SITE_URL: string;
+  SITE_URL: string;               // endereço que o cliente vê (links, volta do pagamento)
+  SITE_ARQUIVOS?: string;         // de onde o servidor lê os arquivos publicados da loja (dados.json, cep, descrições); vazio = SITE_URL
   TESTE_URL?: string; // loja de teste (plataforma/teste); vazio = o painel não mostra o botão
   ALLOWED_ORIGINS: string;
   ASAAS_ENV: string;              // sandbox | producao
   PAGAMENTO_ONLINE: string;       // desligado | ligado
   OLIST_V3?: string;              // "ligado" = a conexão do aplicativo (v3) passa a valer; senão fica só em teste (23/12)
-  OLIST_ESCRITA: string;          // desligado | ligado (enviar pedidos/estoque ao Olist)
+  CANCELAR_OLIST?: string;        // "ligado" libera o cancelamento no Olist (src/cancelar-olist.ts); o botão do painel ainda precisa ser ligado
+  PEDIDOS_OLIST?: string;         // "ligado" libera o envio dos pedidos do site ao Olist (src/olist-envio.ts); o botão do painel ainda precisa ser ligado
+  OLIST_ESCRITA: string;          // desligado | ligado (enviar ajuste de estoque e promoção ao Olist)
   PUBLICAR_SITE: string;          // desligado | ligado (gravar dados.json no GitHub)
   GITHUB_REPO: string;            // ex.: drgiga/drgiga.github.io
   GITHUB_BRANCH: string;

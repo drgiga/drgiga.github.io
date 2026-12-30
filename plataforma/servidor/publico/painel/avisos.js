@@ -13,10 +13,12 @@
   const tipoDe = (p) => (p.pg === "pago" ? "pago" : p._forma === "dinheiro" ? "dinheiro" : "whatsapp");
   S.avisa = (p) => p.sitS !== "aguardando_pagamento" && (sit?.tipos?.[tipoDe(p)] ?? true);
   window.__sino = () => {
-    const n = pronto ? (S.pedidos || []).filter((p) => p.real && stOf(p) === 0 && S.avisa(p)).length : 0, e = $("#bellN");
+    const n = pronto ? (S.pedidos || []).filter((p) => p.real && !p.teste && stOf(p) === 0 && S.avisa(p)).length : 0, e = $("#bellN");
     if (e) { const t = n ? String(n) : ""; if (e.textContent !== t) e.textContent = t; e.style.display = n ? "" : "none"; }
     if (pronto && navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   };
+
+  S.avAparelhos = () => (sit ? sit.aparelhos.filter((a) => a.de === S.eu?.id).length : null); // lembrete do CRM vai só para os aparelhos de quem criou
 
   // ---------- este aparelho ----------
   const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
@@ -107,12 +109,13 @@ ${linha("Pedido pelo WhatsApp", "Pix ou cartão combinado na conversa, ainda nã
     if (!S.pedidos.some((p) => p.n === n)) await window.__relerPedidos().catch(() => {});
     if (S.pedidos.some((p) => p.n === n)) { closeSheet(); pedSheet(n); } else toast(`Não achei o pedido nº ${n}.`);
   }
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.aviso === "abrir") abrirPedido(e.data.pedido); else if (e.data?.aviso === "novo") conferir(); });
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.aviso === "abrir") e.data.lembrete ? window.__painel.crmAbrir(e.data.lembrete) : abrirPedido(e.data.pedido); else if (e.data?.aviso === "novo") conferir(); });
   document.addEventListener("visibilitychange", conferir);
   setInterval(conferir, 60_000);
 
   window.__avisosPronto = async () => {
-    const q = new URLSearchParams(location.search).get("pedido");
+    const u = new URLSearchParams(location.search), q = u.get("pedido"), lemb = u.get("lembrete");
+    if (lemb) { history.replaceState(null, "", location.pathname + location.hash); window.__painel.crmAbrir(lemb); }
     if (q) { history.replaceState(null, "", location.pathname + location.hash); abrirPedido(q); }
     await preparar(); pronto = true; window.__sino(); desenhar(); conferir();
   };

@@ -42,7 +42,7 @@ const aparelhos = async (env: Env) => (await env.DB.prepare(`${DISPOSITIVOS} ORD
 export async function situacaoAvisos(env: Env, sessao: string | null = null) {
   const [tipos, l, chave] = await Promise.all([tiposAviso(env), aparelhos(env), chaveAvisos(env)]);
   // o aparelho se reconhece pelo fim do endereço; o endereço inteiro não sai do servidor
-  return { chave: chave.publica, tipos, aparelhos: l.map((a) => ({ id: a.id, fim: String(a.endereco).slice(-24), nome: a.nome, dono: a.dono, desde: a.criado_em, ultimo: a.ultimo_em, erro: a.erro, fora: !a.dentro, religar: a.sessao !== sessao })) };
+  return { chave: chave.publica, tipos, aparelhos: l.map((a) => ({ id: a.id, fim: String(a.endereco).slice(-24), nome: a.nome, dono: a.dono, de: a.admin_id, desde: a.criado_em, ultimo: a.ultimo_em, erro: a.erro, fora: !a.dentro, religar: a.sessao !== sessao })) };
 }
 
 export async function ligarAparelho(env: Env, b: Raw, admin: Admin, sessao: string | null = null) {
@@ -69,8 +69,8 @@ export const esquecerAparelhosDoDono = (env: Env, email: string) =>
 
 /** A entrada no painel vence em 7 dias: até entrar de novo, o aparelho ainda é avisado, mas sem nome nem valor.
  *  Manda para os aparelhos e devolve os que ainda precisam de nova tentativa. */
-async function entregar(env: Env, l: Raw[], conteudo: Raw, topico?: string, semDados: Raw = { titulo: "Pedido novo na loja", texto: "Entre no painel para ver." }) {
-  const res = await Promise.all(l.map((a) => mandarAviso(env, a as any, a.dentro ? conteudo : { ...conteudo, ...semDados }, topico)));
+async function entregar(env: Env, l: Raw[], conteudo: Raw, topico?: string, fora: Raw = { titulo: "Pedido novo na loja", texto: "Entre no painel para ver." }) {
+  const res = await Promise.all(l.map((a) => mandarAviso(env, a as any, a.dentro ? conteudo : { ...conteudo, ...fora }, topico)));
   const st = l.map((a, i) => res[i] === "sumiu" ? env.DB.prepare("DELETE FROM avisos_aparelhos WHERE id=?").bind(a.id)
     : res[i] === "ok" ? env.DB.prepare("UPDATE avisos_aparelhos SET ultimo_em=?, erro=NULL WHERE id=?").bind(agora(), a.id)
       : env.DB.prepare("UPDATE avisos_aparelhos SET erro=? WHERE id=?").bind(res[i], a.id));
@@ -82,6 +82,13 @@ async function entregar(env: Env, l: Raw[], conteudo: Raw, topico?: string, semD
 export async function avisarLoja(env: Env, conteudo: { titulo: string; texto: string; tag: string; url: string }) {
   const l = await aparelhos(env);
   if (l.length) await entregar(env, l, conteudo, conteudo.tag, { titulo: conteudo.titulo, texto: "Entre no painel para ver." });
+}
+
+/** Lembrete do CRM: vai para os aparelhos de quem criou; se a pessoa saiu da equipe, para todos. false = havia aparelho e não chegou a nenhum. */
+export async function entregarAPessoa(env: Env, email: string, conteudo: Raw, fora: Raw) {
+  const quem = await env.DB.prepare("SELECT id FROM admins WHERE email=? AND ativo=1").bind(email).first<{ id: number }>();
+  const l = (await aparelhos(env)).filter((a) => !quem || a.admin_id === quem.id);
+  return !l.length || (await entregar(env, l, conteudo, undefined, fora)).faltam.length < l.length;
 }
 
 export async function avisoDeTeste(env: Env, b: Raw) {

@@ -232,6 +232,7 @@ export function CombosSection({
                 <button
                   type="button"
                   onClick={() => setOpenId(c.def.id)}
+                  data-comprar
                   className="mt-3 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--button)] font-display text-[15px] font-extrabold uppercase tracking-wide text-white active:brightness-90"
                 >
                   <ShoppingCart size={18} strokeWidth={2.5} aria-hidden />

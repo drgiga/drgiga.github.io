@@ -8,6 +8,7 @@ import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro } from "./util";
 import { Est } from "./estado-sync";
 import { mudarSituacao, RESERVA_ONLINE_MIN } from "./pedidos";
+import { jaDevolvido } from "./devolvidos";
 
 const API = "https://api.mercadopago.com";
 export const TENTATIVAS_CARTAO = 5; // cartões recusados por pedido antes de pedir para falar com a loja
@@ -24,10 +25,16 @@ function nomes(nome: string) {
   return { first_name: (p[0] ?? "").slice(0, 60), last_name: p.slice(1).join(" ").slice(0, 60) };
 }
 
-async function mp(env: Env, metodo: "GET" | "POST", caminho: string, corpo?: Raw, idem?: string) {
+async function mp(env: Env, metodo: "GET" | "POST" | "PUT", caminho: string, corpo?: Raw, idem?: string, limiteMs?: number) {
   const h: Record<string, string> = { Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`, "Content-Type": "application/json" };
   if (idem) h["X-Idempotency-Key"] = idem;
-  const r = await fetch(API + caminho, { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined });
+  let r: Response;
+  try {
+    r = await fetch(API + caminho, { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined, ...(limiteMs ? { signal: AbortSignal.timeout(limiteMs) } : {}) });
+  } catch (e) {
+    if (!limiteMs) throw e;
+    return { ok: false, status: 0, out: { erro: "tempo esgotado" } as Raw }; // passou do limite: quem chamou trata como erro
+  }
   const out: Raw = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, out };
 }
@@ -59,16 +66,28 @@ async function evento(env: Env, id: string, nota: string) {
 export async function criarPixMercadoPago(env: Env, origem: string, p: PedidoMp) {
   if (!mercadoPagoPronto(env)) throw new ErroUsuario("O Pix online ainda não está configurado. Mande o pedido pelo WhatsApp.", 503);
   const corpo = { ...base(env, origem, p, emailPagador(p.id, p.email)), payment_method_id: "pix", date_of_expiration: expiraEm(RESERVA_ONLINE_MIN) };
-  const r = await mp(env, "POST", "/v1/payments", corpo, `dg-pix-${p.id}`);
+  // até 15 s (supervisor 29/12): se o Mercado Pago não responder, o pedido é encerrado e a chave do site é apagada, para o
+  // cliente poder tentar de novo. Um Pix que tenha nascido lá não foi mostrado a ninguém.
+  const r = await mp(env, "POST", "/v1/payments", corpo, `dg-pix-${p.id}`, 15_000);
   const td = r.out?.point_of_interaction?.transaction_data;
   if (!r.ok || !td?.qr_code) {
     console.log("mercadopago pix erro", r.status, JSON.stringify(r.out).slice(0, 400));
     throw new ErroUsuario("O Pix online está fora do ar agora. Mande o pedido pelo WhatsApp que a gente resolve.", 502);
   }
-  await Est.put(env, `mp:pix:${p.id}`, String(r.out.id));
-  await Est.put(env, `mp:usou:${p.id}`, "1");
-  await evento(env, p.id, `Pix Mercado Pago criado (${reais(p.total).toFixed(2)})`);
+  await Promise.all([Est.put(env, `mp:pix:${p.id}`, String(r.out.id)), Est.put(env, `mp:usou:${p.id}`, "1"), evento(env, p.id, `Pix Mercado Pago criado (${reais(p.total).toFixed(2)})`)]);
   return { forma: "pix" as const, qr: String(td.qr_code), qrImagem: td.qr_code_base64 ? `data:image/png;base64,${td.qr_code_base64}` : null, expiraEm: Date.now() + RESERVA_ONLINE_MIN * 60_000 };
+}
+
+/** O pedido saiu de "aguardando pagamento" antes do prazo (o cliente refez o pedido): cancela o Pix dele no Mercado Pago, para o
+ *  código que ficou copiado no banco não ser mais aceito (28/12). Se não der para cancelar, só anota: o pagamento que cair depois
+ *  ainda é reconhecido e avisado no pedido. */
+export async function cancelarPixMercadoPago(env: Env, pedidoId: string) {
+  if (!mercadoPagoPronto(env)) return;
+  const pg = await Est.get(env, `mp:pix:${pedidoId}`);
+  if (!pg) return;
+  const r = await mp(env, "PUT", `/v1/payments/${encodeURIComponent(pg)}`, { status: "cancelled" }).catch(() => null);
+  if (r?.ok && r.out?.status === "cancelled") await evento(env, pedidoId, "Pix antigo cancelado no Mercado Pago (o cliente refez o pedido)");
+  else console.log("mercadopago cancelar pix", pedidoId, r?.status, JSON.stringify(r?.out ?? {}).slice(0, 200));
 }
 
 /** Cartão: o que a loja precisa para mostrar os campos do Mercado Pago. Nada é cobrado ainda. */
@@ -152,6 +171,7 @@ async function confirmarPagamento(env: Env, pg: Raw) {
   if (!/^DG\d+$/.test(id) || ref === "mp:") return { ok: false };
   const ped = await env.DB.prepare("SELECT id, situacao, pagamento_status, total, asaas_pagamento_id FROM pedidos WHERE id=?").bind(id).first<Raw>();
   if (!ped) return { ok: false };
+  if (await jaDevolvido(env, ref)) return { ok: true, pago: false }; // a loja já devolveu este pagamento
   if (["refunded", "charged_back"].includes(String(pg.status))) {
     if (ped.pagamento_status === "pago" && ped.asaas_pagamento_id === ref) {
       await env.DB.batch([
@@ -214,8 +234,10 @@ export async function conferirPagamentoMp(env: Env, pagamentoId: string): Promis
 async function procurarAprovadoMp(env: Env, pedidoId: string): Promise<Raw | null | "erro"> {
   const r = await mp(env, "GET", `/v1/payments/search?external_reference=${encodeURIComponent(pedidoId)}&status=approved&sort=date_created&criteria=asc&limit=10`);
   if (!r.ok) return "erro";
-  const achado = (Array.isArray(r.out?.results) ? r.out.results : []).find((x: Raw) => x?.status === "approved" && String(x.external_reference) === pedidoId);
-  return achado ?? null;
+  for (const x of (Array.isArray(r.out?.results) ? r.out.results : []) as Raw[]) {
+    if (x?.status === "approved" && String(x.external_reference) === pedidoId && !(await jaDevolvido(env, "mp:" + x.id))) return x;
+  }
+  return null;
 }
 
 /** Antes de encerrar um pedido sem pagamento (prazo vencido ou cliente tentando de novo): se ele usou o Mercado Pago,

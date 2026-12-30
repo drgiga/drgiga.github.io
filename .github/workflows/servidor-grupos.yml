@@ -1,0 +1,41 @@
+# Confere os grupos da aba Clientes com os dados reais (28/12). SÓ LEITURA no banco e no Olist, e só CONTAGENS no registro,
+# que é público: nenhum nome, telefone, CPF ou número de pedido. O que é lido fica em /tmp desta máquina e some com ela.
+# Roda quando plataforma/servidor/.grupos muda.
+name: Servidor (conferir grupos de clientes)
+on:
+  push:
+    branches: [oficial]
+    paths: ["plataforma/servidor/.grupos"]
+permissions:
+  contents: read
+concurrency: servidor-grupos
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: ./montar-painel.sh && npx playwright install --with-deps chromium
+      - name: Ler o banco (só leitura)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          cp wrangler.toml /tmp/w.toml; sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          node conferir/grupos-ler.mjs /tmp/grupos
+          cp /tmp/w.toml wrangler.toml
+      - name: Contar os grupos (só contagens)
+        run: GRUPOS=/tmp/grupos npx vitest run --config conferir/vitest.config.mts conferir/grupos.conf.ts > /tmp/saida.txt 2>&1 && ok=1 || ok=0; cat /tmp/grupos/contagens.txt || true; [ $ok = 1 ] || { echo "::error::a contagem falhou (detalhe não mostrado, pode ter dado de cliente)"; exit 1; }
+      - name: Perguntar ao Olist o que falta (amostra, só leitura)
+        env: { OLIST_TOKEN: "${{ secrets.OLIST_TOKEN }}" }
+        run: node conferir/grupos-olist.mjs /tmp/grupos
+      - name: Apagar o que foi lido
+        if: always()
+        run: rm -rf /tmp/grupos /tmp/saida.txt

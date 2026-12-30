@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "CRM Dr. Giga",
+  "description": "O CRM do painel ao lado do WhatsApp Web. Não lê as conversas nem envia mensagens.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6IkjwI0zLsFRJncFwZR5xAyydwxzeDFS6pwDo/pG4WBs+PgPCYRhKQZ4+YXEHidmVphcNW2XEJRD8HM+RQFcbM5TVfJfHwCwG7kC0smczYn3WXP9YQhIu61tU757rmmt3jI+6f9gZFaxF07E6jWLu4YMM/qbNKvle6ltgMbYouN87p+tDm7ZNTQFlVYA7GkIbVts087KZ9wEZSPNF4Ys8RA5eTwoEDj8R6MWVTBIGPiDPK5co/lAZVOW7dAaQQNGzWUiDHTHiseWKUh0NS2DDJmtlF7QH2li+9RP/CVMrHbxUM1taTrwZdcntREslrJRHeInGG9XJRGQbJIzicmhjwIDAQAB",
+  "icons": { "16": "icone-16.png", "32": "icone-32.png", "48": "icone-48.png", "128": "icone-128.png" },
+  "action": { "default_title": "Abrir o CRM ao lado" },
+  "background": { "service_worker": "fundo.js" },
+  "side_panel": { "default_path": "barra.html" },
+  "permissions": ["sidePanel"],
+  "host_permissions": ["__SERVIDOR__/*"]
+}

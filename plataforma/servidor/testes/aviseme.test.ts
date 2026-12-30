@@ -125,6 +125,23 @@ describe("cancelar, ajustes e prazos", () => {
     expect((await api("PUT", "/api/admin/avise", { texto: "O {sabor} <b>voltou</b>" })).j.ajuste.texto).toBe("O {sabor} <b>voltou</b>");
     await pedir({ email: "ana@b.com" }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); expect(saiu[0].html).toContain("O Leitinho &lt;b&gt;voltou&lt;/b&gt;");
   });
+  it("o mesmo contato também tem limite, venha de onde vier", async () => {
+    for (let i = 0; i < 20; i++) expect((await pedir({ email: "ana@b.com" }, "7.7.7." + i)).status).toBe(200);
+    expect((await pedir({ email: "ana@b.com" }, "8.8.8.8")).status).toBe(429); expect((await pedir({ email: "bia@b.com" }, "8.8.8.8")).status).toBe(200);
+  });
+  it("lê o catálogo de onde os arquivos estão, e o link do cliente é o endereço da loja", async () => {
+    const era = env.SITE_URL, arq = env.SITE_ARQUIVOS; env.SITE_ARQUIVOS = "https://drgiga.github.io"; env.SITE_URL = "https://loja.exemplo";
+    await pedir({ email: "ana@b.com" }); await pedir({ telefone: "81977776666" }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); const p = await painelAvise(env); env.SITE_URL = era; env.SITE_ARQUIVOS = arq;
+    expect(saiu[0].html).toContain("https://loja.exemplo/produto/"); expect(saiu[0].html).toContain("https://loja.exemplo/c/15.webp"); expect(saiu[0].html + p.faltam[0].texto).not.toContain("github.io");
+  });
+  it("quem já é cliente fica com a anotação no CRM, e ela não conta como mensagem de venda", async () => {
+    await env.DB.prepare("DELETE FROM crm_registros").run();
+    await env.DB.prepare("INSERT INTO clientes (id, telefone, nome, email, criado_em) VALUES (50,'5581955554444','Caio','Caio@b.com','x')").run();
+    await pedir({ email: "caio@b.com" }); await pedir({ email: "estranho@b.com" }); await pedir({ telefone: "81955554444" }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN); expect(saiu).toHaveLength(2);
+    const crm = async () => (await env.DB.prepare("SELECT tipo, cliente, fone, nome, texto FROM crm_registros ORDER BY criado_em, id").all()).results as any[];
+    expect(await crm()).toEqual([{ tipo: "nota", cliente: "50", fone: "55554444", nome: "Caio", texto: "Avise-me: avisado por e-mail que chegou Whey 2W 907g, Leitinho" }]);
+    await api("POST", "/api/admin/avise/avisado", { id: (await painelAvise(env)).faltam[0].id }); expect((await crm()).map((x) => [x.tipo, x.texto.slice(0, 30)])).toContainEqual(["nota", "Avise-me: avisado por WhatsApp"]);
+  });
   it("e-mail desligado no painel: todos vão para a fila da loja", async () => {
     await pedir({ email: "ana@b.com" }); await api("PUT", "/api/admin/avise", { email: false }); await estoque(1); await rodarAvise(env, T); await rodarAvise(env, T + 6 * MIN);
     expect(saiu).toHaveLength(0); expect((await painelAvise(env)).faltam).toMatchObject([{ email: "ana@b.com" }]);

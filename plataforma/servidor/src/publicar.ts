@@ -1,7 +1,7 @@
 // Publica o catálogo/configuração do banco no dados.json do site (GitHub Pages), com mescla de 3 vias.
 // Desligado por padrão (PUBLICAR_SITE=desligado): "simular" sempre funciona e mostra o que mudaria.
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, agora, sha256Hex, auditar } from "./util";
+import { ErroUsuario, agora, sha256Hex, auditar, siteArquivos } from "./util";
 import { exportar } from "./catalogo";
 import { mesclar } from "./mesclar";
 import { selarCupons } from "./selo";
@@ -54,7 +54,7 @@ export async function fotoExiste(env: Env, caminho: string) {
 export async function cupomNoAr(env: Env, cupom?: Raw): Promise<boolean | null> {
   if (!cupom) return false;
   try {
-    const r = await fetch(`${env.SITE_URL}/dados.json?t=${Date.now()}`, { headers: { "User-Agent": "drgiga-plataforma" } });
+    const r = await fetch(`${siteArquivos(env)}/dados.json?t=${Date.now()}`, { headers: { "User-Agent": "drgiga-plataforma" } });
     if (!r.ok) return null;
     const [c] = await selarCupons([cupom]), l: Raw[] = ((await r.json()) as Raw).config?.cupons ?? [];
     return l.some((x) => JSON.stringify(x) === JSON.stringify(c) || (!c.selo && x.codigo === c.codigo && x.valor === c.valor && x.ativo === c.ativo));

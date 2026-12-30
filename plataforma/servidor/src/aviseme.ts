@@ -2,7 +2,7 @@
 // quando ele volta. O e-mail sai sozinho; quem só deixou WhatsApp aparece no painel para a loja avisar com um toque.
 // Só LÊ o estoque deste banco: serve com o Olist, com este sistema como central ou com a cópia do site.
 import type { Env, Raw } from "./tipos";
-import { ErroUsuario, agora, auditar, soDigitos, tokenAleatorio } from "./util";
+import { ErroUsuario, agora, auditar, soDigitos, tokenAleatorio, siteArquivos } from "./util";
 import { emailLigado, emailValido, esc, mandarEmail, moldura } from "./email";
 import { avisarLoja } from "./avisos";
 import { Est } from "./estado-sync";
@@ -12,7 +12,7 @@ const ENDERECO = "avise:endereco";
 export const TEXTO_PADRAO = "{produto} voltou! Você pediu para a gente avisar. Enquanto durar o estoque.";
 export interface Ajuste { ativo: boolean; lista: boolean; email: boolean; celular: boolean; texto: string }
 const CHAVE = "ajuste:avise", MIN = 60_000, DIA = 86400_000;
-const TENTATIVAS = 6, POR_VEZ = 40, POR_HORA = 20;
+const TENTATIVAS = 6, POR_VEZ = 40, POR_HORA = 20, POR_CONTATO = 20;
 /** Estoque que volta e some (reserva desfeita, contagem no meio) não avisa ninguém: precisa continuar lá por 5 minutos. */
 const FIRME = (env: Env) => (env.AMBIENTE === "teste" ? 0 : 5 * MIN);
 
@@ -65,6 +65,9 @@ export async function pedirAviso(env: Env, b: Raw, ip: string, endereco: string)
   if (!existe) throw new ErroUsuario("Não achei esse produto na loja. Atualize a página.", 404);
   const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas").bind(`rl:avise:${ip}:${agora().slice(0, 13)}`).first<{ falhas: number }>();
   if ((n?.falhas ?? 0) > POR_HORA) throw new ErroUsuario("Muitos pedidos de aviso agora. Tente de novo daqui a uma hora.", 429);
+  // de internets diferentes, o mesmo contato também tem limite: ninguém enche a caixa de outra pessoa
+  const doContato = await env.DB.prepare("SELECT COUNT(*) AS n FROM avise_pedidos WHERE (email=?1 OR telefone=?2) AND criado_em>=?3").bind(email || null, fone || null, new Date(Date.now() - DIA).toISOString()).first<{ n: number }>();
+  if ((doContato?.n ?? 0) >= POR_CONTATO) throw new ErroUsuario("Muitos pedidos de aviso hoje. Tente de novo amanhã.", 429);
   const token = tokenAleatorio(18);
   if ((await Est.get(env, ENDERECO)) !== endereco) await Est.put(env, ENDERECO, endereco); // o e-mail sai pela tarefa do minuto, que não sabe o próprio endereço
   await env.DB.prepare("INSERT INTO avise_pedidos (produto_id, rotulo, email, telefone, token, criado_em) VALUES (?,?,?,?,?,?)").bind(id, rotulo, email || null, fone || null, token, agora()).run();
@@ -119,6 +122,11 @@ ${f.foto ? `<img src="${esc(f.foto)}" alt="" height="190" style="display:block;h
   };
 }
 
+/** Histórico do CRM: quem já é cliente fica com a linha do aviso na ficha. É anotação, não mensagem de venda: não conta no descanso. */
+const anotarNoCrm = (env: Env, a: Raw, canal: string) => env.DB.prepare(`INSERT OR IGNORE INTO crm_registros (id, tipo, cliente, fone, nome, texto, por, criado_em, atualizado_em)
+  SELECT ?1, 'nota', CAST(c.id AS TEXT), substr(c.telefone, -8), COALESCE(NULLIF(c.nome, ''), 'Cliente'), ?2, 'Avise-me', ?3, ?3 FROM clientes c WHERE (?4 IS NOT NULL AND lower(c.email)=?4) OR (?5 IS NOT NULL AND substr(c.telefone, -11)=?5) LIMIT 1`)
+  .bind(`avise-me-${a.id}`, `Avise-me: avisado por ${canal} que chegou ${a.nome}${a.rotulo ? ", " + a.rotulo : ""}`.slice(0, 500), agora(), a.email ?? null, a.telefone ?? null).run().then(() => {}, (e) => console.log("avise-me no CRM", e));
+
 /** A cada minuto: vê o que voltou e avisa. Pode rodar em paralelo: cada pedido é separado por um só. */
 export async function rodarAvise(env: Env, t = Date.now()) {
   const iso = (ms: number) => new Date(ms).toISOString(), t0 = iso(t);
@@ -137,7 +145,7 @@ export async function rodarAvise(env: Env, t = Date.now()) {
   const soma = (x: Raw, k: "email" | "manual") => { const c = `${x.produto_id}|${x.rotulo}`, o = conta.get(c) ?? { id: x.produto_id, rotulo: x.rotulo, email: 0, manual: 0 }; o[k]++; conta.set(c, o); };
   manual.forEach((x) => soma(x, "manual"));
   let dados: Raw = null, emails = 0;
-  const doSite = async () => (dados ??= await fetch(`${env.SITE_URL}/dados.json`, { headers: { "User-Agent": "plataforma-loja" }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const doSite = async () => (dados ??= await fetch(`${siteArquivos(env)}/dados.json`, { headers: { "User-Agent": "plataforma-loja" }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
   if (comEmail) {
     // separa a leva: quem gravar tentar_em primeiro manda; se o servidor cair no meio, sai na próxima
     const leva = (await env.DB.prepare(`UPDATE avise_pedidos SET tentar_em=?, tentativas=tentativas+1 WHERE id IN (SELECT id FROM avise_pedidos WHERE estado='esperando' AND email IS NOT NULL AND chegou_em<=? AND (tentar_em IS NULL OR tentar_em<=?) ORDER BY id LIMIT ${POR_VEZ}) RETURNING *`).bind(iso(t + 10 * MIN), firme, t0).all<Raw>()).results;
@@ -153,7 +161,7 @@ export async function rodarAvise(env: Env, t = Date.now()) {
         r = ja ? "ok" : f ? await mandarEmail(env, { para: a.email, ...montarEmail(env, base, d, f, a.rotulo, a.token, aj.texto) }) : "falhou";
         feitos.set(k, r);
       }
-      if (r === "ok") { await env.DB.prepare("UPDATE avise_pedidos SET estado='avisado', avisado_em=?, canal='email', tentar_em=NULL WHERE id=?").bind(t0, a.id).run(); if (novo) { emails++; soma(a, "email"); } }
+      if (r === "ok") { await env.DB.prepare("UPDATE avise_pedidos SET estado='avisado', avisado_em=?, canal='email', tentar_em=NULL WHERE id=?").bind(t0, a.id).run(); if (novo) { emails++; soma(a, "email"); await anotarNoCrm(env, { ...a, nome: fichaDoSite(d, env.SITE_URL, a.produto_id, a.rotulo)?.nome ?? "o produto" }, "e-mail"); } }
       else if (r === "recusado" || a.tentativas >= TENTATIVAS) { await env.DB.prepare("UPDATE avise_pedidos SET estado='chegou', tentar_em=NULL WHERE id=?").bind(a.id).run(); if (novo) soma(a, "manual"); }
       else await env.DB.prepare("UPDATE avise_pedidos SET tentar_em=? WHERE id=?").bind(iso(t + 10 * MIN * 2 ** (a.tentativas - 1)), a.id).run();
     }
@@ -196,6 +204,7 @@ export async function marcarAvisado(env: Env, b: Raw, por: string) {
   const alvo = "produto_id=? AND rotulo=? AND COALESCE(email,telefone)=? AND estado='chegou'", v = [a.produto_id, a.rotulo, a.email ?? a.telefone];
   if (b.tirar === true) await env.DB.prepare(`DELETE FROM avise_pedidos WHERE ${alvo}`).bind(...v).run();
   else await env.DB.prepare(`UPDATE avise_pedidos SET estado='avisado', avisado_em=?, canal='whatsapp' WHERE ${alvo}`).bind(agora(), ...v).run();
+  if (b.tirar !== true) await anotarNoCrm(env, { ...a, nome: String((await env.DB.prepare("SELECT nome FROM produtos WHERE id=?").bind(a.produto_id).first<Raw>())?.nome ?? "o produto").split(" / ")[0] }, a.telefone ? "WhatsApp" : "e-mail");
   await auditar(env, por, "avise", String(a.id), b.tirar === true ? "tirar da lista" : "avisado", null, null); // sem o contato no registro
   return { ok: true };
 }

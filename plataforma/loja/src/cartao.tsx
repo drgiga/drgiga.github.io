@@ -422,6 +422,7 @@ export function ProductCard({
           {outOfStock && configAvise()?.ativo && configAvise()?.lista ? <AvisemeNoCartao product={product} sabores={flavors.length} onOpen={onOpen} /> : <button
             type="button"
             onClick={onOpen}
+            data-comprar
             aria-label={
               outOfStock
                 ? `Ver ${product.name} (esgotado)`
