@@ -50,7 +50,7 @@ async function abrir(caminho = "/", opt: any = devices["iPhone 13"]) {
     const linha = (await D.locator("button", { hasText: "Ganhe até" }).allInnerTexts()).join(" "); await continuar(); return linha;
   };
   const retirar = async () => { await D.locator("label:visible,button:visible", { hasText: /Retirar|Retirada/i }).first().click(); await p.waitForTimeout(300); await continuar(); };
-  const enviar = async () => { await D.locator("a:visible", { hasText: /enviar pedido/i }).last().click(); await p.waitForTimeout(1200); };
+  const enviar = async () => { await D.locator("a:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last().click(); await p.waitForTimeout(1200); };
   return { p, D, erros, foto, continuar, carrinho, retirar, enviar, fechar: () => ctx.close() };
 }
 const membro = (tel: string) => env.DB.prepare("SELECT * FROM clube_membros WHERE telefone=?").bind(tel).first();

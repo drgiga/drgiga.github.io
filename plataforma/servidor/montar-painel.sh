@@ -8,7 +8,7 @@ import pathlib
 h = pathlib.Path("../painel-previa/dist/index.html").read_text(encoding="utf-8")
 assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 # a prévia guarda tudo dentro de um bloco; expõe só o necessário para a camada real (no mesmo ponto em que expõe o __qa)
-h = h.replace("window.__qa={", "window.__painel={AUTOM,INI,euSou,crmAbrir,crmMexeu,S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,STAT,nextSt,precRec,pndMotivo,precoCentral:prCentralCard};window.__qa={")
+h = h.replace("window.__qa={", "window.__painel={AUTOM,sw,INI,euSou,crmAbrir,crmMexeu,S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,STAT,nextSt,precRec,pndMotivo,precoCentral:prCentralCard};window.__qa={")
 # Imagens fora da página (28/12): embutidas, eram baixadas de novo a cada abertura do painel. Em arquivo próprio, com o nome tirado do conteúdo,
 # o celular guarda (ver _headers) e só baixa quando a tela mostra. A logo fica na página: aparece junto com o topo.
 import base64, hashlib as _h, json as _j, shutil
@@ -23,6 +23,9 @@ for k, u in _j.loads(_t).items():
     (_d / nome).write_bytes(dados); _novo[k] = "/painel/img/" + nome
 assert h.count(_t) == 1
 h = h.replace(_t, _j.dumps(_novo))
+# Catálogo de exemplo da prévia (30/12): o painel real usa os produtos da loja (ljProds), então a lista fixa não vai para o ar.
+import re as _r2
+h, _n = _r2.subn(r"(?m)^const LJ_CATALOGO=\[.*\];$", "const LJ_CATALOGO=[];", h); assert _n == 1
 # Linhas que são só comentário ficam na fonte e não vão para o ar (29/12): a página estava no limite de 1 MB do teste de abertura.
 # É por linha e não entende o código: em texto de várias linhas (entre crases), nunca comece uma linha com "// " ou "/*", porque ela some do painel sem aviso.
 import re as _re

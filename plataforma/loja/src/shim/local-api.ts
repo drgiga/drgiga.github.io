@@ -3,7 +3,7 @@ import { abrirCupomReservado, codigosDoAparelho } from "./selo";
 import { definirRegrasClube } from "./clube";
 import { definirAvise } from "./aviseme";
 import { temaDeHoje } from "../temas";
-import { reservaPropria } from "./pagamento-online";
+import { reservaPropria, servidorPagamento } from "./pagamento-online";
 import { cartMath, cashDiscountOf, couponOffFor, effectivePrice, hasCashDiscount, haversineKm, quoteShipping, setQtyDiscountConfig, skuCovered, type CupomConta } from "../contas";
 // "Servidor" do Muse rodando dentro do próprio site: lê dados.json e
 // descricoes.json (publicados junto do site) e refaz no navegador as
@@ -171,6 +171,13 @@ const MARCAS_PADRAO: Raw[] = [
   ["Now Foods", "now-foods", "#ffffff"],
 ].map(([marca, arq, fundo]) => ({ marca, logo: `banners/marca-${arq}.webp`, fundo }));
 
+/** Onde a loja aceita dinheiro (Fernando, 26/12; painel: Configurar > Pagamento). Sem a escolha gravada: retirada sempre;
+ *  entrega só enquanto não há pagamento pelo site. A mesma regra está no servidor (dinheiroOnde, em preco.ts). */
+function dinheiroOnde(pag: Raw): { entrega: boolean; retirada: boolean } {
+  const m = pag.metodosAceitos ?? {};
+  return { entrega: !!m.dinheiro && (pag.dinheiroEntrega ?? (!servidorPagamento() || !(m.pix || m.cartao))), retirada: !!m.dinheiro && pag.dinheiroRetirada !== false };
+}
+
 function toSettings(c: Raw) {
   const loja = c.loja ?? {};
   const frete = c.frete ?? {};
@@ -198,6 +205,8 @@ function toSettings(c: Raw) {
     couponPerItem: c.pagamento?.descontoPorItem !== false,
     // Conferir o estoque antes do envio (painel: Configurar > Pedido e checkout; sem a chave = ligado).
     stockCheck: c.pagamento?.conferirEstoque !== false,
+    // Pedido em dinheiro vai direto ao painel, sem passar pelo WhatsApp (painel: Configurar > Pedido e checkout; sem a chave = ligado).
+    cashDirect: c.pagamento?.dinheiroDireto !== false,
     cartReminder: c.carrinhoEspera ?? null,
     // Rodapé (config.rodape) e campo de cupom no carrinho (config.pagamento.cupomNoCarrinho): sem a chave = ligados (aprovado em 28/12).
     footer: c.rodape ?? {},
@@ -221,6 +230,7 @@ function toSettings(c: Raw) {
       // levar o cliente a um beco sem saída.
       online: !!pag.metodosAceitos?.online && !!(loja.asaasLinkPagamento ?? "").trim(),
     },
+    cashOn: dinheiroOnde(pag),
     deliveryEnabled: loja.entregaAtiva !== false,
     pickupEnabled: loja.retiradaAtiva !== false,
     // Entrega ou retirada sem nada marcado (Fernando, 30/12). Painel: Entrega e retirada. Sem a chave = o cliente sempre escolhe.
@@ -647,7 +657,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     if (args.delivery === "entrega" && !settings.deliveryEnabled) throw new Error("A loja está só com retirada no momento. Escolha retirada pra fechar o pedido.");
     if (args.delivery === "retirada" && !settings.pickupEnabled) throw new Error("A loja está só com entrega no momento. Escolha entrega pra fechar o pedido.");
     const method = args.paymentMethod ?? "pix";
-    if (!(settings.paymentMethods as Raw)[method]) throw new Error("Essa forma de pagamento não está aceita no momento. Escolha outra pra fechar o pedido.");
+    if (!(settings.paymentMethods as Raw)[method] || (method === "dinheiro" && !settings.cashOn[args.delivery === "entrega" ? "entrega" : "retirada"])) throw new Error("Essa forma de pagamento não está aceita no momento. Escolha outra pra fechar o pedido.");
     setQtyDiscountConfig(d.config.descontoQuantidade);
     const lines: { product: ReturnType<typeof toProduct>; flavor: string; qty: number }[] = [];
     for (const item of args.items) {

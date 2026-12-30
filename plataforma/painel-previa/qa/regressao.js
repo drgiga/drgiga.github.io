@@ -162,6 +162,17 @@ for(const [vp,W,H] of [['cel',390,844],['pc',1366,800]]){
   await p.click('[data-pfopen]');await p.click('[data-pfk="per|7"]');const q=+(/\d+/.exec(await p.innerText('[data-pfok]'))||[0])[0];await p.click('[data-pfok]');await p.waitForTimeout(150);o.acha=q>0&&await n()==q;
   if(vp=='cel'){await p.click('.nv-et [data-ofil="0"]');o.etapa=await n()==0&&(await vis()).includes('Nenhum pedido com esse filtro')}await p.locator('[data-pfclear]').first().click();o.limpa=!await p.locator('.fchip').count();
   ok('R29 Pedidos: filtro procura em todas as etapas',vp,Object.values(o).every(Boolean)&&!p._e.length,JSON.stringify({...o,q,e:p._e}))}catch(e){ok('R29 (erro)',vp,false,'ERRO: '+e.message.split('\n')[0])}await p.close()}
+ // R30 (30/12) filtro escolhido continua à vista depois do toque; quem rolou a fileira não é puxado de volta; "Ver todos" vira "Mostrar menos" e recolhe
+ {const p=await P();try{const cel=vp=='cel',o={};const vis=s=>p.evaluate(s=>{const r=document.querySelector(s),L=r.querySelectorAll('.on'),c=L[0].getBoundingClientRect(),f=r.getBoundingClientRect();return L.length==1&&c.left>=f.left-1&&c.right<=f.right+1},s);
+  await p.evaluate(()=>go('crm'));await p.waitForTimeout(120);
+  for(const k of ['uma','volta','resp','rec','']){const b=p.locator(`.crmmt2 [data-crmg="${k}"]`);if(await b.count()){await b.click();o['crm '+k]=await vis('.crmmt2')}}
+  const x=()=>p.evaluate(()=>document.querySelector('.crmmt2').scrollLeft);
+  if(cel){await p.evaluate(()=>{document.querySelector('.crmmt2').scrollLeft=150});await p.evaluate(()=>render());o.fica=await x()==150;await p.evaluate(()=>{go('inicio');go('crm')});o.volta0=await x()==0;
+   await p.evaluate(()=>{window.__qa.S.ofil='';go('produtos')});const t=p.locator('#main .tabs button').last();await t.click();o.produtos=await vis('#main .tabs');
+   await p.evaluate(()=>go('crm'));const n=()=>p.locator('.crmh .rcr').count(),bt=()=>p.locator('.clabr').innerText(),tot=+(await bt()).match(/\((\d+)\)/)[1];o.curta=await n()==6;await p.locator('.clabr').click();o.abre=await n()==tot&&/Mostrar menos/.test(await bt());
+   await p.locator('.clabr').click();o.recolhe=await n()==6&&/Ver todos/.test(await bt());await p.locator('.clabr').click();await p.locator('.clmais[data-menos]').click();o.embaixo=await n()==6&&await p.evaluate(()=>{const b=document.querySelector('.clabr').getBoundingClientRect();return b.top>0&&b.bottom<innerHeight})}
+  await p.evaluate(()=>{const S=window.__qa.S,c=S.cl[0];for(let i=0;S.cl.length<60;i++)S.cl.push({...c,id:'x'+i,nome:'Pessoa '+i});S.clModo='todos';go('clientes')});const L=()=>p.locator('#main .rclist .rco').count();o.cl25=await L()==25;await p.click('[data-clmais]');o.cl60=await L()==60;const y=await p.locator('[data-menos]').evaluate(e=>e.getBoundingClientRect().top);await p.locator('[data-menos]').click();o.clVolta=await L()==25&&await p.locator('[data-clmais]').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>0&&r.top<innerHeight});
+  ok('R30 filtro escolhido à vista e lista que abre e recolhe',vp,Object.values(o).every(Boolean)&&!p._e.length,JSON.stringify({...o,e:p._e}))}catch(e){ok('R30 (erro)',vp,false,'ERRO: '+e.message.split('\n')[0])}await p.close()}
  await ctx.close()}
 await b.close();
 const f=res.filter(r=>r[0]=='FALHOU');console.log(res.map(r=>r.join(' | ')).join('\n'));console.log(`\n${res.length-f.length} de ${res.length} passaram`);process.exit(f.length?1:0)})();

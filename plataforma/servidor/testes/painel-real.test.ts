@@ -538,7 +538,7 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(PUTS[2].config.checkoutCpf).toBeUndefined(); // sem mexer, a chave não aparece no site
     expect(PUTS[3].config.checkoutCpf).toEqual({ ativo: true, dica: "Frase do CPF" });
     expect(PUTS[3].config.pagamento).toEqual({ ...PUTS[2].config.pagamento, descontoPorItem: false, conferirEstoque: false, cupomNoCarrinho: false }); // desconto do cupom em cada item
-    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque e o cupom no carrinho)");
+    await expect.poll(() => alertas.join("|"), { timeout: 15000 }).toContain("pedido e checkout (fora o e-mail, o CPF, o desconto por item, a conferência do estoque, o cupom no carrinho e o dinheiro)");
     // 2d) editor da loja: abre com os banners, benefícios, parcerias e objetivos do site; muda texto e publica só isso
     await p.evaluate(() => (window as any).__painel.go("vitrine", "")); await p.waitForTimeout(400); await p.waitForFunction(() => (window as any).__painel.S.lj?.home);
     const lj0 = await p.evaluate(() => { const S = (window as any).__painel.S, h = (t: string) => S.lj.home.find((x: any) => x.tipo === t).cfg; return { b: h("banners").itens.map((x: any) => x.t), pag: h("beneficios").pag, parc: h("parcerias").itens.map((x: any) => x.btn), obj: h("objetivos").itens.map((x: any) => x.l), msgs: S.letreiro.msgs.map((m: any) => m.t ?? m) }; });
@@ -564,6 +564,12 @@ describe.skipIf(!pronto)("painel real", () => {
       for (const k of ["img", "imgCel"]) { await p.setInputFiles(`[data-ljimg="${base}.${k}"]`, { name: k + ".png", mimeType: "image/png", buffer: k === "img" ? png : Buffer.concat([png, Buffer.from([0])]) }); await expect.poll(() => p.evaluate(([b, k]: any) => { const S = (window as any).__painel.S; return !!b.split(".").reduce((o: any, x: string) => o[x], S.lj)[k]; }, [base, k])).toBe(true); }
       await p.fill(`[data-lj="${base}.t"]`, "Banner com sabor");
       await p.selectOption(`[data-lj="${base}.dt"]`, "produto"); await p.selectOption(`[data-lj="${base}.dv"]`, comSabor.sku);
+      { // a lista do link é a dos produtos da loja (30/12: era uma lista fixa de exemplo), e um código que saiu da loja continua aparecendo como escolhido
+        const op = () => p.$$eval(`[data-lj="${base}.dv"] option`, (l: any[]) => l.map((x) => x.value).filter(Boolean)), sel = () => p.inputValue(`[data-lj="${base}.dv"]`);
+        const loja = await p.evaluate(() => (window as any).__painel.S.produtos.map((x: any) => x.sku)); expect((await op()).sort()).toEqual(loja.sort());
+        const troca = (v: string) => p.evaluate(([b, v]: any) => { const P = (window as any).__painel; b.split(".").reduce((o: any, x: string) => o[x], P.S.lj).dv = v; P.render(); }, [base, v]);
+        await troca("SKU-QUE-SAIU"); expect(await sel()).toBe("SKU-QUE-SAIU"); await troca(comSabor.sku); expect(await sel()).toBe(comSabor.sku);
+      }
       await p.selectOption(`[data-lj="${base}.sab"]`, comSabor.v[1].l);
       if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/banner-novo.png" });
       await p.evaluate((b: string) => { const P = (window as any).__painel; b.split(".").reduce((o: any, x) => o[x], P.S.lj).on = true; }, base);

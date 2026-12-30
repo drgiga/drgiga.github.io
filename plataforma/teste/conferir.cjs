@@ -44,7 +44,7 @@ const confere = (ok, n, extra = "") => { if (!ok) falhas++; console.log(`${ok ? 
     await seguir(); await p.waitForTimeout(500);
     await D.locator("button:visible", { hasText: /Retirada/ }).first().click(); await p.waitForTimeout(300); await seguir();
     await D.locator("label:visible,button:visible", { hasText: /^\s*Pix/i }).first().click(); await p.waitForTimeout(300);
-    await D.locator("a:visible,button:visible", { hasText: /enviar pedido/i }).last().click();
+    await D.locator("a:visible,button:visible", { hasText: /enviar pedido|prefiro finalizar pelo whatsapp/i }).last().click();
     await p.waitForURL(/\/teste\/zap\//); await foto("3-whatsapp");
     confere(/TOTAL/i.test(await p.locator("pre").innerText()), "o pedido termina na tela de WhatsApp de teste, com o total");
 
