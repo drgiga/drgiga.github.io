@@ -3,7 +3,7 @@
 // Usa uma chave NOVA do Asaas (a da conta já usada pelo Vendizap não é tocada).
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, json } from "./util";
-import { mudarSituacao } from "./pedidos";
+import { avisarPagoEmDobro, mudarSituacao } from "./pedidos";
 import { jaDevolvido } from "./devolvidos";
 
 // Duas contas (25/12): a de testes (sandbox, ASAAS_API_KEY) continua para o teste do painel e a página de teste;
@@ -100,6 +100,7 @@ export async function webhookAsaas(env: Env, req: Request) {
           env.DB.prepare("UPDATE pedidos SET pagamento_status='pago', atualizado_em=? WHERE id=?").bind(agora(), ped.id),
           env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) VALUES (?,?,?,?,?,?)").bind(ped.id, ped.situacao, ped.situacao, "ATENÇÃO: pagamento confirmado pelo Asaas com o pedido já " + ped.situacao + ". Confira o estoque e fale com o cliente (estornar ou reativar).", "asaas", agora()),
         ]);
+        await avisarPagoEmDobro(env, ped.id);
         resultado = "pago_fora_do_prazo";
       }
       else if ((ev.event === "CHECKOUT_EXPIRED" || ev.event === "CHECKOUT_CANCELED") && ped.situacao === "aguardando_pagamento") {
@@ -168,7 +169,7 @@ export async function cancelarCheckoutAsaas(env: Env, pedidoId: string) {
   const conta = contaDoPedido(env, ped);
   if (!conta.chave) return;
   try {
-    const r = await fetch(`${conta.base}/checkouts/${encodeURIComponent(String(ped.asaas_checkout_id))}/cancel`, { method: "POST", headers: { access_token: conta.chave, "User-Agent": "drgiga-plataforma" } });
+    const r = await fetch(`${conta.base}/checkouts/${encodeURIComponent(String(ped.asaas_checkout_id))}/cancel`, { method: "POST", headers: { access_token: conta.chave, "User-Agent": "drgiga-plataforma" }, signal: AbortSignal.timeout(5000) }); // o cliente está esperando a confirmação do pedido
     if (!r.ok) console.error("asaas cancelar checkout", pedidoId, r.status);
   } catch (e) { console.error("asaas cancelar checkout", pedidoId, e); }
 }
