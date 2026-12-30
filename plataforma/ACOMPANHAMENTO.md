@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Pedidos: enviar o comprovante da venda do PDV pelo WhatsApp (30/12, imagem aprovada pelo Fernando no cartão "Pode construir")
+- Ficha da venda do Olist: "Enviar comprovante" mostra a mensagem pronta e abre o WhatsApp do cliente (ou copia). Quem envia é a pessoa, uma por uma. O texto diz que não é nota fiscal.
+- Na volta, "Você enviou?": só o "Enviei" anota, na venda ("Comprovante enviado") e na ficha do cliente. É registro do CRM do tipo conversa ("Comprovante da venda nº X"): não conta no descanso das promoções. Sem migração.
+- Não oferece enviar: venda sem cliente, cliente sem celular, produtos que ainda não chegaram do Olist, cancelada, marketplace e venda digitada ainda em aberto. "Ações da venda > Compartilhar comprovante" (e-mail ou copiar) continua e usa o mesmo texto.
+- Código em `servidor/publico/painel/comprovante.js` (fora da página, pelo limite de peso). Teste: `comprovante.test.ts`. Volta: reverter este commit.
+- Limites: parcelas e troco não vêm na venda copiada do Olist. Falta o teste no iPhone.
+
 ## Painel: descanso da promoção, planilhas e acertos (30/12, ok do Fernando)
 - Mandar promoção: quem recebeu volta para a lista depois de 15 dias (Configurar > CRM, `recompra.cfg.crm.promoD`). Quem nunca recebeu vem primeiro, depois quem recebeu há mais tempo. A tela mostra "Faltam" e "Já receberam", com a data em que cada um volta. O descanso geral (7 dias depois de qualquer mensagem de venda) continua valendo junto. O registro da promoção para um grupo passou a ser "Promoção: (grupo)"; os antigos, só com o nome do grupo, seguem reconhecidos.
 - Aniversário não espera descanso nenhum. O parabéns mandado pelo grupo Aniversariantes grava "Aniversário", como o do CRM, e não repete no ano.
