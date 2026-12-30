@@ -10,7 +10,7 @@ import { importar } from "../src/catalogo";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", FOTOS = process.env.FOTOS, J = { "Content-Type": "application/json" };
-let env: any, fim: any, nav: any, cookie = ""; const erros: string[] = [];
+let env: any, fim: any, nav: any, cookie = "", crm = { ms: 0, falha: false }; const erros: string[] = [];
 const HOJE = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 
 describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("comprovante da venda do PDV", () => {
@@ -19,14 +19,15 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("comprovante da 
     await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, forma, itens, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,?,?,'x')").bind(id, String(id), HOJE, nome, valor, x.sit ?? "Entregue", x.forma ?? "pix", x.semItens ? null : JSON.stringify(itens), x.semItens ? 0 : 1).run();
     await env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, origem, criado, contato_id, em) VALUES (?,?,?,?,'x')").bind(id, x.origem ?? 1, HOJE + " 10:12:00", x.contato ?? null).run();
   };
-  async function abrir(tam = { width: 390, height: 844 }) {
+  async function abrir(tam = { width: 390, height: 844 }, espera = true) {
     const c = await nav.newContext({ viewport: tam, deviceScaleFactor: FOTOS ? 2 : 1, permissions: ["clipboard-read", "clipboard-write"] }), p = await c.newPage(); p.setDefaultTimeout(15000); p.on("pageerror", (e: any) => erros.push(String(e)));
     await c.route("**/*", async (rt: any) => {
       const q = rt.request(), u = new URL(q.url()); if (u.origin !== BASE) return rt.fulfill({ status: 200, contentType: "text/html", body: "fora" });
       if (u.pathname.startsWith("/painel/")) { const f = resolve(PUB, "." + (u.pathname.endsWith("/") ? u.pathname + "index.html" : u.pathname)); return existsSync(f) ? rt.fulfill({ body: readFileSync(f), contentType: f.endsWith(".js") ? "application/javascript" : f.endsWith(".html") ? "text/html; charset=utf-8" : "application/octet-stream" }) : rt.fulfill({ status: 404, body: "" }); }
+      if (u.pathname === "/api/admin/crm" && q.method() === "GET") { if (crm.falha) return rt.fulfill({ status: 500, contentType: "application/json", body: '{"erro":"fora do ar"}' }); if (crm.ms) await new Promise((f) => setTimeout(f, crm.ms)); }
       const s = await worker.fetch(new Request(q.url(), { method: q.method(), headers: { ...q.headers(), Cookie: cookie }, body: q.postData() ?? undefined }), env); await rt.fulfill({ status: s.status, headers: Object.fromEntries(s.headers), body: Buffer.from(await s.arrayBuffer()) });
     });
-    await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector("body:not(.rl-abrindo) .nv-et, body:not(.rl-abrindo) .nv-col"); await p.waitForFunction(() => (window as any).__painel?.S.pedOl?.some((x: any) => x.n === "8801") && (window as any).__painel.S.cl.length > 0); return p;
+    await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector("body:not(.rl-abrindo) .nv-et, body:not(.rl-abrindo) .nv-col"); await p.waitForFunction((e: boolean) => (window as any).__painel?.S.pedOl?.some((x: any) => x.n === "8801") && (!e || (window as any).__painel.S.cl.length > 0), espera); return p;
   }
   const ficha = async (p: any, id: number) => { await p.evaluate((id: number) => { (window as any).__painel.closeSheet(); const b = document.createElement("button"); b.dataset.pol = String(id); document.body.append(b); b.click(); b.remove(); }, id); await p.waitForSelector("#layer .nv-f"); };
   const foto = async (p: any, n: string) => { if (FOTOS) { await p.waitForTimeout(500); await p.screenshot({ path: join(FOTOS, n + ".png") }); } };
@@ -63,6 +64,17 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("comprovante da 
     const p = await abrir({ width: 1366, height: 768 }); await p.waitForFunction(() => (window as any).__painel.S.crm?.length); await ficha(p, 8801); expect(await p.locator("#layer .cmp-a.ok").count()).toBe(1); await foto(p, "c5-pc");
     await p.click("#layer [data-cmp]"); await p.waitForSelector("#layer .cmp-z"); await foto(p, "c6-pc-mensagem"); await p.click("#layer .shbk"); await p.waitForSelector("#layer .nv-f");
     await p.click("#layer [data-olmais]"); await p.click('#layer [data-pult]'); await p.click("#layer [data-pficha]"); await p.waitForSelector("#layer .crmtl"); expect(await p.innerText("#layer")).toContain("Comprovante da venda nº 8801"); await foto(p, "c7-ficha"); await p.close();
+  }, 60_000);
+  it("internet lenta: a venda já enviada não parece nunca enviada, e a tela se corrige quando o histórico chega", async () => {
+    crm.ms = 5000; const p = await abrir(undefined, false), t = () => p.innerText("#layer .sheet [role=dialog]");
+    try {
+      await ficha(p, 8801); expect(await t()).toContain("Conferindo se este comprovante já foi enviado"); expect(await p.locator("#layer .st-f .btn.p").count()).toBe(0);
+      await p.click("#layer [data-cmp]"); expect(await t()).toContain("Conferindo se este comprovante"); await foto(p, "c9-conferindo"); await p.click("#layer .shbk"); await p.waitForSelector("#layer .nv-f");
+      await p.waitForSelector("#layer .cmp-a.ok"); expect(await p.locator("#layer .st-f [data-cmp]").innerText()).toBe("Enviar de novo"); // sozinha, sem fechar e abrir
+      await p.click("#layer [data-cmp]"); expect(await t()).toMatch(/Este comprovante já foi enviado\s*Hoje, /); await foto(p, "c10-ja-enviado"); await p.close();
+      const q = await abrir(undefined, false); await ficha(q, 8801); await q.click("#layer [data-cmp]"); await q.waitForSelector("#layer [data-cmpv] .cmp-a.ok"); await q.close(); // o mesmo com a mensagem aberta
+    } finally { crm.ms = 0; }
+    crm.falha = true; try { const q = await abrir(undefined, false); await q.waitForFunction(() => (window as any).__painel.S.crmFalhou); await ficha(q, 8801); expect(await q.innerText("#layer")).toContain("O histórico não carregou."); await q.close(); } finally { crm.falha = false; }
   }, 60_000);
   it("sem cliente, sem celular, sem os produtos, cancelada ou ainda em aberto: não oferece enviar", async () => {
     const p = await abrir(), bt = () => p.locator("#layer .st-f [data-cmp]").count();
