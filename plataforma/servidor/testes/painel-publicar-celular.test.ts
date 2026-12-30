@@ -124,9 +124,24 @@ describe.skipIf(!pronto)("faixa Publicar no celular", () => {
     config = { ...DADOS.config, letreiroTopo: { ...DADOS.config.letreiroTopo, mensagens: ["PUBLICADO POR OUTRO"] } };
     await entrar(q); expect(await msg0(q)).toBe("PUBLICADO POR OUTRO"); expect(avisos.join()).toContain("letreiro"); config = DADOS.config;
     await entrar(q); await abrirLetreiro(q); await q.locator(CAMPO).fill("VOU DESCARTAR"); await q.waitForTimeout(500);
-    await q.locator("#pubGo").click(); await q.locator("[data-pubdesc]").click(); await q.waitForTimeout(500);
+    await q.locator("#pubGo").click(); await q.locator("[data-pubdesc]").click(); await q.locator("[data-pubdescok]").click(); await q.waitForTimeout(500);
     await entrar(q); expect(await msg0(q)).toBe(DADOS.config.letreiroTopo.mensagens[0]); expect(erros).toEqual([]); await q.context().close();
   }, 90_000);
+
+  it("Descartar fica à vista na faixa, cabe no celular, pergunta antes e volta ao que está na loja", async () => {
+    const { q } = await nova(); await entrar(q); await abrirLetreiro(q); const site = await msg0(q), dis = q.locator("#pubDis"), pend = () => q.evaluate(() => (window as any).__painel.S.pend.length);
+    await q.locator(CAMPO).fill("NÃO QUERO MAIS"); expect(await dis.isVisible()).toBe(true);
+    for (const width of [390, 360, 320]) { // nada sai da faixa, nem fica um por cima do outro
+      await q.setViewportSize({ width, height: 664 }); await q.waitForTimeout(250);
+      const [f, ...x] = await q.evaluate(() => ["#pub>div", "#pubTxt>span", "#pubDis", "#pubPrev", "#pubGo"].map((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return [r.left, r.right, r.height]; }));
+      expect(x[0][0]).toBeGreaterThanOrEqual(f[0]); expect(x[3][1]).toBeLessThanOrEqual(f[1]); for (let i = 1; i < 4; i++) expect(x[i][0]).toBeGreaterThanOrEqual(x[i - 1][1]); expect(f[2]).toBeLessThan(80);
+    }
+    await q.setViewportSize({ width: 390, height: 664 }); await q.waitForTimeout(250);
+    await dis.click(); expect(await q.innerText("#layer")).toContain("A loja continua como está"); expect(await q.locator("#layer li").count()).toBeGreaterThan(0);
+    await q.locator("#layer .sfoot [data-close], #layer button:text('Continuar editando')").first().click(); expect([await msg0(q), await pend()]).toEqual(["NÃO QUERO MAIS", 1]);
+    await dis.click(); await q.locator("[data-pubdescok]").click(); await expect.poll(pend).toBe(0);
+    await expect.poll(() => q.locator("#pub").isVisible()).toBe(false); expect(await msg0(q)).toBe(site); await entrar(q); expect(await msg0(q)).toBe(site); await q.context().close();
+  }, 60_000);
 
   it("esconder o letreiro avisa em destaque; depois de publicar, acompanha até chegar à loja, mesmo recarregando", async () => {
     const { q, avisos } = await nova(); chegou = false; await entrar(q); await abrirLetreiro(q);
