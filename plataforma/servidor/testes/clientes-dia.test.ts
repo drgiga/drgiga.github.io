@@ -79,6 +79,12 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await p.mouse.move(b.x + 9, b.y + 9); await p.mouse.down(); await p.waitForTimeout(80); await p.mouse.up();
     expect(await p.locator(".clfx").count()).toBe(0); expect((await nomes()).sort()).toEqual(["ACADEMIA XPTO LTDA", "Natália da Silva"]);
   });
+  it("Comprou por: aparece Olist, e a lista automática já salva com Balcão continua com os mesmos clientes (30/12)", async () => {
+    await casa(); await ev(() => { const P = (window as any).__painel; P.S._listasAntes = P.S.clListas; P.S.clListas = [{ id: "lorig", nome: "Da loja", cor: "az", tipo: "auto", ids: [], F: { orig: "Balcão" } }]; P.S.clModo = "l:lorig"; P.render(); });
+    expect(await nomes()).toHaveLength(5); const t = await p.locator(".cllauto").innerText(); expect(t).toContain("Origem: Olist"); expect(t).not.toContain("Balcão");
+    await p.click("[data-cleditf]"); expect(await p.locator('[data-clf="orig"] option').allInnerTexts()).toEqual(["Todos", "Site", "Olist", "WhatsApp"]); expect(await p.inputValue('[data-clf="orig"]')).toBe("Balcão");
+    await ev(() => { const S = (window as any).__painel.S; S.clListas = S._listasAntes; delete S._listasAntes; S._editL = null; }); await casa(); await p.waitForTimeout(50); await ev(() => { (window as any).__painel.S._clFxM = false; });
+  });
   it("o mesmo bairro escrito de dois jeitos é um só; lista salva com o jeito antigo continua valendo", async () => {
     await casa(); await p.click("[data-clfx]"); expect(await p.locator('[data-clf="bairro"] option').allInnerTexts()).toEqual(["Todos", "Candeias", "Piedade"]);
     await ev(() => { const P = (window as any).__painel; P.S.clF = { bairro: "CANDEIAS" }; P.S.clFx = false; P.render(); }); expect((await nomes()).length).toBe(2);

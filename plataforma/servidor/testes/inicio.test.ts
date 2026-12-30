@@ -70,7 +70,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Início do pain
   it("vendas abrem em Site sem mexer nos Relatórios, e o estoque mostra só o que vendeu", async () => {
     await p.evaluate(() => { const S = (window as any).__painel.S; S.ror = "todas"; const v = S.produtos.find((x: any) => x.sku === S.pedidos[0]._itens[0].sku), o = S.produtos.find((x: any) => x !== v && !x.v && x.site); v.st = 2; o.st = 1; (window as any).__painel.render(); (window as any).__painel.go("inicio", ""); });
     expect(await p.innerText("[data-irorab]")).toContain("Site"); expect(await p.evaluate(() => (window as any).__painel.S.ror)).toBe("todas");
-    await p.click("[data-irorab]"); await p.click('[data-iror="PDV"]'); expect(await p.innerText("[data-irorab]")).toContain("Presencial"); expect(await p.evaluate(() => (window as any).__painel.S.ror)).toBe("todas");
+    await p.click("[data-irorab]"); await p.click('[data-iror="PDV"]'); expect(await p.innerText("[data-irorab]")).toContain("PDV Olist"); expect(await p.evaluate(() => (window as any).__painel.S.ror)).toBe("todas");
     expect(await p.innerText("[data-iniest] em")).toBe("1"); await p.evaluate(() => Object.assign((window as any).__painel.S, { pview: "produtos", estq: "zzz", ecat: "whey", ef: "z" })); // aba, busca e filtro de antes não atrapalham
     await p.click("[data-iniest]"); expect(await p.locator("#main .er2").count()).toBe(1); await foto("i4-estoque");
     await p.click("[data-evendx]"); expect(await p.locator("#main .er2").count()).toBeGreaterThan(1);
