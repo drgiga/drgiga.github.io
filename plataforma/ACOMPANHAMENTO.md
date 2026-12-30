@@ -10,6 +10,18 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Link de kit com cupom: voltou a levar `?cupom=` (a troca de domínio tinha parado isso).
 - Testes: `servidor/testes/painel-cupom-compartilhar.test.ts` e `loja/testes/rodape-cupom.cjs`. Volta: reverter este commit (antes: 88fd55b1).
 
+## Painel: aviso de quem já está separando, voltar fecha a ficha e inativos com 6 meses (30/12, ok do Fernando)
+- Dois aparelhos no mesmo pedido: `POST /api/admin/pedidos/:id/situacao` para uma situação em que o pedido já está responde `igual` com `quem`, `em` e `eu`. O painel abre um aviso com o nome e a hora em vez de dizer que deu certo. O toque repetido da mesma pessoa em menos de 20 segundos passa sem aviso. A ficha em separação mostra "Separando com (nome)".
+- Voltar do aparelho com ficha aberta: abrir uma ficha põe um passo no histórico do navegador (mesmo endereço, `{ficha:1}`). O voltar toca na seta da ficha, se houver, ou no X, com a pergunta de "sair sem salvar" quando for o caso. Fechada pelo X, o passo que sobra é pulado sozinho.
+- Inativo é quem passou de 6 meses sem comprar, comprou uma ou dez vezes. "Em risco" vai de 4 meses até esse prazo, para todos. O prazo muda em Configurar > CRM (`recompra.cfg.crm.inaM`, em meses). A sugestão "trazer de volta" do CRM não mudou: 2 compras ou mais, parado há 4 a 8 meses.
+- Mandar promoção mostra "N enviadas hoje" (toda mensagem de venda do dia, de qualquer pessoa ou aparelho) e, a partir de 50, sugere continuar amanhã. Não bloqueia. O número muda em Configurar > CRM (`recompra.cfg.crm.maxD`; 0 não avisa).
+- Testes: `painel-voltar.test.ts` e `clientes-dia.test.ts`. O gesto de voltar foi testado só no Chromium: falta o iPhone.
+
+## Clientes: tipo de cadastro e "Fornecedores e outros" (30/12, pedido do Fernando)
+- `cad` na ficha (gravado em `clExtra`, por cliente): vazio = cliente; `forn`, `emp`, `ambos`, `duv`, `uso`. Fornecedor, em dúvida e despesa saem de `S.cl` e ficam em `S.clFora`: fora de grupos, listas, totais, CRM, recompra e promoção. Cliente empresa e "os dois" seguem na lista, com etiqueta; se só compraram em marketplace, vão para o grupo separado. Quem reparte é `S.clReparte` (painel.tpl.html).
+- Continuam achados pela busca de Clientes, pela lupa do topo e no CRM (nova negociação), sempre com a etiqueta. Muda em Ficha > Dados > Tipo de cadastro, nos dois sentidos. Pedidos, vendas e relatórios não mudam, e nada vai ao Olist.
+- Volta: reverter o commit. As marcas ficam guardadas e sem efeito.
+
 ## Dinheiro só na retirada e pedido em dinheiro direto (26/12, decidido pelo Fernando; entra no ar junto com o pagamento online)
 - Onde vale o dinheiro: `config.pagamento.dinheiroRetirada` e `dinheiroEntrega`. Sem a chave, retirada sempre e entrega só enquanto não há pagamento pelo site: ligar o pagamento online já tira o dinheiro da entrega, sem outro passo. A regra (`dinheiroOnde`) está igual em `servidor/src/preco.ts`, `loja/src/shim/local-api.ts` e `real.js`; quem mudar uma muda as três.
 - Pedido direto: com Dinheiro, a loja mostra "Finalizar pedido", espera o painel confirmar (até 12 s) e mostra "Pedido recebido!", com o WhatsApp opcional. Se não confirmar, volta o botão do WhatsApp e a cópia fica guardada para ir depois, sem duplicar.
@@ -188,6 +200,7 @@ Volta: dc6aa2cc. Só painel (`painel.tpl.html`), sem servidor nem migração; a 
 - **Internet lenta:** até a primeira resposta a tela diz "Carregando clientes..."; se falhar, avisa e deixa tentar de novo (`S.clEst`, `clEspera`). Nunca mostra 0 clientes por falta de resposta. "Ver mais" abre de 200 em 200.
 - **Saíram da entrada:** "Faça agora", "Saúde da base", "voltam a comprar" e "por cliente". Os mesmos clientes continuam em "Produto acabando", "Em risco", "Novos" e "Aniversariantes".
 - **Sem ajuste novo em Configurar:** é organização de tela. O que aparece em cada cliente continua no olho ao lado da busca.
+- **Total do cliente (Fernando, 30/12; volta 4df73e92):** saiu das linhas das listas e da lupa. Aparece só no Top 20 e dentro do contato, no alto, como "Total já comprado". Quem quiser ver nas listas liga no olho ao lado da busca (vale até recarregar o painel).
 - **Para juntar com o CRM:** os estilos `clgt`, `clgrid`, `clacts`, `clsmart`, `clbar` e `clleg` ficaram porque o CRM (branch ar0m8f) ainda usa. A ficha do cliente não mudou aqui: vale a do CRM.
 
 ## Clientes: correções do teste geral (28/12)
