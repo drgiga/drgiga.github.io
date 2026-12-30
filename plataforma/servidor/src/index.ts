@@ -180,7 +180,7 @@ async function historicoDosPedidos(env: Env) {
   }
   return m;
 }
-const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
+const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, p.pagamento_status, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
 async function vendaDosPedidos(env: Env) { const m = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m); return m; }
 /** Para o envio (30/12): a ligação certa e, na falta dela, o palpite (balcão ou sem telefone). O palpite só faz parar e perguntar à loja. */
@@ -212,7 +212,10 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
   // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
   // (nas observações, mesmo celular, até 7 dias; ou no nº do e-commerce com data e valor), depois a de valor mais próximo
   // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número, ou no fim, por palpite estreito.
-  const usadas = new Set<number>(), juntados = new Set<Raw>();
+  // Pedido que não foi pago (expirou, ou o Pix ainda está aberto) não esconde venda ativa: o cliente pode ter desistido do site e comprado de
+  // outro jeito, e a venda sumia dos totais (30/12, supervisor). Por celular e valor nem junta; pelo nº do site junta (`ligadas`), mas ela aparece.
+  const semPagar = (p: Raw) => ["expirado", "aguardando_pagamento"].includes(p.situacao) && p.pagamento_status !== "pago";
+  const usadas = new Set<number>(), aVista = new Set<number>(), juntados = new Set<Raw>();
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
   const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
   // venda que saiu daqui (olist-envio.ts): a ligação é certa, sem palpite. Cancelada lá, volta a valer a regra comum
@@ -237,11 +240,11 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
       const numEc = !!o.ecommerce && nums.includes(String(o.ecommerce).replace(/^#/, ""));
       let n = Infinity;
       if ((fone && numObs && dias <= 7 * 86_400_000) || (numEc && valor && dias <= 3 * 86_400_000)) n = 0;
-      else if (o.origem !== 1 && fone && valor && dias <= 3 * 86_400_000) n = 1 + Math.abs(t - v) / Math.max(1, v);
+      else if (o.origem !== 1 && !semPagar(p) && fone && valor && dias <= 3 * 86_400_000) n = 1 + Math.abs(t - v) / Math.max(1, v);
       if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
-    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); juntados.add(p); }
+    if (melhor) { usadas.add(melhor.olist_id); if (semPagar(p) && !/^cancel/i.test(String(melhor.situacao ?? ""))) aVista.add(melhor.olist_id); ligadas?.set(p.id, melhor); juntados.add(p); }
   }
   // Lançada no balcão, ou sem telefone no Olist (29/12, Fernando: a mesma venda aparecia duas vezes): só com valor igual até no centavo,
   // até 1 dia, e o mesmo celular ou, faltando o telefone num dos lados, o mesmo nome completo. É palpite: vale só para não repetir na
@@ -252,7 +255,7 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
     const x = vendaParecida(p, ol.filter((x) => !usadas.has(x.o.olist_id)));
     if (x) { usadas.add(x.o.olist_id); palpites?.set(p.id, x.o); }
   }
-  const mesmo = (o: Raw) => usadas.has(o.olist_id);
+  const mesmo = (o: Raw) => usadas.has(o.olist_id) && !aVista.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
   return ol.filter(({ o }) => !mesmo(o)).map(({ o, mkt }) => ({
     olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,

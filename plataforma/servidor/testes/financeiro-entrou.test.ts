@@ -112,11 +112,19 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Financeiro > O 
     await env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado' WHERE id=?").bind(o.id).run(); await p.reload(); await p.waitForSelector("[data-fnhoje]"); await p.waitForFunction(() => (window as any).__painel.S.pedidos.every((x: any) => x.real)); await p.click("[data-fnhoje]"); await p.click('[data-feop="fi"]'); await p.click('[data-fef="q|ontem"]'); await p.click("[data-fever]"); expect(await hero(p)).toContain("R$ 30,00");
     expect(erros).toEqual([]); await p.close();
   });
+  it("Pix do site que expirou não esconde a venda digitada no Olist para o mesmo cliente", async () => {
+    const x = await enviar({ ref: "8105", name: "Davi Desistiu", phone: "(81) 97777-1010", delivery: "retirada", paymentMethod: "pix", ...base }); await env.DB.prepare("UPDATE pedidos SET situacao='expirado' WHERE id=?").bind(x.id).run();
+    await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, forma, itens, itens_ok, cliente_fone, lido_em) VALUES (9010,'9010',?,'Davi Desistiu',24980,'Aprovado','Pix','[]',1,'81977771010','x')").bind(dia(0)).run();
+    const p = await abrir(); await p.click("[data-fnhoje]"); expect(await hero(p)).toContain("R$ 906,40"); expect(await p.locator(".fel", { hasText: "Davi Desistiu" }).innerText()).toMatch(/Olist · Pix/);
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=9010").run(); expect(erros).toEqual([]); await p.close();
+  });
   it("tocar na linha abre a venda certa, imprimir leva o que está na tela, e o computador não estica", async () => {
     const p = await abrir({ width: 1366, height: 800 }); await p.click("[data-fnhoje]"); await foto(p, "f5-pc");
     await p.locator(".fel", { hasText: "Balcão Cartão" }).click(); expect(await p.innerText("#layer")).toContain("#9001"); await p.keyboard.press("Escape"); await p.evaluate(() => (window as any).__painel.closeSheet());
     await p.locator('.fel[data-fnr]').first().click(); expect(await p.innerText("#layer")).toContain("Itaú"); await p.evaluate(() => (window as any).__painel.closeSheet());
     await origem(p, "o"); await p.click("[data-fnprint]"); const f = await p.innerText("#printArea"); expect(f).toContain("Olist hoje"); expect(f).toContain("3 vendas, R$ 157,00"); expect(f).not.toContain("Maria"); await p.evaluate(() => (window as any).__painel.closeSheet());
+    const [dl] = await Promise.all([p.waitForEvent("download"), p.click('[data-plan="receber"]')]), pl = readFileSync(await dl.path(), "utf8").replace("\ufeff", "").split("\r\n"); // a planilha é a desta tela, não a lista aberta antes
+    expect(dl.suggestedFilename()).toMatch(/^o-que-entrou-/); expect(pl).toHaveLength(4); expect(pl.join("\n")).toMatch(/Balcão Cartão";"9001";"Olist PDV";"Vendido";"Cartão";"";"100,00"/); expect(pl.join("\n")).not.toContain("Maria");
     // as contas a receber usam o mesmo botão Filtrar, num painel só
     await p.click("[data-fnhome]"); await p.click('[data-fngo="ab|Contas em aberto"]'); await p.click('[data-fnop="f"]'); for (const s of ["[data-fnq]", "[data-fnfm]", "[data-fnct]", "#fnVde"]) expect(await p.locator(s).count()).toBeGreaterThan(0);
     await p.fill("#fnVde", "10"); await p.click('[data-fnfm="din"]'); expect(await p.inputValue("#fnVde")).toBe("10,00"); await p.click("[data-fnvok]"); expect(await tela(p)).toContain("Nenhuma conta com esse filtro"); expect(await p.locator(".fnc.on").count()).toBe(2);
