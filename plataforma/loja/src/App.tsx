@@ -197,7 +197,7 @@ import {
   TAXONOMY, useBackLayer, useSavedCep, visitPrice, whatsappLinkProps, whatsappUrl,
 } from "./comum";
 import { POLITICA_HASH, PoliticaPrivacidade } from "./Rodape";
-import { CartSheet } from "./Carrinho";
+import { CartSheet, esquecerEscolhaEntrega } from "./Carrinho";
 import { categoryLabelOf, productSlug, slugify } from "./cartao";
 import {
   type BottomNavKey, type CatalogNavState, logoDrGiga, type MenuNavRequest, routeHash, routeUrl, type SectionRoute, WhatsAppGlyph,
@@ -513,6 +513,7 @@ export function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem("drgiga-carrinho", JSON.stringify(cart));
+      if (cart.length === 0) esquecerEscolhaEntrega();
       if (cartFirstSave.current) cartFirstSave.current = false;
       else window.localStorage.setItem(CART_TS_KEY, String(Date.now()));
     } catch {

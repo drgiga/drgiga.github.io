@@ -61,6 +61,7 @@ const real = (c) => "R$ " + (c / 100).toFixed(2).replace(".", ",").replace(/\B(?
 
   // 3 creatinas: o leve mais dá 8% e o cupom 10%. Vale só o cupom, sobre o preço cheio. O frete grátis vai a R$ 1.000 para sempre faltar.
   const t = await ate((c) => { c.descontoQuantidade = { ativo: true, faixas: [{ min: 2, pct: 5 }, { min: 3, pct: 8 }], skus: [SKU], acumulaComPromocao: true }; c.cupons = [{ codigo: "TESTE10", tipo: "percent", valor: 10, min: null, ativo: true }]; for (const f of c.frete.faixasKm) f.freteGratisAPartirDeCentavos = 100000; }, 3);
+  await t.toca(t.D.locator("#co-receber button", { hasText: /Entrega/ }));
   const cep = t.D.locator("input[name=cep]"); await cep.pressSequentially("54430050"); await t.p.waitForTimeout(2000);
   for (const [n, v] of [["street", "Rua Teste"], ["neighborhood", "Bairro Teste"], ["city", "Cidade Teste"], ["state", "PE"], ["addressNumber", "100"]]) { const i = t.D.locator(`input[name=${n}]:visible`); if ((await i.count()) && !(await i.inputValue())) await i.fill(v); }
   await t.seguir(); await t.cupom("TESTE10");

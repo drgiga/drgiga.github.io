@@ -221,6 +221,8 @@ function toSettings(c: Raw) {
     },
     deliveryEnabled: loja.entregaAtiva !== false,
     pickupEnabled: loja.retiradaAtiva !== false,
+    // Entrega ou retirada sem nada marcado (Fernando, 30/12). Painel: Entrega e retirada. Sem a chave = o cliente sempre escolhe.
+    alwaysChooseDelivery: loja.escolherEntrega !== false,
     hiddenCategories: c.categoriasOcultas ?? [],
     categoryOrder: c.ordemCategoriasPrincipais ?? [],
     goalCuration: {
