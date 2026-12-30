@@ -130,7 +130,7 @@ async function categoriasDeProduto(env: Env) {
 /** Pedidos para o painel (os 300 mais recentes) já com itens, endereço e prazo da reserva: uma chamada só. */
 async function pedidosCompletos(env: Env) {
   const lista = (extras: string) => env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, CASE WHEN p.asaas_pagamento_id LIKE 'ip:%' THEN 'InfinitePay' WHEN p.asaas_pagamento_id LIKE 'mp:%' THEN 'Mercado Pago' WHEN p.asaas_pagamento_id IS NOT NULL THEN 'Asaas' END AS pago_empresa, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
       FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>();
   const [ps, its] = await Promise.all([
     // a migração pode subir depois do código (0047, 0065, 0085): sai só a coluna que falta, e a lista abre do mesmo jeito
