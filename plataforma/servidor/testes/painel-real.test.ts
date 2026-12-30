@@ -40,7 +40,7 @@ async function confirmar(p: any, avisos: string[]) {
     await p.click("[data-pubok]"); await expect.poll(() => p.evaluate(() => document.getElementById("pubGo")!.textContent), { timeout: 15000 }).toBe("Publicar");
   } else await p.evaluate(() => (window as any).__painel.closeSheet());
 }
-const descartar = (p: any) => p.evaluate(() => (document.getElementById("pubDis") as any).click());
+const descartar = (p: any) => p.evaluate(() => { (document.getElementById("pubDis") as any).click(); (document.querySelector("[data-pubdescok]") as any).click(); });
 async function abrir() {
   const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.env.FOTOS ? 2 : 1 });
   const p = await ctx.newPage();
