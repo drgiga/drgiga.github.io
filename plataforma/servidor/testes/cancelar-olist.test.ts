@@ -13,6 +13,7 @@ import worker from "../src/index";
 
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", FOTOS = process.env.FOTOS, J = { "Content-Type": "application/json" };
 let env: any, fim: any, cookie = "", escritas: string[] = [], olistDevolve = false, estornoDevolve = true, cai = "", n = 0;
+let contas: any[] = [], contaSai = true;
 const vendas = new Map<number, any>(), saldo: Record<string, number> = {};
 const chamar = async (m: string, c: string, b?: any) => { const r = await worker.fetch(new Request(BASE + "/api/admin/" + c, { method: m, headers: { ...J, Cookie: cookie }, body: b ? JSON.stringify(b) : undefined }), env); return { s: r.status, ...(await r.json() as any) }; };
 const linha = (id: string) => env.DB.prepare("SELECT * FROM olist_cancelamentos WHERE pedido_id=?").bind(id).first();
@@ -43,9 +44,11 @@ beforeAll(async () => {
       if (cai === "recusa") return Response.json({ mensagem: "não" }, { status: 400 });
       if (c.endsWith("/situacao")) { v.situacao = JSON.parse(init.body).situacao; if (olistDevolve) devolve(); if (cai === "put") { cai = "tudo"; throw new TypeError("caiu"); } }
       if (c.endsWith("/estornar-estoque")) { if (estornoDevolve) devolve(); if (cai === "estorno") { cai = ""; throw new TypeError("caiu"); } }
+      if (c.endsWith("/estornar-contas")) { if (contaSai) contas = contas.filter((x) => x.venda !== id); if (cai === "contas") { cai = ""; throw new TypeError("caiu"); } }
       return new Response(null, { status: 204 });
     }
     if (cai === "tudo") throw new TypeError("caiu");
+    if (c === "/contas-receber") return Response.json({ itens: contas.filter((x) => x.venda === Number(u.searchParams.get("idVenda"))) });
     if (c.startsWith("/pedidos/")) return Response.json(vendas.get(id));
     if (c.startsWith("/estoque/")) return Response.json({ saldo: saldo[id] });
     return new Response("{}", { status: 404 });
@@ -53,10 +56,10 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => { vi.unstubAllGlobals(); await fim?.(); });
 beforeEach(async () => {
-  escritas = []; olistDevolve = false; estornoDevolve = true; cai = ""; saldo["501"] = 5; env.CANCELAR_OLIST = "ligado";
+  escritas = []; olistDevolve = false; estornoDevolve = true; cai = ""; contas = []; contaSai = true; saldo["501"] = 5; env.CANCELAR_OLIST = "ligado";
   for (const t of ["olist_cancelamentos", "olist_pedidos", "tentativas_login"]) await env.DB.prepare("DELETE FROM " + t).run();
   await env.DB.prepare("UPDATE pedidos SET situacao='cancelado'").run(); // não competem pela venda dos próximos
-  await Est.put(env, "olist:cancelar", JSON.stringify({ modo: "ligado", volta: "pedir" }));
+  await Est.put(env, "olist:cancelar", JSON.stringify({ modo: "ligado", volta: "pedir", contas: true }));
 });
 
 describe("cancelar também no Olist", () => {
@@ -64,7 +67,7 @@ describe("cancelar também no Olist", () => {
     env.CANCELAR_OLIST = "desligado"; const p = await lancado("TESTE Ana");
     expect(await chamar("GET", "cancelar-olist")).toEqual({ s: 200, existe: false });
     expect((await cancelar(p)).s).toBe(409); expect((await chamar("PUT", "cancelar-olist", { modo: "ligado" })).s).toBe(409);
-    const st = (await chamar("GET", "pedidos?completo=1")).situacoes; expect(st.entregue.vai).toEqual([]);
+    const st = (await chamar("GET", "pedidos?completo=1")).situacoes; expect(st.entregue.vai).toEqual(["cancelado"]);
     await minuto(); expect(escritas).toEqual([]);
   });
   it("o teste descobre se é preciso pedir o estorno, e só então deixa ligar", async () => {
@@ -72,8 +75,11 @@ describe("cancelar também no Olist", () => {
     const real = await lancado("Maria"), p = await lancado("TESTE Ana");
     expect((await cancelar(real)).s).toBe(409); expect((await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(real.id).first()).situacao).toBe("novo");
     expect((await cancelar(p)).estado).toBe("fila");
-    await minuto(6); expect(escritas).toEqual([`PUT /pedidos/${p.oid}/situacao`, `POST /pedidos/${p.oid}/estornar-estoque`]);
+    await minuto(8); expect(escritas).toEqual([`PUT /pedidos/${p.oid}/situacao`, `POST /pedidos/${p.oid}/estornar-estoque`]);
     expect(saldo["501"]).toBe(7); expect((await linha(p.id)).estado).toBe("feito"); expect((await cfgCancelar(env)).volta).toBe("pedir");
+    await expect(mudarCancelar(env, "ligado", "dono")).rejects.toThrow(/APROVADA/); // falta provar que a conta a receber sai
+    const q = await lancado("TESTE Bia"); contas = [{ id: 1, venda: q.oid, situacao: "aberto", valor: 10 }]; await cancelar(q); await minuto(8);
+    expect(escritas.at(-1)).toBe(`POST /pedidos/${q.oid}/estornar-contas`); expect(contas).toEqual([]); expect((await linha(q.id)).estado).toBe("feito"); expect((await cfgCancelar(env)).contas).toBe(true);
     expect((await mudarCancelar(env, "ligado", "dono")).modo).toBe("ligado");
   });
   it("se o Olist devolve sozinho, o estorno não é pedido", async () => {
@@ -131,6 +137,36 @@ describe("cancelar também no Olist", () => {
     expect(await cancelar(p, { voltou: true })).toMatchObject({ s: 409, erro: expect.stringMatching(/recebimento/) }); expect(await linha(p.id)).toBeNull();
     await chamar("POST", `recebimentos/${r.id}/desfazer`); expect((await cancelar(p, { voltou: true })).s).toBe(200);
   });
+  it("conta a receber: já recebida não mexe em nada; queda no estorno só confere; conta que não sai avisa", async () => {
+    const p = await lancado("Maria"); contas = [{ id: 1, venda: p.oid, situacao: "parcial", valor: 10 }];
+    expect((await chamar("GET", "cancelar-olist/prever?ids=" + p.id)).itens[0].agora).toMatchObject({ itens: [{ q: 2, saldo: 5 }], contas: [{ valor: 1000, recebida: true }], impede: expect.stringMatching(/recebido/) });
+    await cancelar(p); await minuto(3); expect(await linha(p.id)).toMatchObject({ estado: "parado", mexeu: 0, erro: expect.stringMatching(/Estorne o recebimento/) }); expect(escritas).toEqual([]);
+    contas[0].situacao = "aberto"; await chamar("POST", `pedidos/${p.id}/cancelar-olist/resolver`, { acao: "tentar" }); cai = "contas"; await minuto(8); // estornou o recebimento lá e tentou de novo
+    expect(escritas.filter((x) => x.endsWith("estornar-contas"))).toHaveLength(1); expect((await linha(p.id)).estado).toBe("feito"); expect(saldo["501"]).toBe(7);
+    contaSai = false; const q = await lancado("Bia"); contas = [{ id: 2, venda: q.oid, situacao: "aberto", valor: 10 }]; await cancelar(q); await minuto(10);
+    expect(await linha(q.id)).toMatchObject({ estado: "parado", mexeu: 1, erro: expect.stringMatching(/continua no Olist/) }); expect(escritas.filter((x) => x === `POST /pedidos/${q.oid}/estornar-contas`)).toHaveLength(1);
+  }, 60_000);
+  it("venda feita direto no Olist: pergunta se o produto voltou, cancela uma vez só, com estoque e conta; marketplace e venda do site ficam fora", async () => {
+    const nova = async (nome: string, canal: string | null = null) => { const oid = 9500 + ++n; await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, canal, itens_ok, lido_em) VALUES (?,?,?,?,5000,'Entregue',?,0,'x')").bind(oid, String(oid), new Date().toISOString().slice(0, 10), nome, canal).run(); vendas.set(oid, { id: oid, situacao: 6, valorTotalPedido: 50, itens: [{ produto: { id: 501, descricao: "Creatina" }, quantidade: 1 }] }); contas.push({ id: oid, venda: oid, situacao: "aberto", valor: 50 }); return oid; };
+    const v = await nova("Paulo"), id = "OL" + v, canc = (b: any, i = id) => chamar("POST", `pedidos/${i}/cancelar-olist`, b);
+    expect((await chamar("GET", "cancelar-olist/prever?ids=" + id)).itens[0]).toMatchObject({ direta: true, fora: true, auto: true, agora: { itens: [{ nome: "Creatina", q: 1, saldo: 5 }], contas: [{ valor: 5000, recebida: false }], impede: null } });
+    expect((await canc({})).s).toBe(400); expect((await Promise.all([canc({ voltou: false }), canc({ voltou: false })])).map((x) => x.s).sort()).toEqual([200, 409]);
+    await minuto(3); expect(escritas).toEqual([]); expect((await chamar("GET", "pedidos?completo=1")).olist.find((x: any) => x.olist_id === v).canc.estado).toBe("espera");
+    await chamar("POST", `pedidos/${id}/cancelar-olist/resolver`, { acao: "voltou" }); await minuto(8);
+    expect(escritas).toEqual([`PUT /pedidos/${v}/situacao`, `POST /pedidos/${v}/estornar-estoque`, `POST /pedidos/${v}/estornar-contas`]); expect(saldo["501"]).toBe(6); expect((await linha(id)).estado).toBe("feito");
+    expect((await env.DB.prepare("SELECT situacao FROM olist_pedidos WHERE olist_id=?").bind(v).first()).situacao).toBe("Cancelado"); expect((await canc({ voltou: true })).s).toBe(409);
+    const m = await nova("Rui", "Mercado Livre"), s = await lancado("Maria"); for (const i of [m, s.oid, 123456]) expect((await canc({ voltou: true }, "OL" + i)).s).toBe(409);
+    await Est.put(env, "olist:cancelar", JSON.stringify({ modo: "teste" })); expect((await canc({ voltou: true }, "OL" + (await nova("Caio")))).s).toBe(409); // em teste, só cliente TESTE
+    await Est.put(env, "olist:cancelar", "{}"); expect((await canc({ voltou: true }, "OL" + (await nova("TESTE Caio")))).s).toBe(409); // desligado
+  }, 60_000);
+  it("desligado: pedido entregue cancela só aqui, depois de dizer se o produto voltou; a data prevista grava e sai", async () => {
+    await Est.put(env, "olist:cancelar", "{}"); const p = await lancado("Maria", "entregue"), comum = (b: any) => chamar("POST", `pedidos/${p.id}/situacao`, { para: "cancelado", ...b });
+    for (const [data, s] of [["2026-12-31", 200], ["2026-02-31", 400], ["2026-13-01", 400], ["amanhã", 400]] as [string, number][]) expect((await chamar("PUT", `pedidos/${p.id}/prevista`, { data })).s).toBe(s);
+    const ler = async () => (await chamar("GET", "pedidos?completo=1")).itens.find((x: any) => x.id === p.id); expect((await ler()).prevista_em).toBe("2026-12-31"); await chamar("PUT", `pedidos/${p.id}/prevista`, { data: null }); expect((await ler()).prevista_em).toBeNull();
+    await env.DB.prepare("UPDATE pedidos SET controla_estoque=1").run(); const it = await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(p.id).first(), est = async () => (it.variacao ? await env.DB.prepare("SELECT estoque FROM variacoes WHERE produto_id=? AND rotulo=?").bind(it.produto_id, it.variacao).first() : await env.DB.prepare("SELECT estoque FROM produtos WHERE id=?").bind(it.produto_id).first()).estoque;
+    const antes = await est(); expect((await comum({})).s).toBe(400); expect((await comum({ voltou: true })).s).toBe(200); expect(await est()).toBe(antes + it.quantidade);
+    const q = await lancado("Bia", "retirado"); await env.DB.prepare("UPDATE pedidos SET controla_estoque=1").run(); const a2 = await est(); expect((await chamar("POST", `pedidos/${q.id}/situacao`, { para: "cancelado", voltou: false })).s).toBe(200); expect(await est()).toBe(a2); expect(escritas).toEqual([]);
+  }, 60_000);
   it("pedido de teste com cancelamento em aberto não é apagado, nem sozinho", async () => {
     const p = await lancado("TESTE Ana"); await cancelar(p); await env.DB.prepare("UPDATE pedidos SET teste=1 WHERE id=?").bind(p.id).run();
     expect((await chamar("DELETE", "pedidos/" + p.id)).s).toBe(409); await minuto(5); expect((await linha(p.id)).estado).toBe("feito");
@@ -157,7 +193,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("na tela", () =>
         await rt.fulfill({ status: s.status, headers: Object.fromEntries(s.headers), body: Buffer.from(await s.arrayBuffer()) });
       });
       const foto = async (k: string) => { if (FOTOS) { await p.waitForTimeout(700); await p.screenshot({ path: join(FOTOS, k + ".png") }); } };
-      await p.goto(BASE + "/painel/#pedidos"); await p.evaluate(() => { (window as any).__painel.S.ofil = "todos"; }); await p.click("[data-pselon]"); for (const x of [a, b, k]) await p.click(`.pcards [data-psel="${x.numero}"]`);
+      await p.goto(BASE + "/painel/#pedidos"); await p.evaluate(() => { (window as any).__painel.S.ofil = "todos"; }); for (const x of [a, b, k]) await p.click(`.pcards [data-psel="${x.numero}"]`);
       await p.waitForTimeout(500); await p.click('[data-pb="st"]'); await p.click('[data-pbst="5"]'); expect(await p.innerText("#layer")).toContain("No próximo passo"); expect(await p.innerText("#layer")).not.toContain("cancele lá também"); await p.click("[data-pbgo]");
       await p.waitForSelector("[data-cogo]"); const t = await p.innerText("#layer .sbody"); expect(t).toContain(`venda ${a.oid - 1000}`); expect(t).toContain("Será cancelada"); expect(t.match(/O nome é diferente/g)?.length).toBe(1); expect(t).toContain("Fica de fora"); expect(await p.innerText("[data-cogo]")).toBe("Cancelar 2");
       expect(await p.isDisabled("[data-cogo]")).toBe(true); expect((await env.DB.prepare("SELECT COUNT(*) n FROM olist_cancelamentos").first()).n).toBe(0);

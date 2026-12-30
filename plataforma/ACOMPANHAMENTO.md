@@ -4,6 +4,24 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
+Código em `servidor/publico/painel/automacoes.js`, fora da página por causa do limite de 1 MB. Não aparece na barra do WhatsApp nem na prévia solta.
+Volta: reverter o commit. Sem migração. Teste: "automações" em `testes/crm.test.ts`. Só o painel; servidor e loja não mudam.
+- CRM > Automações: Produto acabando, Depois da primeira compra, Boas-vindas, Trazer de volta e Aniversário. Cada um com quando, cupom, assunto, mensagem e "Como o cliente vê". Mostra quantos clientes entrariam em 30 dias e o gasto estimado.
+- **As chaves não ligam** e não há código de envio. Falta a conta num serviço de e-mail de promoções (ok do Fernando antes): o Email Sending da Cloudflare só aceita aviso de serviço, então `mandarEmail` NÃO pode mandar promoção.
+- **Controles:** tudo em painel_estado > recompra > cfg.auto (`{rec:{d,cup,as,tx},...,lim}`). Cupom de primeira compra só aparece em Boas-vindas.
+- **Quem pode receber:** só quem marcou a caixinha da janela de desconto e deixou e-mail. O aceite do clube fala só de WhatsApp, não vale para e-mail. O e-mail da janela não é confirmado: confirmar antes do primeiro envio.
+- **Quando o envio for feito:** gravar em `crm_registros` (tipo msg), seguir o descanso de 7 dias, parar na compra, pôr em Atender quem não comprou em 7 dias, respeitar "não quer mensagem", limite por mês e link de sair.
+
+## CRM ao lado do WhatsApp Web, extensão do Chrome (28/12, pedido do Fernando)
+Barra lateral do Chrome que abre o próprio painel em `/painel/?barra=1#crm`: fila, busca, ficha, mensagem com Copiar, anotar, lembrar, negociações e resultado. Não lê nem envia no WhatsApp, e não tem permissão sobre ele. Guia, limites e como instalar: `extensao-crm/LEIA-ME.md`. Fora do modo barra o painel não muda, a não ser o `_headers`, que agora impede outro site de abrir o painel dentro dele. Controles: os mesmos de Ajustar o CRM (botão com o nome da pessoa, no topo da barra). Testes: "barra ao lado do WhatsApp" em `testes/crm.test.ts` e `testes/extensao-crm.test.ts`. Volta: 85698d69. **Por enquanto só no painel de teste.**
+
+## CRM: respostas prontas e quem comprou uma vez só (29/12, ok do Fernando por voz)
+- Respostas prontas na mensagem do cliente e na ficha: tocar no nome abre o WhatsApp com o texto, o ícone ao lado copia. Contam como conversa: não entram no descanso nem tiram da fila. Guardadas em `S.rec.respostas`; sem a chave, valem quatro de fábrica. Resposta que usa endereço ou horário não preenchido não aparece.
+- Motivo novo na mesma fila (`crmFila`, grupo `uma`, no fim): comprou uma vez, há mais de 45 dias e até um ano. Uma mensagem por cliente ("Segunda compra"), 7 dias de descanso, limite por dia, "Agora não" tira por 60 dias. Nada é enviado sozinho. Entra sozinho no Resultado.
+- `montar-painel.sh` tira do arquivo que vai ao ar as linhas que são só comentário (a fonte não muda).
+- Testes: crm.test.ts ("comprou uma vez só" e "respostas prontas").
+
 ## CRM junto com a oficial, para ir ao ar (29/12, ok do Fernando por voz)
 Junção do a9fd348c com a 0937eaf1. Clientes: entrada nova da oficial, com "Produto acabando" abrindo a fila do CRM (a lista antiga recView saiu) e "Mandar promoção" como estava; ficha do CRM, com os dados da janela de desconto na aba Dados. Carregando e falha dos clientes: um estado só (`S.clEst`), usado por Clientes e CRM. Menu recolhido mostra "Vender no balcão" só com o ícone. Estilos sem uso apagados: a página passava do limite de 1 MB. Migração: só a 0053 (menor que as já aplicadas; conferir que foi aplicada). A barra da extensão NÃO entra aqui.
 
@@ -46,6 +64,18 @@ Volta: 3d679c5a (a tabela nova pode ficar, nada mais a usa). Migração 0053. Te
 - O registro acha o cliente pelo número da ficha e, se ela mudou, pelos 8 últimos dígitos do celular.
 - Mudou: a recompra descansava 10 dias fixos; agora segue os 7 dias de todas.
 - Falta: Fernando testar no iPhone (aviso do lembrete, telas).
+
+## Pedidos no computador: 4 colunas, ficha na lateral, menu de ações e cancelar em toda etapa (29/12, imagens aprovadas pelo Fernando: "Pode")
+- Quadro: Novos, Separando, Entregar e Concluídos lado a lado (a partir de 1240 px de janela; abaixo disso, três colunas e o botão Concluídos). Soma de cada etapa no alto, busca ao lado do título. Concluídos mostra os últimos 8 e "Ver todos"; não entra na seleção, na impressão nem na conta dos filtros. No celular nada mudou no quadro.
+- Venda do Olist parada há 2 dias ou mais em Novos, Separando ou Entregar avisa no cartão, com "Resolver no Olist".
+- Ficha na lateral (1100 px ou mais): o quadro continua à vista e rola; tocar em outro cartão troca a ficha. O que abre a partir dela aparece ao lado.
+- "Ações do pedido" (três pontinhos): comprovante em texto (WhatsApp, e-mail, copiar), últimas compras, mudar etapa, data prevista (`pedidos.prevista_em`, só a loja vê), rastreio, anotação, pagamento, imprimir, cancelar. Mapa, entregador e WhatsApp continuam na ficha.
+- Cancelar em toda etapa: se já saiu da loja, pergunta se o produto voltou. Voltou = o estoque do site volta; não voltou = não volta. Pedido pago segue pedindo antes "Devolvi o dinheiro". Em vários de uma vez, os que já saíram ficam de fora.
+- Cancelar a venda feita direto no Olist (**DESLIGADO**, mesmo botão "Cancelar também no Olist"): entra em `olist_cancelamentos` como `OL` + id, com as mesmas travas. Marketplace fica fora. Desligado, o botão explica e leva ao Olist.
+- Conta a receber: em aberto, sai junto (`estornar-contas`, conferido depois). Já recebida, toda ou em parte, ou com nota fiscal: não mexe em nada e diz o que fazer. Para "Ligado" falta um teste com venda APROVADA de cliente TESTE e conta em aberto; quem ligou antes disso não perde nada, porque nunca foi ligado.
+- Migração 0085 (só acrescenta colunas; sem ela a lista abre, só sem a data prevista). Pedido com parte já recebida não cancela: a janela avisa e o servidor barra. Testes: `cancelar-olist.test.ts`, `pedidos-dia.test.ts`, regressão R26.
+- Selecionar mais fácil (29/12, pedido do Fernando; imagem aprovada por ele às 03h45): sai o botão "Selecionar"; a caixinha fica sempre no cartão, a do alto da coluna marca a etapa, e a barra de ações aparece embaixo sem mover a tela. Venda do Olist não tem caixinha e a ficha dela diz "Editar no Olist". Regressão R27.
+- **Controles do painel:** Configurar > Cancelar também no Olist (desligado, em teste, ligado).
 
 ## Preço e custo com ou sem o Olist (28/12, Fernando: "Eu quero as duas opções"; NO AR desde 28/12 23h12, 0cc74cf9)
 - **Preço no painel:** Gerenciar > Produtos > produto > Mudar preço (um ou vários, em R$ ou %). Vai para a loja no Publicar, com antes e depois. O produto fica "Definir aqui" (`preco_local=1`) e o Olist não troca mais. "Seguir o Olist" volta ao preço de lá.
@@ -464,6 +494,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - 22/12 (noite): ESTOQUE DA LOJA PARADO desde a 1ª leitura do Olist (22/12 04h UTC). Causa: lista.atualizacoes.estoque do Olist v2 responde "não retornou registros" mesmo com venda (Black Viper). Correção 640484b: releitura em rodízio (~17 itens/min, volta completa ~38 min), itens de pedidos recentes do Olist na frente (pedidos procurados a cada 3 min), vazio/erro nunca zera, trava se tudo zerar, alerta vermelho se algum saldo passar 2 h sem reler; migração 0028 (índice). Primeira volta conferida e aplicada 23/12 00:30 UTC: 10 itens corrigidos (VDX04 mostrava 1 e tinha 0). Cópias no D1: copia_2212_olist_saldos, copia_2212_estoque_produtos, copia_2212_estoque_variacoes. Ponto de volta: 509da7f.
 
 ## Controles do painel (regra 1b do CLAUDE.md)
+- **CRM, respostas prontas e comprou uma vez só** (29/12): Configurar > CRM. Respostas prontas: criar, mudar, apagar e ordenar (também no "Editar" ao lado delas). Lembrar quem comprou uma vez só: ligar, depois de quantos dias (30, 45, 60 ou 90), quantos por dia, e o texto em Mensagens prontas.
 - **CRM** (28/12): Configurar > CRM, ou o botão de ajuste no CRM: descanso entre mensagens de venda (0 a 30 dias; começa em 7), dias até a negociação parada entrar na fila (2), aniversários, trazer de volta e quantos por dia (10), abrir o painel no CRM neste computador, os textos prontos, e as etapas das negociações (também em CRM > Negociações > Editar etapas). Mandar promoção > "Pular quem já recebeu mensagem". Lembrete: avisar ou não no celular, dia e hora, em cada um.
 - **Equipe** (28/12): Configurar > Equipe e login. Convidar pessoa, mandar o link pelo WhatsApp ou copiar, criar link novo, tirar o acesso. Só o dono vê.
 - **Janela de desconto** (28/12): Loja > Rodapé e fixos > Janela de desconto (também pela busca do painel). Mostrar na loja, atalho para a política, tempo navegando (10, 15 ou 30 segundos, 1 ou 2 minutos), quando quem fechou vê de novo, foto, cupom, pedir o e-mail, frase e frase do letreiro; resultado do mês, contatos e "Ver" (abre a janela na loja sem gravar nada enquanto desligada). `config.janelaDesconto`; sem a chave = desligada.

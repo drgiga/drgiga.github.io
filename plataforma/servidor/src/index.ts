@@ -39,7 +39,7 @@ import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAces
 import { provaOlistV3, origensPedidosV3 } from "./olist-v3-prova";
 import { minutoOlistV3 } from "./olist-v3-varredura";
 import { medirOlist } from "./olist-v3-medir";
-import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
+import { andarCancelamentos, barrarSoAqui, cancelamentosAbertos, cancelarExiste, cancelarPedido, cancelarVenda, cfgCancelar, mudarCancelar, preverCancelar, resolverCancelar, situacaoCancelar } from "./cancelar-olist";
 import { cadastrosDoPedido, enviarPedidosOlist, enviosDosPedidos, mudarPedidosOlist, opcoesPedidosOlist, pedidosOlistExiste, resolverEnvio, situacaoPedidosOlist } from "./olist-envio";
 import { aprovarVendasOlist, resolverAprovacao } from "./olist-aprovar";
 import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssistente, situacaoAssistente } from "./assistente";
@@ -131,24 +131,35 @@ async function pedidosCompletos(env: Env) {
       p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
       FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>();
   const [ps, its] = await Promise.all([
-    // a migração 0065 pode subir depois do código: sem as colunas dela, a lista abre do mesmo jeito
-    lista("p.troco_para, p.frete_a_confirmar, ").catch((e: unknown) => { if (!/no such column/i.test(String(e))) throw e; return lista(""); }),
+    // a migração pode subir depois do código (0065, 0085): sai só a coluna que falta, e a lista abre do mesmo jeito
+    (async () => {
+      for (let cols = ["troco_para", "frete_a_confirmar", "prevista_em"]; ;) {
+        try { return await lista(cols.map((c) => `p.${c}, `).join("")); }
+        catch (e) {
+          const falta = /no such column:\s*(?:p\.)?(\w+)/i.exec(String(e))?.[1];
+          if (!falta || !cols.includes(falta)) throw e;
+          cols = cols.filter((c) => c !== falta);
+        }
+      }
+    })(),
     env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
   ]);
   const porPedido: Record<string, Raw[]> = {};
   for (const i of its.results) (porPedido[i.pedido_id] ??= []).push(i);
   const site = ps.results.map((p) => ({ ...p, endereco: p.endereco ? JSON.parse(p.endereco) : null, itens: porPedido[p.id] ?? [] }));
-  // cancelamento ligado ao Olist (28/12): mostra o que falta resolver e, ligado, deixa cancelar também o que já saiu da loja
-  const canc = await cancelamentosAbertos(env), ligado = (await cfgCancelar(env)).modo === "ligado";
+  // cancelamento ligado ao Olist (28/12): mostra o que falta resolver. Cancelar vale em qualquer etapa (Fernando, 29/12):
+  // o que já saiu da loja pergunta antes se o produto voltou
+  const canc = await cancelamentosAbertos(env);
   for (const p of site as Raw[]) if (canc.has(p.id)) p.canc = canc.get(p.id);
   const envios = await enviosDosPedidos(env); // pedido do site -> Olist (28/12)
   for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
   // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
   const h = await historicoDosPedidos(env);
   for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, atencao: x.atencao }); }
-  const situacoes = ligado ? Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s])) : SITUACOES;
-  return { itens: site, olist: await vendasOlist(env, site), situacoes, agora: agora() };
+  const situacoes = Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s]));
+  const olist = (await vendasOlist(env, site)).map((o) => canc.has("OL" + o.olist_id) ? { ...o, canc: canc.get("OL" + o.olist_id) } : o);
+  return { itens: site, olist, situacoes, agora: agora() };
 }
 /** O que o histórico conta sobre cada pedido da lista: a última mudança de situação, o pagamento e a devolução. */
 async function historicoDosPedidos(env: Env) {
@@ -164,11 +175,11 @@ async function historicoDosPedidos(env: Env) {
   }
   return m;
 }
+const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
-async function vendaDosPedidos(env: Env) {
-  const site = (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
-  const m = new Map<string, Raw>(); await vendasOlist(env, site, m); return m;
-}
+async function vendaDosPedidos(env: Env) { const m = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m); return m; }
+/** As vendas que aparecem na tela como feitas direto no Olist. */
+const vendasDiretas = async (env: Env): Promise<Raw[]> => vendasOlist(env, await pedidosParaJuntar(env));
 
 const f8 = (t: unknown) => String(t ?? "").replace(/\D/g, "").slice(-8);
 const dia = (t: unknown) => Date.parse(String(t ?? "").slice(0, 10) + "T12:00:00Z");
@@ -704,9 +715,21 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mpe && mpe[2] && req.method === "POST") {
     const b = await lerJson(req);
     if (b.para === "cancelado") await barrarSoAqui(env, () => vendaDosPedidos(env), mpe[1]);
-    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, nota: typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
+    // já saiu da loja: só cancela com a resposta se o produto voltou (29/12)
+    const saiu = b.para === "cancelado" && !!(await env.DB.prepare("SELECT 1 FROM pedidos WHERE id=? AND situacao IN ('saiu_entrega','postado','em_transito','entregue','retirado')").bind(mpe[1]).first());
+    if (saiu && typeof b.voltou !== "boolean") throw new ErroUsuario("Diga se o produto já voltou para a loja.", 400, "voltou");
+    const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, ...(saiu ? { devolucao: true, foraDaLoja: !b.voltou } : {}), nota: saiu ? (b.voltou ? "Cancelado; o produto já voltou para a loja" : "Cancelado; o produto não voltou para a loja") : typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
+  }
+  // data combinada de entrega ou retirada (29/12): só a loja vê; vazio tira
+  const mprev = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/prevista$/);
+  if (mprev && req.method === "PUT") {
+    const v = (await lerJson(req)).data ?? null, ok = v === null || (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v && v >= "2026-01-01" && v < "2100");
+    if (!ok) throw new ErroUsuario("Escolha uma data válida.", 400, "data");
+    if (!(await env.DB.prepare("UPDATE pedidos SET prevista_em=? WHERE id=?").bind(v, mprev[1]).run()).meta.changes) throw new ErroUsuario("Pedido não encontrado.", 404);
+    await auditar(env, por, "pedido", mprev[1], "data prevista", null, { data: v });
+    return json({ ok: true, data: v });
   }
   // Rastreio de transportadora/Correios: a loja lança evento à mão (o automático usa a mesma função).
   const mrs = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/rastreio(-info)?$/);
@@ -836,9 +859,10 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (req.method === "GET") return json(await situacaoCancelar(env));
     if (req.method === "PUT") { if (a.papel && a.papel !== "dono") throw new ErroUsuario("Só o dono mexe nisso.", 403); return json(await mudarCancelar(env, (await lerJson(req)).modo, por)); }
   }
-  if (rota("GET", "/api/admin/cancelar-olist/prever")(c)) return json(await preverCancelar(env, (url.searchParams.get("ids") ?? "").split(","), await vendaDosPedidos(env)));
-  const mcol = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/cancelar-olist(\/resolver)?$/);
+  if (rota("GET", "/api/admin/cancelar-olist/prever")(c)) return json(await preverCancelar(env, (url.searchParams.get("ids") ?? "").split(","), await vendaDosPedidos(env), () => vendasDiretas(env)));
+  const mcol = url.pathname.match(/^\/api\/admin\/pedidos\/((?:DG|OL)\d+)\/cancelar-olist(\/resolver)?$/);
   if (req.method === "POST" && mcol && mcol[2]) return json(await resolverCancelar(env, mcol[1], (await lerJson(req)).acao, por));
+  if (req.method === "POST" && mcol && mcol[1].startsWith("OL")) return json(await cancelarVenda(env, mcol[1], await lerJson(req), () => vendasDiretas(env), por));
   if (req.method === "POST" && mcol) return json(await cancelarPedido(env, mcol[1], await lerJson(req), (await vendaDosPedidos(env)).get(mcol[1]), por));
   const mte = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/teste$/);
   if (req.method === "POST" && mte) { const b = await lerJson(req); return json(await marcarTeste(env, mte[1], !!b.teste, por)); }
