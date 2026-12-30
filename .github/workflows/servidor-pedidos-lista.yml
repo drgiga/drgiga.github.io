@@ -27,7 +27,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           export BANCO=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
-          H=$(head -1 .pedidos-lista | grep -oE '^[0-9a-f]{8,40}$'); git checkout -q "$H" -- src
+          H=$(head -1 .pedidos-lista | grep -oE '^[0-9a-f]{8,40}$'); git checkout -q "$H" -- src publico ../painel-previa montar-painel.sh
           echo "export { pedidosCompletos };" >> src/index.ts
           npx esbuild src/index.ts --bundle --format=esm --platform=node --external:cloudflare:* --log-level=error --outfile=/tmp/servidor.mjs
-          node conferir/pedidos-lista.mjs /tmp/servidor.mjs
+          LISTA=/tmp/lista.json node conferir/pedidos-lista.mjs /tmp/servidor.mjs
+      - run: ./montar-painel.sh && npx playwright install --with-deps chromium
+      - name: Abrir o painel com essa lista (só contagens por filtro)
+        run: LISTA=/tmp/lista.json npx vitest run --config conferir/vitest.config.mts conferir/pedidos-tela.conf.ts > /tmp/saida.txt 2>&1 && ok=1 || ok=0; cat /tmp/lista.json.txt || true; [ $ok = 1 ] || { echo "::error::a conferência falhou (detalhe não mostrado, pode ter dado de cliente)"; exit 1; }
+      - name: Apagar o que foi lido
+        if: always()
+        run: rm -f /tmp/lista.json /tmp/lista.json.txt /tmp/saida.txt

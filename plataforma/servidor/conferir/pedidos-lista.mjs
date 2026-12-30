@@ -1,6 +1,7 @@
 // Lista de Pedidos do painel com o banco real (30/12). SÓ LEITURA (qualquer comando que não seja SELECT é recusado aqui)
 // e só CONTAGENS no registro, que é público: nenhum nome, telefone, valor ou número de pedido.
 // uso: node conferir/pedidos-lista.mjs servidor.mjs   (src/index.ts empacotado, com pedidosCompletos exportado)
+import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 const { CLOUDFLARE_API_TOKEN: T, CLOUDFLARE_ACCOUNT_ID: C, BANCO } = process.env;
@@ -25,5 +26,6 @@ await conta("devolvidos:", "SELECT COUNT(*) AS n FROM pagamentos_devolvidos");
 const { pedidosCompletos } = await import(pathToFileURL(resolve(process.argv[2])));
 try {
   const t = Date.now(), r = await pedidosCompletos(env);
+  if (process.env.LISTA) writeFileSync(process.env.LISTA, JSON.stringify(r));
   console.log("lista inteira: ok |", Date.now() - t, "ms | itens:", r.itens.length, "| testes:", r.itens.filter((p) => p.teste).length, "| vendas do Olist:", r.olist.length, "| marketplace:", r.olist.filter((o) => o.mkt).length);
 } catch (e) { console.log("lista inteira: ERRO", limpa(e)); process.exitCode = 1; }
