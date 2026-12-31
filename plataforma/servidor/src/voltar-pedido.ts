@@ -24,7 +24,8 @@ export async function voltarEtapa(env: Env, id: string, de: unknown, por: string
   if (estoque) for (const i of await itensDoPedido(env, id)) st.push(i.variacao
     ? env.DB.prepare("UPDATE variacoes SET estoque=estoque+?1, reservado=reservado+?1 WHERE produto_id=?2 AND rotulo=?3 AND EXISTS (SELECT 1 FROM pedidos WHERE id=?4 AND situacao=?5)").bind(i.quantidade, i.produto_id, i.variacao, id, de)
     : env.DB.prepare("UPDATE produtos SET estoque=estoque+?1, reservado=reservado+?1 WHERE id=?2 AND EXISTS (SELECT 1 FROM pedidos WHERE id=?3 AND situacao=?4)").bind(i.quantidade, i.produto_id, id, de));
-  const expira = estoque && para === "novo" ? new Date(Date.now() + (await horasReservaWhatsapp(env)) * 3600_000).toISOString() : null;
+  // já pago (na loja ou à mão): a reserva não vence, para o produto não voltar à venda
+  const expira = estoque && para === "novo" && p.pagamento_status !== "pago" ? new Date(Date.now() + (await horasReservaWhatsapp(env)) * 3600_000).toISOString() : null;
   const pos = st.length;
   st.push(env.DB.prepare("UPDATE pedidos SET situacao=?, reserva_ativa=CASE WHEN ?=1 THEN 1 ELSE reserva_ativa END, reserva_expira_em=?, atualizado_em=? WHERE id=? AND situacao=?").bind(para, estoque ? 1 : 0, expira, t, id, de),
     env.DB.prepare("INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT ?,?,?,'Voltou uma etapa',?,? WHERE changes()=1").bind(id, de, para, por, t));

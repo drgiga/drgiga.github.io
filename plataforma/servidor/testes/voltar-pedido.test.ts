@@ -48,6 +48,12 @@ describe("voltar etapa", () => {
     await mudarSituacao(env, id, "separando", "a"); await voltarEtapa(env, id, "separando", "a"); const p = await ped(id); expect([p.situacao, p.pagamento_status, p.reserva_expira_em]).toEqual(["pago", "pago", null]);
     await env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado' WHERE id=?").bind(id).run(); await cancela(id);
   });
+  it("pago à mão volta para Novo com a reserva sem prazo: o produto não volta para a venda", async () => {
+    const id = await novo(), guardado = await est(); await env.DB.prepare("UPDATE pedidos SET pagamento_status='pago' WHERE id=?").bind(id).run();
+    await mudarSituacao(env, id, "separando", "a"); await voltarEtapa(env, id, "separando", "a"); const p = await ped(id); expect([p.situacao, p.reserva_ativa, p.reserva_expira_em]).toEqual(["novo", 1, null]);
+    await expirarReservas(env); expect(await est()).toEqual(guardado);
+    await env.DB.prepare("UPDATE pedidos SET pagamento_status='estornado' WHERE id=?").bind(id).run(); await cancela(id);
+  });
   it("Saiu para entrega volta para Separando e o entregador deixa de estar na rua; o que já terminou não volta", async () => {
     const id = await novo("retirada"); await env.DB.prepare("UPDATE pedidos SET entrega='entrega' WHERE id=?").bind(id).run();
     await mudarSituacao(env, id, "separando", "a"); await mudarSituacao(env, id, "saiu_entrega", "a"); const e = await est();
