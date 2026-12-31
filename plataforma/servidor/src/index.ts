@@ -34,6 +34,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
+import { voltarEtapa, duplicarPedido, historicoDoPedido } from "./voltar-pedido";
 import { EM_ANDAMENTO, prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
@@ -170,7 +171,7 @@ async function historicoDosPedidos(env: Env) {
   const m = new Map<string, Raw>(), dev = await empresasDevolvidas(env);
   for (const e of ev) {
     const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
-    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota, por: e.por }; if (e.para === "pago") x.pago_em = e.em; }
+    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota, por: e.por }; if (e.para === "pago" && e.de !== "separando") x.pago_em = e.em; }
     else if (e.nota.startsWith("Aviso conferido")) delete x.atencao; // "Já resolvi" no painel
     else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
     else { // de qual empresa era o pagamento: o aviso dela diz no texto; no "Devolvi o dinheiro", vale o pagamento aposentado naquela hora
@@ -769,6 +770,11 @@ async function painel(c: Ctx): Promise<Response | null> {
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
   }
+  // voltar uma etapa, duplicar o cancelado e ver o histórico (Fernando, 30/12)
+  const mvd = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/(voltar|duplicar|historico)$/);
+  if (mvd && req.method === "GET" && mvd[2] === "historico") return json(await historicoDoPedido(env, mvd[1]));
+  if (mvd && req.method === "POST" && mvd[2] === "voltar") return json(await voltarEtapa(env, mvd[1], (await lerJson(req)).de, por));
+  if (mvd && req.method === "POST" && mvd[2] === "duplicar") return json(await duplicarPedido(env, mvd[1], por));
   // data combinada de entrega ou retirada (29/12): só a loja vê; vazio tira
   const mprev = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/prevista$/);
   if (mprev && req.method === "PUT") {

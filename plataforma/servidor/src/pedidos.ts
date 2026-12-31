@@ -157,7 +157,7 @@ export async function limitarPedidos(env: Env, ip: string, telefone: unknown) {
 }
 
 const TENTATIVAS_NUMERO = 5;
-async function proximoNumero(env: Env) {
+export async function proximoNumero(env: Env) {
   const r = await env.DB.prepare("UPDATE contadores SET valor=MAX(valor, (SELECT COALESCE(MAX(numero),1000) FROM pedidos))+1 WHERE nome='pedido' RETURNING valor").first<{ valor: number }>();
   if (r) return r.valor;
   await env.DB.prepare("INSERT OR IGNORE INTO contadores (nome, valor) SELECT 'pedido', COALESCE(MAX(numero),1000) FROM pedidos").run();
@@ -267,7 +267,7 @@ function devolverEstoque(env: Env, id: string, de: string, itens: Raw[]): D1Prep
     ? env.DB.prepare("UPDATE variacoes SET estoque=estoque+?1 WHERE produto_id=?2 AND rotulo=?3 AND estoque IS NOT NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=?4 AND situacao=?5)").bind(i.quantidade, i.produto_id, i.variacao, id, de)
     : env.DB.prepare("UPDATE produtos SET estoque=estoque+?1 WHERE id=?2 AND estoque IS NOT NULL AND EXISTS (SELECT 1 FROM pedidos WHERE id=?3 AND situacao=?4)").bind(i.quantidade, i.produto_id, id, de));
 }
-const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
+export const itensDoPedido = async (env: Env, id: string) => (await env.DB.prepare("SELECT produto_id, variacao, quantidade FROM pedido_itens WHERE pedido_id=?").bind(id).all<Raw>()).results;
 
 export const TEM_RECEBIMENTO = "Este pedido tem recebimento registrado. Devolva o dinheiro e desfaça o recebimento no Financeiro antes de cancelar.";
 export async function mudarSituacao(env: Env, id: string, para: string, por: string, extra: { rastreio?: string; nota?: string; sistema?: boolean; devolucao?: boolean; foraDaLoja?: boolean } = {}) {

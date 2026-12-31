@@ -96,7 +96,7 @@ export async function apagarPedidosTeste(env: Env, ids: unknown, por: string) {
       // o aviso de um Pix ou cartão pago logo depois não acharia mais o pedido, e o dinheiro entraria sem registro
       : p.situacao === "aguardando_pagamento" ? "ainda espera o pagamento; cancele antes ou espere vencer"
       : p.recebido ? "tem recebimento registrado; desfaça antes no Financeiro"
-      : p.olist_pedido_id || p.no_olist ? "já foi para o Olist; cancele lá antes" : p.controla_estoque && p.baixou && p.situacao !== "cancelado" ? "já deu baixa no estoque; acerte o estoque e apague um por um"
+      : p.olist_pedido_id || p.no_olist ? "já foi para o Olist; cancele lá antes" : p.controla_estoque && p.baixou && !["novo", "pago", "cancelado"].includes(p.situacao) ? "já deu baixa no estoque; acerte o estoque e apague um por um"
       : p.credito ? "usou crédito do clube; cancele antes, para o crédito voltar" : "";
     if (motivo) { ficaram.push({ id, numero: p?.numero ?? null, motivo }); continue; }
     try {
