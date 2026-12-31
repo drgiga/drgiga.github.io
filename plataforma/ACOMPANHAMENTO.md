@@ -15,7 +15,8 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 ## Pedidos: enviar o comprovante da venda do PDV pelo WhatsApp (30/12, imagem aprovada pelo Fernando no cartão "Pode construir")
 - Ficha da venda do Olist: "Enviar comprovante" mostra a mensagem pronta e abre o WhatsApp do cliente (ou copia). Quem envia é a pessoa, uma por uma. O texto diz que não é nota fiscal.
-- Na volta, "Você enviou?": só o "Enviei" anota, na venda ("Comprovante enviado") e na ficha do cliente. É registro do CRM do tipo conversa ("Comprovante da venda nº X"): não conta no descanso das promoções. Sem migração.
+- "Copiar" (menor, ao lado do nome) só copia, sem trocar a tela; "Abrir WhatsApp" fica sempre no pé. Quem só copia e cola por fora não gera anotação (ajuste pedido pelo Fernando no teste de 30/12).
+- Na volta do WhatsApp, "Você enviou?" com "Abrir de novo" e "Enviei": só o "Enviei" anota, na venda ("Comprovante enviado") e na ficha do cliente. É registro do CRM do tipo conversa ("Comprovante da venda nº X"): não conta no descanso das promoções. Sem migração.
 - Não oferece enviar: venda sem cliente, cliente sem celular, produtos que ainda não chegaram do Olist, cancelada, marketplace e venda digitada ainda em aberto. "Ações da venda > Compartilhar comprovante" (e-mail ou copiar) continua e usa o mesmo texto.
 - Código em `servidor/publico/painel/comprovante.js` (fora da página, pelo limite de peso). Teste: `comprovante.test.ts`. Com o histórico do CRM ainda chegando, a tela diz que está conferindo se já foi enviado, e se corrige sozinha. Volta: reverter este commit.
 - Limites: parcelas e troco não vêm na venda copiada do Olist. Falta o teste no iPhone.

@@ -51,10 +51,14 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("comprovante da 
     const href = await p.getAttribute('#layer a[data-cmp^="zap|"]', "href"), u = new URL(href); expect(u.pathname).toBe("/5581988880001");
     expect(u.searchParams.get("text")!.replace(/\u00a0/g, " ")).toBe(`Oi, Camila! Obrigado pela compra na *Dr. Giga Suplementos*. Aqui está o seu comprovante:\n\n*Venda nº 8801*\n${d}/${m}/${a}, às 10:12\n\n2x Creatina 100% 300g: R$ 139,80\n1x Pré-treino <Uva>: R$ 149,90\n\nDesconto: − R$ 10,00\n*Total: R$ 279,70*\nPagamento: Pix\n\nEste comprovante não é nota fiscal. Se precisar da nota, é só pedir por aqui.`);
     expect(await p.innerText("#layer .cmp-z")).toContain("Pré-treino <Uva>");
+    // Copiar só copia: o WhatsApp continua à vista e a pergunta não aparece
+    await p.click('#layer [data-cmp^="cop|"]'); await p.waitForFunction(() => /Mensagem copiada/.test(document.body.innerText)); await foto(p, "c2b-copiou"); expect(await p.evaluate(() => navigator.clipboard.readText())).toBe(u.searchParams.get("text"));
+    expect((await p.locator("#layer .st-f .btn").allInnerTexts()).map((t: string) => t.trim())).toEqual(["Abrir WhatsApp"]); expect(await p.locator('#layer [data-cmp^="ok|"]').count()).toBe(0);
     const [nova] = await Promise.all([p.context().waitForEvent("page"), p.click('#layer a[data-cmp^="zap|"]')]); expect(nova.url()).toContain("5581988880001"); await nova.close();
     await p.waitForSelector('#layer [data-cmp^="ok|"]'); await foto(p, "c3-volta"); expect(await regs()).toEqual([]);
-    await p.click("#layer .st-f .btn.s"); expect(await p.locator('#layer a[data-cmp^="zap|"]').count()).toBe(1); expect(await regs()).toEqual([]); // Ainda não: nada fica anotado
-    await p.click('#layer [data-cmp^="cop|"]'); await p.waitForSelector('#layer [data-cmp^="ok|"]'); expect(await p.evaluate(() => navigator.clipboard.readText())).toBe(u.searchParams.get("text"));
+    // na pergunta dá para abrir o WhatsApp de novo, e ela continua na tela; sem "Enviei" nada fica anotado
+    const [outra] = await Promise.all([p.context().waitForEvent("page"), p.click('#layer .st-f a[data-cmp^="zap|"]')]); expect(outra.url()).toContain("5581988880001"); await outra.close(); await p.waitForTimeout(500);
+    expect((await p.locator("#layer .st-f .btn").allInnerTexts()).map((t: string) => t.trim())).toEqual(["Abrir de novo", "Enviei"]); expect(await regs()).toEqual([]);
     await p.click('#layer [data-cmp^="ok|"]'); await p.waitForSelector("#layer .cmp-a.ok"); expect(await p.innerText("#layer .cmp-a.ok")).toMatch(/Comprovante enviado\s*Hoje, /); expect(await p.locator("#layer .st-f [data-cmp]").innerText()).toBe("Enviar de novo"); await foto(p, "c4-enviado");
     // conversa não conta no descanso das promoções; o registro cai no cadastro certo
     await expect.poll(regs).toEqual([{ tipo: "conversa", cliente: expect.stringContaining("501"), fone: "88880001", texto: "Comprovante da venda nº 8801" }]);
