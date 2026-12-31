@@ -104,7 +104,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     expect(await marca("Bruno 81 98000-0102 / 81 98000-0103")).toBe("0 marcados"); // duas pessoas na mesma linha: avisa em vez de escolher
   });
   it("aniversariantes mostram o dia; quem sumiu há menos tempo vem primeiro", async () => {
-    await casa(); await p.click('.cng [data-clmodo="aniv"]'); expect(await p.locator(".rclist").innerText()).toContain("Faz aniversário hoje");
+    await casa(); await p.click('.cng [data-clmodo="aniv"]'); expect(await p.locator(".anl").first().innerText()).toContain("Dar parabéns"); await p.click('[data-nivseg="mes"]'); expect(await p.locator(".rclist").innerText()).toContain("Faz aniversário hoje");
     await ev(() => { const P = (window as any).__painel; P.S.clModo = "sumidos"; P.render(); }); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA", "Bruno Souza", "Carla Lima"]);
   });
   it("ficha sem endereço não mostra vírgula nem barra soltas", async () => {

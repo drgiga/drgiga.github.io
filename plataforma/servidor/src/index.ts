@@ -47,6 +47,7 @@ import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssi
 import { linkMapa } from "./mapa";
 import { mesclarCupons } from "./mesclar";
 import { contarJanela, guardarContatoJanela, resultadoJanela } from "./janela";
+import { criarPresente, lerPresente, salvarPresente } from "./presente-aniversario";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, mudarPromocoes, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
@@ -819,6 +820,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/avisos/aparelho")(c)) return json(await ligarAparelho(env, await lerJson(req), a, await hashSessao(req)));
   if (rota("POST", "/api/admin/avisos/remover")(c)) return json(await removerAparelho(env, await lerJson(req), por));
   if (rota("POST", "/api/admin/avisos/teste")(c)) return json(await avisoDeTeste(env, await lerJson(req)));
+  // Presente de aniversário (30/12): nasce desligado; desconto e prazo são regra comercial, só o dono muda
+  if (rota("GET", "/api/admin/aniversario/presente")(c)) return json({ ...(await lerPresente(env)), dono: !a.papel || a.papel === "dono" });
+  if (rota("PUT", "/api/admin/aniversario/presente")(c)) { soDono(a, "muda o presente de aniversário"); return json({ ...(await salvarPresente(env, await lerJson(req), por)), dono: true }); }
+  if (rota("POST", "/api/admin/aniversario/cupom")(c)) return json(await criarPresente(env, await lerJson(req), por, async () => (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por)));
   // Limites do pedido online (25/12): Fernando ajusta no painel
   if (rota("GET", "/api/admin/ajustes/limites-pedido")(c)) return json({ ...(await limitesPedido(env)), padrao: LIMITE_PEDIDOS, faixa: FAIXA_LIMITES });
   if (rota("PUT", "/api/admin/ajustes/limites-pedido")(c)) {
