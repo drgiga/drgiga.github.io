@@ -13,6 +13,13 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Depende do Fernando: escolher desconto e prazo. O clube já dá pontos no aniversário (regra própria, `extras.aniversario`): decidir se os dois valem juntos.
 - Tela em `publico/painel/aniversario.js`, fora da página. Testes: `aniversario.test.ts`. Volta: revert; com cupom já criado, tirar antes os `pessoal` da lista (sem o código novo eles iriam abertos para o site).
 
+## Pedidos: enviar o comprovante da venda do PDV pelo WhatsApp (30/12, imagem aprovada pelo Fernando no cartão "Pode construir")
+- Ficha da venda do Olist: "Enviar comprovante" mostra a mensagem pronta e abre o WhatsApp do cliente (ou copia). Quem envia é a pessoa, uma por uma. O texto diz que não é nota fiscal.
+- Na volta, "Você enviou?": só o "Enviei" anota, na venda ("Comprovante enviado") e na ficha do cliente. É registro do CRM do tipo conversa ("Comprovante da venda nº X"): não conta no descanso das promoções. Sem migração.
+- Não oferece enviar: venda sem cliente, cliente sem celular, produtos que ainda não chegaram do Olist, cancelada, marketplace e venda digitada ainda em aberto. "Ações da venda > Compartilhar comprovante" (e-mail ou copiar) continua e usa o mesmo texto.
+- Código em `servidor/publico/painel/comprovante.js` (fora da página, pelo limite de peso). Teste: `comprovante.test.ts`. Com o histórico do CRM ainda chegando, a tela diz que está conferindo se já foi enviado, e se corrige sozinha. Volta: reverter este commit.
+- Limites: parcelas e troco não vêm na venda copiada do Olist. Falta o teste no iPhone.
+
 ## Compartilhar cupom com um toque (30/12, pedido pelo Fernando)
 - Painel > Cupons: botão Compartilhar em cada cupom ligado (WhatsApp, Instagram, Facebook, Telegram, copiar), com mensagem pronta e editável. Cupom de página manda `/?nutri=` ou `/?cliente=`; os outros, `/?cupom=CÓDIGO`. Vencido ou ainda não publicado avisa em vez de enviar. No celular a lista virou cartões.
 - Loja: `/?cupom=CÓDIGO` guarda o cupom e o carrinho confere e aplica (`startCouponLink`, comum.tsx), só na primeira abertura do link. Abaixo do pedido mínimo o cupom espera e entra quando o valor chega. A janela de desconto não aparece para quem chegou assim. Nada muda na aparência.

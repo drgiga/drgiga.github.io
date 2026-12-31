@@ -1390,18 +1390,20 @@ function pedJunta(si,ol){const o=ol.slice().sort((a,b)=>pedKey(b)-pedKey(a)),r=[
 const olStB=p=>`<span class="bd ${STAT[p.st][1]}"><i></i>${esc(p.sit||STAT[p.st][0])}</span>`;
 const olPor=id=>(S.pedOl||[]).find(x=>String(x.id)==String(id));
 const olPode=p=>!p.mkt&&p.st!=5&&!p.canc; // marketplace cancela na plataforma dele
-function olSheet(id){const p=olPor(id);if(!p)return;S._fic='o|'+p.id;S._pbk=0;const it=p.itens.reduce((a,[,q,v])=>a+Math.round(q*v),0),df=p.tot-it,cor=p.st==5?'ci':[3,4].includes(p.st)?'ok':'az',A=[];
+// comprovante da venda do Olist: publico/painel/comprovante.js preenche {ficha,txt,clica}
+const CMP={p:()=>({$,I,S,brl,clMesmoFone,clTodos,closeSheet,copiaTxt,crmDia,crmHora,crmMsg,crmPor,esc,mVt,olPor,olSheet,sheet,tkTel,waCli,zapNum})};
+function olSheet(id){const p=olPor(id);if(!p)return;const cm=CMP.ficha?.(p);S._fic='o|'+p.id;S._pbk=0;const it=p.itens.reduce((a,[,q,v])=>a+Math.round(q*v),0),df=p.tot-it,cor=p.st==5?'ci':[3,4].includes(p.st)?'ok':'az',A=[];
  if(zapNum(p.tel))A.push(`<a class="z" href="${waCli(p.tel,`Oi, ${p.cli.split(' ')[0]}! `)}">${I('zap')}WhatsApp</a>`);
- A.push(`<button data-pcomp="o|${p.id}">${I('share')}Compartilhar</button>`);if(olPode(p))A.push(`<button class="nv-cx" data-olcanc="${p.id}">${I('x')}Cancelar</button>`);
+ if(!cm)A.push(`<button data-pcomp="o|${p.id}">${I('share')}Compartilhar</button>`);if(cm?.botao)A.push(`<a href="${OL_VENDAS}">${I('edit')}Editar no Olist</a>`);if(olPode(p))A.push(`<button class="nv-cx" data-olcanc="${p.id}">${I('x')}Cancelar</button>`);
  sheet(p.cli,`<div class="sbody nv-f"><p class="sub nv-fs">${p.or=='PDV'?'Venda no PDV Olist':'Venda do Olist'} #${esc(p.n)} · ${pQd(p.quando)}</p>
  <div class="nv-s" style="margin:0 0 12px">${orB(p.or)}${olStB(p)}</div>
  <div class="st-h ${cor}"><small>${esc(p.sit||STAT[p.st][0])}</small><b>${brl(p.tot)}</b><p>${p.pag?esc(p.pag[0].toUpperCase()+p.pag.slice(1))+'. ':''}${olParado(p)?`Parada há ${p.dias} dias: se já foi entregue ou desistiu, mude a situação no Olist.`:'A situação acompanha o Olist.'} Para editar, abra no Olist.</p></div>
- <div class="st-m">${A.join('')}</div>
+ <div class="st-m">${A.join('')}</div>${cm?.aviso||''}
  ${p.canc&&S.cancCard?card('Cancelamento no Olist',S.cancCard({...p,id:'OL'+p.id})):''}
- <div class="nv-bx">${p.itens.length?p.itens.map(([n,q,v])=>`<div class="nv-ln"><div>${q}x ${esc(n)}${q>1?`<small>${brl(v)} cada</small>`:''}</div><b>${brl(q*v)}</b></div>`).join(''):'<div class="nv-ln"><div class="sub">Os itens chegam do Olist em alguns minutos.</div></div>'}
+ <div class="nv-bx"${cm?' style="margin-top:12px"':''}>${p.itens.length?p.itens.map(([n,q,v])=>`<div class="nv-ln"><div>${q}x ${esc(n)}${q>1?`<small>${brl(v)} cada</small>`:''}</div><b>${brl(q*v)}</b></div>`).join(''):'<div class="nv-ln"><div class="sub">Os itens chegam do Olist em alguns minutos.</div></div>'}
  <div class="nv-tt">${p.itens.length&&Math.abs(df)>1?`<p><span>${df>0?'Frete e outros':'Desconto'}</span><span>${df>0?'':'− '}${brl(Math.abs(df))}</span></p>`:''}<p class="t"><b>Total</b><b>${brl(p.tot)}</b></p></div></div>
  ${/\d{8}/.test(p.tel.replace(/\D/g,''))?`<div class="nv-bx"><div class="nv-ln"><div><b>Telefone</b><small>${esc(tkTel(p.tel))}</small></div></div></div>`:''}</div>`,
- `<div class="st-f"><button class="btn s d" data-olmais="${p.id}" aria-label="Ações da venda">${I('dots')}</button><a class="btn p" href="${OL_VENDAS}">Editar no Olist</a></div>`)}
+ `<div class="st-f"><button class="btn s d" data-olmais="${p.id}" aria-label="Ações da venda">${I('dots')}</button>${cm?.botao||`<a class="btn ${cm?'s':'p'}" href="${OL_VENDAS}">Editar no Olist</a>`}</div>`)}
 // linha do menu de ações, igual nas duas fichas
 const mIt=(at,ic,t,d='',c='')=>`<button class="am-i ${c}" ${at}><span class="ai">${I(ic,'s')}</span><span>${t}${d?`<small>${d}</small>`:''}</span>${I('chev','s')}</button>`;
 // a seta das janelas abertas pelo menu volta para o menu; das abertas pela ficha, para a ficha
@@ -2155,12 +2157,12 @@ async function pPrevSalva(n,x){const p=S.pedidos.find(y=>y.n==n),v=x?null:$('#pp
  p.prev=v||'';closeSheet();render();pedSheet(n);toast(v?'Data anotada.':'Data tirada.')}
 // comprovante em texto: serve para WhatsApp, e-mail ou colar onde quiser
 const pDaChave=k=>{const [t,id]=k.split('|');return t=='o'?olPor(id):S.pedidos.find(x=>x.n==id)};
-function pCompTxt(p){const L=[S.loja.nome,`Pedido #${p.ol?p.n:pNum(p)}${p.data?' · '+p.data:' · '+p.quando}`,`Cliente: ${p.cli.replace(/^TESTE · /,'')}`,''];
+function pCompTxt(p){if(p.ol&&CMP.txt)return CMP.txt(p);const L=[S.loja.nome,`Pedido #${p.ol?p.n:pNum(p)}${p.data?' · '+p.data:' · '+p.quando}`,`Cliente: ${p.cli.replace(/^TESTE · /,'')}`,''];
  p.itens.forEach(([a,q,v])=>L.push(`${q}x ${a}: ${brl(q*v)}`));if(p.itens.length)L.push('');
  if(p.vals)p.vals.filter(([l,v])=>v!='Retirada').forEach(([l,v])=>L.push(`${l}: ${v}`));else if(p.ol){const df=p.tot-p.itens.reduce((a,[,q,v])=>a+Math.round(q*v),0);if(p.itens.length&&Math.abs(df)>1)L.push(`${df>0?'Frete e outros':'Desconto'}: ${df>0?'':'− '}${brl(Math.abs(df))}`)}
  L.push(`Total: ${brl(p.tot)}`,`Pagamento: ${p.ol?p.pag||'não informado':pForma(p)+(p.pg=='pago'?' (pago)':p.pg=='estornado'?' (devolvido)':' (a pagar)')}`);
  if(!p.ol)L.push(isRet(p)?'Retirada na loja':`Entrega: ${p.endTxt||pOnde(p)}`);if(p.rastreio)L.push(`Rastreio: ${p.rastreio}`);if(p.st==5)L.push('','PEDIDO CANCELADO');return L.join('\n')}
-function pComp(k){const p=pDaChave(k),t=pCompTxt(p);sheet('Compartilhar comprovante',`<div class="sbody"><div class="cp-t">${esc(t)}</div><div class="am">${!S.real||zapNum(p.tel)?`<a class="am-i" style="text-decoration:none" href="${waCli(p.tel,t)}"><span class="ai">${I('zap','s')}</span><span>WhatsApp do cliente</span>${I('chev','s')}</a>`:''}<a class="am-i" style="text-decoration:none" href="mailto:?subject=${encodeURIComponent(`Pedido #${p.ol?p.n:pNum(p)} · ${S.loja.nome}`)}&body=${encodeURIComponent(t)}"><span class="ai">${I('mail','s')}</span><span>E-mail</span>${I('chev','s')}</a>${mIt(`data-pcopy="${k}"`,'text','Copiar o texto')}</div><p class="tiny">Não é nota fiscal. Nada é enviado sozinho.</p></div>`,mVt(k))}
+function pComp(k){const p=pDaChave(k),t=pCompTxt(p);sheet('Compartilhar comprovante',`<div class="sbody"><div class="cp-t">${esc(t)}</div><div class="am">${CMP.ficha?.(p)?.botao?mIt(`data-cmp="ver|${p.id}"`,'zap','WhatsApp do cliente'):(!p.ol||!CMP.ficha)&&(!S.real||zapNum(p.tel))?`<a class="am-i" style="text-decoration:none" href="${waCli(p.tel,t)}"><span class="ai">${I('zap','s')}</span><span>WhatsApp do cliente</span>${I('chev','s')}</a>`:''}<a class="am-i" style="text-decoration:none" href="mailto:?subject=${encodeURIComponent(`Pedido #${p.ol?p.n:pNum(p)} · ${S.loja.nome}`)}&body=${encodeURIComponent(t)}"><span class="ai">${I('mail','s')}</span><span>E-mail</span>${I('chev','s')}</a>${mIt(`data-pcopy="${k}"`,'text','Copiar o texto')}</div><p class="tiny">Não é nota fiscal. Nada é enviado sozinho.</p></div>`,mVt(k))}
 // últimas compras: junta o que a tela já tem pelo mesmo celular; a ficha completa fica em Clientes
 function pUltimas(k){const p=pDaChave(k),tem=!!zapNum(p.tel)||/\d{8}/.test(p.tel.replace(/\D/g,'')),c=tem?clTodos().find(c=>clMesmoFone(c.cel,p.tel)||c.fone&&clMesmoFone(c.fone,p.tel)):null,L=tem?[...S.pedidos.filter(x=>!x.teste||p.teste),...(S.pedOl||[])].filter(x=>x===p||clMesmoFone(x.tel,p.tel)).sort((a,b)=>pedKey(b)-pedKey(a)):[],ok=L.filter(x=>x.st!=5);
  sheet('Últimas compras',`<div class="sbody"><p style="margin:0 0 4px;font-weight:650">${esc(p.cli)}</p><p class="sub" style="margin:0 0 12px">${!tem?'Sem telefone nesta venda, não dá para juntar as outras compras.':`${ok.length} ${ok.length==1?'compra':'compras'} por aqui, ${brl(ok.reduce((a,x)=>a+x.tot,0))}`}</p>${L.length?`<div class="am">${L.slice(0,20).map(x=>`<button class="am-i" ${x.ol?`data-pol="${x.id}"`:`data-ped="${x.n}"`}><span>${x.quando} · ${brl(x.tot)}<small>${esc(x.itens.map(([a,q])=>q+'x '+a).join(', ')||'Itens ainda não lidos')}</small><small>#${esc(x.n)}${x.ol?' · Olist':''} · ${x.ol?esc(x.sit||STAT[x.st][0]):STAT[stOf(x)][0]}${x.st!=5&&(x.ol?String(x.id):x.n)==(p.ol?String(p.id):p.n)?' · este':''}</small></span>${I('chev','s')}</button>`).join('')}</div>${S.temOl?'<p class="tiny">Vendas do Olist aparecem aqui dos últimos 60 dias.</p>':''}`:''}</div>`,mVt(k)+(c?`<span style="flex:1"></span><button class="btn p" data-pficha="${esc(c.id)}">Abrir a ficha do cliente</button>`:''))}
@@ -2612,7 +2614,7 @@ function crmHist(c,tela){const R=crmDe(c),ev=[],P=crmPeds(c).filter(p=>!p.m||c.s
  P.forEach(p=>ev.push({a:`data-clped="${c.id}|${crmPeds(c).findIndex(x=>x.em==p.em&&x.tot==p.tot&&x.id==p.id)}"`,t:Date.parse(p.em),ic:'pedidos',c:'ok',b:`Comprou ${brl(p.tot)}${p.site?' no site':p.m?' no '+p.m:''}`,s:[p.it.slice(0,3).join(', ')+(p.it.length>3?` e mais ${p.it.length-3}`:''),crmDia(p.em)+(p.site?', '+crmHora(p.em):'')].filter(Boolean).join('\n')}));
  R.filter(r=>r.tipo!='pular'&&r.tipo!='neg'&&(r.tipo!='lembrete'||r.feito)).forEach(r=>{const q=e=>crmDia(e)+', '+crmHora(e);
   ev.push(r.tipo=='nota'?{t:Date.parse(r.em),ic:'edit',c:'mu',b:r.por?'Anotação de '+crmPor(r):'Anotação',s:r.txt+'\n'+q(r.em),a:`data-crmnota="${c.id}|${r.id}"`}:r.tipo=='lembrete'?{t:Date.parse(r.feito),ic:'check',c:'mu',b:'Lembrete feito',s:r.txt+'\n'+q(r.feito),a:`data-crmver="${r.id}"`}
-   :{t:Date.parse(r.em),ic:'zap',c:'',b:(r.por?crmPor(r):'Você')+' chamou no WhatsApp',s:(r.tipo=='msg'?r.txt+'\n':'')+q(r.em)})});
+   :{t:Date.parse(r.em),ic:'zap',c:'',b:(r.por?crmPor(r):'Você')+' chamou no WhatsApp',s:(r.tipo=='msg'||/^Comprovante /.test(r.txt)?r.txt+'\n':'')+q(r.em)})});
  const N=negs().filter(n=>n.c===c),negT=n=>n.r.txt+(n.v?', '+brl(n.v):'');
  N.filter(n=>!negAb(n)&&!n.auto).forEach(n=>ev.push({t:Date.parse(n.em),ic:n.et=='nao'?'x':'check',c:n.et=='nao'?'mu':'ok',b:n.et=='nao'?negNm('nao')+(n.r.motivo?': '+n.r.motivo.toLowerCase():''):'Negociação fechada',s:negT(n)+'\n'+crmDia(n.em)+', '+crmHora(n.em),a:`data-neg="${n.r.id}"`}));
  ev.sort((a,b)=>b.t-a.t);
@@ -4220,7 +4222,7 @@ document.addEventListener('click',e=>{
  if(d.pmm!==undefined){S.pLim=(S.pLim||40)+40;const y=rolY();render();rolTo(y);return}
  if(d.pqx!==undefined){S.pq='';render();$('[data-pq]')?.focus();return}
  if(d.pmais)return pMais(+d.pmais);
- if(d.olmais)return olMais(d.olmais);if(d.olcanc)return olCancOff(d.olcanc);if(d.pcomp)return pComp(d.pcomp);if(d.pult)return pUltimas(d.pult);if(d.petp)return pEtapa(+d.petp);if(d.pprev)return pPrevSheet(+d.pprev);
+ if(d.olmais)return olMais(d.olmais);if(d.olcanc)return olCancOff(d.olcanc);if(d.pcomp)return pComp(d.pcomp);if(d.cmp)return CMP.clica(d.cmp);if(d.pult)return pUltimas(d.pult);if(d.petp)return pEtapa(+d.petp);if(d.pprev)return pPrevSheet(+d.pprev);
  if(d.pprevd){const [n,v]=d.pprevd.split('|');return pPrevSheet(+n,v)}
  if(d.pprevok){const [n,x]=d.pprevok.split('|');pPrevSalva(+n,x);return}
  if(d.pcopy){const p=pDaChave(d.pcopy);navigator.clipboard?.writeText(pCompTxt(p)).then(()=>toast('Comprovante copiado'),()=>toast('Não copiou. Segure o texto para copiar.'));return}
