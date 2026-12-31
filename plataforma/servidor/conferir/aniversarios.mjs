@@ -45,17 +45,21 @@ async function principal() {
   mostrar("cadastros do Olist na nossa cópia", q(`SELECT COUNT(*) cadastros, SUM(COALESCE(tipo,'')<>'J') pessoas, SUM(nascimento IS NOT NULL) com_data, SUM(COALESCE(tipo,'')<>'J' AND nascimento IS NOT NULL) pessoas_com_data, SUM(detalhe_ok=0) ficha_ainda_nao_relida FROM olist_contatos WHERE ${VIVO}`)[0]);
   mostrar("sinais de data que não é aniversário", contar(q(`SELECT nascimento n, criado FROM olist_contatos WHERE ${VIVO} AND nascimento IS NOT NULL`), new Date().getFullYear()));
   mostrar("clube", q("SELECT COUNT(*) participantes, SUM(nascimento IS NOT NULL) com_data FROM clube_membros WHERE teste=0 AND estado<>'saiu'")[0]);
-  mostrar("anotado na ficha do painel", q("SELECT COUNT(*) fichas, SUM(COALESCE(json_extract(j.value,'$.nasc'),'')<>'') com_data, SUM(json_extract(j.value,'$.nasc')='') apagadas FROM painel_estado p, json_each(p.valor) j WHERE p.chave='clExtra' AND json_type(j.value,'$.nasc') IS NOT NULL")[0] ?? {});
+  mostrar("anotado na ficha do painel", q("SELECT COUNT(*) fichas, SUM(COALESCE(json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.nasc'),'')<>'') com_data, SUM(json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.nasc')='') apagadas FROM painel_estado p, json_each(p.valor) j WHERE p.chave='clExtra' AND j.type='object' AND json_type(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.nasc') IS NOT NULL")[0] ?? {});
   mostrar("leitura do Olist", Object.fromEntries(q("SELECT chave, valor, em FROM estado_sync WHERE chave IN ('olist2c:fase','olist2c:desde','olist2c:lido')").map((x) => [x.chave, x.valor])));
 
   // amostra ao acaso: metade com data, metade sem. A loja usa o mesmo limite por minuto, por isso a espera
-  const am = [...q(`SELECT olist_id id, nascimento n, tipo FROM olist_contatos WHERE ${VIVO} AND detalhe_ok=1 AND nascimento IS NOT NULL ORDER BY RANDOM() LIMIT 70`), ...q(`SELECT olist_id id, nascimento n, tipo FROM olist_contatos WHERE ${VIVO} AND detalhe_ok=1 AND nascimento IS NULL AND COALESCE(tipo,'')<>'J' ORDER BY RANDOM() LIMIT 70`)], n = {};
+  const am = [...q(`SELECT olist_id id, nascimento n, tipo FROM olist_contatos WHERE ${VIVO} AND detalhe_ok=1 AND nascimento IS NOT NULL ORDER BY RANDOM() LIMIT 60`), ...q(`SELECT olist_id id, nascimento n, tipo FROM olist_contatos WHERE ${VIVO} AND detalhe_ok=1 AND nascimento IS NULL AND COALESCE(tipo,'')<>'J' ORDER BY RANDOM() LIMIT 60`)], n = {};
+  let feitas = 0;
   for (const c of am) {
-    await new Promise((ok) => setTimeout(ok, 5000));
+    await new Promise((ok) => setTimeout(ok, 8000));
     const r = await fetch("https://api.tiny.com.br/api2/contato.obter.php", { method: "POST", body: new URLSearchParams({ token: process.env.OLIST_TOKEN, formato: "json", id: c.id }) }).catch(() => null);
-    const o = (await r?.json().catch(() => null))?.retorno, k = !o?.contato ? `não deu para perguntar (erro ${Number(o?.codigo_erro) || "sem código"})` : !("data_nascimento" in o.contato) ? "A RESPOSTA NÃO TEM O CAMPO DE NASCIMENTO" : comparar(c.n, o.contato.data_nascimento);
+    const o = (await r?.json().catch(() => null))?.retorno;
+    if (r?.status === 429 || Number(o?.codigo_erro) === 6 || /excedid|bloquead/i.test(JSON.stringify(o?.erros ?? ""))) { console.log("parou: o Olist avisou que passou do limite por minuto"); break; } // para não pausar a leitura da loja
+    feitas++;
+    const k = !o?.contato ? `não deu para perguntar (erro ${Number(o?.codigo_erro) || "sem código"})` : !("data_nascimento" in o.contato) ? "A RESPOSTA NÃO TEM O CAMPO DE NASCIMENTO" : comparar(c.n, o.contato.data_nascimento);
     n[`${c.n ? "com data no painel" : "sem data no painel"} -> ${k}`] = (n[`${c.n ? "com data no painel" : "sem data no painel"} -> ${k}`] ?? 0) + 1;
   }
-  mostrar(`amostra perguntada ao Olist agora (${am.length})`, n);
+  mostrar(`amostra perguntada ao Olist agora (${feitas} de ${am.length})`, n);
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) principal().catch((e) => { console.error("::error::" + (/^a leitura falhou$/.test(e?.message) ? e.message : "a conferência falhou")); process.exit(1); });
