@@ -97,10 +97,21 @@ describe("presente", () => {
     await env.DB.prepare("INSERT INTO cupom_usos (cupom, pedido_id, telefone, em) VALUES (?,'DG9001','81988880001','x')").bind(c.codigo).run();
     await expect(ped("81988880001")).rejects.toThrow(/limite de usos/); await expect(criar({})).rejects.toThrow(/já usou/);
   });
+  it("dois clientes ao mesmo tempo, com publicação lenta: os dois cupons valem; o mesmo cliente duas vezes ganha um só", async () => {
+    const lento = async (l: any[]) => { await new Promise((ok) => setTimeout(ok, 400)); await trocar(l); }, faz = (telefone: string) => criarPresente(env, { nome: "Bia", telefone }, "teste", cupons, lento);
+    const [a, b, c] = await Promise.all([faz("81988880011"), faz("81988880012"), faz("81988880011")]), n = (await cupons()).map((x: any) => x.codigo);
+    expect(a.codigo).not.toBe(b.codigo); expect(n).toEqual(expect.arrayContaining([a.codigo, b.codigo])); expect(c.codigo).toBe(a.codigo); expect([a, c].filter((x) => x.repetido)).toHaveLength(1);
+    // outra tela regravou a lista por cima: avisa em vez de devolver um código que não vale
+    await expect(criarPresente(env, { nome: "Lia", telefone: "81988880013" }, "teste", cupons, async () => {})).rejects.toThrow(/não entrou/); expect(await env.DB.prepare("SELECT 1 FROM cupons_pessoais WHERE fone8='88880013'").first()).toBeNull();
+  });
+  it("a conta é de 300 dias, não de ano do calendário", async () => {
+    const x = await criar({ nome: "Eva", telefone: "81988880014" }), ha = (d: number) => env.DB.prepare("UPDATE cupons_pessoais SET criado_em=?, validade='2026-01-08' WHERE codigo=?").bind(new Date(Date.now() - d * 864e5).toISOString(), x.codigo).run();
+    await ha(299); await expect(criar({ nome: "Eva", telefone: "81988880014" })).rejects.toThrow(/venceu/); await ha(301); expect((await criar({ nome: "Eva", telefone: "81988880014" })).repetido).toBe(false);
+  });
   it("não publicou: nada fica pela metade; vencido sai da lista no próximo", async () => {
     const n = (await cupons()).length, falha = criarPresente(env, { nome: "Zé", telefone: "81988880002" }, "teste", cupons, async () => { throw new Error("site fora"); }); await expect(falha).rejects.toThrow("site fora");
     expect(await env.DB.prepare("SELECT 1 FROM cupons_pessoais WHERE fone8='88880002'").first()).toBeNull();
-    const l = await cupons(); l.at(-1).validade = "2026-01-01"; await trocar(l); const c = await criar({ nome: "Zé", telefone: "81988880002" }); expect((await cupons()).length).toBe(n); expect(c.codigo).toMatch(/^ZE/);
+    const l = await cupons(); l.find((x: any) => x.pessoal).validade = "2026-01-01"; await trocar(l); const c = await criar({ nome: "Zé", telefone: "81988880002" }); expect((await cupons()).length).toBe(n); expect(c.codigo).toMatch(/^ZE/);
     await env.DB.prepare("DELETE FROM pedidos WHERE id='DG9001'").run(); await env.DB.prepare("DELETE FROM clientes WHERE telefone='81988880001'").run();
   });
 });

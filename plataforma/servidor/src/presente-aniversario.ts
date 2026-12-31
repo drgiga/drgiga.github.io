@@ -32,6 +32,22 @@ function novoCodigo(nome: string) {
   return (n.length >= 2 ? n : "NIVER") + s;
 }
 
+/** Um presente de cada vez na loja inteira: a lista de cupons é lida e gravada por completo, e dois ao mesmo tempo apagariam um ao outro.
+ *  Quem travou e sumiu (servidor caiu) solta sozinho depois de 3 minutos. */
+const VEZ = "aniversario:vez", espera = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+async function naVez<T>(env: Env, f: () => Promise<T>): Promise<T> {
+  const eu = crypto.randomUUID();
+  for (let i = 0; ; i++) {
+    const t = Date.now(), g = await env.DB.prepare("INSERT INTO estado_sync (chave, valor, em) VALUES (?1,?2,?3) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, em=excluded.em WHERE estado_sync.valor='' OR estado_sync.em<?4")
+      .bind(VEZ, eu, new Date(t).toISOString(), new Date(t - 180_000).toISOString()).run();
+    if (g.meta.changes) break;
+    if (i >= 20) throw new ErroUsuario("Outro presente está sendo criado agora. Espere um instante e tente de novo.", 409);
+    await espera(500);
+  }
+  try { return await f(); }
+  finally { await env.DB.prepare("UPDATE estado_sync SET valor='' WHERE chave=? AND valor=?").bind(VEZ, eu).run().catch(() => {}); }
+}
+
 /** Cria o cupom do cliente e publica a lista. Repetir o pedido devolve o mesmo cupom: um presente por ano para cada WhatsApp. */
 export async function criarPresente(env: Env, b: Raw, por: string, cupons: () => Promise<Raw[]>, trocar: (l: Raw[]) => Promise<void>) {
   const cfg = await lerPresente(env);
@@ -41,6 +57,9 @@ export async function criarPresente(env: Env, b: Raw, por: string, cupons: () =>
   // quem atende pode dar menos do que o dono definiu, nunca mais
   if (!int(pct, 1, cfg.pct)) throw new ErroUsuario(`O desconto do presente vai até ${cfg.pct}%.`, 400, "pct");
   if (!int(dias, 1, cfg.dias)) throw new ErroUsuario(`O presente vale por até ${cfg.dias} dias.`, 400, "dias");
+  return naVez(env, () => criarNaVez(env, b, { tel, pct, dias }, por, cupons, trocar));
+}
+async function criarNaVez(env: Env, b: Raw, { tel, pct, dias }: { tel: string; pct: number; dias: number }, por: string, cupons: () => Promise<Raw[]>, trocar: (l: Raw[]) => Promise<void>) {
   const fone8 = tel.slice(-8), hoje = hojeRecife(), lista = await cupons();
   const ja = await env.DB.prepare("SELECT codigo, pct, validade FROM cupons_pessoais WHERE fone8=? AND criado_em>=? ORDER BY criado_em DESC").bind(fone8, new Date(Date.now() - UM_ANO * 864e5).toISOString()).first<{ codigo: string; pct: number; validade: string }>();
   if (ja) {
@@ -53,16 +72,12 @@ export async function criarPresente(env: Env, b: Raw, por: string, cupons: () =>
   const existe = new Set(lista.map((c) => String(c.codigo).toUpperCase()));
   let codigo = novoCodigo(String(b.nome ?? "")); while (existe.has(codigo)) codigo = novoCodigo(String(b.nome ?? ""));
   const validade = mais(hoje, dias);
+  await env.DB.prepare("INSERT INTO cupons_pessoais (codigo, fone8, cliente, pct, validade, por, criado_em) VALUES (?,?,?,?,?,?,?)")
+    .bind(codigo, fone8, String(b.cliente ?? "").slice(0, 40), pct, validade, por, agora()).run();
   try {
-    await env.DB.prepare("INSERT INTO cupons_pessoais (codigo, fone8, ano, cliente, pct, validade, por, criado_em) VALUES (?,?,?,?,?,?,?,?)")
-      .bind(codigo, fone8, Number(hoje.slice(0, 4)), String(b.cliente ?? "").slice(0, 40), pct, validade, por, agora()).run();
-  } catch (e) {
-    if (/UNIQUE/.test(String(e))) throw new ErroUsuario("O presente deste cliente já está sendo criado. Espere um instante e tente de novo.", 409);
-    throw e;
-  }
-  try {
-    // os vencidos saem da lista aqui, para ela não crescer a cada aniversário
-    await trocar([...lista.filter((c) => !(c.pessoal && c.validade < hoje)), { codigo, tipo: "percent", valor: pct, primeira: false, ativo: true, validade, limite: 1, pessoal: true }]);
+    // lê de novo na hora de gravar (a tela de Cupons ou um parceiro pode ter mudado a lista); os vencidos saem aqui, para ela não crescer a cada aniversário
+    await trocar([...(await cupons()).filter((c) => !(c.pessoal && c.validade < hoje)), { codigo, tipo: "percent", valor: pct, primeira: false, ativo: true, validade, limite: 1, pessoal: true }]);
+    if (!(await cupons()).some((c) => c.codigo === codigo)) throw new ErroUsuario("A lista de cupons mudou na mesma hora e o presente não entrou. Tente de novo.", 409);
   } catch (e) { await env.DB.prepare("DELETE FROM cupons_pessoais WHERE codigo=?").bind(codigo).run(); throw e; }
   await auditar(env, por, "cupom", codigo, "presente de aniversário", null, { pct, validade });
   return { codigo, pct, validade, repetido: false };
