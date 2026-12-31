@@ -924,6 +924,7 @@ export function CartSheet({
       ? Math.round(grandTotalCents / chosenInstallments)
       : grandTotalCents;
 
+  const waitingCouponRef = useRef("");
   const applyCoupon = useMutation({
     mutationFn: async (code: string) =>
       await api.validateCoupon({ code, subtotalCents: plainTotalCents, items: items.map((i) => ({ productId: i.product.id, cents: effectivePrice(i.product, i.line.flavor) * i.line.qty })) }),
@@ -945,6 +946,13 @@ export function CartSheet({
         setCouponMessage({ kind: "erro", text: data.message });
         writeCouponInfo(null);
         try {
+          // Cupom do link ou da janela com o pedido ainda abaixo do mínimo: continua guardado e é conferido de novo quando o carrinho muda (30/12).
+          if ((data as { belowMin?: boolean }).belowMin && window.localStorage.getItem(CUPOM_JANELA_KEY) === data.code) {
+            setCouponInput("");
+            waitingCouponRef.current = data.code;
+            return;
+          }
+          waitingCouponRef.current = "";
           window.localStorage.removeItem("drgiga-cupom");
           if (window.localStorage.getItem(CUPOM_JANELA_KEY) === data.code) window.localStorage.removeItem(CUPOM_JANELA_KEY);
         } catch {
@@ -960,6 +968,7 @@ export function CartSheet({
   });
 
   const removeCoupon = () => {
+    waitingCouponRef.current = "";
     setAppliedCoupon(null);
     setCouponInput("");
     setCouponMessage(null);
@@ -986,6 +995,10 @@ export function CartSheet({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (waitingCouponRef.current && !appliedCoupon && items.length > 0) applyCoupon.mutate(waitingCouponRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plainTotalCents]);
   useEffect(() => {
     try {
       if (items.length === 0) window.localStorage.removeItem("drgiga-cupom");

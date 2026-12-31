@@ -193,7 +193,7 @@ import { setPreselect } from "./shim/novidades";
 import {
   brl, buildListMessage, type CartLine, type Category, categoryKeysOf, COUPON_INFO_KEY, flavorImage, flavorOptions, flavorStock, formatCpf, formatPhoneBR,
   freeShippingTarget, inStorefront, isCurrentSub, isOutOfStock, isValidCpf, type MainCategoryKey, PARTNER, PARTNER_ON, PARTNER_VIEW_KEY, type Product, productImage,
-  readDeviceOrders, readPartnerParam, savedCepShipping, type SavedCouponInfo, setPartnerConfig, type Settings, sheetHistory, startPartnerVisit,
+  readDeviceOrders, readPartnerParam, savedCepShipping, type SavedCouponInfo, setPartnerConfig, type Settings, sheetHistory, startCouponLink, startPartnerVisit,
   TAXONOMY, useBackLayer, useSavedCep, visitPrice, whatsappLinkProps, whatsappUrl,
 } from "./comum";
 import { POLITICA_HASH, PoliticaPrivacidade } from "./Rodape";
@@ -494,6 +494,7 @@ export function App() {
   // Página do parceiro: aberta pelo link; "Ver a loja completa" sai dela (o cupom continua).
   const [partnerView, setPartnerView] = useState(() => {
     startPartnerVisit();
+    startCouponLink();
     try {
       return !!readPartnerParam() || window.sessionStorage.getItem(PARTNER_VIEW_KEY) === "1";
     } catch {

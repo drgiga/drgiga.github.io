@@ -30,6 +30,9 @@ h, _n = _r2.subn(r"(?m)^const LJ_CATALOGO=\[.*\];$", "const LJ_CATALOGO=[];", h)
 # É por linha e não entende o código: em texto de várias linhas (entre crases), nunca comece uma linha com "// " ou "/*", porque ela some do painel sem aviso.
 import re as _re
 h = _re.sub(r"(?m)^[ \t]*/\*(?:(?!\*/)[\s\S])*\*/[ \t]*\n", "", h); h = _re.sub(r"(?m)^[ \t]*// [^\n]*\n", "", h)
+# Também saem o recuo das linhas e o comentário no fim da linha, "código; // comentário" (30/12), pelo mesmo limite. Só quando o comentário não tem aspas nem crase:
+# assim nunca corta um texto. Quem escrever "; // " no fim da linha de um texto entre crases perde esse pedaço.
+h = _re.sub(r"(?m)(?<=[;,{}])[ \t]+// [^\n'\"`]*$", "", h); h = _re.sub(r"(?m)^[ \t]+", "", h)
 # Nos estilos, saem também os comentários e as quebras de linha entre regras (30/12), pelo mesmo limite. Só dentro de <style>.
 h = _re.sub(r"(<style[^>]*>)(.*?)(</style>)", lambda m: m[1] + _re.sub(r"(?<=[{};,])\n[ \t]*", "", _re.sub(r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/", "", m[2])) + m[3], h, flags=_re.S)
 v = __import__("hashlib").sha256(pathlib.Path("publico/painel/real.js").read_bytes()).hexdigest()[:8]
