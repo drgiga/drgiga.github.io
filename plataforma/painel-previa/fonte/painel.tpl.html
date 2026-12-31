@@ -691,7 +691,7 @@ nav.bot .bnew{color:var(--ink2)}nav.bot .bnew span{width:40px;height:30px;border
 /* ficha do pedido */
 .nv-f>*{margin-bottom:12px}.nv-f .nv-fs{margin:0 0 12px}.nv-f .nv-st{display:grid;gap:5px;margin:0 0 14px}.nv-st button{border:0;background:none;padding:0;text-align:left;font:600 11.5px Inter,sans-serif;color:var(--ink3);white-space:nowrap}.nv-st button::before{content:"";display:block;height:5px;border-radius:9px;background:#dedee3;margin:0 0 6px}.nv-st .on{color:var(--ink)}.nv-st .on::before{background:#16a34a}.nv-st button:not(:disabled){cursor:pointer}
 .st-h{border-radius:18px;padding:15px 16px;box-shadow:0 0 0 1px #0000000f inset;background:#f4f4f5;margin:0 0 12px}.st-h small{font:650 13px Inter,sans-serif}.st-h b{display:block;font:800 23px/1.15 Archivo,Inter,sans-serif;margin:3px 0;overflow-wrap:anywhere}.st-h p{margin:3px 0 0;font:500 13.5px/1.45 Inter,sans-serif;color:var(--ink2)}.st-h.fa{background:#fff4f3}.st-h.fa small{color:#b42324}.st-h.ok{background:#eefaf2}.st-h.ok small{color:#15803d}.st-h.az{background:#eff5ff}.st-h.az small{color:#1d4ed8}.st-h.am{background:#fff8e8}.st-h.am small{color:#a15c00}
-.st-m{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:8px}.st-m>*{border:0;background:#fff;box-shadow:0 0 0 1px var(--line) inset;border-radius:14px;padding:10px 4px;font:600 12.5px/1.25 Inter,sans-serif;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;text-decoration:none}.st-m .i{width:19px;height:19px}.st-m .z .i{color:#128c4a}.st-m .nv-cx{color:var(--ert)}
+.st-m{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:8px}.st-m>*{border:0;background:#fff;box-shadow:0 0 0 1px var(--line) inset;border-radius:14px;padding:10px 4px;font:600 12.5px/1.25 Inter,sans-serif;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;text-decoration:none}.st-m .i{width:19px;height:19px}.st-m .z .i{color:#128c4a}
 .nv-ob{background:#fff8e8;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.4}.nv-ob b{display:block;font-size:12.5px;color:#a15c00;margin-bottom:2px}
 .nv-bx{background:#fff;border-radius:16px;box-shadow:0 0 0 1px var(--line) inset;padding:2px 14px}.nv-ln{display:flex;gap:10px;align-items:center;width:100%;border:0;background:none;padding:12px 0;border-top:1px solid var(--line2);font:500 14px/1.4 Inter,sans-serif;color:var(--ink);text-align:left}.nv-ln:first-child{border-top:0}.nv-ln>div{flex:1;min-width:0;overflow-wrap:anywhere}.nv-ln small{display:block;color:var(--ink2);font-size:12.5px}.nv-ln b{font-weight:650}.nv-ln>b{font-variant-numeric:tabular-nums;white-space:nowrap}
 .st-ck{width:24px;height:24px;border-radius:8px;box-shadow:0 0 0 1.5px #b9b9c0 inset;display:grid;place-items:center;color:#fff;flex:none;transition:background .15s}.st-ck.y{background:#16a34a;box-shadow:none}
@@ -1394,11 +1394,11 @@ const olPode=p=>!p.mkt&&p.st!=5&&!p.canc; // marketplace cancela na plataforma d
 const CMP={p:()=>({$,I,S,brl,clMesmoFone,clTodos,closeSheet,copiaTxt,crmDia,crmHora,crmMsg,crmPor,esc,mVt,olPor,olSheet,sheet,tkTel,waCli,zapNum})};
 function olSheet(id){const p=olPor(id);if(!p)return;const cm=CMP.ficha?.(p);S._fic='o|'+p.id;S._pbk=0;const it=p.itens.reduce((a,[,q,v])=>a+Math.round(q*v),0),df=p.tot-it,cor=p.st==5?'ci':[3,4].includes(p.st)?'ok':'az',A=[];
  if(zapNum(p.tel))A.push(`<a class="z" href="${waCli(p.tel,`Oi, ${p.cli.split(' ')[0]}! `)}">${I('zap')}WhatsApp</a>`);
- if(!cm)A.push(`<button data-pcomp="o|${p.id}">${I('share')}Compartilhar</button>`);if(cm?.botao)A.push(`<a href="${OL_VENDAS}">${I('edit')}Editar no Olist</a>`);if(olPode(p))A.push(`<button class="nv-cx" data-olcanc="${p.id}">${I('x')}Cancelar</button>`);
+ if(!cm)A.push(`<button data-pcomp="o|${p.id}">${I('share')}Compartilhar</button>`);if(cm?.botao)A.push(`<a href="${OL_VENDAS}">${I('edit')}Editar no Olist</a>`);
  sheet(p.cli,`<div class="sbody nv-f"><p class="sub nv-fs">${p.or=='PDV'?'Venda no PDV Olist':'Venda do Olist'} #${esc(p.n)} · ${pQd(p.quando)}</p>
  <div class="nv-s" style="margin:0 0 12px">${orB(p.or)}${olStB(p)}</div>
  <div class="st-h ${cor}"><small>${esc(p.sit||STAT[p.st][0])}</small><b>${brl(p.tot)}</b><p>${p.pag?esc(p.pag[0].toUpperCase()+p.pag.slice(1))+'. ':''}${olParado(p)?`Parada há ${p.dias} dias: se já foi entregue ou desistiu, mude a situação no Olist.`:'A situação acompanha o Olist.'} Para editar, abra no Olist.</p></div>
- <div class="st-m">${A.join('')}</div>${cm?.aviso||''}
+ ${A.length?`<div class="st-m">${A.join('')}</div>`:''}${cm?.aviso||''}
  ${p.canc&&S.cancCard?card('Cancelamento no Olist',S.cancCard({...p,id:'OL'+p.id})):''}
  <div class="nv-bx"${cm?' style="margin-top:12px"':''}>${p.itens.length?p.itens.map(([n,q,v])=>`<div class="nv-ln"><div>${q}x ${esc(n)}${q>1?`<small>${brl(v)} cada</small>`:''}</div><b>${brl(q*v)}</b></div>`).join(''):'<div class="nv-ln"><div class="sub">Os itens chegam do Olist em alguns minutos.</div></div>'}
  <div class="nv-tt">${p.itens.length&&Math.abs(df)>1?`<p><span>${df>0?'Frete e outros':'Desconto'}</span><span>${df>0?'':'− '}${brl(Math.abs(df))}</span></p>`:''}<p class="t"><b>Total</b><b>${brl(p.tot)}</b></p></div></div>
@@ -1998,8 +1998,7 @@ function pPrim(p,ficha){const s=stOf(p),nx=nextSt(p);
  if(s==9)return['Sair de novo',`data-setst="${p.n}|2"`,'p'];
  if(pFalta(p)&&pDin(p)&&!p.comEnt&&(nx==3||nx==4))return['Recebi e entreguei',`data-prec="${p.n}"`,'p'];
  return[NEXTL[nx],`data-setst="${p.n}|${nx}"`,'p']}
-// cancelar fica à vista no alto da ficha, ao lado de Imprimir; some quando já é um dos botões do rodapé
-const pCancBt=p=>p.st!=5&&podeIr(p,5)&&![pPrim(p,1),pSeg(p)].some(b=>b&&b[1].endsWith('|5"'))?`<button class="nv-cx" data-setst="${p.n}|5" aria-label="Cancelar pedido">${I('x')}Cancelar</button>`:'';
+// cancelar fica só nos três pontinhos (Fernando, 30/12): solto na ficha, parecia fechar a janela
 // na ficha, o segundo botão: o outro caminho possível naquela situação
 function pSeg(p){const s=stOf(p),nx=nextSt(p);if(p.st==5||[3,4].includes(p.st))return null;
  if(p.pg=='estornado')return s!=2&&podeIr(p,5)?['Cobrar de novo',`data-pdev="${p.n}|cob"`]:null;
@@ -2117,7 +2116,7 @@ function pAtalhos(p){const s=stOf(p),A=[],zap=(t,h)=>A.push(`<a class="z" href="
  if(pTemZap(p))zap(s==9||p.pg=='estornado'?'Falar com o cliente':s==6?'Avisar que está pronto':s==2?'Avisar que saiu':p.st<2&&pFalta(p)&&!pDin(p)?'Cobrar':'WhatsApp',waCli(p.tel,pMsg(p)));
  if(moto)zap('Entregador',waTo('',entReal(p).ent));if(p.mapa&&[1,2,9].includes(s))A.push(`<a data-pmapa="${p.n}" href="${esc(p.mapaUrl||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.mapa))}" target="_blank" rel="noopener">${I('mapa')}Mapa</a>`);
  if(s==1&&S.real&&!isRet(p)&&podeIr(p,7))A.push(`<button data-setst="${p.n}|7">${I('estoque')}Correios</button>`);
- A.push(`<button data-pimp="${p.n}">${I('print')}Imprimir</button>`);const c=pCancBt(p);if(c)A.push(c);return`<div class="st-m"${A.length>4?' style="grid:auto/repeat(3,minmax(0,1fr))"':''}>${A.join('')}</div>`}
+ A.push(`<button data-pimp="${p.n}">${I('print')}Imprimir</button>`);return`<div class="st-m"${A.length>4?' style="grid:auto/repeat(3,minmax(0,1fr))"':''}>${A.join('')}</div>`}
 function pedSheet(n){const p=S.pedidos.find(x=>x.n==n);if(!p)return;S._fic='p|'+n;S._pbk=0;if(p.mapa&&!p.mapaUrl)S.buscaMapa?.(p);const [cor,t,b,tx]=pSit(p),a=pPrim(p,1),g=pSeg(p),s=stOf(p),F=FLOW(p),cur=F.indexOf(s==9?2:s),cf=s==1?pConf(p):null,nota=p.nota||S._pnt==p.n;
  const CURTO={0:'Novo',1:'Separando',2:'Na rua',3:'Entregue',4:'Retirado',6:'Pronto',7:'Postado',8:'Em trânsito'};
  sheet(p.cli,`<div class="sbody nv-f"><p class="sub nv-fs">Pedido #${p.n}${p.ref?` · ${p.dir?'nº no site':'no WhatsApp nº'} ${esc(p.ref)}`:''} · ${pQd(p.quando)}</p>
