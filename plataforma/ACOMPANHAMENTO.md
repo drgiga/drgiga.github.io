@@ -4,6 +4,15 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clientes: aniversariantes, data na ficha e presente (30/12, ok do Fernando no cartão das 20h53, com o presente DESLIGADO)
+- Clientes > Aniversariantes abre em "7 dias" (Hoje, com "Dar parabéns", e Chegando). "Este mês" é a lista de sempre, com busca, seleção e parabéns para vários. "Sem data" = comprou nos últimos 90 dias e falta a data: abre a conversa com a pergunta pronta e anota ali mesmo.
+- Data: anotada em Ficha > Dados (dia e mês, sem o ano; grava em `clExtra`, só no painel, nada vai ao Olist). A do clube passou a chegar a Clientes e ao CRM (`nascClube`, `juntarPromoClube`). Vale nesta ordem: anotada no painel, Olist, clube. Sem o ano = `0000-MM-DD`: `rcDataBR` mostra só dia e mês. 29/02 vale em 28/02 nos anos sem o dia 29 (`nivEm`).
+- Presente: cupom de um cliente só, uma vez, com prazo (`src/presente-aniversario.ts`, migração 0090). Nasce desligado. Entra na lista de cupons com `pessoal: true`, vai cifrado para o site (`selo.ts`) e não aparece na tela de Cupons. De quem ele é fica só em `cupons_pessoais`. Um por WhatsApp a cada 300 dias; repetir devolve o mesmo. Um presente é criado por vez (trava `aniversario:vez` em `estado_sync`) e, depois de publicar, o servidor confere se o cupom ficou na lista. Vencido sai da lista quando o próximo é criado.
+- Conferência: pagamento no site recusa o cupom com outro WhatsApp ou já usado. Pedido pelo WhatsApp nunca é recusado: a loja vê "Confira o cupom". O uso conta quando o pedido é pago ou entra em separação, como nos outros cupons com limite: dois pedidos abertos ao mesmo tempo podem levar o mesmo cupom.
+- **Controles do painel:** Ajustar o CRM > Presente de aniversário (ligar, desconto até 30%, prazo até 60 dias; só o dono muda; quem atende pode dar menos, nunca mais). O texto do parabéns segue em Mensagens prontas.
+- Depende do Fernando: escolher desconto e prazo. O clube já dá pontos no aniversário (regra própria, `extras.aniversario`): decidir se os dois valem juntos.
+- Tela em `publico/painel/aniversario.js`, fora da página. Testes: `aniversario.test.ts`. Volta: revert; com cupom já criado, tirar antes os `pessoal` da lista (sem o código novo eles iriam abertos para o site).
+
 ## Pedidos: enviar o comprovante da venda do PDV pelo WhatsApp (30/12, imagem aprovada pelo Fernando no cartão "Pode construir")
 - Ficha da venda do Olist: "Enviar comprovante" mostra a mensagem pronta e abre o WhatsApp do cliente (ou copia). Quem envia é a pessoa, uma por uma. O texto diz que não é nota fiscal.
 - Na volta, "Você enviou?": só o "Enviei" anota, na venda ("Comprovante enviado") e na ficha do cliente. É registro do CRM do tipo conversa ("Comprovante da venda nº X"): não conta no descanso das promoções. Sem migração.

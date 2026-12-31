@@ -27,8 +27,8 @@ async function refazer(d: Raw, b: Raw, v: ValoresPedido, telefone: string, ctx: 
 
 /** Devolve o aviso para a loja, ou null se a conta bate com o painel ou com o que está publicado na loja agora. */
 export async function conferirValor(env: Env, b: Raw, v: ValoresPedido, telefone: string, contexto: Contexto): Promise<string | null> {
-  // primeira compra e limite de uso não mudam a conta que o cliente viu
-  const ctx: Contexto = { ...contexto, jaComprou: async () => false, usosCupom: async () => 0 };
+  // primeira compra, limite de uso e dono do cupom não mudam a conta que o cliente viu
+  const ctx: Contexto = { ...contexto, jaComprou: async () => false, usosCupom: async () => 0, cupomDoCliente: undefined };
   try {
     const banco = await exportar(env);
     if (!banco.produtos?.length) return null;

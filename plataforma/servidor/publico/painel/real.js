@@ -868,6 +868,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const dinOnde = (p) => { const m = p.metodosAceitos || {}; return { ent: !!m.dinheiro && (p.dinheiroEntrega ?? (!S.pgOnline || !(m.pix || m.cartao))), ret: !!m.dinheiro && p.dinheiroRetirada !== false }; };
   const JANELA_PADRAO = { ...S.janela }; S.lojaUrl = LINK;
   function aplicarConfig(c) {
+    if (c.cupons) c.cupons = c.cupons.filter((x) => !x.pessoal); // presente de aniversário: é de um cliente só, não entra na tela de Cupons (o servidor mantém ao publicar)
     CFG = c;
     // objetivo e "aparece também em" da ficha do produto: a mesma conta da loja (categorias do objetivo + ajuste na mão)
     { const cur = c.curadoriaObjetivos || {}, ids = (m, k) => (cur[m]?.[k] || []).map(Number); S.objsLoja = (c.objetivos || []).filter((o) => !(cur.objetivosOcultos || []).includes(o.chave)).map((o) => ({ k: o.chave, l: o.rotulo, c: o.categorias || [], inc: ids("incluirManual", o.chave), exc: ids("excluirManual", o.chave) })); }
@@ -1526,6 +1527,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       doc: c.olist.doc || "", tipo: c.olist.tipo || "Física", fant: c.olist.fant || "", fone: c.olist.fone ? fone(c.olist.fone) : "",
       nasc: c.olist.nasc || "", sexo: c.olist.sexo || "", vend: c.olist.vend || "", obs: c.olist.obs || "",
     });
+    if (!o.nasc && c.nascClube) o.nasc = c.nascClube; // aniversário informado no clube (30/12); sem o ano vem 0000-MM-DD
     const docBr = (d) => (d ? String(d).replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : "");
     if (!o.doc) o.doc = docBr(c.cpf); // CPF opcional informado no site (23/12)
     o.docOutro = docBr(c.cpfOutro);

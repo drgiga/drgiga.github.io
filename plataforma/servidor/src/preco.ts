@@ -30,6 +30,8 @@ export interface Contexto {
   jaComprou: (telefoneDigitos: string) => Promise<boolean>;
   /** Quantas vezes o cupom já foi usado (limite de usos). */
   usosCupom: (codigo: string) => Promise<number>;
+  /** Cupom de um cliente só (`pessoal`): é deste telefone? Sem a função, não confere (a loja é avisada por outro caminho). */
+  cupomDoCliente?: (codigo: string, telefoneDigitos: string) => Promise<boolean>;
   /** Coordenadas do CEP (base de CEPs do site). */
   coordsCep: (cep8: string) => Promise<{ lat: number; lng: number } | null>;
   /** Data de hoje em America/Recife, AAAA-MM-DD. */
@@ -81,6 +83,7 @@ export async function validarCupom(dados: Raw, codigoBruto: string, subtotal: nu
   if (!c || !c.ativo) throw new ErroUsuario("Esse cupom não existe ou não está ativo. Confira o código e tente de novo.");
   if (c.validade && ctx.hoje > c.validade) throw new ErroUsuario("Esse cupom já venceu. Mas seu pedido segue normal, sem desconto.");
   if (c.primeira && (await ctx.jaComprou(telefone))) throw new ErroUsuario(`O cupom ${c.codigo} é só pra primeira compra.`);
+  if (c.pessoal && ctx.cupomDoCliente && !(await ctx.cupomDoCliente(code, telefone))) throw new ErroUsuario("Esse cupom é o presente de outro cliente. Use o mesmo WhatsApp que recebeu a mensagem, ou tire o cupom.");
   if (c.limite != null && (await ctx.usosCupom(code)) >= c.limite) throw new ErroUsuario("Esse cupom já atingiu o limite de usos.");
   // Só "percent" e "fixed" têm regra de cálculo definida. O painel deixa cadastrar "frete" (frete grátis), mas a regra
   // ainda não foi definida pelo Fernando: recusar em vez de dar NaN ou um desconto inventado (auditoria 21/12, F-017).

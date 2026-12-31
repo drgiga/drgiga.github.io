@@ -1,4 +1,5 @@
 // Pedidos: registro no banco, reserva de estoque, situações com transições permitidas.
+import { conferirPessoal, cupomEDoCliente } from "./presente-aniversario";
 import { conferirValor, conferirCadastro, conferirAtraso, conferirPrimeiraCompra } from "./conferir-pedido";
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, iguaisSeguro, soDigitos, auditar, siteArquivos } from "./util";
@@ -71,6 +72,7 @@ export function contexto(env: Env): Contexto {
     pagamentoOnline: env.PAGAMENTO_ONLINE === "ligado" && temEmpresaPagamento(env),
     // últimos 8 números, como o aviso do painel: o mesmo WhatsApp com ou sem o 9 ou o 55 conta como o mesmo (29/12)
     jaComprou: async (tel) => !!(await env.DB.prepare("SELECT 1 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE substr(c.telefone,-8)=? AND (p.pagamento_status='pago' OR p.situacao IN ('separando','saiu_entrega','postado','em_transito','pronto_retirada','entregue','retirado')) LIMIT 1").bind(String(tel).replace(/\D/g, "").slice(-8)).first()),
+    cupomDoCliente: (code, tel) => cupomEDoCliente(env, code, tel),
     usosCupom: async (code) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM cupom_usos WHERE cupom=?").bind(code).first<{ n: number }>())?.n ?? 0,
     coordsCep: async (cep) => { const l = await linhaDoCep(env, cep); return l?.lat != null ? { lat: l.lat, lng: l.lng! } : null; },
   };
@@ -525,7 +527,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
     : ant.analise ? `Confira antes de cobrar: o pedido nº ${ant.numero}, da mesma compra, está com o pagamento do cartão em análise. Se for aprovado, não cobre este.`
     : ant.duvida ? `Confira se é a mesma compra: o pedido nº ${ant.numero} estava com o pagamento aberto no site, e não deu para saber se foi pago.`
     : ant.linkAberto ? `Confira antes de cobrar: o cliente abriu o pagamento do pedido nº ${ant.numero} (${reais(ant.total)}) no site, da mesma compra, e voltou sem confirmação. O link ainda pode ser pago; se cair, o aviso aparece aqui.` : "";
-  const aviso = [avisoAnt, chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel, { id: ant?.id, refs: refsTrocadas(b.substitui) }), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
+  const aviso = [avisoAnt, chamar, await conferirValor(env, { ...b, paymentMethod: forma, delivery: entrega }, valores, tel, contexto(env)), conferirCadastro(antes, nome, email), await conferirPrimeiraCompra(env, usado, tel, { id: ant?.id, refs: refsTrocadas(b.substitui) }), await conferirPessoal(env, usado, tel), conferirAtraso(b.atraso)].filter(Boolean).join("\n") || null;
   const troca = await prepararTroca(env, b.substitui, valores.clube > 0);
   const encerrar = ant && !ant.pago && !ant.duvida && !ant.encerrado ? ant : null;
   if (encerrar && valores.clube > 0) { const c = await soltarCredito(env, encerrar.id); if (c) troca.creditos.push(c); }
