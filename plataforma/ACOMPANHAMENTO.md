@@ -8,8 +8,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Ficha da venda do Olist: "Enviar comprovante" mostra a mensagem pronta e abre o WhatsApp do cliente (ou copia). Quem envia é a pessoa, uma por uma. O texto diz que não é nota fiscal.
 - Na volta, "Você enviou?": só o "Enviei" anota, na venda ("Comprovante enviado") e na ficha do cliente. É registro do CRM do tipo conversa ("Comprovante da venda nº X"): não conta no descanso das promoções. Sem migração.
 - Não oferece enviar: venda sem cliente, cliente sem celular, produtos que ainda não chegaram do Olist, cancelada, marketplace e venda digitada ainda em aberto. "Ações da venda > Compartilhar comprovante" (e-mail ou copiar) continua e usa o mesmo texto.
-- Código em `servidor/publico/painel/comprovante.js` (fora da página, pelo limite de peso). Teste: `comprovante.test.ts`. Volta: reverter este commit.
+- Código em `servidor/publico/painel/comprovante.js` (fora da página, pelo limite de peso). Teste: `comprovante.test.ts`. Com o histórico do CRM ainda chegando, a tela diz que está conferindo se já foi enviado, e se corrige sozinha. Volta: reverter este commit.
 - Limites: parcelas e troco não vêm na venda copiada do Olist. Falta o teste no iPhone.
+
+## Compartilhar cupom com um toque (30/12, pedido pelo Fernando)
+- Painel > Cupons: botão Compartilhar em cada cupom ligado (WhatsApp, Instagram, Facebook, Telegram, copiar), com mensagem pronta e editável. Cupom de página manda `/?nutri=` ou `/?cliente=`; os outros, `/?cupom=CÓDIGO`. Vencido ou ainda não publicado avisa em vez de enviar. No celular a lista virou cartões.
+- Loja: `/?cupom=CÓDIGO` guarda o cupom e o carrinho confere e aplica (`startCouponLink`, comum.tsx), só na primeira abertura do link. Abaixo do pedido mínimo o cupom espera e entra quando o valor chega. A janela de desconto não aparece para quem chegou assim. Nada muda na aparência.
+- Link de kit com cupom: voltou a levar `?cupom=` (a troca de domínio tinha parado isso).
+- Testes: `servidor/testes/painel-cupom-compartilhar.test.ts` e `loja/testes/rodape-cupom.cjs`. Volta: reverter este commit (antes: 88fd55b1).
 
 ## Painel: descanso da promoção, planilhas e acertos (30/12, ok do Fernando)
 - Mandar promoção: quem recebeu volta para a lista depois de 15 dias (Configurar > CRM, `recompra.cfg.crm.promoD`). Quem nunca recebeu vem primeiro, depois quem recebeu há mais tempo. A tela mostra "Faltam" e "Já receberam", com a data em que cada um volta. O descanso geral (7 dias depois de qualquer mensagem de venda) continua valendo junto. O registro da promoção para um grupo passou a ser "Promoção: (grupo)"; os antigos, só com o nome do grupo, seguem reconhecidos.
@@ -52,6 +58,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - 30/12, junção com "entrega ou retirada" sem nada marcado: onde aceita dinheiro segue `receber` (nulo antes da escolha), não `delivery`. Quem já pagou em dinheiro continua com ele marcado até escolher a entrega. No painel, os cartões "Pedido em dinheiro" e "Empresa que recebe" foram da página para o `real.js` (`pgReal`), para aliviar o limite de 1 MB; a tela é a mesma, e a prévia solta não os mostra.
 - 30/12: `preparar.sh` confere o `?v=` do app.js e do app.css mesmo quando o arquivo já veio igual numa junção, e `integridade-arquivos.py` barra a publicação com número antigo.
 - 30/12: o pedido com "NÃO COBRE sem conferir" conta em Precisa de atenção (Início) e em Resolver agora (Pedidos) até ser entregue, retirado ou cancelado. Teste em `inicio.test.ts`.
+
+## Financeiro: "O que entrou" com Site e Olist, e um Filtrar só (30/12, desenho aprovado pelo Fernando)
+Só o painel (e um campo a mais na lista de pedidos do servidor, `pago_empresa`): sem migração, a loja não muda. Volta: reverter o commit. Teste: `financeiro-entrou.test.ts`.
+- **O que entrou** (`publico/painel/financeiro.js`, chamado por `FIN`): Total, Site ou Olist num botão; período, forma, conta e valor num "Filtrar" só. Antes só contava o site, e dava R$ 0,00 em dia de venda no balcão.
+- **Site = recebido** (data do pagamento). **Olist = vendido** (data da venda; sem cancelada nem marketplace, últimos 60 dias). A venda do Olist que é o mesmo pedido do site já vem de fora (`vendasOlist`): conta uma vez. Se o pedido do site não tem pagamento registrado, os dois ficam fora, e a tela diz quantos são.
+- **Pago pelo site aparecia só em Pedidos**: a empresa marca o pedido como pago e não cria recebimento. `fnRecs` soma esses na hora de mostrar (também em Recebidas e "recebido no mês"); nunca vão para `S.recs`, que é gravado no servidor.
+- Contas em aberto e as outras listas usam o mesmo botão Filtrar. Taxa da maquininha e data em que o dinheiro cai ficam no Olist (Fernando).
+- **Controles do painel:** nenhum ajuste novo.
 
 ## Filtro escolhido sempre à vista e lista que recolhe (30/12, gravações do Fernando no iPhone)
 Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: R30 da prévia, `crm.test.ts`, `clientes-dia.test.ts` e `painel-real.test.ts`.

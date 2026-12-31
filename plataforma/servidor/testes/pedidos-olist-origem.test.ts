@@ -74,6 +74,22 @@ describe("vendas do Olist na tela Pedidos", () => {
   });
 });
 
+describe("pedido do site sem pagamento não esconde venda ativa (30/12)", () => {
+  it("expirado ou com o Pix aberto: por celular e valor nem junta; pelo nº junta para o cancelamento, mas a venda aparece", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, obs_nums, itens_ok, lido_em) VALUES (801,'8801',?,'Davi',24980,?,'81977771010',?,1,'x')");
+    const p = (id: string, situacao: string, extra = {}) => ({ id, numero: 4000 + Number(id), telefone: "81977771010", nome: "Davi", total: 24980, criado_em: new Date().toISOString(), situacao, pagamento_status: "pendente", ...extra });
+    const ver = async (site: any[]) => { const m = new Map<string, any>(); return { aparece: (await vendasOlist(env, site, m)).some((o) => o.olist_id === 801), liga: [...m.keys()] }; };
+    await ins.bind(hoje, "Aprovado", null).run();
+    for (const s of ["expirado", "aguardando_pagamento"]) expect(await ver([p("1", s)])).toEqual({ aparece: true, liga: [] });
+    expect(await ver([p("1", "novo")])).toEqual({ aparece: false, liga: ["1"] });
+    expect(await ver([p("1", "expirado", { pagamento_status: "pago" })])).toEqual({ aparece: false, liga: ["1"] }); // pagou depois do prazo
+    expect(await ver([p("1", "expirado"), p("2", "pago", { pagamento_status: "pago" })])).toEqual({ aparece: false, liga: ["2"] }); // tentou de novo e pagou: a venda é a do segundo
+    await env.DB.prepare("UPDATE olist_pedidos SET obs_nums=' 4001 ' WHERE olist_id=801").run(); expect(await ver([p("1", "expirado")])).toEqual({ aparece: true, liga: ["1"] });
+    await env.DB.prepare("UPDATE olist_pedidos SET situacao='Cancelado' WHERE olist_id=801").run(); expect(await ver([p("1", "expirado")])).toEqual({ aparece: false, liga: ["1"] });
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=801").run();
+  });
+});
+
 describe("vendas de marketplace (28/12)", () => {
   it("vêm marcadas pelo canal ou, sem canal, pelo formato do número; nunca escondem um pedido do site nem viram PDV", async () => {
     const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, canal, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,?,?,'x')");
