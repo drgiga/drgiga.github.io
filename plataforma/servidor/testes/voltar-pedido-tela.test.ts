@@ -76,4 +76,13 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("voltar etapa, h
     const c = await env.DB.prepare("SELECT situacao, pagamento_status, total FROM pedidos ORDER BY numero DESC LIMIT 1").first(); expect(c).toEqual({ situacao: "novo", pagamento_status: "pendente", total: 24980 }); expect((await sit(a.id)).situacao).toBe("cancelado");
     await p.close(); expect(erros).toEqual([]);
   });
+  it("cancelar: só nos três pontinhos, em toda etapa que o servidor deixa cancelar", async () => {
+    const a = await enviar({ ref: "8804", delivery: "entrega", address: endereco, paymentMethod: "dinheiro", ...base }), p = await abrir();
+    for (const s of ["aguardando_pagamento", "novo", "pago", "separando", "saiu_entrega", "nao_entregue", "postado", "em_transito", "entregue", "retirado", "pronto_retirada", "cancelado"]) {
+      await env.DB.prepare("UPDATE pedidos SET situacao=? WHERE id=?").bind(s, a.id).run(); await p.evaluate(() => (window as any).__painel.S.recarregarPedidos());
+      const r = await p.evaluate((n: number) => { const P = (window as any).__painel; P.pedSheet(n); const solto = /Cancelar/.test(document.querySelector("#layer .st-m")!.textContent!); (document.querySelector("#layer [data-pmais]") as any).click(); const i = document.querySelector(`#layer .am-i[data-setst="${n}|5"]`); return [solto, i?.textContent?.includes("Cancelar pedido") ?? false]; }, a.numero);
+      expect([s, ...r]).toEqual([s, false, s !== "cancelado"]);
+    }
+    await p.close(); expect(erros).toEqual([]);
+  });
 });
