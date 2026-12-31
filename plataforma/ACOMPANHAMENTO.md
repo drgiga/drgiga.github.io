@@ -88,6 +88,14 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
 
+## Pedidos: origem à vista e Filtrar novo (31/12, pedido do Fernando)
+- Pedido: filtro mais moderno e a origem mais fácil. Aprovou o desenho ("Aprovo , me mostre"); falta ele ver as telas prontas antes de publicar.
+- "Todos, Site e Olist" fica na tela (`pOrig`, `S.oor`: todas, Site, Olist, PDV, Dig). Olist junta PDV e digitados e separa os dois logo abaixo. Sem venda do Olist, a escolha não aparece.
+- Site mantém as etapas e as colunas do computador. Olist abre uma lista única; os números das etapas seguem contando tudo e um aviso leva aos pedidos do site em andamento. Pedidos abre sempre em Todos. Trocar a origem desmarca os pedidos selecionados.
+- Filtrar: período e forma primeiro; pagamento, entrega e cupom recolhidos, só para pedidos do site. Opção sem nenhum pedido não aparece.
+- Defeito corrigido: a forma de pagamento deixava de fora as vendas do Olist, que trazem o texto como está lá (`pFoOl`). A data digitada também não se perde ao tocar em outra opção.
+- **Controles do painel:** nenhum ajuste novo. Testes: R31; R18, R25, R26 e pedidos-dia acertados.
+
 ## Pedidos: filtro em todas as etapas (30/12, pedido do Fernando)
 - Causa: ele achou que os pedidos tinham sumido. Novos estava vazio e o filtro só procurava na etapa aberta, então tudo dava zero. Nada tinha sumido.
 - Agora o filtro procura em todas as etapas, como a busca (`S.pfT`, `pBusca`); tocar numa etapa estreita para ela. Testes, Cancelados e Todos seguem filtrando só a própria lista. No computador, com filtro, a lista substitui as colunas até limpar, como na busca.
