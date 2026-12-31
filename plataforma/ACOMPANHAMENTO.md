@@ -19,6 +19,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 
 ## Painel: descanso da promoção, planilhas e acertos (30/12, ok do Fernando)
 - Mandar promoção: quem recebeu volta para a lista depois de 15 dias (Configurar > CRM, `recompra.cfg.crm.promoD`). Quem nunca recebeu vem primeiro, depois quem recebeu há mais tempo. A tela mostra "Faltam" e "Já receberam", com a data em que cada um volta. O descanso geral (7 dias depois de qualquer mensagem de venda) continua valendo junto. O registro da promoção para um grupo passou a ser "Promoção: (grupo)"; os antigos, só com o nome do grupo, seguem reconhecidos.
+- Barra do celular: "Vendas" virou "Pedidos" (Fernando, 30/12), igual ao título da tela e ao menu do computador. Só o nome; a aba é a mesma (`pedidos`). Volta: b4f40c81.
 - Aniversário não espera descanso nenhum. O parabéns mandado pelo grupo Aniversariantes grava "Aniversário", como o do CRM, e não repete no ano.
 - Pedido novo: com o painel aberto, a pergunta ao servidor passou de 60 para 20 segundos (`avisos.js`). Segue esperando 5 segundos sem toque na tela para não atrapalhar quem está usando.
 - Baixar planilha (CSV, abre no Excel) em Pedidos, Financeiro, Relatórios e Clientes: sai o que está na tela, com filtro e busca. Em Pedidos no computador, a coluna Concluídos vai junto. A de Clientes não leva CPF nem CNPJ.
