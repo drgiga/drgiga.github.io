@@ -1542,7 +1542,7 @@ document.addEventListener('focusin',e=>sdDica(e.target.matches(':focus-visible')
 document.addEventListener('click',e=>{const b=e.target.closest?.('#side button,#side a');if(!b)return;sdDica(null);if(b.dataset.sdmin===undefined)return;e.stopPropagation();const m=document.documentElement.classList.toggle('sd-min');try{localStorage.setItem('menu-recolhido',m?'1':'0')}catch(x){}b.setAttribute('aria-expanded',!m);b.setAttribute('aria-label',(m?'Abrir':'Recolher')+' o menu')},true);
 function stkNav(el,t,s){S._stk=S._stk||[];if(el.closest('nav.bot,nav.side,.side,.ptiles,.seg,.segm,.back,.ltabs,#side,#bot')){S._stk=[];if(t=='pedidos'){if(PTT[S.ofil])S.ofil='0'}return}
  const T=SUBTOP.includes(t)?'mais':t=='clientes'?'mais':t,Sx=SUBTOP.includes(t)||t=='clientes'?t:s;if(T==tab&&Sx==sub)return;S._stk.push({t:tab=='mais'&&SUBTOP.includes(sub)?sub:tab,s:tab=='mais'&&SUBTOP.includes(sub)?'':sub,l:curTitle()});if(S._stk.length>8)S._stk.shift()}
-function go(t,s=''){if(t=='clientes'){s='clientes';t='mais'}else if(SUBTOP.includes(t)){s=t;t='mais'}if(t=='pedidos'&&tab!=t)S.oor='todas';tab=t;sub=s;menuRota();const hs='#'+(sub||tab);rolGo=location.hash!=hs;location.hash=hs;render();rolTo(0)}
+function go(t,s='',volta){if(t=='clientes'){s='clientes';t='mais'}else if(SUBTOP.includes(t)){s=t;t='mais'}if(t=='pedidos'&&tab!=t&&!volta)S.oor='todas';tab=t;sub=s;menuRota();const hs='#'+(sub||tab);rolGo=location.hash!=hs;location.hash=hs;render();rolTo(0)}
 // Voltar volta DE ONDE a pessoa veio (Fernando 21/12): atalho/link de
 // outra tela empilha a origem (S._stk); menu e abas limpam a pilha.
 const stkTop=()=>{const k=S._stk||[],t=k[k.length-1];return t&&!(t.t==tab&&t.s==sub)?t:null};
@@ -2050,7 +2050,7 @@ V.pedidos=()=>{S.pf=S.pf||PF0();S.psel=S.psel||{};if(S.ofil=='ts'&&!S.pedidos.so
  const et=pc||esp?'':`<div class="nv-et" role="tablist">${PET.map(([k,l])=>`<button role="tab" aria-selected="${S.ofil==k&&!bu}" class="${S.ofil==k&&!bu?'on':''}" data-ofil="${k}">${dot(k)?'<em></em>':''}<b class="n">${k=='f'?I('check'):nE(k)}</b>${l}</button>`).join('')}</div>`;
  const pil=[...PINI.filter(x=>x[0]==S.ppl),...PPL.slice(1)].map(([k,l,f])=>[k,k=='falta'&&S.ofil=='f'?'Falta receber':l,M.filter(f).length]).filter(([k,,n])=>n||S.ppl==k),[oz,os]=pOrig(),an=pOlSo()&&!PTT[S.ofil]?naFila().filter(p=>['0','1','2'].some(k=>inTab(p,k))):[];
  const busca=`<div class="pxsearch">${I('search')}<input data-pq value="${esc(S.pq||'')}" placeholder="Nome, telefone ou nº do pedido" aria-label="Buscar pedido" autocomplete="off">${S.pq?`<button class="btn t ic" data-pqx aria-label="Limpar a busca">${I('x','s')}</button>`:''}<button class="btn t ic pfbtn ${nf?'on':''}" data-pfopen aria-label="Filtrar">${I('mais')}${nf?`<span class="pfn">${nf}</span>`:''}</button></div>`;
- const vz=`<p class="nv-vz">${nf||S.ppl||bu||S.oor=='Site'?`Nenhum pedido ${S.pq?'com essa busca':nf||S.ppl||bu?'com esse filtro':'do site aqui'}. <button class="btn lk" data-pfclear>Limpar</button>`:PVZ[S.ofil]||''}</p>`;
+ const vz=`<p class="nv-vz">${nf||S.ppl||S.pq?`Nenhum pedido ${S.pq?'com essa busca':'com esse filtro'}. <button class="btn lk" data-pfclear>Limpar</button>`:oz&&(S.oor||'todas')!='todas'?'Nenhum pedido aqui. <button class="btn lk" data-oor="todas">Ver de todas as origens</button>':PVZ[S.ofil]||''}</p>`;
  // Concluídos na quarta coluna: só os últimos, e fora das contas, da seleção e da impressão (que são do que está em andamento)
  const corpo=col?`<div class="nv-pc ${q4?'q4':''}">${PET.slice(0,q4?4:3).map(([k,l])=>{const f=k=='f',X=f?B.filter(p=>inTab(p,k)&&pedMatch(p)&&pPil(p)):L.filter(p=>inTab(p,k)),mc=f?'':pTds(X,l);return`<section class="nv-col k${k}"><h2>${mc&&mc+'</label>'}${l}${X.length&&!f?`<i class="nv-sm"><em title="${brl(X.reduce((a,p)=>a+p.tot,0))}">R$ ${Math.round(X.reduce((a,p)=>a+p.tot,0)/100).toLocaleString('pt-BR')}</em></i>`:''} <span>${X.length}</span></h2>${X.length?f?pLista(k,X,8)+`<button class="btn s nv-mm" data-ofil="f">Ver todos</button>`:pLista(k,X):`<p class="nv-vz">${nf||S.ppl?'Nenhum com esse filtro.':PVZ[k]}</p>`}</section>`}).join('')}</div>`:L.length?pLista(bu?'todos':S.ofil,L):vz;
  return topo()+pseg('pedidos')+et+(pc?'':busca)+`<div class="nv-ol">${oz}${os||(pil.length?`<div class="nv-pl" role="group" aria-label="Filtrar">${pil.map(([k,l,n])=>`<button class="${S.ppl==k?'on':''}" data-ppl="${k}" aria-pressed="${S.ppl==k}">${l}<span>${n}</span></button>`).join('')}</div>`:'')}</div>`+pfChips()+(an.length?`<button class="nv-av" data-pver="${['0','1','2'].find(k=>an.some(p=>inTab(p,k)))}">${I('pedidos','s')}<span>${an.length==1?'1 pedido do site em andamento':an.length+' pedidos do site em andamento'}</span>Ver${I('chev','s')}</button>`:'')+
@@ -4294,10 +4294,10 @@ document.addEventListener('click',e=>{
  if(d.pfa){S._pfa=S._pfa==d.pfa?'':d.pfa;return pfSheet()}
  if(d.pver){S.pf=PF0();S.pfT=0;S.pq='';S.ppl='';S.pLim=0;S.oor='todas';S.ofil=d.pver;render();rolTo(0);return}
  if(d.pfk){const[k,v]=d.pfk.split('|'),F=S._pfd;if(Array.isArray(F[k])){F[k]=F[k].includes(v)?F[k].filter(x=>x!=v):[...F[k],v];if(k=='pg'&&PGS.includes(v))F.pg=F.pg.filter(x=>x==v||!PGS.includes(x))}else F[k]=F[k]==v?'':v;return pfSheet()}
- if(d.pfreset!==undefined){S._pfd=PF0();return pfSheet()}
+ if(d.pfreset!==undefined){$('#pfDe')?.remove();S._pfd=PF0();return pfSheet()}
  if(d.pfok!==undefined){const F=S._pfd,de=$('#pfDe'),at=$('#pfAte');if(de)F.de=de.value;if(at)F.ate=at.value;if(F.per=='datas'&&F.de&&F.ate&&F.de>F.ate)return fieldErr('#pfAte','A data final precisa ser depois da inicial');S.pf=F;S._pfd=null;S.pfT=1;S.ppl='';S.pLim=0;closeSheet();render();return}
  if(d.pfx){const[k,v]=d.pfx.split('|');if(Array.isArray(S.pf[k]))S.pf[k]=S.pf[k].filter(x=>x!=v);else{S.pf[k]='';if(k=='per'){S.pf.de='';S.pf.ate=''}}render();return}
- if(d.pfclear!==undefined){S.pf=PF0();S.pq='';S.ppl='';S.oor='todas';render();return}
+ if(d.pfclear!==undefined){S.pf=PF0();S.pq='';S.ppl='';render();return}
  if(d.pb){S._pbL=null;S._pbF=0;if(d.pb=='clear'){S.psel={};S.pselOn=false;const y=rolY();render();rolTo(y);return}if(d.pb=='del')return pbDelSheet();return pbSheet(d.pb)}
  if(d.pbcan){S.psel=Object.fromEntries(((S._pbcan||{})[d.pbcan]||[]).map(n=>[n,1]));render();return pbStConfirm('5')}
  if(d.pbst=='ts')return pbTsSheet();
@@ -4322,7 +4322,7 @@ document.addEventListener('click',e=>{
  if(d.ped){pedSheet(+d.ped);return}
  if(d.pol){olSheet(d.pol);return}
  if(d.ofil){S.pfT=0;if(d.ofil!=S.ofil){S.ppl='';S.pLim=0}S.ofil=d.ofil;S.pq='';if(d.ofil=="ts"||pOlSo())S.oor="todas";if(t.closest('.sheet'))closeSheet();render();rolTo(0);return}
- if(d.oor){S.oor=d.oor;S.ppl='';S.pLim=0;S.psel={};S.pselOn=false; // marcado que saiu da tela não pode ser mudado sem ninguém ver
+ if(d.oor){if(d.oor==(S.oor||'todas'))return;S.oor=d.oor;S.ppl='';S.pLim=0;S.psel={};S.pselOn=false; // marcado que saiu da tela não pode ser mudado sem ninguém ver
   if(pOlSo()&&S.pf){S.pf.pg=S.pf.pg.filter(x=>!PGS.includes(x));S.pf.ent=[];S.pf.cup=''} // só existem no pedido do site
   render();return}
  if(d.selp){S.sel[d.selp]?delete S.sel[d.selp]:S.sel[d.selp]=1;const y=rolY();render();rolTo(y);return}
@@ -4361,7 +4361,7 @@ document.addEventListener('click',e=>{
  if(d.ppag){S.pdv.pag=d.ppag;const y=rolY();render();rolTo(y);return}
  if(d.prod){prodSheet(d.prod);return}
  if(d.fil){if(tab!='produtos'){S.prq=S.pcat=S.estq=S.ecat=S.emar='';S.pview='produtos'}if(S.real&&d.fil=='zerado'){S.pview='estoque';S.ef='z';S.pfil='todos'}else S.pfil=d.fil;if(tab!='produtos'){stkNav(t,'produtos','');go('produtos')}else render();return}
- if(d.go&&d.ret!==undefined&&(S._stk||[]).length){const r=S._stk.pop();go(r.t,r.s);return}
+ if(d.go&&d.ret!==undefined&&(S._stk||[]).length){const r=S._stk.pop();go(r.t,r.s,1);return}
  if(d.go=='clientes'&&tab=='mais'&&sub=='clientes'&&t.closest('#bot,#side,.ptiles')&&(S.clModo||S.clQ||S.clFx||clFAtivos(S.clF).length)){Object.assign(S,{clModo:'',clQ:'',clF:{},clFx:false,clSel:null,clMais:0,_editL:null});render();rolTo(0);return} // tocar em Clientes de novo volta ao começo
  if(d.go&&d.ret===undefined){if(d.go=='pedidos'&&PINI.some(x=>x[0]==S.ppl)){S.ppl='';if(S.ofil=='todos')S.ofil='0'}if(d.go=='produtos')S.evend=false}
  if(d.go){stkNav(t,d.go,d.sub||'');if(d.pv)S.pview=d.pv;else if(d.go=='produtos'&&!t.closest('.seg'))S.pview=S.pview||'produtos';go(d.go,d.sub||'');return}
