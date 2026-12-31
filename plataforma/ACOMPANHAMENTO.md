@@ -55,6 +55,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - 30/12: `preparar.sh` confere o `?v=` do app.js e do app.css mesmo quando o arquivo já veio igual numa junção, e `integridade-arquivos.py` barra a publicação com número antigo.
 - 30/12: o pedido com "NÃO COBRE sem conferir" conta em Precisa de atenção (Início) e em Resolver agora (Pedidos) até ser entregue, retirado ou cancelado. Teste em `inicio.test.ts`.
 
+## Financeiro: "O que entrou" com Site e Olist, e um Filtrar só (30/12, desenho aprovado pelo Fernando)
+Só o painel (e um campo a mais na lista de pedidos do servidor, `pago_empresa`): sem migração, a loja não muda. Volta: reverter o commit. Teste: `financeiro-entrou.test.ts`.
+- **O que entrou** (`publico/painel/financeiro.js`, chamado por `FIN`): Total, Site ou Olist num botão; período, forma, conta e valor num "Filtrar" só. Antes só contava o site, e dava R$ 0,00 em dia de venda no balcão.
+- **Site = recebido** (data do pagamento). **Olist = vendido** (data da venda; sem cancelada nem marketplace, últimos 60 dias). A venda do Olist que é o mesmo pedido do site já vem de fora (`vendasOlist`): conta uma vez. Se o pedido do site não tem pagamento registrado, os dois ficam fora, e a tela diz quantos são.
+- **Pago pelo site aparecia só em Pedidos**: a empresa marca o pedido como pago e não cria recebimento. `fnRecs` soma esses na hora de mostrar (também em Recebidas e "recebido no mês"); nunca vão para `S.recs`, que é gravado no servidor.
+- Contas em aberto e as outras listas usam o mesmo botão Filtrar. Taxa da maquininha e data em que o dinheiro cai ficam no Olist (Fernando).
+- **Controles do painel:** nenhum ajuste novo.
+
 ## Filtro escolhido sempre à vista e lista que recolhe (30/12, gravações do Fernando no iPhone)
 Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: R30 da prévia, `crm.test.ts`, `clientes-dia.test.ts` e `painel-real.test.ts`.
 - **Fileiras que rolam de lado** (`filas`, chamada por `render` e `sheet`): ao redesenhar, cada fileira fica onde estava; se a escolha mudou, o filtro escolhido aparece inteiro. Se a pessoa só rolou a fileira, uma atualização da tela não a puxa de volta. Fileira nova: incluir a classe em `FILAS`.

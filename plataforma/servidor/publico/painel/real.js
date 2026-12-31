@@ -536,6 +536,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.controla_estoque === 0) o.semEst = true; // chegou pelo WhatsApp: o estoque não é mexido por este pedido
     if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); if (p.sit_por && !/@/.test(p.sit_por)) o.sitPor = String(p.sit_por).trim().split(/\s+/)[0]; }
     const haMin = (d) => Math.max(0, Math.round((agoraMs - Date.parse(d)) / 60000)); // para o tempo de espera no Início
+    if (o.pg === "pago") { // Financeiro: quando e em que conta caiu o que foi pago pelo site (sem recebimento lançado)
+      const d = new Date(p.pago_em || p.criado_em), ct = p.pago_empresa || "", chave = (x) => x.toLowerCase().replace(/\s/g, "");
+      o.pagoEm = new Date(+d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); o.pagoCt = (S.fnContas || ["Infinite Pay"]).find((x) => chave(x) === chave(ct)) || ct;
+    }
     if (p.pago_em) { o.pagoQ = quando(p.pago_em); o.pagoMin = haMin(p.pago_em); }
     if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); o.devE = p.devolvido_empresa || ""; o.devP = p.devolvido_por || ""; }
     if (p.atencao) o.atencao = p.atencao;
