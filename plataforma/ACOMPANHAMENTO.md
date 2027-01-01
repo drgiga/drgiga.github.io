@@ -4,6 +4,11 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Painel: menu novo da Loja e submenu em barra (01/01, ok do Fernando no cartão "Pode construir")
+- Celular: o botão Loja abre em Produtos, sempre na Lista. "Gerenciar" agora se chama Produtos e a edição da loja, Aparência, também no computador. Nada saiu do menu; os endereços (`#produtos`, `#vitrine`) são os mesmos.
+- Submenu de Produtos (Lista, Estoque, Avise-me) e de Compartilhar (Toda loja, Itens, Ofertas, Categorias, Kits) em barra (`.seg.sg2`); só o menu fica em quadrados (`.ptiles`). Tela nova com submenu segue esta regra.
+- Teste: `menu-novo-tela.test.ts`. Volta: reverter este commit (antes: 1fe72a9b). Falta o teste no iPhone.
+
 ## Clientes: aniversariantes, data na ficha e presente (30/12, ok do Fernando no cartão das 20h53, com o presente DESLIGADO)
 - Clientes > Aniversariantes abre em "7 dias" (Hoje, com "Dar parabéns", e Chegando). "Este mês" é a lista de sempre, com busca, seleção e parabéns para vários. "Sem data" = comprou nos últimos 90 dias e falta a data: abre a conversa com a pergunta pronta e anota ali mesmo.
 - Data: anotada em Ficha > Dados (dia e mês, sem o ano; grava em `clExtra`, só no painel, nada vai ao Olist). A do clube passou a chegar a Clientes e ao CRM (`nascClube`, `juntarPromoClube`). Vale nesta ordem: anotada no painel, Olist, clube. Sem o ano = `0000-MM-DD`: `rcDataBR` mostra só dia e mês. 29/02 vale em 28/02 nos anos sem o dia 29 (`nivEm`).

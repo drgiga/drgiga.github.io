@@ -974,7 +974,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       out.temas = S.temas;
     }
     if (mudou("junto")) out.compreJunto = { ativo: !!S.junto.ativo, vendas: !!S.junto.vendas, titulos: { ...S.junto.titulos }, kits: S.junto.kits.map((k) => ({ skus: [...k.skus], ativo: !!k.ativo })) };
-    if (S.janela.ativo && (mudou("janela") || S.polTxt) && !String((S.lj ? S.lj.rod.rodape.priv : S.polTxt) || "").trim()) erro("Para mostrar a janela de desconto, escreva a política de privacidade em Loja > Rodapé."); // também se apagar o texto com ela ligada
+    if (S.janela.ativo && (mudou("janela") || S.polTxt) && !String((S.lj ? S.lj.rod.rodape.priv : S.polTxt) || "").trim()) erro("Para mostrar a janela de desconto, escreva a política de privacidade em Aparência > Rodapé."); // também se apagar o texto com ela ligada
     if (mudou("janela")) {
       const j = S.janela, cp = S.cupons.find((x) => x.c === j.cupom);
       if (j.ativo && !j.frase) erro("Janela de desconto: escreva a frase.");

@@ -231,7 +231,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
   }, 30_000);
   it("menus enxutos (Fernando 24/12): só o que funciona, nada repetido, e atalho antigo cai na tela certa", async () => {
     const menu = () => p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go));
-    await ir("mais"); expect(await menu()).toEqual(["inicio", "crm", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "vitrine", "vendas", "produtos", "compartilhar", "mais"]);
+    await ir("mais"); expect(await menu()).toEqual(["inicio", "crm", "pedidos", "receber", "clientes", "parceiros", "clube", "relatorios", "produtos", "vendas", "vitrine", "compartilhar", "mais"]);
     expect(await p.evaluate(() => [...document.querySelectorAll("#main [data-sub]")].map((b: any) => b.dataset.sub))).toEqual(["entrega", "pagamento", "pedido", "loja", "temas", "junto", "estoque", "acesso"]);
     for (const [velho, titulo] of [["cadastrar", "Cupons"], ["avaliacoes", "Configurar"], ["automaticas", "Configurar"], ["historico", "Configurar"], ["lucro", "Financeiro"]]) {
       await ir(velho); expect(await p.textContent("#main h1"), velho).toBe(titulo);
@@ -315,7 +315,7 @@ describe.skipIf(!pronto)("telas do painel real", () => {
     await p.setViewportSize({ width: 1366, height: 768 }); await abrir("BYO20"); await foto("tipo-pc"); expect(await p.evaluate(() => { const l = document.querySelector("#layer [role=dialog]") as HTMLElement; return l.scrollWidth <= l.clientWidth + 1; })).toBe(true);
     await p.evaluate(() => (window as any).__painel.closeSheet()); await p.setViewportSize({ width: 390, height: 844 });
     // Compartilhar: Whey Protein filtra todos os tipos juntos
-    await ir("compartilhar"); await p.locator("#main button", { hasText: /^\s*Produtos/ }).first().click(); await p.waitForTimeout(200);
+    await ir("compartilhar"); await p.locator("#main button", { hasText: /^\s*Itens/ }).first().click(); await p.waitForTimeout(200);
     await p.click('[data-shcf="proteinas"]'); await p.waitForTimeout(150); const t = await p.textContent("#main"); for (const x of ["Whey Protein: Concentradas", "Zero Lactose", "Proteína da Carne"]) expect(t).toContain(x);
     await p.evaluate(() => { (window as any).__painel.S.share.cf = ""; });
   }, 90_000);
