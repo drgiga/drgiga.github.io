@@ -93,7 +93,8 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - PDV e digitados juntos, com a etiqueta em cada venda; separar os dois só em Filtrar > De onde veio (`F.or`).
 - Os dois lados aparecem juntos só na busca escrita, em Cancelados e em Todos os pedidos (`pMix`). Os números das etapas contam só o site. Sem venda do Olist, os botões não aparecem (`pTemOl`).
 - Financeiro: "O que entrou" passa a se chamar "Vendas: site e Olist" (ou só "Vendas", na loja sem Olist). As contas não mudaram.
-- **Controles do painel:** nenhum ajuste novo. Testes: R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
+- Topo mais baixo no celular (ok dele no cartão, 01/01 3h03): em Pedidos, Financeiro e Relatórios sai o título repetido; imprimir, exportar e planilha ficam nos três pontinhos ao lado da busca (`phc`, `maisT`, `tMais`). Quem vem de outra tela continua vendo o botão de voltar. No computador nada muda. CRM e Loja: mostrar imagem antes.
+- **Controles do painel:** nenhum ajuste novo. Testes: R32 novo; R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
 
 ## Pedidos: origem à vista e Filtrar novo (31/12, pedido do Fernando)
 - Pedido: filtro mais moderno e a origem mais fácil. Aprovou o desenho e mandou publicar. NO AR desde 01/01 2h35 (Recife), oficial 1fe72a9b, volta 592dd858. A escolha "Todos" foi trocada em 01/01 (seção acima).

@@ -4,7 +4,7 @@
    Fica fora da página pelo limite de peso; a página chama por FIN {on, tela, abre, home, imprime, csv} e empresta as funções em FIN.p. */
 (() => {
 "use strict";
-const FIN = window.__painel.FIN, { toast } = window.__painel, { $, I, S, brl, bkB, buscaTem, diaLocal, diaMenos, esc, fieldErr, fnCts, fnCtPad, fnGrp, fnNum, fnRecs, maisBt, norm, csvR, planilha, rcDataBR, rcSaldo, render, rolTo, sheet, aReceber } = FIN.p();
+const FIN = window.__painel.FIN, { toast } = window.__painel, { $, I, S, brl, bkB, buscaTem, diaLocal, diaMenos, esc, fieldErr, bl, maisT, fnCts, fnCtPad, fnGrp, fnNum, fnRecs, maisBt, norm, csvR, planilha, rcDataBR, rcSaldo, render, rolTo, sheet, aReceber } = FIN.p();
 const NOME = "O que entrou", LIM = 60, FM = { pix: "Pix", car: "Cartão", din: "Dinheiro", out: "Outras" }, IC = { pix: "qr", car: "pagamento", din: "money", out: "money" };
 const PER = [["hoje", "Hoje"], ["ontem", "Ontem"], ["7", "7 dias"], ["mes", "Este mês"], ["int", "Escolher datas"]];
 const novo = () => ({ or: "", op: "", q: "hoje", de: "", ate: "", fm: "", ct: "", v0: "", v1: "", mais: false });
@@ -57,8 +57,8 @@ const linha = (x) => `<button class="fel" ${x.o === "s" ? `data-fnr="${x.id}"` :
 
 function tela() {
   const B = base(), L = daOrigem(B, E.or), T = tags(), s = daOrigem(B, "s"), o = daOrigem(B, "o"), [de, ate] = faixa(), nome = ORI.find((x) => x[0] === E.or)[1];
-  const barra = S.rcBusca || S.rcQ ? `<div class="pxsearch">${I("search", "s")}<input id="rcQ" placeholder="Cliente ou nº do pedido" value="${esc(S.rcQ || "")}" autocomplete="off" aria-label="Buscar vendas"><button class="pxfb" data-rcbusca="0" aria-label="Fechar busca">${I("x", "s")}</button></div>`
-    : `<div class="feb"><button data-feop="or" class="${E.op === "or" ? "ab" : ""}" aria-expanded="${E.op === "or"}" aria-label="De onde veio: ${nome}"><span>${nome}</span>${I("chev", "s")}</button><button data-feop="fi" class="${E.op === "fi" ? "ab" : ""}" aria-expanded="${E.op === "fi"}"><span>${I("filtro", "s")}Filtrar${T.length ? `<em>${T.length}</em>` : ""}</span>${I("chev", "s")}</button><button class="l" data-rcbusca="1" aria-label="Buscar">${I("search", "s")}</button>${E.op === "or" ? menu(B) : ""}</div>`;
+  const barra = S.rcBusca || S.rcQ ? bl(`<div class="pxsearch">${I("search", "s")}<input id="rcQ" placeholder="Cliente ou nº do pedido" value="${esc(S.rcQ || "")}" autocomplete="off" aria-label="Buscar vendas"><button class="pxfb" data-rcbusca="0" aria-label="Fechar busca">${I("x", "s")}</button></div>`, maisT("fin"))
+    : `<div class="feb"><button data-feop="or" class="${E.op === "or" ? "ab" : ""}" aria-expanded="${E.op === "or"}" aria-label="De onde veio: ${nome}"><span>${nome}</span>${I("chev", "s")}</button><button data-feop="fi" class="${E.op === "fi" ? "ab" : ""}" aria-expanded="${E.op === "fi"}"><span>${I("filtro", "s")}Filtrar${T.length ? `<em>${T.length}</em>` : ""}</span>${I("chev", "s")}</button><button class="l" data-rcbusca="1" aria-label="Buscar">${I("search", "s")}</button>${maisT("fin", "l")}${E.op === "or" ? menu(B) : ""}</div>`;
   const etq = T.length ? `<div class="fnfx">${T.map(([k, l]) => `<span class="fnc on"><button data-feop="fi">${esc(l)}</button><button class="fnx" data-fetira="${k}" aria-label="Tirar filtro ${esc(l)}">${I("x", "s")}</button></span>`).join("")}</div>` : "";
   const topo = `<section class="pxhero feh"><span class="pxk">${E.or ? `${nome} · ${E.or === "s" ? "recebido" : "vendido"} ${quando()}` : `Total ${quando(1)}`}</span><div class="pxbig"><b>${brl(soma(L))}</b></div><p>${vendas(L)}</p>${E.or ? "" : `<div class="fes"><div><small>Recebido no Site</small><b>${brl(soma(s))}</b></div><div><small>Vendido no Olist</small><b>${brl(soma(o))}</b></div></div>`}</section>`;
   const G = grade(L), gr = E.fm || !L.length ? "" : `<div class="feg n${G.length}">${G.map(([k, v]) => `<div><small>${FM[k]}</small><b>${brl(v)}</b></div>`).join("")}</div>`;
@@ -108,6 +108,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .feh .pxbig{margin:4px 0}.feh p{margin:0;color:#ffffffb0;font-size:13px}.fes{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #ffffff24;padding-top:12px;margin-top:13px}.fes>div+div{border-left:1px solid #ffffff24;padding-left:16px}.fes small{display:block;color:#ffffffb0;font-size:12.5px}.fes b{font-size:17px}
 .feg{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border-radius:16px;box-shadow:0 0 0 1px var(--line);overflow:hidden;margin:0 0 12px}.feg.n4{grid-template-columns:repeat(2,1fr)}.feg>div{background:#fff;padding:11px 13px;min-width:0}.feg small{display:block;color:var(--ink2);font-size:12.5px}.feg b{font-size:14.5px;white-space:nowrap}
 button.fep{white-space:normal;text-align:left;margin:0 0 6px}
+@media(max-width:380px){.feb>button:not(.l){padding:0 10px;font-size:14px}.feb>button>span>.i{display:none}}
 @media(min-width:861px){.feg.n4{grid-template-columns:repeat(4,1fr)}}
 .fel{display:flex;align-items:center;gap:11px;width:100%;text-align:left;border:0;border-top:1px solid var(--line2);background:none;padding:11px 14px;color:var(--ink);font:500 14px Inter,sans-serif;cursor:pointer}.fel:first-child{border-top:0}.fel .t{flex:1;min-width:0}.fel .t>b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fel small{color:var(--ink2);font-size:12.5px}.fel small .s{color:#1d4ed8}.fel small .o{color:#9a4a00}.fel .v{font-weight:650;font-size:14.5px;white-space:nowrap}
 </style>`);

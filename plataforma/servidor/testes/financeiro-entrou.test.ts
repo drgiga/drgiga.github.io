@@ -118,6 +118,15 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Financeiro > O 
     const p = await abrir(); await p.click("[data-fnhoje]"); expect(await hero(p)).toContain("R$ 906,40"); expect(await p.locator(".fel", { hasText: "Davi Desistiu" }).innerText()).toMatch(/Olist · Pix/);
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=9010").run(); expect(erros).toEqual([]); await p.close();
   });
+  it("no celular, imprimir e planilha ficam nos três pontinhos ao lado da busca, sem título repetido (01/01)", async () => {
+    for (const width of [390, 320]) {
+      const p = await abrir({ width, height: 844 }); await p.click("[data-fnhoje]"); await foto(p, "f7-topo-" + width);
+      expect(await p.locator("#main [data-fnprint], #main [data-plan]").count()).toBe(0); expect((await p.locator("#main h1").boundingBox())!.width).toBeLessThan(3);
+      expect(await p.evaluate(() => { const b = [...document.querySelectorAll(".feb>button")].map((e) => e.getBoundingClientRect()); return b.length === 4 && b.every((r, i) => r.right <= innerWidth && (!i || r.left >= b[i - 1].right)) && [...document.querySelectorAll(".feb>button")].every((e) => e.scrollWidth <= e.clientWidth + 1); })).toBe(true);
+      await p.click("[data-tmais]"); await p.click("#layer [data-fnprint]"); expect(await p.innerText("#printArea")).toContain("Vendas: site e Olist"); await p.evaluate(() => (window as any).__painel.closeSheet());
+      await p.click("[data-rcbusca]"); await p.click("[data-tmais]"); expect(await p.locator('#layer [data-plan="receber"]').count()).toBe(1); await p.evaluate(() => (window as any).__painel.closeSheet()); await p.context().close();
+    }
+  });
   it("tocar na linha abre a venda certa, imprimir leva o que está na tela, e o computador não estica", async () => {
     const p = await abrir({ width: 1366, height: 800 }); await p.click("[data-fnhoje]"); await foto(p, "f5-pc");
     await p.locator(".fel", { hasText: "Balcão Cartão" }).click(); expect(await p.innerText("#layer")).toContain("#9001"); await p.keyboard.press("Escape"); await p.evaluate(() => (window as any).__painel.closeSheet());
