@@ -152,7 +152,8 @@ describe("painel do parceiro", () => {
     const semSobra = async () => expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(390); await semSobra();
     await p.click('.nav [data-aba="vendas"]'); expect(await p.locator(".v").count()).toBe(4); await semSobra(); await foto(p, "p3-vendas", true);
     await p.click('[data-filtro="aliberar"]'); expect(await p.locator(".v").count()).toBe(1); await p.click('[data-filtro="usado"]'); expect(await p.locator(".v").count()).toBe(1); await p.click('[data-filtro="todas"]');
-    await p.locator("[data-mes]").last().click(); expect(await p.textContent(".res")).toMatch(/^[1-3]venda/);
+    // o mês da venda de ontem: no dia 1º ela é do mês passado, e o mês atual ainda está zerado
+    await p.click(`[data-mes="${new Date(Date.now() - 864e5 - 3 * 36e5).toISOString().slice(0, 7)}"]`); expect(await p.textContent(".res")).toMatch(/^[1-3]venda/);
     await p.click('.nav [data-aba="indicar"]'); await semSobra(); await foto(p, "p4-indicar", true);
     await p.locator("[data-copiar]").last().click(); expect(await p.evaluate(() => navigator.clipboard.readText())).toBe("https://drgiga.github.io/?nutri=SAMUELNUTRI");
     for (const s of SEGREDOS) expect(await p.content()).not.toContain(s);
