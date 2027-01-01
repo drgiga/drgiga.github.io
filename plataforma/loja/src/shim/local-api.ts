@@ -397,6 +397,7 @@ async function checkCoupon(rawCode: string, itens: { product: ReturnType<typeof 
   if (c.min != null && subtotalCents < c.min && !(Array.isArray(c.skus) && subtotalCents <= 0))
     return {
       valid: false as const,
+      belowMin: true,
       message: `Esse cupom vale em compras a partir de ${brl(c.min)}. Faltam ${brl(c.min - subtotalCents)} no seu pedido.`,
     };
   return { valid: true as const, coupon, discountCents: couponOffFor(coupon, covered) };
@@ -630,7 +631,7 @@ const actions: Record<string, (args: any) => Promise<any>> = {
     });
     const check = await checkCoupon(code, itens);
     if (!check.valid)
-      return { valid: false, message: check.message, code: code.trim().toUpperCase(), discountType: null, discountValue: null, discountCents: 0, minSubtotalCents: null, firstPurchaseOnly: false };
+      return { valid: false, belowMin: "belowMin" in check, message: check.message, code: code.trim().toUpperCase(), discountType: null, discountValue: null, discountCents: 0, minSubtotalCents: null, firstPurchaseOnly: false };
     return {
       valid: true,
       message: check.coupon.skus && check.discountCents === 0

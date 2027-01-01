@@ -377,16 +377,22 @@ export async function cadastrarClube(env: Env, b: Raw, ip: string) {
  *  promo_dito_em = última vez que a pessoa enviou a página (repetir o cadastro não muda aceite_em). Quem saiu do clube conta como
  *  "não marcou", com a data dessa resposta: sair não desfaz um aceite mais novo dado na janela de desconto. */
 export async function juntarPromoClube<T extends { itens: Raw[] }>(env: Env, lista: T): Promise<T> {
-  let ms: Raw[];
-  try { ms = (await env.DB.prepare("SELECT telefone, cpf, promo_em, COALESCE(promo_dito_em, aceite_em) AS dito FROM clube_membros WHERE teste=0 AND (origem='site' OR promo_dito_em IS NOT NULL)").all<Raw>()).results; }
-  catch (e) { console.log("clube promo", e); return lista; }
-  if (!ms.length) return lista;
+  let ms: Raw[], ns: Raw[]; // ns: quem contou o aniversário no clube (30/12); quem sai do clube tem a data apagada
+  try {
+    ms = (await env.DB.prepare("SELECT telefone, cpf, promo_em, COALESCE(promo_dito_em, aceite_em) AS dito FROM clube_membros WHERE teste=0 AND (origem='site' OR promo_dito_em IS NOT NULL)").all<Raw>()).results;
+    ns = (await env.DB.prepare("SELECT telefone, cpf, nascimento, nascimento_ano FROM clube_membros WHERE teste=0 AND estado<>'saiu' AND nascimento IS NOT NULL").all<Raw>()).results;
+  } catch (e) { console.log("clube promo", e); return lista; }
+  if (!ms.length && !ns.length) return lista;
   // o Olist às vezes tem o celular sem o DDD ou sem o 9: compara os 8 últimos números, e o DDD quando os dois têm
-  const ddd = (d: string) => (d.length >= 10 ? d.slice(0, 2) : ""), porFone = new Map<string, Raw[]>(), porCpf = new Map<string, Raw>();
-  for (const m of ms) { const f = m.telefone.slice(-8); porFone.set(f, [...(porFone.get(f) ?? []), m]); porCpf.set(m.cpf, m); }
+  const ddd = (d: string) => (d.length >= 10 ? d.slice(0, 2) : ""), indice = (l: Raw[]) => {
+    const porFone = new Map<string, Raw[]>(), porCpf = new Map<string, Raw>();
+    for (const m of l) { const f = m.telefone.slice(-8); porFone.set(f, [...(porFone.get(f) ?? []), m]); porCpf.set(m.cpf, m); }
+    return (x: Raw): Raw | undefined => { const d = foneClube(x.telefone); return (d.length >= 8 && porFone.get(d.slice(-8))?.find((k) => !ddd(d) || ddd(d) === ddd(k.telefone))) || (x.cpf && porCpf.get(String(x.cpf).replace(/\D/g, ""))) || undefined; };
+  }, promo = indice(ms), niver = indice(ns);
   for (const x of lista.itens) {
-    const d = foneClube(x.telefone), m = (d.length >= 8 && porFone.get(d.slice(-8))?.find((k) => !ddd(d) || ddd(d) === ddd(k.telefone))) || (x.cpf && porCpf.get(String(x.cpf).replace(/\D/g, "")));
+    const m = promo(x), n = niver(x);
     if (m) x.clube = { promo: !!m.promo_em, em: m.dito };
+    if (n) x.nascClube = `${String(n.nascimento_ano ?? 0).padStart(4, "0")}-${n.nascimento}`; // sem o ano: 0000-MM-DD
   }
   return lista;
 }

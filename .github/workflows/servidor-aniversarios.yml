@@ -1,0 +1,32 @@
+# Confere as datas de aniversário do painel com o cadastro do Olist (31/12). SÓ LEITURA no banco e no Olist, e só CONTAGENS
+# no registro, que é público: nenhum nome, telefone, CPF ou data de cliente. Roda quando conferir/aniversarios.mjs muda; não publica nada.
+name: Servidor (conferir aniversários)
+on:
+  push:
+    branches: [oficial]
+    paths: ["plataforma/servidor/conferir/aniversarios.mjs"]
+permissions:
+  contents: read
+concurrency: servidor-aniversarios
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: plataforma/servidor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: node conferir/aniversarios.teste.mjs
+      - name: Contar e comparar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OLIST_TOKEN: ${{ secrets.OLIST_TOKEN }}
+        run: |
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="drgiga").uuid))')
+          sed -i "0,/PREENCHER_NO_DEPLOY/s//$ID/" wrangler.toml
+          node conferir/aniversarios.mjs

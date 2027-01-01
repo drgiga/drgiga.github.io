@@ -15,7 +15,7 @@ async function chave(codigo: string) {
   return { selo: hex(bits.slice(0, 16)), aes: await crypto.subtle.importKey("raw", bits.slice(16, 48), "AES-GCM", false, ["encrypt"]) };
 }
 
-const reservado = (c: Raw) => !!c?.pagina && !!c?.codigo;
+const reservado = (c: Raw) => (!!c?.pagina || !!c?.pessoal) && !!c?.codigo; // de parceiro ou de um cliente só (30/12)
 export const selado = (c: Raw) => typeof c?.selo === "string" && !c?.codigo;
 
 /** Lista como vai para o site: os reservados ficam cifrados. O mesmo cupom dá sempre o mesmo texto (senão toda publicação pareceria uma mudança). */

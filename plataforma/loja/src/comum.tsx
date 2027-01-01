@@ -5,6 +5,7 @@ import { BicepsFlexed, Flame, Minus, Package, Pill, Plus, Zap } from "lucide-rea
 import { actionFields } from "./shim/sdk-client";
 import { type Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
+import { CUPOM_JANELA_KEY } from "./shim/janela";
 import {
   bandRangeLabel, couponPctOf, effectivePrice, formatKm, haversineKm, lessPercent, quoteShipping, skuCovered, variantOf, visibleShippingBands,
   type CupomConta,
@@ -464,6 +465,23 @@ export function startPartnerVisit() {
     // Sem armazenamento: vale enquanto o endereço tiver o cupom.
   }
 }
+// Cupom compartilhado pelo painel (30/12): o link /?cupom=CÓDIGO deixa o cupom guardado e o carrinho confere e aplica quando houver produto.
+// Só na primeira abertura do link: recarregar a página não devolve o cupom que o cliente tirou nem troca o que ele digitou depois.
+const LINK_CUPOM_KEY = "drgiga-link-cupom";
+export function startCouponLink() {
+  try {
+    const code = (new URLSearchParams(window.location.search).get("cupom") ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 20);
+    if (!code || readPartnerParam() || window.sessionStorage.getItem(LINK_CUPOM_KEY) === code) return;
+    window.sessionStorage.setItem(LINK_CUPOM_KEY, code);
+    window.localStorage.removeItem("drgiga-cupom-info");
+    window.localStorage.setItem("drgiga-cupom", code);
+    window.localStorage.setItem(CUPOM_JANELA_KEY, code); // o de cima sai com o carrinho vazio; este espera o primeiro produto
+  } catch {
+    // Sem armazenamento: o código está na mensagem, o cliente digita.
+  }
+}
+/** Chegou agora por um link de cupom: a janela de desconto não oferece outro por cima. */
+export const veioPorCupom = () => { try { return !!window.sessionStorage.getItem(LINK_CUPOM_KEY); } catch { return false; } };
 export function setPartnerConfig(raw: unknown) {
   PARTNER = null;
   PARTNER_ON = false;

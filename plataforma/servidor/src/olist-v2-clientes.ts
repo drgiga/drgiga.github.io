@@ -13,7 +13,7 @@ const centavos = (v: unknown) => { const n = Number(String(v ?? "0").replace(/\.
 const isoDeBR = (d: unknown) => { const m = String(d ?? "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 const digitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const CANCELADO = /cancel/i;
-const SEM_DONO = /^\s*consumidor(\s+(final|n[aã]o\s+identificado|padr[aã]o))?\s*$/i;
+export const SEM_DONO = /^\s*consumidor(\s+(final|n[aã]o\s+identificado|padr[aã]o))?\s*$/i;
 const INCREMENTO_MS = 3 * 60_000; // procurar contatos e pedidos novos/alterados a cada 3 min (22/12: a venda pede a releitura do estoque dos itens)
 
 function gravarContato(env: Env, c: Raw, t: string) {

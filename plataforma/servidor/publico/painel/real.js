@@ -534,8 +534,12 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.situacao === "nao_entregue") { o.falhou = p.sit_nota || ""; o.falta = "A entrega não deu certo" + (p.sit_nota ? ": " + p.sit_nota : ""); }
     // para a ficha por situação (28/12): há quanto tempo está na etapa, quando pagou e quando o dinheiro voltou
     if (p.controla_estoque === 0) o.semEst = true; // chegou pelo WhatsApp: o estoque não é mexido por este pedido
-    if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); }
+    if (p.sit_em) { o.sitMin = Math.max(0, Math.round((agoraMs - Date.parse(p.sit_em)) / 60000)); o.sitQ = quando(p.sit_em); if (p.sit_por && !/@/.test(p.sit_por)) o.sitPor = String(p.sit_por).trim().split(/\s+/)[0]; }
     const haMin = (d) => Math.max(0, Math.round((agoraMs - Date.parse(d)) / 60000)); // para o tempo de espera no Início
+    if (o.pg === "pago") { // Financeiro: quando e em que conta caiu o que foi pago pelo site (sem recebimento lançado)
+      const d = new Date(p.pago_em || p.criado_em), ct = p.pago_empresa || "", chave = (x) => x.toLowerCase().replace(/\s/g, "");
+      o.pagoEm = new Date(+d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); o.pagoCt = (S.fnContas || ["Infinite Pay"]).find((x) => chave(x) === chave(ct)) || ct;
+    }
     if (p.pago_em) { o.pagoQ = quando(p.pago_em); o.pagoMin = haMin(p.pago_em); }
     if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); o.devE = p.devolvido_empresa || ""; o.devP = p.devolvido_por || ""; }
     if (p.atencao) o.atencao = p.atencao;
@@ -629,19 +633,31 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   async function mudarSituacao(n, st, extra = {}) {
     const p = S.pedidos.find((x) => x.n === n), para = paraServidor(p, st);
     if (!para) throw new Error("Situação desconhecida.");
-    await API(`/api/admin/pedidos/${pedReal[n]}/situacao`, { method: "POST", body: JSON.stringify({ para, ...extra }) });
+    return await API(`/api/admin/pedidos/${pedReal[n]}/situacao`, { method: "POST", body: JSON.stringify({ para, ...extra }) });
   }
   async function aplicar(lista, depois) {
     await conferirMudancas(); // pagamento lançado agora há pouco grava antes: a leitura do fim troca a lista inteira
     // lista: [[número, st, extra]]; grava um de cada vez e recarrega do servidor (estoque e reserva mudam junto)
-    let ok = 0; const erros = [];
+    let ok = 0; const erros = [], ja = [];
     for (const [n, st, extra] of lista) {
-      try { await mudarSituacao(n, st, extra); ok++; } catch (e) { if (e.status === 401) return location.reload(); erros.push(`#${n}: ${e.message}`); }
+      // outra pessoa já tinha feito: não conta como feito agora. O próprio toque repetido (menos de 20 s) passa sem aviso.
+      try { const r = await mudarSituacao(n, st, extra); if (r?.igual && !(r.eu && Date.now() - Date.parse(r.em) < 20000)) ja.push([n, st, r]); else ok++; } catch (e) { if (e.status === 401) return location.reload(); erros.push(`#${n}: ${e.message}`); }
     }
     await carregarPedidos().catch(() => {});
     await carregar().catch(() => {}); // estoque pode ter mudado (separar baixa, cancelar devolve)
     depois?.();
+    if (ja.length) return avisarJa(ja, erros, ok);
     if (erros.length) toast(erros.join(" · ")); else toast(ok === 1 ? `#${lista[0][0]}: ${window.__painel.STAT[lista[0][1]][0]}.` : `${ok} pedidos atualizados.`);
+  }
+  // dois aparelhos no mesmo pedido (30/12): o segundo fica sabendo quem já está com ele
+  function avisarJa(ja, erros, ok) {
+    const P = window.__painel, um = ja.length === 1, sep = ja.every(([, st]) => st === 1), desde = (r) => r.em ? ", desde " + quando(r.em).replace("Hoje, ", "hoje às ").replace("Ontem, ", "ontem às ") : "";
+    const linha = ([n, st, r]) => `<p style="margin:0 0 10px;font-size:15px;line-height:1.45"><b>#${n}</b>: ${st === 1
+      ? r.eu ? `já estava em separação com o seu nome${desde(r)}. Pode ter sido em outro aparelho.` : `${esc(r.quem || "outra pessoa")} já está separando${desde(r)}.`
+      : `já estava como "${esc(P.STAT[st][0])}"${r.quem ? `, por ${r.eu ? "você" : esc(r.quem)}` : ""}${desde(r)}.`}</p>`;
+    P.sheet(um && sep ? "Este pedido já está sendo separado" : um ? "Este pedido já tinha mudado" : "Alguns pedidos já tinham mudado",
+      `<div class="sbody" data-jasep>${ja.map(linha).join("")}${sep ? '<p class="sub" style="margin:0">Combine quem termina, para o pedido não ser separado duas vezes.</p>' : ""}${ok ? `<p class="sub">${ok === 1 ? "O outro pedido foi atualizado." : `Os outros ${ok} pedidos foram atualizados.`}</p>` : ""}${erros.length ? `<p class="ljwarn">${esc(erros.join(" · "))}</p>` : ""}</div>`,
+      `<span style="flex:1"></span>${um ? `<button class="btn s" data-ped="${ja[0][0]}">Ver o pedido</button>` : ""}<button class="btn p" data-close>Entendi</button>`);
   }
   // marcar vários como teste, ou voltar um para a fila (28/12); o que o servidor recusar continua como estava e é dito
   async function marcarTestes(L, teste) {
@@ -852,6 +868,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const dinOnde = (p) => { const m = p.metodosAceitos || {}; return { ent: !!m.dinheiro && (p.dinheiroEntrega ?? (!S.pgOnline || !(m.pix || m.cartao))), ret: !!m.dinheiro && p.dinheiroRetirada !== false }; };
   const JANELA_PADRAO = { ...S.janela }; S.lojaUrl = LINK;
   function aplicarConfig(c) {
+    if (c.cupons) c.cupons = c.cupons.filter((x) => !x.pessoal); // presente de aniversário: é de um cliente só, não entra na tela de Cupons (o servidor mantém ao publicar)
     CFG = c;
     // objetivo e "aparece também em" da ficha do produto: a mesma conta da loja (categorias do objetivo + ajuste na mão)
     { const cur = c.curadoriaObjetivos || {}, ids = (m, k) => (cur[m]?.[k] || []).map(Number); S.objsLoja = (c.objetivos || []).filter((o) => !(cur.objetivosOcultos || []).includes(o.chave)).map((o) => ({ k: o.chave, l: o.rotulo, c: o.categorias || [], inc: ids("incluirManual", o.chave), exc: ids("excluirManual", o.chave) })); }
@@ -1479,7 +1496,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const fotoFinanceiro = () => JSON.stringify({ d: (S.recs || []).filter((r) => r.desf).map((r) => r.id), v: (S.pedidos || []).filter((p) => p.real).map((p) => [p.n, p.vence || null]) });
   let fotoFin = "";
   const fone = (t) => { const d = String(t || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
-  const EXTRA_CL = ["tipo", "doc", "ie", "rg", "fant", "fone", "nasc", "sexo", "obs", "vend", "sit", "limite", "marc", "optout", "email", "cep", "end", "num", "comp", "bairro", "cidade", "uf"];
+  const EXTRA_CL = ["tipo", "doc", "ie", "rg", "fant", "fone", "nasc", "sexo", "obs", "vend", "sit", "limite", "marc", "optout", "cad", "email", "cep", "end", "num", "comp", "bairro", "cidade", "uf"];
   let estado = {};
   // cadastro todo em maiúsculas (ou minúsculas) vira nome escrito certo, na tela e na mensagem: "Oi, NATÁLIA!" parecia robô (28/12). Só a leitura: nada muda no Olist.
   const semGrito = (t) => {
@@ -1497,10 +1514,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     const o = {
       id: c.id, nome: c.olist?.tipo === "Jurídica" ? c.nome : semGrito(c.nome), fant: "", tipo: "Física", doc: "", ie: "", rg: "", cel: fone(c.telefone), fone: "", email: c.email || "",
       cep: e.cep || "", end: e.street || "", num: e.number || "", comp: e.complement || "", bairro: semGrito(e.neighborhood), cidade: semGrito(e.city), uf: e.state || "",
-      nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [],
+      nasc: "", sexo: "", obs: "", vend: "", sit: "Ativo", criado: String(c.criado_em).slice(0, 10), limite: 0, marc: [], cad: "",
       ped: conta.length, dias: ult ? dias(ult.em) : null, tot: conta.reduce((a, p) => a + p.total, 0),
       compras: c.pedidos.flatMap((p) => p.itens.map((i) => ({ sku: i.sku || "", n: i.nome, q: i.q, v: i.v, d: dias(p.em), em: String(p.em || "").slice(0, 10), m: p.mkt || "" }))),
-      peds: c.pedidos.filter((p) => p.em).map((p) => ({ em: p.em, tot: p.total, m: p.mkt || "", site: /^DG/.test(String(p.id)), it: p.itens.map((i) => (i.q > 1 ? i.q + "x " : "") + i.nome) })), // histórico da ficha (28/12)
+      peds: c.pedidos.filter((p) => p.em).map((p) => ({ id: String(p.id), num: p.numero || "", em: p.em, tot: p.total, m: p.mkt || "", site: /^DG/.test(String(p.id)), it: p.itens.map((i) => (i.q > 1 ? i.q + "x " : "") + i.nome) })), // histórico da ficha (28/12)
       semItens: conta.filter((p) => !p.itens.length).length, // venda ainda sem itens lidos: não dá para dizer que marca foi
       soMkt: c.pedidos.length && c.pedidos.every((p) => p.mkt) ? ult.mkt : "",
       lendo: c.pedidos.some((p) => p.lendo) && c.pedidos.every((p) => p.mkt || p.lendo), // canal ainda não lido no Olist: espera para saber se é marketplace
@@ -1510,13 +1527,14 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       doc: c.olist.doc || "", tipo: c.olist.tipo || "Física", fant: c.olist.fant || "", fone: c.olist.fone ? fone(c.olist.fone) : "",
       nasc: c.olist.nasc || "", sexo: c.olist.sexo || "", vend: c.olist.vend || "", obs: c.olist.obs || "",
     });
+    if (!o.nasc && c.nascClube) o.nasc = c.nascClube; // aniversário informado no clube (30/12); sem o ano vem 0000-MM-DD
     const docBr = (d) => (d ? String(d).replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : "");
     if (!o.doc) o.doc = docBr(c.cpf); // CPF opcional informado no site (23/12)
     o.docOutro = docBr(c.cpfOutro);
     Object.assign(o, (c.janela && (estado.clExtra || {})[-c.janela.id]) || {}, (c.idOlist && (estado.clExtra || {})[c.idOlist]) || {}, (estado.clExtra || {})[c.id] || {}); // quem veio do Olist e depois comprou no site muda de número: o que você editou na ficha fica por cima
     return o;
   }
-  const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
+  const fotoClientes = () => JSON.stringify(Object.fromEntries([...(S.cl || []), ...(S.clFora || []), ...(S.clMkt || [])].filter((c) => c.real).map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))])));
   let idAntigo = {}, baseCl = "", fotoCl = "", fotoListas = "";
   let pedindoPor = false;
   // Histórico do CRM (28/12): anotações, lembretes e mensagens. fotoCrm = o que o servidor já tem; o resto ainda precisa ir.
@@ -1624,7 +1642,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     baseCl = JSON.parse(JSON.stringify(Object.fromEntries(orig.map((c) => [c.id, Object.fromEntries(EXTRA_CL.map((k) => [k, c[k]]))]))));
     estado.clExtra = extra || {};
     const todos = r.itens.map((c) => converterCliente(c, agoraMs)).sort((a, b) => (a.dias ?? 9999) - (b.dias ?? 9999));
-    S.clEst = ""; S.cl = todos.filter((c) => !c.soMkt); S.clMkt = todos.filter((c) => c.soMkt);
+    S.clEst = ""; S.clReparte(todos); // clientes, cadastros separados (fornecedor e outros) e só marketplace
     idAntigo = Object.fromEntries(r.itens.filter((c) => c.idOlist && (extra || {})[c.idOlist]).map((c) => [c.id, c.idOlist]));
     const novoId = new Map(r.itens.filter((c) => c.idOlist).map((c) => [c.idOlist, c.id]));
     S.clListas = (Array.isArray(estado.clListas) ? estado.clListas : []).map((l) => (Array.isArray(l.ids) ? { ...l, ids: [...new Set(l.ids.map((i) => novoId.get(i) ?? i))] } : l));
@@ -2294,7 +2312,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     try { eu = await API("/api/admin/eu"); }
     catch (x) { telaLogin(x.status === 401 ? "" : x.message); return abriu(); }
     logado = true;
-    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clMkt = []; S.clEst = "abrindo"; S.crm = []; S.carr = []; S.clSync = null; S.crmLendo = true; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
+    S.pedidos = []; S.pedOl = []; S.recs = []; S.cl = []; S.clFora = []; S.clMkt = []; S.clEst = "abrindo"; S.crm = []; S.carr = []; S.clSync = null; S.crmLendo = true; // se o servidor falhar, a tela fica vazia: pedido ou cliente de exemplo nunca aparece como real (24/12)
     S.eu = eu; window.__painel.euSou(eu.nome || eu.email);
     S.verCusto = eu.verCusto === true; // o servidor só manda o custo a quem pode ver
     S.souDono = !eu.papel || eu.papel === "dono"; // botão do site no Início: só o dono liga e desliga

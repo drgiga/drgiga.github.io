@@ -13,7 +13,7 @@ import { centralPrecos, lerPrecosAgora, custosVoltamAoOlist, mudarCentralPrecos,
 import { PAGINA_CONVITE, aceitarConvite, convidar, linkNovo, listarEquipe, mudarVerCusto, soDono, tirarAcesso } from "./equipe";
 import { custosDoPar, devolverCusto, estadoSemCusto, pareador, podeVerCusto } from "./custos";
 import { limparRegistrosAntigos } from "./retencao";
-import { marketplaceDaVenda } from "./olist-v2-clientes";
+import { SEM_DONO, marketplaceDaVenda } from "./olist-v2-clientes";
 import { entregarCopia, confirmarCopia, ligarCopia, desligarCopia, situacaoCopia } from "./copia";
 import { codigoDoDrive } from "./copia-drive";
 import { registrarRastreio, salvarInfoRastreio } from "./rastreio";
@@ -34,6 +34,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
+import { voltarEtapa, duplicarPedido, historicoDoPedido } from "./voltar-pedido";
 import { EM_ANDAMENTO, prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
@@ -47,6 +48,7 @@ import { apagarChaveAssistente, criarChaveAssistente, mudarAssistente, portaAssi
 import { linkMapa } from "./mapa";
 import { mesclarCupons } from "./mesclar";
 import { contarJanela, guardarContatoJanela, resultadoJanela } from "./janela";
+import { criarPresente, lerPresente, salvarPresente } from "./presente-aniversario";
 import { publicar, fotoExiste, cupomNoAr } from "./publicar";
 import { chegouAoSite, conferirSiteNoAr, siteAtrasado } from "./site-no-ar";
 import { ajustarEstoque, historicoEstoque, enviarPendentes, zerarAjusteLocal, mudarPromocao, mudarPromocoes, enviarPromosPendentes, desfazerPromoSoSite, resolverIncerto, listarIncertos } from "./estoque";
@@ -130,7 +132,7 @@ async function categoriasDeProduto(env: Env) {
 /** Pedidos para o painel (os 300 mais recentes) já com itens, endereço e prazo da reserva: uma chamada só. */
 async function pedidosCompletos(env: Env) {
   const lista = (extras: string) => env.DB.prepare(`SELECT p.id, p.numero, p.situacao, p.pagamento_forma, p.pagamento_status, p.parcelas, p.entrega, p.endereco, p.subtotal, p.desconto, p.cupom,
-      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
+      p.desconto_pix, p.frete, p.total, p.observacao, p.rastreio, p.reserva_expira_em, p.reserva_ativa, p.controla_estoque, p.ref_site, p.vence_em, p.teste, p.criado_em, p.atualizado_em, p.credito_clube, CASE WHEN p.asaas_pagamento_id LIKE 'ip:%' THEN 'InfinitePay' WHEN p.asaas_pagamento_id LIKE 'mp:%' THEN 'Mercado Pago' WHEN p.asaas_pagamento_id IS NOT NULL THEN 'Asaas' END AS pago_empresa, ${extras}p.aviso, k.aviso AS clube_aviso, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone
       FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id LEFT JOIN clube_pedidos k ON k.pedido_id=p.id ORDER BY p.numero DESC LIMIT 300`).all<Raw>();
   const [ps, its] = await Promise.all([
     // a migração pode subir depois do código (0047, 0065, 0085): sai só a coluna que falta, e a lista abre do mesmo jeito
@@ -158,7 +160,7 @@ async function pedidosCompletos(env: Env) {
   for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
   // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
   const h = await historicoDosPedidos(env);
-  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, devolvido_empresa: x.devolvido_empresa, devolvido_por: x.devolvido_por, atencao: x.atencao }); }
+  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota, sit_por: x.sit.por } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, devolvido_empresa: x.devolvido_empresa, devolvido_por: x.devolvido_por, atencao: x.atencao }); }
   const situacoes = Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s]));
   const olist = (await vendasOlist(env, site)).map((o) => canc.has("OL" + o.olist_id) ? { ...o, canc: canc.get("OL" + o.olist_id) } : o);
   return { itens: site, olist, situacoes, agora: agora() };
@@ -170,7 +172,7 @@ async function historicoDosPedidos(env: Env) {
   const m = new Map<string, Raw>(), dev = await empresasDevolvidas(env);
   for (const e of ev) {
     const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
-    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota }; if (e.para === "pago") x.pago_em = e.em; }
+    if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota, por: e.por }; if (e.para === "pago" && e.de !== "separando") x.pago_em = e.em; }
     else if (e.nota.startsWith("Aviso conferido")) delete x.atencao; // "Já resolvi" no painel
     else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
     else { // de qual empresa era o pagamento: o aviso dela diz no texto; no "Devolvi o dinheiro", vale o pagamento aposentado naquela hora
@@ -180,7 +182,7 @@ async function historicoDosPedidos(env: Env) {
   }
   return m;
 }
-const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
+const pedidosParaJuntar = async (env: Env) => (await env.DB.prepare("SELECT p.id, p.numero, p.ref_site, p.criado_em, p.total, p.frete, p.teste, p.situacao, p.pagamento_status, COALESCE(p.nome_pedido, c.nome) AS nome, c.telefone FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id ORDER BY p.numero DESC LIMIT 300").all<Raw>()).results;
 /** Venda do Olist ligada a cada pedido, pela mesma regra da tela Pedidos. */
 async function vendaDosPedidos(env: Env) { const m = new Map<string, Raw>(); await vendasOlist(env, await pedidosParaJuntar(env), m); return m; }
 /** Para o envio (30/12): a ligação certa e, na falta dela, o palpite (balcão ou sem telefone). O palpite só faz parar e perguntar à loja. */
@@ -200,19 +202,29 @@ export function vendaParecida(p: Raw, vendas: VendaLida[]): VendaLida | undefine
   return vendas.filter(({ o, t, d, f, mkt, canc }) => !mkt && !canc && t === v && Math.abs(d - dp) <= 86_400_000
     && (f.length === 8 && fp.length === 8 ? f === fp : !!np && np === nomeCompleto(o.nome))).sort((a, b) => Math.abs(a.d - dp) - Math.abs(b.d - dp))[0];
 }
+/** WhatsApp do cadastro ligado à venda (30/12, Fernando: venda do PDV sem número). A venda do Olist só copia o campo "telefone" do
+ *  cadastro, e o número quase sempre está em "celular". Só para MOSTRAR: a junção com o pedido do site segue pelo número da própria venda. */
+function foneDoCadastro(o: Raw): string | null {
+  if (SEM_DONO.test(o.cad_nome ?? "")) return null; // cadastro de balcão: não é uma pessoa
+  return [o.cad_celular, o.cad_fone].map((x) => String(x ?? "").replace(/\D/g, "")).find((x) => x.length >= 8) ?? null;
+}
 /** Vendas do Olist para a tela Pedidos (23/12, imagem aprovada por Fernando): últimos 60 dias, só leitura.
  *  Origem pela API v3 (1 = PDV). Venda do site já lançada no Olist conta uma vez só: some quando o nº do e-commerce
  *  é o do pedido do site, ou quando celular (8 últimos dígitos), data (até 3 dias) e valor (até 5% ou R$ 5) batem. */
 export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, Raw>, palpites?: Map<string, Raw>): Promise<Raw[]> {
   const de = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
-  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado
-    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
+  const vinculo = await temEsquema(env, "vinculo");
+  const r = await env.DB.prepare(`SELECT o.olist_id, o.numero, o.data, o.nome, o.valor, o.situacao, o.forma, o.cliente_fone, o.itens, o.itens_ok, o.obs_nums, o.canal, g.origem, g.ecommerce, g.criado${vinculo ? ", k.nome AS cad_nome, k.celular AS cad_celular, k.fone AS cad_fone" : ""}
+    FROM olist_pedidos o LEFT JOIN olist_pedido_origem g ON g.olist_id=o.olist_id${vinculo ? " LEFT JOIN olist_contatos k ON k.olist_id=g.contato_id AND COALESCE(k.situacao,'') NOT LIKE 'E%'" : ""} WHERE o.data >= ? ORDER BY o.data DESC, o.olist_id DESC LIMIT 3000`).bind(de).all<Raw>().catch(() => ({ results: [] as Raw[] }));
   const reais = site.filter((p) => !p.teste && p.situacao !== "cancelado");
   // nº do e-commerce sozinho não basta: o Olist tem 151 vendas de outros canais com esse número (23/12), que podem coincidir.
   // Cada pedido do site esconde no máximo UMA venda do Olist, a melhor (24/12, verificação): primeiro a que traz o nº do site
   // (nas observações, mesmo celular, até 7 dias; ou no nº do e-commerce com data e valor), depois a de valor mais próximo
   // (mesmo celular, até 3 dias, total igual ou menor só no frete do site). PDV (balcão) só junta pelo número, ou no fim, por palpite estreito.
-  const usadas = new Set<number>(), juntados = new Set<Raw>();
+  // Pedido que não foi pago (expirou, ou o Pix ainda está aberto) não esconde venda ativa: o cliente pode ter desistido do site e comprado de
+  // outro jeito, e a venda sumia dos totais (30/12, supervisor). Por celular e valor nem junta; pelo nº do site junta (`ligadas`), mas ela aparece.
+  const semPagar = (p: Raw) => ["expirado", "aguardando_pagamento"].includes(p.situacao) && p.pagamento_status !== "pago";
+  const usadas = new Set<number>(), aVista = new Set<number>(), juntados = new Set<Raw>();
   // calculado uma vez por venda (24/12, verificação: o laço ficava lento com muitos pedidos)
   const ol = r.results.map((o) => ({ o, t: Number(o.valor ?? 0), d: dia(o.data), f: f8(o.cliente_fone), mkt: o.origem === 1 ? "" : marketplaceDaVenda(o.canal, o.ecommerce), canc: /^cancel/i.test(String(o.situacao ?? "")) }));
   // venda que saiu daqui (olist-envio.ts): a ligação é certa, sem palpite. Cancelada lá, volta a valer a regra comum
@@ -237,11 +249,11 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
       const numEc = !!o.ecommerce && nums.includes(String(o.ecommerce).replace(/^#/, ""));
       let n = Infinity;
       if ((fone && numObs && dias <= 7 * 86_400_000) || (numEc && valor && dias <= 3 * 86_400_000)) n = 0;
-      else if (o.origem !== 1 && fone && valor && dias <= 3 * 86_400_000) n = 1 + Math.abs(t - v) / Math.max(1, v);
+      else if (o.origem !== 1 && !semPagar(p) && fone && valor && dias <= 3 * 86_400_000) n = 1 + Math.abs(t - v) / Math.max(1, v);
       if (canc) n += 10; // cancelada só como último recurso: a venda relançada tem a vez (24/12, verificação)
       if (n < nota) { nota = n; melhor = o; }
     }
-    if (melhor) { usadas.add(melhor.olist_id); ligadas?.set(p.id, melhor); juntados.add(p); }
+    if (melhor) { usadas.add(melhor.olist_id); if (semPagar(p) && !/^cancel/i.test(String(melhor.situacao ?? ""))) aVista.add(melhor.olist_id); ligadas?.set(p.id, melhor); juntados.add(p); }
   }
   // Lançada no balcão, ou sem telefone no Olist (29/12, Fernando: a mesma venda aparecia duas vezes): só com valor igual até no centavo,
   // até 1 dia, e o mesmo celular ou, faltando o telefone num dos lados, o mesmo nome completo. É palpite: vale só para não repetir na
@@ -252,10 +264,10 @@ export async function vendasOlist(env: Env, site: Raw[], ligadas?: Map<string, R
     const x = vendaParecida(p, ol.filter((x) => !usadas.has(x.o.olist_id)));
     if (x) { usadas.add(x.o.olist_id); palpites?.set(p.id, x.o); }
   }
-  const mesmo = (o: Raw) => usadas.has(o.olist_id);
+  const mesmo = (o: Raw) => usadas.has(o.olist_id) && !aVista.has(o.olist_id);
   // mkt (28/12, Fernando): venda de marketplace sai da lista de Pedidos do painel; o estoque continua contando
   return ol.filter(({ o }) => !mesmo(o)).map(({ o, mkt }) => ({
-    olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone ?? null, total: o.valor, situacao: o.situacao, forma: o.forma,
+    olist_id: o.olist_id, numero: o.numero, data: o.data, criado: o.criado ?? null, nome: o.nome, telefone: o.cliente_fone || (mkt ? null : foneDoCadastro(o)), total: o.valor, situacao: o.situacao, forma: o.forma,
     origem: o.origem === 1 ? "PDV" : "Olist", mkt, itens: o.itens_ok && o.itens ? JSON.parse(o.itens) : [],
   }));
 }
@@ -751,9 +763,19 @@ async function painel(c: Ctx): Promise<Response | null> {
     const saiu = b.para === "cancelado" && !!(await env.DB.prepare("SELECT 1 FROM pedidos WHERE id=? AND situacao IN ('saiu_entrega','postado','em_transito','entregue','retirado')").bind(mpe[1]).first());
     if (saiu && typeof b.voltou !== "boolean") throw new ErroUsuario("Diga se o produto já voltou para a loja.", 400, "voltou");
     const r = await mudarSituacao(env, mpe[1], b.para, por, { rastreio: b.rastreio, ...(saiu ? { devolucao: true, foraDaLoja: !b.voltou } : {}), nota: saiu ? (b.voltou ? "Cancelado; o produto já voltou para a loja" : "Cancelado; o produto não voltou para a loja") : typeof b.nota === "string" ? b.nota.trim().slice(0, 200) || undefined : undefined });
+    // já estava nessa situação: diz quem mudou e quando, para duas pessoas não separarem o mesmo pedido (30/12)
+    if ("igual" in r) {
+      const u = await env.DB.prepare("SELECT por, em, (SELECT nome FROM admins WHERE email=por) AS nome FROM pedido_eventos WHERE pedido_id=? AND para=? AND de IS NOT para ORDER BY id DESC LIMIT 1").bind(mpe[1], String(b.para)).first<Raw>();
+      return json({ ...r, quem: u?.nome ?? (/@/.test(u?.por ?? "@") ? null : u!.por), em: u?.em ?? null, eu: u?.por === por });
+    }
     if (b.para === "postado" && (b.empresa || b.url)) await salvarInfoRastreio(env, mpe[1], b, por);
     return json(r);
   }
+  // voltar uma etapa, duplicar o cancelado e ver o histórico (Fernando, 30/12)
+  const mvd = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/(voltar|duplicar|historico)$/);
+  if (mvd && req.method === "GET" && mvd[2] === "historico") return json(await historicoDoPedido(env, mvd[1]));
+  if (mvd && req.method === "POST" && mvd[2] === "voltar") return json(await voltarEtapa(env, mvd[1], (await lerJson(req)).de, por));
+  if (mvd && req.method === "POST" && mvd[2] === "duplicar") return json(await duplicarPedido(env, mvd[1], por));
   // data combinada de entrega ou retirada (29/12): só a loja vê; vazio tira
   const mprev = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/prevista$/);
   if (mprev && req.method === "PUT") {
@@ -807,6 +829,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("POST", "/api/admin/avisos/aparelho")(c)) return json(await ligarAparelho(env, await lerJson(req), a, await hashSessao(req)));
   if (rota("POST", "/api/admin/avisos/remover")(c)) return json(await removerAparelho(env, await lerJson(req), por));
   if (rota("POST", "/api/admin/avisos/teste")(c)) return json(await avisoDeTeste(env, await lerJson(req)));
+  // Presente de aniversário (30/12): nasce desligado; desconto e prazo são regra comercial, só o dono muda
+  if (rota("GET", "/api/admin/aniversario/presente")(c)) return json({ ...(await lerPresente(env)), dono: !a.papel || a.papel === "dono" });
+  if (rota("PUT", "/api/admin/aniversario/presente")(c)) { soDono(a, "muda o presente de aniversário"); return json({ ...(await salvarPresente(env, await lerJson(req), por)), dono: true }); }
+  if (rota("POST", "/api/admin/aniversario/cupom")(c)) return json(await criarPresente(env, await lerJson(req), por, async () => (await configChave(env, "cupons")) ?? [], (l) => trocarCupons(env, l, por)));
   // Limites do pedido online (25/12): Fernando ajusta no painel
   if (rota("GET", "/api/admin/ajustes/limites-pedido")(c)) return json({ ...(await limitesPedido(env)), padrao: LIMITE_PEDIDOS, faixa: FAIXA_LIMITES });
   if (rota("PUT", "/api/admin/ajustes/limites-pedido")(c)) {

@@ -2,7 +2,7 @@
 // Controles no painel: Loja > Janela de desconto (config.janelaDesconto; sem a chave = desligada). O contato vai para o servidor (servidor/src/janela.ts).
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, X } from "lucide-react";
-import { brl, formatPhoneBR, PARTNER, readDeviceOrders, sheetHistory, useBackLayer, type Settings } from "./comum";
+import { brl, formatPhoneBR, PARTNER, readDeviceOrders, sheetHistory, useBackLayer, veioPorCupom, type Settings } from "./comum";
 import { GOALS } from "./navegacao";
 import { POLITICA_HASH } from "./Rodape";
 import { CUPOM_JANELA_KEY, chamarJanela, previaJanela } from "./shim/janela";
@@ -13,9 +13,9 @@ type Goal = (typeof GOALS)[number];
 const ler = (s: "localStorage" | "sessionStorage", k: string) => { try { return window[s].getItem(k); } catch { return null; } };
 const gravar = (s: "localStorage" | "sessionStorage", k: string, v: string) => { try { window[s].setItem(k, v); } catch { /* sem armazenamento: vale só nesta página */ } };
 
-/** Pode aparecer para este visitante? Nunca para quem já comprou no aparelho, veio por parceiro ou já pegou o cupom. */
+/** Pode aparecer para este visitante? Nunca para quem já comprou no aparelho, veio por parceiro ou por link de cupom, ou já pegou o cupom. */
 const publico = (c: Config) => {
-  if (!c.active || PARTNER || readDeviceOrders().length > 0) return false;
+  if (!c.active || PARTNER || veioPorCupom() || readDeviceOrders().length > 0) return false;
   try {
     const v = JSON.parse(ler("localStorage", VISTA_KEY) || "null");
     return !v || (!v.pegou && Date.now() - Number(v.em) >= c.againDays * 86_400_000);

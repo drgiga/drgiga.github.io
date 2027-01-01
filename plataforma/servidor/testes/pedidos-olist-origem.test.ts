@@ -74,6 +74,22 @@ describe("vendas do Olist na tela Pedidos", () => {
   });
 });
 
+describe("pedido do site sem pagamento não esconde venda ativa (30/12)", () => {
+  it("expirado ou com o Pix aberto: por celular e valor nem junta; pelo nº junta para o cancelamento, mas a venda aparece", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, obs_nums, itens_ok, lido_em) VALUES (801,'8801',?,'Davi',24980,?,'81977771010',?,1,'x')");
+    const p = (id: string, situacao: string, extra = {}) => ({ id, numero: 4000 + Number(id), telefone: "81977771010", nome: "Davi", total: 24980, criado_em: new Date().toISOString(), situacao, pagamento_status: "pendente", ...extra });
+    const ver = async (site: any[]) => { const m = new Map<string, any>(); return { aparece: (await vendasOlist(env, site, m)).some((o) => o.olist_id === 801), liga: [...m.keys()] }; };
+    await ins.bind(hoje, "Aprovado", null).run();
+    for (const s of ["expirado", "aguardando_pagamento"]) expect(await ver([p("1", s)])).toEqual({ aparece: true, liga: [] });
+    expect(await ver([p("1", "novo")])).toEqual({ aparece: false, liga: ["1"] });
+    expect(await ver([p("1", "expirado", { pagamento_status: "pago" })])).toEqual({ aparece: false, liga: ["1"] }); // pagou depois do prazo
+    expect(await ver([p("1", "expirado"), p("2", "pago", { pagamento_status: "pago" })])).toEqual({ aparece: false, liga: ["2"] }); // tentou de novo e pagou: a venda é a do segundo
+    await env.DB.prepare("UPDATE olist_pedidos SET obs_nums=' 4001 ' WHERE olist_id=801").run(); expect(await ver([p("1", "expirado")])).toEqual({ aparece: true, liga: ["1"] });
+    await env.DB.prepare("UPDATE olist_pedidos SET situacao='Cancelado' WHERE olist_id=801").run(); expect(await ver([p("1", "expirado")])).toEqual({ aparece: false, liga: ["1"] });
+    await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=801").run();
+  });
+});
+
 describe("vendas de marketplace (28/12)", () => {
   it("vêm marcadas pelo canal ou, sem canal, pelo formato do número; nunca escondem um pedido do site nem viram PDV", async () => {
     const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, canal, itens_ok, lido_em) VALUES (?,?,?,?,?,?,?,?,?,'x')");
@@ -160,5 +176,28 @@ describe("junção um para um e limite (24/12, verificação)", () => {
     const v = await vendasOlist(env, []);
     expect(v.filter((o) => Number(o.olist_id) >= 10_000).length).toBe(520);
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id >= 10000").run();
+  });
+  it("venda sem número mostra o WhatsApp do cadastro ligado, sem usar esse número para juntar com o pedido do site", async () => {
+    const ins = env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, cliente_fone, canal, itens_ok, lido_em) VALUES (?,?,?,?,5000,'Aprovado',?,?,1,'x')");
+    const org = env.DB.prepare("INSERT INTO olist_pedido_origem (olist_id, numero, origem, contato_id, em) VALUES (?,?,?,?,'x')");
+    const cad = env.DB.prepare("INSERT INTO olist_contatos (olist_id, nome, celular, fone, situacao, lido_em) VALUES (?,?,?,?,?,'x')");
+    await env.DB.batch([
+      cad.bind(9701, "Duda", "(81) 90000-0001", null, "A"), cad.bind(9702, "Edu", "", "(81) 3000-0002", "A"), cad.bind(9703, "Consumidor Final", "(81) 90000-0003", null, "A"),
+      cad.bind(9704, "Fabi", "(81) 90000-0004", null, "E"), cad.bind(9705, "Gil", null, null, "A"),
+      ins.bind(780101, "9001", hoje, "Duda", null, null), org.bind(780101, "9001", 1, 9701), // só celular no cadastro: o caso do Fernando
+      ins.bind(780102, "9002", hoje, "Edu", null, null), org.bind(780102, "9002", 1, 9702), // só telefone
+      ins.bind(780103, "9003", hoje, "Consumidor Final", null, null), org.bind(780103, "9003", 1, 9703),
+      ins.bind(780104, "9004", hoje, "Fabi", null, null), org.bind(780104, "9004", 1, 9704), // cadastro excluído
+      ins.bind(780105, "9005", hoje, "Gil", null, null), org.bind(780105, "9005", 1, 9705), // cadastro sem número
+      ins.bind(780106, "9006", hoje, "Duda", "81900000099", null), org.bind(780106, "9006", 1, 9701), // o número da venda vale primeiro
+      ins.bind(780107, "9007", hoje, "Duda", null, null), org.bind(780107, "9007", 1, null), // sem ligação: nunca pelo nome
+      ins.bind(780108, "9008", hoje, "Duda", null, "Mercado Livre"), org.bind(780108, "9008", 0, 9701), // marketplace não mostra contato
+    ]);
+    const fones = (l: any[]) => Object.fromEntries(l.filter((o) => /^900/.test(o.numero)).map((o) => [o.numero, o.telefone]));
+    expect(fones(await vendasOlist(env, []))).toEqual({ 9001: "81900000001", 9002: "8130000002", 9003: null, 9004: null, 9005: null, 9006: "81900000099", 9007: null, 9008: null });
+    const ligadas = new Map<string, any>();
+    await vendasOlist(env, [{ id: "p1", numero: 3001, nome: "Outra Pessoa", telefone: "81900000001", total: 5000, frete: 0, criado_em: new Date().toISOString(), situacao: "novo" }], ligadas);
+    expect(ligadas.size).toBe(0);
+    await env.DB.batch(["olist_pedidos WHERE olist_id BETWEEN 780101 AND 780108", "olist_pedido_origem WHERE olist_id BETWEEN 780101 AND 780108", "olist_contatos WHERE olist_id BETWEEN 9701 AND 9705"].map((x) => env.DB.prepare("DELETE FROM " + x)));
   });
 });

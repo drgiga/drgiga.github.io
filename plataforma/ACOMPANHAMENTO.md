@@ -4,6 +4,58 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clientes: aniversariantes, data na ficha e presente (30/12, ok do Fernando no cartão das 20h53, com o presente DESLIGADO)
+- Clientes > Aniversariantes abre em "7 dias" (Hoje, com "Dar parabéns", e Chegando). "Este mês" é a lista de sempre, com busca, seleção e parabéns para vários. "Sem data" = comprou nos últimos 90 dias e falta a data: abre a conversa com a pergunta pronta e anota ali mesmo.
+- Data: anotada em Ficha > Dados (dia e mês, sem o ano; grava em `clExtra`, só no painel, nada vai ao Olist). A do clube passou a chegar a Clientes e ao CRM (`nascClube`, `juntarPromoClube`). Vale nesta ordem: anotada no painel, Olist, clube. Sem o ano = `0000-MM-DD`: `rcDataBR` mostra só dia e mês. 29/02 vale em 28/02 nos anos sem o dia 29 (`nivEm`).
+- Presente: cupom de um cliente só, uma vez, com prazo (`src/presente-aniversario.ts`, migração 0090). Nasce desligado. Entra na lista de cupons com `pessoal: true`, vai cifrado para o site (`selo.ts`) e não aparece na tela de Cupons. De quem ele é fica só em `cupons_pessoais`. Um por WhatsApp a cada 300 dias; repetir devolve o mesmo. Um presente é criado por vez (trava `aniversario:vez` em `estado_sync`) e, depois de publicar, o servidor confere se o cupom ficou na lista. Vencido sai da lista quando o próximo é criado.
+- Conferência: pagamento no site recusa o cupom com outro WhatsApp ou já usado. Pedido pelo WhatsApp nunca é recusado: a loja vê "Confira o cupom". O uso conta quando o pedido é pago ou entra em separação, como nos outros cupons com limite: dois pedidos abertos ao mesmo tempo podem levar o mesmo cupom.
+- **Controles do painel:** Ajustar o CRM > Presente de aniversário (ligar, desconto até 30%, prazo até 60 dias; só o dono muda; quem atende pode dar menos, nunca mais). O texto do parabéns segue em Mensagens prontas.
+- Depende do Fernando: escolher desconto e prazo. O clube já dá pontos no aniversário (regra própria, `extras.aniversario`): decidir se os dois valem juntos.
+- Tela em `publico/painel/aniversario.js`, fora da página. Testes: `aniversario.test.ts`. Volta: revert; com cupom já criado, tirar antes os `pessoal` da lista (sem o código novo eles iriam abertos para o site).
+
+## Pedidos: enviar o comprovante da venda do PDV pelo WhatsApp (30/12, imagem aprovada pelo Fernando no cartão "Pode construir")
+- Ficha da venda do Olist: "Enviar comprovante" mostra a mensagem pronta e abre o WhatsApp do cliente (ou copia). Quem envia é a pessoa, uma por uma. O texto diz que não é nota fiscal.
+- "Copiar" (menor, ao lado do nome) só copia, sem trocar a tela; "Abrir WhatsApp" fica sempre no pé. Quem só copia e cola por fora não gera anotação (ajuste pedido pelo Fernando no teste de 30/12).
+- Na volta do WhatsApp, "Você enviou?" com "Abrir de novo" e "Enviei": só o "Enviei" anota, na venda ("Comprovante enviado") e na ficha do cliente. É registro do CRM do tipo conversa ("Comprovante da venda nº X"): não conta no descanso das promoções. Sem migração.
+- Não oferece enviar: venda sem cliente, cliente sem celular, produtos que ainda não chegaram do Olist, cancelada, marketplace e venda digitada ainda em aberto. "Ações da venda > Compartilhar comprovante" (e-mail ou copiar) continua e usa o mesmo texto.
+- Código em `servidor/publico/painel/comprovante.js` (fora da página, pelo limite de peso). Teste: `comprovante.test.ts`. Com o histórico do CRM ainda chegando, a tela diz que está conferindo se já foi enviado, e se corrige sozinha. Volta: reverter este commit.
+- Limites: parcelas e troco não vêm na venda copiada do Olist. Falta o teste no iPhone.
+
+## Compartilhar cupom com um toque (30/12, pedido pelo Fernando)
+- Painel > Cupons: botão Compartilhar em cada cupom ligado (WhatsApp, Instagram, Facebook, Telegram, copiar), com mensagem pronta e editável. Cupom de página manda `/?nutri=` ou `/?cliente=`; os outros, `/?cupom=CÓDIGO`. Vencido ou ainda não publicado avisa em vez de enviar. No celular a lista virou cartões.
+- Loja: `/?cupom=CÓDIGO` guarda o cupom e o carrinho confere e aplica (`startCouponLink`, comum.tsx), só na primeira abertura do link. Abaixo do pedido mínimo o cupom espera e entra quando o valor chega. A janela de desconto não aparece para quem chegou assim. Nada muda na aparência.
+- Link de kit com cupom: voltou a levar `?cupom=` (a troca de domínio tinha parado isso).
+- Testes: `servidor/testes/painel-cupom-compartilhar.test.ts` e `loja/testes/rodape-cupom.cjs`. Volta: reverter este commit (antes: 88fd55b1).
+
+## Painel: descanso da promoção, planilhas e acertos (30/12, ok do Fernando)
+- Mandar promoção: quem recebeu volta para a lista depois de 15 dias (Configurar > CRM, `recompra.cfg.crm.promoD`). Quem nunca recebeu vem primeiro, depois quem recebeu há mais tempo. A tela mostra "Faltam" e "Já receberam", com a data em que cada um volta. O descanso geral (7 dias depois de qualquer mensagem de venda) continua valendo junto. O registro da promoção para um grupo passou a ser "Promoção: (grupo)"; os antigos, só com o nome do grupo, seguem reconhecidos.
+- Barra do celular: "Vendas" virou "Pedidos" (Fernando, 30/12), igual ao título da tela e ao menu do computador. Só o nome; a aba é a mesma (`pedidos`). Volta: b4f40c81.
+- 30/12: dentro do pedido, **Voltar etapa** (Separando para Novos, com o estoque de volta e guardado; Pronto e Saiu para entrega para Separando), **Histórico** (quem fez e quando) e **Duplicar pedido** cancelado. Aprovado pelo Fernando no cartão. Código: src/voltar-pedido.ts e publico/painel/voltar.js; testes voltar-pedido e voltar-pedido-tela.
+- 30/12: o "Cancelar" solto saiu da ficha do pedido e da venda do Olist (parecia fechar a janela). Fica só nos três pontinhos: "Cancelar pedido" e "Cancelar e estornar". Troca a escolha de 28/12.
+- Aniversário não espera descanso nenhum. O parabéns mandado pelo grupo Aniversariantes grava "Aniversário", como o do CRM, e não repete no ano.
+- Pedido novo: com o painel aberto, a pergunta ao servidor passou de 60 para 20 segundos (`avisos.js`). Segue esperando 5 segundos sem toque na tela para não atrapalhar quem está usando.
+- Baixar planilha (CSV, abre no Excel) em Pedidos, Financeiro, Relatórios e Clientes: sai o que está na tela, com filtro e busca. Em Pedidos no computador, a coluna Concluídos vai junto. A de Clientes não leva CPF nem CNPJ.
+- Financeiro > Todas: as canceladas aparecem, mas não entram na soma.
+- Ficha do cliente > Histórico: tocar na compra abre o pedido. Venda antiga que o painel não tem mais na lista abre um resumo.
+
+## Pedidos: WhatsApp do cadastro nas vendas do PDV (30/12, ok do Fernando no cartão das 19h30)
+- Causa: a venda do Olist só copia o campo "telefone" do cadastro; o número quase sempre está em "celular". Em 60 dias, 20 de 205 vendas do PDV com nome mostravam o número; com o cadastro ligado, 203.
+- Agora: `vendasOlist` (index.ts) mostra o número da própria venda e, sem ele, o do cadastro ligado (`contato_id`): celular, senão telefone. Nunca pelo nome. Fora: Consumidor final, marketplace e cadastro com situação de excluído (E). Cadastro que sumiu do Olist (`sumiu_em`) ainda mostra o número guardado: a venda era dele.
+- Não muda: a junção da venda com o pedido do site segue só pelo número da própria venda. Nada é gravado, nem aqui nem no Olist.
+- Teste: pedidos-olist-origem.test.ts. Sem migração. Controle no painel: não se aplica (conserto). Volta: revert deste commit.
+
+## Painel: aviso de quem já está separando, voltar fecha a ficha e inativos com 6 meses (30/12, ok do Fernando)
+- Dois aparelhos no mesmo pedido: `POST /api/admin/pedidos/:id/situacao` para uma situação em que o pedido já está responde `igual` com `quem`, `em` e `eu`. O painel abre um aviso com o nome e a hora em vez de dizer que deu certo. O toque repetido da mesma pessoa em menos de 20 segundos passa sem aviso. A ficha em separação mostra "Separando com (nome)".
+- Voltar do aparelho com ficha aberta: abrir uma ficha põe um passo no histórico do navegador (mesmo endereço, `{ficha:1}`). O voltar toca na seta da ficha, se houver, ou no X, com a pergunta de "sair sem salvar" quando for o caso. Fechada pelo X, o passo que sobra é pulado sozinho.
+- Inativo é quem passou de 6 meses sem comprar, comprou uma ou dez vezes. "Em risco" vai de 4 meses até esse prazo, para todos. O prazo muda em Configurar > CRM (`recompra.cfg.crm.inaM`, em meses). A sugestão "trazer de volta" do CRM não mudou: 2 compras ou mais, parado há 4 a 8 meses.
+- Mandar promoção mostra "N enviadas hoje" (toda mensagem de venda do dia, de qualquer pessoa ou aparelho) e, a partir de 50, sugere continuar amanhã. Não bloqueia. O número muda em Configurar > CRM (`recompra.cfg.crm.maxD`; 0 não avisa).
+- Testes: `painel-voltar.test.ts` e `clientes-dia.test.ts`. O gesto de voltar foi testado só no Chromium: falta o iPhone.
+
+## Clientes: tipo de cadastro e "Fornecedores e outros" (30/12, pedido do Fernando)
+- `cad` na ficha (gravado em `clExtra`, por cliente): vazio = cliente; `forn`, `emp`, `ambos`, `duv`, `uso`. Fornecedor, em dúvida e despesa saem de `S.cl` e ficam em `S.clFora`: fora de grupos, listas, totais, CRM, recompra e promoção. Cliente empresa e "os dois" seguem na lista, com etiqueta; se só compraram em marketplace, vão para o grupo separado. Quem reparte é `S.clReparte` (painel.tpl.html).
+- Continuam achados pela busca de Clientes, pela lupa do topo e no CRM (nova negociação), sempre com a etiqueta. Muda em Ficha > Dados > Tipo de cadastro, nos dois sentidos. Pedidos, vendas e relatórios não mudam, e nada vai ao Olist.
+- Volta: reverter o commit. As marcas ficam guardadas e sem efeito.
+
 ## Dinheiro só na retirada e pedido em dinheiro direto (26/12, decidido pelo Fernando; entra no ar junto com o pagamento online)
 - Onde vale o dinheiro: `config.pagamento.dinheiroRetirada` e `dinheiroEntrega`. Sem a chave, retirada sempre e entrega só enquanto não há pagamento pelo site: ligar o pagamento online já tira o dinheiro da entrega, sem outro passo. A regra (`dinheiroOnde`) está igual em `servidor/src/preco.ts`, `loja/src/shim/local-api.ts` e `real.js`; quem mudar uma muda as três.
 - Pedido direto: com Dinheiro, a loja mostra "Finalizar pedido", espera o painel confirmar (até 12 s) e mostra "Pedido recebido!", com o WhatsApp opcional. Se não confirmar, volta o botão do WhatsApp e a cópia fica guardada para ir depois, sem duplicar.
@@ -20,6 +72,14 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - 30/12: `preparar.sh` confere o `?v=` do app.js e do app.css mesmo quando o arquivo já veio igual numa junção, e `integridade-arquivos.py` barra a publicação com número antigo.
 - 30/12: o pedido com "NÃO COBRE sem conferir" conta em Precisa de atenção (Início) e em Resolver agora (Pedidos) até ser entregue, retirado ou cancelado. Teste em `inicio.test.ts`.
 
+## Financeiro: "O que entrou" com Site e Olist, e um Filtrar só (30/12, desenho aprovado pelo Fernando)
+Só o painel (e um campo a mais na lista de pedidos do servidor, `pago_empresa`): sem migração, a loja não muda. Volta: reverter o commit. Teste: `financeiro-entrou.test.ts`.
+- **O que entrou** (`publico/painel/financeiro.js`, chamado por `FIN`): Total, Site ou Olist num botão; período, forma, conta e valor num "Filtrar" só. Antes só contava o site, e dava R$ 0,00 em dia de venda no balcão.
+- **Site = recebido** (data do pagamento). **Olist = vendido** (data da venda; sem cancelada nem marketplace, últimos 60 dias). A venda do Olist que é o mesmo pedido do site já vem de fora (`vendasOlist`): conta uma vez. Se o pedido do site não tem pagamento registrado, os dois ficam fora, e a tela diz quantos são.
+- **Pago pelo site aparecia só em Pedidos**: a empresa marca o pedido como pago e não cria recebimento. `fnRecs` soma esses na hora de mostrar (também em Recebidas e "recebido no mês"); nunca vão para `S.recs`, que é gravado no servidor.
+- Contas em aberto e as outras listas usam o mesmo botão Filtrar. Taxa da maquininha e data em que o dinheiro cai ficam no Olist (Fernando).
+- **Controles do painel:** nenhum ajuste novo.
+
 ## Filtro escolhido sempre à vista e lista que recolhe (30/12, gravações do Fernando no iPhone)
 Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o commit. Teste: R30 da prévia, `crm.test.ts`, `clientes-dia.test.ts` e `painel-real.test.ts`.
 - **Fileiras que rolam de lado** (`filas`, chamada por `render` e `sheet`): ao redesenhar, cada fileira fica onde estava; se a escolha mudou, o filtro escolhido aparece inteiro. Se a pessoa só rolou a fileira, uma atualização da tela não a puxa de volta. Fileira nova: incluir a classe em `FILAS`.
@@ -27,6 +87,14 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Corrigido junto: no computador e na barra do WhatsApp, "Ver mais" do histórico do cliente dava erro e não abria.
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
+
+## Pedidos: origem à vista e Filtrar novo (31/12, pedido do Fernando)
+- Pedido: filtro mais moderno e a origem mais fácil. Aprovou o desenho ("Aprovo , me mostre"); falta ele ver as telas prontas antes de publicar.
+- "Todos, Site e Olist" fica na tela (`pOrig`, `S.oor`: todas, Site, Olist, PDV, Dig). Olist junta PDV e digitados e separa os dois logo abaixo. Sem venda do Olist, a escolha não aparece.
+- Site mantém as etapas e as colunas do computador. Olist abre uma lista única; os números das etapas seguem contando tudo e um aviso leva aos pedidos do site em andamento. Pedidos abre sempre em Todos. Trocar a origem desmarca os pedidos selecionados.
+- Filtrar: período e forma primeiro; pagamento, entrega e cupom recolhidos, só para pedidos do site. Opção sem nenhum pedido não aparece.
+- Defeito corrigido: a forma de pagamento deixava de fora as vendas do Olist, que trazem o texto como está lá (`pFoOl`). A data digitada também não se perde ao tocar em outra opção.
+- **Controles do painel:** nenhum ajuste novo. Testes: R31; R18, R25, R26 e pedidos-dia acertados.
 
 ## Pedidos: filtro em todas as etapas (30/12, pedido do Fernando)
 - Causa: ele achou que os pedidos tinham sumido. Novos estava vazio e o filtro só procurava na etapa aberta, então tudo dava zero. Nada tinha sumido.
@@ -182,6 +250,7 @@ Volta: dc6aa2cc. Só painel (`painel.tpl.html`), sem servidor nem migração; a 
 - **Internet lenta:** até a primeira resposta a tela diz "Carregando clientes..."; se falhar, avisa e deixa tentar de novo (`S.clEst`, `clEspera`). Nunca mostra 0 clientes por falta de resposta. "Ver mais" abre de 200 em 200.
 - **Saíram da entrada:** "Faça agora", "Saúde da base", "voltam a comprar" e "por cliente". Os mesmos clientes continuam em "Produto acabando", "Em risco", "Novos" e "Aniversariantes".
 - **Sem ajuste novo em Configurar:** é organização de tela. O que aparece em cada cliente continua no olho ao lado da busca.
+- **Total do cliente (Fernando, 30/12; volta 4df73e92):** saiu das linhas das listas e da lupa. Aparece só no Top 20 e dentro do contato, no alto, como "Total já comprado". Quem quiser ver nas listas liga no olho ao lado da busca (vale até recarregar o painel).
 - **Para juntar com o CRM:** os estilos `clgt`, `clgrid`, `clacts`, `clsmart`, `clbar` e `clleg` ficaram porque o CRM (branch ar0m8f) ainda usa. A ficha do cliente não mudou aqui: vale a do CRM.
 
 ## Clientes: correções do teste geral (28/12)
