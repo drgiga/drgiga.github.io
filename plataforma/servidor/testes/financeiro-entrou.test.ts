@@ -1,4 +1,4 @@
-// Financeiro > O que entrou (Fernando, 30/12): origem e filtro num botão cada, vendas do Olist somadas sem contar em dobro. Servidor de verdade no
+// Financeiro > Vendas: site e Olist (era "O que entrou" até 01/01; Fernando, 30/12): origem e filtro num botão cada, vendas do Olist somadas sem contar em dobro. Servidor de verdade no
 // banco local, no tamanho do iPhone. Rode antes: ./montar-painel.sh
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
@@ -124,7 +124,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Financeiro > O 
     await p.locator('.fel[data-fnr]').first().click(); expect(await p.innerText("#layer")).toContain("Itaú"); await p.evaluate(() => (window as any).__painel.closeSheet());
     await origem(p, "o"); await p.click("[data-fnprint]"); const f = await p.innerText("#printArea"); expect(f).toContain("Olist hoje"); expect(f).toContain("3 vendas, R$ 157,00"); expect(f).not.toContain("Maria"); await p.evaluate(() => (window as any).__painel.closeSheet());
     const [dl] = await Promise.all([p.waitForEvent("download"), p.click('[data-plan="receber"]')]), pl = readFileSync(await dl.path(), "utf8").replace("\ufeff", "").split("\r\n"); // a planilha é a desta tela, não a lista aberta antes
-    expect(dl.suggestedFilename()).toMatch(/^o-que-entrou-/); expect(pl).toHaveLength(4); expect(pl.join("\n")).toMatch(/Balcão Cartão";"9001";"Olist PDV";"Vendido";"Cartão";"";"100,00"/); expect(pl.join("\n")).not.toContain("Maria");
+    expect(dl.suggestedFilename()).toMatch(/^vendas-/); expect(pl).toHaveLength(4); expect(pl.join("\n")).toMatch(/Balcão Cartão";"9001";"Olist PDV";"Vendido";"Cartão";"";"100,00"/); expect(pl.join("\n")).not.toContain("Maria");
     // as contas a receber usam o mesmo botão Filtrar, num painel só
     await p.click("[data-fnhome]"); await p.click('[data-fngo="ab|Contas em aberto"]'); await p.click('[data-fnop="f"]'); for (const s of ["[data-fnq]", "[data-fnfm]", "[data-fnct]", "#fnVde"]) expect(await p.locator(s).count()).toBeGreaterThan(0);
     await p.fill("#fnVde", "10"); await p.click('[data-fnfm="din"]'); expect(await p.inputValue("#fnVde")).toBe("10,00"); await p.click("[data-fnvok]"); expect(await tela(p)).toContain("Nenhuma conta com esse filtro"); expect(await p.locator(".fnc.on").count()).toBe(2);

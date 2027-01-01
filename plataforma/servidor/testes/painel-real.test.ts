@@ -245,9 +245,10 @@ describe.skipIf(!pronto)("painel real", () => {
     expect(await p.evaluate(() => { const s = (window as any).__painel.olSt; return ["Em aberto", "Aprovado", "Faturado", "Preparando envio", "Pronto para envio", "Enviado", "Entregue", "Não entregue", "Cancelado", null].map((x) => s(x)).concat(s("Aprovado", "Mercado Livre"), s("Faturado", "Shopee"), s("Entregue", "Shopee")); })).toEqual([0, 3, 3, 1, 2, 8, 3, 2, 5, 0, 1, 1, 3]);
     const abas = await p.evaluate(() => { const P = (window as any).__painel, S = P.S, antes = S.pedOl, f = S.ofil;
       S.pedOl = [["1", "PDV", "Aprovado"], ["2", "Olist", "Aprovado"], ["3", "Olist", "Preparando envio"]].map(([n, or, sit]) => ({ ol: true, id: n, n: "88" + n, or, mkt: "", cli: "Aba " + n, tel: "", quando: "", tot: 100, pag: "", ent: "", sit, st: P.olSt(sit, ""), dias: 0, min: 0, _em: Date.now(), itens: [], _itens: [] }));
-      const ve = (k: string) => { S.ofil = k; P.go("pedidos", ""); P.render(); const h = document.querySelector("#main")!.innerHTML; return ["1", "2", "3"].filter((n) => h.includes("Aba " + n)); };
-      const r = { sep: ve("1"), fim: ve("f") }; S.pedOl = antes; S.ofil = f; P.render(); return r; });
-    expect(abas).toEqual({ sep: ["3"], fim: ["1", "2"] });
+      const ve = (k: string, oor = "Site") => { S.ofil = k; P.go("pedidos", ""); S.oor = oor; P.render(); const h = document.querySelector("#main")!.innerHTML; return ["1", "2", "3"].filter((n) => h.includes("Aba " + n)); };
+      const r = { sep: ve("1"), fim: ve("f"), olist: ve("0", "Olist"), todos: ve("todos") }; S.oor = "Site"; S.pedOl = antes; S.ofil = f; P.render(); return r; });
+    // 01/01: venda do Olist fica na lista dela, fora das etapas, que são só dos pedidos do site
+    expect(abas).toEqual({ sep: [], fim: [], olist: ["1", "2", "3"], todos: ["1", "2", "3"] });
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=9901").run();
     await p.reload(); await p.waitForTimeout(1500);
     // 24/12: Olist e PDV somam, com o filtro de origem (cancelada não conta)

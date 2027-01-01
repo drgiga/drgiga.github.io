@@ -88,8 +88,15 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
 
+## Pedidos: site ou Olist, um de cada vez (01/01, pedido do Fernando; falta o ok dele para publicar)
+- "Todos" confundia: em Novos não aparecia venda do Olist, que fica em Concluídos. Saiu. Ficam "Pedidos do site" (abre sempre aqui, com as etapas) e "Vendas do Olist" (lista única, sem etapas, com o aviso dos pedidos do site em andamento).
+- PDV e digitados juntos, com a etiqueta em cada venda; separar os dois só em Filtrar > De onde veio (`F.or`).
+- Os dois lados aparecem juntos só na busca escrita, em Cancelados e em Todos os pedidos (`pMix`). Os números das etapas contam só o site. Sem venda do Olist, os botões não aparecem (`pTemOl`).
+- Financeiro: "O que entrou" passa a se chamar "Vendas: site e Olist" (ou só "Vendas", na loja sem Olist). As contas não mudaram.
+- **Controles do painel:** nenhum ajuste novo. Testes: R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
+
 ## Pedidos: origem à vista e Filtrar novo (31/12, pedido do Fernando)
-- Pedido: filtro mais moderno e a origem mais fácil. Aprovou o desenho ("Aprovo , me mostre"); falta ele ver as telas prontas antes de publicar.
+- Pedido: filtro mais moderno e a origem mais fácil. Aprovou o desenho e mandou publicar. NO AR desde 01/01 2h35 (Recife), oficial 1fe72a9b, volta 592dd858. A escolha "Todos" foi trocada em 01/01 (seção acima).
 - "Todos, Site e Olist" fica na tela (`pOrig`, `S.oor`: todas, Site, Olist, PDV, Dig). Olist junta PDV e digitados e separa os dois logo abaixo. Sem venda do Olist, a escolha não aparece.
 - Site mantém as etapas e as colunas do computador. Olist abre uma lista única; os números das etapas seguem contando tudo e um aviso leva aos pedidos do site em andamento. Pedidos abre sempre em Todos. Trocar a origem desmarca os pedidos selecionados.
 - Filtrar: período e forma primeiro; pagamento, entrega e cupom recolhidos, só para pedidos do site. Opção sem nenhum pedido não aparece.
