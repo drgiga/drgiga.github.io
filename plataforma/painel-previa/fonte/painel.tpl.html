@@ -2047,10 +2047,10 @@ function pLista(k,L,max){const cl=pColunas(),selo=!['0','1','2'].includes(k),lim
  for(const [t,X,c] of G){if(n>=lim)break;const Y=X.slice(0,lim-n);n+=Y.length;const m=cl?'':pTds(X,t||'Testes');h+=`${m||t&&!(G.length==1&&k=='1'&&!c)?`<h3 class="nv-g ${c||''}">${t||'Testes'} <span>${X.length}</span>${m&&m+`${m.includes('checked ')?'Desmarcar':'Marcar todos'}</label>`}</h3>`:''}<div class="nv-l">${Y.map(p=>p.ol?olCard(p):pedCard(p,selo||c&&k=='f',!!max)).join('')}</div>`}
  return h+(L.length>n&&!max?`<button class="btn s nv-mm" data-pmm>Mostrar mais ${Math.min(40,L.length-n)}</button>`:'')}
 const pFiltros=()=>{const F=S.pf||PF0();return F.pg.length+F.ent.length+(F.per?1:0)+(F.cup?1:0)+(F.or?1:0)};
-V.pedidos=()=>{S.pf=S.pf||PF0();if(!pOlSo()&&!pMix())S.pf.or='';S.psel=S.psel||{};if(S.ofil=='ts'&&!S.pedidos.some(p=>p.teste))S.ofil='0';
+V.pedidos=()=>{S.pf=S.pf||PF0();if(!pMix()&&(!pOlSo()||S.pf.or=='Site'))S.pf.or='';S.psel=S.psel||{};if(S.ofil=='ts'&&!S.pedidos.some(p=>p.teste))S.ofil='0';
  if(!pselN())S.pselOn=false; // desmarcou o último, ou já mudou, imprimiu ou excluiu: a seleção se fecha sozinha
  const B=pedBase(),bu=pBusca(),pc=pLarga(),col=pColunas(),q4=pQuatro(),esp=!!PTT[S.ofil]||q4&&S.ofil=='f',nf=pFiltros(),M=B.filter(p=>pNaTela(p)&&pedMatch(p)),L=M.filter(pPil),cz=naFila().filter(p=>p.st==5&&pProb(p)).length;
- const so=pOlSo(),nE=k=>B.filter(p=>inTab(p,k)&&pedMatch(p)).length,dot=k=>S.pedidos.some(p=>inTab(p,k)&&pProb(p));
+ const so=pOlSo(),nE=k=>S.pedidos.filter(p=>inTab(p,k)&&pedMatch(p)).length,dot=k=>S.pedidos.some(p=>inTab(p,k)&&pProb(p));
  const tit=PTT[S.ofil]||(esp?'Concluídos':'Pedidos');
  const vem=stkTop(); // veio de outra tela (Início, cliente): a seta volta para lá
  const pm=`<button class="btn s nv-b ic" data-pdmenu aria-label="Mais opções">${I('dots')}${cz&&S.ofil!='5'?'<em></em>':''}</button>`,topo=()=>cel()&&!vem&&!esp?`<h1 class="vo">${tit}</h1>`:`<div class="nv-top ${pc?'jt':''}">${vem&&!esp?`${bkB(`data-go="${vem.t}" data-ret`,esc(vem.l))}`:''}${esp?`${bkB('data-ofil="0"','Pedidos','tslk')}`:''}<h1>${tit}</h1>${pc?busca:''}${pc&&!q4&&!esp&&!so?`<div class="nv-vt" role="group" aria-label="Ver"><button class="${S.ofil!='f'?'on':''}" data-ofil="0">Em andamento</button><button class="${S.ofil=='f'?'on':''}" data-ofil="f">Concluídos${dot('f')?'<em></em>':''}</button></div>`:''}${cel()?'':pm}</div>`;
