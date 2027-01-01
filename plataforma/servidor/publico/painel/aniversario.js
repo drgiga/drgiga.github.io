@@ -42,7 +42,7 @@ const perg=c=>`Oi, ${crmN1(c)}! Aqui é da ${S.loja.nome}. Que dia é o seu aniv
 const op=(v,t,s)=>`<option value="${v}" ${v===s?'selected':''}>${t}</option>`;
 function campo(c){const [,m,d]=(c.nasc||'--').split('-'),dd=n=>String(n).padStart(2,'0');
  return `<div class="clg" style="border-top:0"><h3>Aniversário</h3><div class="andt"><label class="f">Dia<select class="in" id="nivD">${op('','–',d||'')}${Array.from({length:31},(_,i)=>op(dd(i+1),i+1,d)).join('')}</select></label><label class="f">Mês<select class="in" id="nivM">${op('','–',m||'')}${MESES.map((x,i)=>op(dd(i+1),x,m)).join('')}</select></label><button class="btn p" data-nivsalva="${esc(c.id)}">Salvar</button></div><p class="tiny" style="margin:8px 0 12px">Não precisa do ano. Se a data vier do Olist ou do clube, ela já aparece preenchida.</p></div>`}
-function salva(id){const c=crmCli(id);if(!c)return;const d=$('#nivD').value,m=$('#nivM').value,ficha=!!$('#layer .crmtb');
+function salva(id){const c=crmCli(id);if(!c)return;const d=$('#nivD').value,m=$('#nivM').value,ficha=!!$('#layer .crmtb,#layer .cjn');
  if(!d!=!m)return fieldErr(d?'#nivM':'#nivD',d?'Escolha o mês':'Escolha o dia');
  if(d&&+d>new Date(Date.UTC(2024,+m,0)).getUTCDate())return fieldErr('#nivD',`${MESES[m-1]} não tem dia ${+d}`);
  if(!d&&!c.nasc)return fieldErr('#nivD','Escolha o dia');

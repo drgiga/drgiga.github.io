@@ -121,7 +121,7 @@ describe.skipIf(!pronto)("painel", () => {
   const txt = () => p.locator("#main").innerText(), folha = () => p.locator("#layer .sheet").innerText();
   it("7 dias, este mês e sem data", async () => {
     await env.DB.prepare("DELETE FROM estado_sync WHERE chave='aniversario:presente'").run();
-    await abrir(); expect(await p.locator('[data-clmodo="aniv"] em').innerText()).toBe("3"); await p.click('[data-clmodo="aniv"]'); let t = await txt();
+    await abrir(); await p.click('[data-clitab="grupos"]'); expect(await p.locator('[data-clmodo="aniv"] em').innerText()).toBe("3"); await p.click('[data-clmodo="aniv"]'); let t = await txt();
     expect(t).toContain("7 dias · 3"); expect(t).toMatch(/Comprou 2 vezes, a última há (19|20) dias/); expect(t).toContain("Amanhã · comprou 2 vezes"); expect(t).toContain("Do Clube"); expect(t).not.toContain("Passou da Semana");
     expect(t).toContain("1 cliente comprou há pouco e está sem a data"); expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await p.click('.anf'); t = await txt(); expect(t).toContain("Sem Data"); expect(t).not.toContain("Sem Data Antigo"); expect(decodeURIComponent(await p.locator('#main .anr a').getAttribute("href"))).toContain("Que dia é o seu aniversário?");
@@ -132,18 +132,18 @@ describe.skipIf(!pronto)("painel", () => {
     await p.selectOption("#nivD", "29"); await p.selectOption("#nivM", "02"); await p.click("[data-nivsalva]"); await p.waitForFunction(() => !document.querySelector("#layer .sheet"));
     expect(await txt()).toContain("Todo mundo que comprou há pouco");
     await p.waitForTimeout(1500); await abrir(); expect(await p.evaluate(() => (window as any).__painel.S.cl.find((c: any) => c.nome === "Sem Data").nasc)).toBe("0000-02-29");
-    const id = await p.evaluate(() => (window as any).__painel.S.cl.find((c: any) => c.nome === "Sem Data").id); await p.click('[data-clmodo="todos"]'); await p.click(`[data-clv="${id}"]`); await p.click('#layer [data-crmaba$="|dados"]');
+    const id = await p.evaluate(() => (window as any).__painel.S.cl.find((c: any) => c.nome === "Sem Data").id); await p.click('[data-clitab=""]'); await p.click(`[data-clv="${id}"]`); await p.click('#layer [data-crmaba$="|dados"]');
     expect(await p.locator("#nivD").inputValue()).toBe("29"); expect(await folha()).not.toContain("0000"); await p.selectOption("#nivD", ""); await p.selectOption("#nivM", ""); await p.click("[data-nivsalva]"); expect(await p.locator("#nivD").inputValue()).toBe("");
-    await p.click("#layer [data-close]"); await p.waitForTimeout(1200);
+    await p.evaluate(() => (window as any).__painel.closeSheet(true)); await p.waitForTimeout(1200);
   }, 60_000);
   it("parabéns com o presente desligado: mensagem simples, vira registro e some do botão", async () => {
-    await abrir(); await p.click('[data-clmodo="aniv"]'); await p.click("[data-nivpar]"); await p.waitForSelector("#layer [data-nivcfg]"); let t = await folha(); expect(t).toContain("que faz aniversário hoje"); expect(t).toContain("Desligado"); expect(t).not.toContain("cupom *"); expect(t).not.toContain("% de desconto");
+    await abrir(); await p.click('[data-clitab="grupos"]'); await p.click('[data-clmodo="aniv"]'); await p.click("[data-nivpar]"); await p.waitForSelector("#layer [data-nivcfg]"); let t = await folha(); expect(t).toContain("que faz aniversário hoje"); expect(t).toContain("Desligado"); expect(t).not.toContain("cupom *"); expect(t).not.toContain("% de desconto");
     expect(decodeURIComponent(await p.locator("[data-nivabre]").getAttribute("href"))).toContain("feliz aniversário");
     await p.evaluate(() => document.querySelector("[data-nivabre]")!.addEventListener("click", (e) => e.preventDefault())); await p.click("[data-nivabre]"); await p.waitForFunction(() => !document.querySelector("#layer .sheet")); expect(await txt()).toContain("Parabéns enviado");
     await expect.poll(async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM crm_registros WHERE texto='Aniversário' AND tipo='msg'").first()).n).toBe(1);
   }, 60_000);
   it("o dono liga em Ajustar o CRM; com presente, cria o cupom antes de mandar", async () => {
-    await env.DB.prepare("DELETE FROM crm_registros").run(); await env.DB.prepare("DELETE FROM cupons_pessoais").run(); await abrir(); await p.click('[data-clmodo="aniv"]'); await p.click("[data-nivpar]"); await p.click("#layer [data-nivcfg]");
+    await env.DB.prepare("DELETE FROM crm_registros").run(); await env.DB.prepare("DELETE FROM cupons_pessoais").run(); await abrir(); await p.click('[data-clitab="grupos"]'); await p.click('[data-clmodo="aniv"]'); await p.click("[data-nivpar]"); await p.click("#layer [data-nivcfg]");
     await p.locator("#nivA").check({ force: true }); await p.click("[data-nivcfgok]"); expect(await p.locator("#nivP.err").count()).toBe(1); await p.selectOption("#nivP", "10"); await p.selectOption("#nivV", "7"); await p.click("[data-nivcfgok]");
     await p.waitForSelector("[data-nivcria]"); expect(await p.locator("[data-nivabre]").count()).toBe(0); expect(await p.locator("[data-nivpct] option").allInnerTexts()).toEqual(["5%", "10%"]);
     await p.selectOption("[data-nivpct]", "5"); await p.click("[data-nivcria]"); await p.waitForSelector("[data-nivabre]"); const h = decodeURIComponent(await p.locator("[data-nivabre]").getAttribute("href")), c = (await cupons()).at(-1);
