@@ -98,6 +98,11 @@ describe("painel fechado no meio e aba velha", () => {
     // fechado antes de a gravação chegar: o aparelho lembra sozinho
     await cel.click('[data-fl="nao"]'); await cel.waitForTimeout(400); await cel.route("**/api/admin/envio/fila", (r: any) => r.abort()); await toca(cel, "abre"); expect((await fila()).ab).toBe(""); await cel.unroute("**/api/admin/envio/fila"); await entra(cel); await cel.click('[data-fl="segue"]'); expect(await nome(cel)).toBe("Enviou para Academia Exemplo?"); expect(erros).toEqual([]);
   }, 60_000);
+  it("sem internet no \"Enviei, abrir o próximo\": ao reabrir, pergunta do próximo em vez de oferecer abrir de novo", async () => {
+    await entra(cel); await todos(cel); await comeca(cel); await toca(cel, "abre"); await cel.waitForTimeout(300); const ab = (await fila()).ab; expect(ab).toBe("1");
+    for (const u of ["**/api/admin/envio/fila", "**/api/admin/crm"]) await cel.route(u, (r: any) => r.request().method() === "PUT" ? r.abort() : r.fallback()); await toca(cel, "enviei"); expect((await fila()).ab).toBe(ab); expect(await regs()).toHaveLength(0);
+    await cel.unroute("**/api/admin/envio/fila"); await cel.unroute("**/api/admin/crm"); await entra(cel); await cel.click('[data-fl="segue"]'); expect(await nome(cel)).toBe("Enviou para Academia Exemplo?"); expect(await cel.locator('[data-fl="abre"]').count()).toBe(0); expect(erros).toEqual([]);
+  }, 60_000);
   it("aba velha não apaga o envio novo nem ressuscita o encerrado; a releitura troca o que está na tela", async () => {
     await entra(pc); await todos(pc); await comeca(pc); const um = (await fila()).id; await entra(cel); await cel.click('[data-fl="encerra"]'); await cel.click('[data-fl="encerrasim"]'); await cel.waitForTimeout(400); expect(await fila()).toBeNull();
     await pc.click('[data-fl="pula"]'); await pc.waitForSelector(".crmtabs"); expect(await fila()).toBeNull(); // encerrado continua encerrado
