@@ -110,7 +110,7 @@ describe.skipIf(!existsSync(APP))("loja", () => {
     expect(await jan.innerText()).toMatch(/10%\s*OFF/); expect(await jan.locator(".jd-o button").allInnerTexts()).toEqual(["Ganho de Massa", "Emagrecimento", "Energia", "Qualidade de Vida"]);
     await jan.getByText("Ganho de Massa").click();
     expect(await jan.locator("input[type=checkbox]").isChecked()).toBe(false);
-    // a política (Loja > Rodapé) abre por cima, e o Voltar e o Esc fecham só ela: o que foi digitado continua
+    // a política (Aparência > Rodapé) abre por cima, e o Voltar e o Esc fecham só ela: o que foi digitado continua
     const pol = p.getByRole("dialog", { name: "Política de privacidade" }); await jan.locator("#jd-fone").fill("81"); await jan.getByText("Política de privacidade").click(); await pol.waitFor(); expect(await pol.innerText()).toContain("Texto da política."); await t.foto(`${nome}-2p`);
     await p.goBack(); await t.passa(1); expect(await pol.count()).toBe(0); expect(await jan.count()).toBe(1); await jan.getByText("Política de privacidade").click(); await pol.waitFor(); await p.keyboard.press("Escape"); await t.passa(1); expect(await pol.count()).toBe(0); expect(await jan.locator("#jd-fone").inputValue()).toContain("81"); await jan.locator("#jd-fone").fill("");
     await t.foto(`${nome}-2`);
@@ -199,7 +199,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("painel", () => 
     if (FOTOS) await p.screenshot({ path: join(FOTOS, "painel.png"), fullPage: true });
     await p.locator('[data-sw="jn"]').dispatchEvent("click"); await p.locator("#pubGo").click(); await p.waitForTimeout(300); expect(await p.locator("#layer").innerText()).toContain("política de privacidade"); await p.locator("#layer [data-close]").last().click();
     await p.locator("[data-jnpol]").click(); const campo = p.locator('[data-lj="rod.rodape.priv"]'); await campo.fill("Nossa política."); await campo.blur();
-    await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").waitFor(); expect(await main.innerText()).toContain("Escrita em Loja > Rodapé"); expect(await p.locator('[data-jn="segundos"] option').allInnerTexts()).toEqual(["10 segundos", "15 segundos", "30 segundos", "1 minuto", "2 minutos"]); await p.locator('[data-jn="segundos"]').selectOption("10");
+    await p.evaluate(() => (window as any).__painel.go("mais", "janela")); await p.locator("[data-jnver]").waitFor(); expect(await main.innerText()).toContain("Escrita em Aparência > Rodapé"); expect(await p.locator('[data-jn="segundos"] option').allInnerTexts()).toEqual(["10 segundos", "15 segundos", "30 segundos", "1 minuto", "2 minutos"]); await p.locator('[data-jn="segundos"]').selectOption("10");
     await p.locator("#pubGo").click(); await p.locator("[data-pubok]").waitFor(); const res = await p.locator("#layer").innerText(); expect(res).toContain("A janela de desconto: volta a aparecer na loja"); expect(res).toContain("10 segundos");
     await p.locator("[data-pubok]").click(); await expect.poll(() => pub).toBeTruthy(); expect(Object.keys(pub.config).sort()).toEqual(["janelaDesconto", "rodape"]);
     expect(validarJanelaDesconto(pub.config.janelaDesconto, CUPONS, !!pub.config.rodape.privacidade)).toMatchObject({ ativo: true, segundos: 10, cupom: "PRIMEIRA10", email: true });

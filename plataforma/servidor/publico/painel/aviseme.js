@@ -1,4 +1,4 @@
-/* Avise-me no painel (27/12, imagem aprovada por Fernando): Gerenciar > Avise-me. Mostra quem espera cada produto, quem falta avisar
+/* Avise-me no painel (27/12, imagem aprovada por Fernando): Produtos > Avise-me. Mostra quem espera cada produto, quem falta avisar
    e os ajustes. O e-mail sai sozinho pelo servidor; daqui a loja só avisa quem deixou apenas o WhatsApp. */
 (() => {
   "use strict";
@@ -29,7 +29,7 @@
     return `<div class="r avr">${foto(x)}<div class="t"><b>${zap ? fone(zap) : esc(x.email)}</b><small>${esc(x.nome)}${x.rotulo ? ", " + esc(x.rotulo) : ""} · chegou em ${dia(x.chegou_em)}</small></div><a class="btn go" data-avmok="${x.id}" href="${esc(href)}">${zap ? I("zap", "s") : ""}Avisar</a><button class="avx" data-avmtirar="${x.id}" aria-label="Tirar da lista">×</button></div>`;
   };
   S.aviseTela = (seg) => {
-    const topo = P.ph("Gerenciar", D ? `<button class="btn s" data-avmaj>${I("filtro", "s")}Ajustar</button>` : "") + seg;
+    const topo = P.ph("Produtos", D ? `<button class="btn s" data-avmaj>${I("filtro", "s")}Ajustar</button>` : "") + seg;
     if (!D || Date.now() - lidoEm > 5000) { if (!falha || D) carregar(); }
     if (falha && !D) return topo + vazio(`Não consegui carregar: ${esc(falha)} <button class="btn s" data-avmrec style="margin-top:10px">Tentar de novo</button>`);
     if (!D) return topo + vazio("Carregando...");

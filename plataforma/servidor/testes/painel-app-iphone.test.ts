@@ -92,7 +92,7 @@ describe.skipIf(!pronto)("painel no app do iPhone", () => {
     const rola = async (n: number) => { await p.evaluate((n: number) => { document.querySelector("#rol")!.scrollTop = n; }, n); await p.waitForTimeout(80); };
     await rola(1500); expect(await y()).toBe(1500);
     await ir("vitrine"); expect(await lado()).toBe(0); await p.waitForTimeout(300); expect(await y()).toBe(0); await rola(250);
-    await p.goBack(); await p.waitForTimeout(300); expect(await p.textContent("#main h1")).toBe("Gerenciar"); expect(await y()).toBe(1500);
+    await p.goBack(); await p.waitForTimeout(300); expect(await p.textContent("#main h1")).toBe("Produtos"); expect(await y()).toBe(1500);
     await p.goForward(); await p.waitForTimeout(300); expect(await y()).toBe(250);
     await ir("produtos"); await p.waitForTimeout(300); expect(await y()).toBe(0); // botão do menu: sempre no topo
     expect(erros).toEqual([]); await ctx.close();
@@ -101,7 +101,7 @@ describe.skipIf(!pronto)("painel no app do iPhone", () => {
   it("uma tela com erro ao desenhar não prende o painel na capa", async () => {
     const { p, ctx } = await abrir(async (r) => (r.startsWith("/api/admin/clube") ? { json: {} } : undefined), "clube");
     await aberto(p); expect(await p.locator("#rl-abrindo").count()).toBe(0); expect(await visto(p)).toContain("Esta tela não abriu");
-    await p.click("nav.bot button:last-child"); await p.waitForTimeout(300); expect(await visto(p)).toContain("Página inicial"); await ctx.close();
+    await p.click("nav.bot button:last-child"); await p.waitForTimeout(300); expect(await visto(p)).toContain("Com variações"); await ctx.close();
   }, 40_000);
 
   it("enquanto os dados não chegam, mostra só a capa: nenhum produto, aviso ou número de exemplo", async () => {
@@ -116,13 +116,13 @@ describe.skipIf(!pronto)("painel no app do iPhone", () => {
   it("produtos que não carregam: diz o que houve e oferece tentar de novo, sem exemplo no lugar", async () => {
     let cair = true;
     const { p, ctx } = await abrir(async (r) => (cair && r === "/api/admin/produtos" ? { status: 500, json: { erro: "Banco fora do ar." } } : undefined));
-    await p.waitForSelector("#rl-abrindo.parou"); expect(await visto(p)).toContain("Banco fora do ar."); expect(await visto(p)).not.toContain("Gerenciar");
+    await p.waitForSelector("#rl-abrindo.parou"); expect(await visto(p)).toContain("Banco fora do ar."); expect(await visto(p)).not.toContain("Com variações");
     cair = false; await p.click("#rl-abrindo button"); await aberto(p); expect(await visto(p)).toContain("Produto real 0"); await ctx.close();
   }, 40_000);
 
   it("real.js que não chega: avisa na hora, nunca o exemplo", async () => {
     const { p, ctx } = await abrir(async (r) => (r === "/painel/real.js" ? { status: 503, json: {} } : undefined));
-    await p.waitForSelector("#rl-abrindo.parou"); expect(await visto(p)).toContain("O painel não carregou inteiro"); expect(await visto(p)).not.toContain("Gerenciar"); await ctx.close();
+    await p.waitForSelector("#rl-abrindo.parou"); expect(await visto(p)).toContain("O painel não carregou inteiro"); expect(await visto(p)).not.toContain("Com variações"); await ctx.close();
   }, 40_000);
 
   it("sem estar logado, a capa dá lugar à tela de entrar", async () => {

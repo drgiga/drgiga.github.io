@@ -1,4 +1,4 @@
-// Gerenciar > Avise-me na tela do painel (27/12). Rode antes: ./montar-painel.sh
+// Produtos > Avise-me na tela do painel (27/12). Rode antes: ./montar-painel.sh
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createRequire } from "node:module";
 import { readFileSync, existsSync } from "node:fs";
