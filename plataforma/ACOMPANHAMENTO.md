@@ -4,6 +4,16 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Clientes: tela nova, "A conquistar" no CRM e filtro na busca (01/01/2027, construção aprovada pelo Fernando; PUBLICAR espera outro ok)
+
+- Código novo em `servidor/publico/painel/clientes.js` (a página está a menos de 1,5 KB do limite). O `painel.tpl.html` só tem os ganchos `CLI.*`; sem o arquivo, a tela antiga continua.
+- Abas Lista, Grupos e Carrinhos (esta só aparece quando a loja mandar carrinhos). Busca com a bolinha azul de filtrar dentro (`.cjf`, 3 tracinhos, número de filtros ligados), "Selecionar todos", caixinha em cada cliente e "Ordem" na mesma linha (`.cjl`).
+- Janela "Filtrar e ordenar": Hoje, 7 dias, 30 dias, +60 dias, Escolher datas, Sem filtro; Produto ou marca, Bairro e Mais filtros em janelas próprias; "Ver N clientes" conta ao vivo.
+- Cliente no celular abre em linhas largas, cada parte volta para ele. No computador a ficha segue inteira.
+- Quem nunca comprou saiu de Clientes e virou "A conquistar" no CRM, fora da conta de "Todos". Fornecedor, despesa e "Fora da lista" (antes "Em dúvida") não entram.
+- "Mandar mensagem" no alto do CRM no celular.
+- Inclui o quadradinho de voltar (f42a6fd5). Testes: `clientes-dia.test.ts` e os de CRM, fila, aniversário e recompra. Falta o iPhone.
+
 ## Painel: menu novo da Loja e submenu em barra (01/01, ok do Fernando no cartão "Pode construir")
 - Celular: o botão Loja abre em Produtos, sempre na Lista. "Gerenciar" agora se chama Produtos e a edição da loja, Aparência, também no computador. Nada saiu do menu; os endereços (`#produtos`, `#vitrine`) são os mesmos.
 - Submenu de Produtos (Lista, Estoque, Avise-me) e de Compartilhar (Toda loja, Itens, Ofertas, Categorias, Kits) em barra (`.seg.sg2`); só o menu fica em quadrados (`.ptiles`). Tela nova com submenu segue esta regra.
@@ -93,13 +103,14 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
 
-## Pedidos: site ou Olist, um de cada vez (01/01, pedido do Fernando; aprovado para publicar em 01/01 3h20, no cartão)
+## Pedidos: site ou Olist, um de cada vez (01/01, pedido do Fernando; NO AR em 01/01 4h05, oficial 86d7a034, painel 884496b3b0, volta da6b810d)
 - "Todos" confundia: em Novos não aparecia venda do Olist, que fica em Concluídos. Saiu. Ficam "Pedidos do site" (abre sempre aqui, com as etapas) e "Vendas do Olist" (lista única, sem etapas, com o aviso dos pedidos do site em andamento).
 - PDV e digitados juntos, com a etiqueta em cada venda; separar os dois só em Filtrar > De onde veio (`F.or`).
 - Os dois lados aparecem juntos só na busca escrita, em Cancelados e em Todos os pedidos (`pMix`). Os números das etapas contam só o site. Sem venda do Olist, os botões não aparecem (`pTemOl`).
 - Financeiro: dois botões no alto, "A receber" e "Vendas" (`fnDois`), no lugar do quadrado "O que entrou". As contas não mudaram. O voltar do aparelho dentro de Vendas ou de uma lista volta ao Financeiro (`fnPasso`, `finHome`; antes saía para a tela anterior), e quem vem de outra tela tem a seta de voltar.
 - Topo mais baixo no celular (ok dele no cartão, 01/01 3h03): em Pedidos, Financeiro e Relatórios sai o título repetido; imprimir, exportar e planilha ficam nos três pontinhos ao lado da busca (`phc`, `maisT`, `tMais`). Quem vem de outra tela continua vendo o botão de voltar. No computador nada muda. CRM e Loja: mostrar imagem antes.
-- Setinha de voltar (pedido dele, 01/01 3h21, "só onde for preciso"): no celular, em todas as telas, o botão "‹ Nome" vira uma setinha redonda no alto, antes da logo (`#hbk`). Ela toca no botão da própria tela, que fica escondido; com dois, vale o de dentro. No computador e na extensão do CRM continua o botão com o nome.
+- Voltar no celular (decisão final, 01/01 18h36, "Faz"): quadradinho branco de 44 px ao lado do nome da tela, na primeira linha e preso ao rolar, em todas as telas com voltar, também na fila de envio. Substitui a setinha redonda do alto, que ficou no ar de 4h05 até esta entrega. Lista dentro de outra tela: o nome dela toma o lugar do título geral e os botões do título vêm junto (`vbAlto()`, depois de cada desenho da tela). Pedidos, Financeiro e Relatórios só mostram nome e voltar quando se chega de outra tela. No computador continua o botão com o nome. Falta mostrar pronto ao Fernando antes de publicar.
+- Para a próxima (leves, do supervisor): o "avançar" depois de sair de Contas em aberto cai em Pedidos; a seta da Janela de desconto ainda diz "Voltar para Loja" (agora é Aparência); Parceiros e Compartilhar abertos por atalho ficam sem setinha. Falta o teste do Fernando no iPhone.
 - **Controles do painel:** nenhum ajuste novo. Testes: R32 e R33 novos; R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
 
 ## Pedidos: origem à vista e Filtrar novo (31/12, pedido do Fernando)
