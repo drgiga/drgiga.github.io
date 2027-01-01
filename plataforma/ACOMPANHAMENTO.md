@@ -4,6 +4,13 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Pedidos: busca, filtro e ordem no padrão de Clientes (01/01/2027, desenho aceito pelo Fernando às 18h55; "coloque esse padrão" às 20h13)
+- Código novo em `servidor/publico/painel/pedidos.js`; o `painel.tpl.html` só tem os ganchos `PED.*`. Sem o arquivo, a tela antiga continua (tem teste).
+- Bolinha azul de filtrar dentro da busca, três pontinhos no quadrado azul clarinho, celular e computador. Janela "Filtrar pedidos" com quadradinho de voltar, "Limpar" no alto, "Sem filtro" no Período e Voltar e Ver iguais.
+- "Ordem" (Mais novo, Mais antigo, Maior valor) e um só "Selecionar todos" em Concluídos, Todos os pedidos, busca e filtro; em Vendas do Olist, só a ordem. Por valor não há datas. Novos, Separando e Entregar seguem por grupo.
+- A planilha sai na ordem da tela. A ordem volta para "Mais novo" ao recarregar o painel. Nada muda em preço, situação, estoque ou pagamento.
+- Testes: `pedidos-padrao.test.ts` e R27/R28 da prévia. Volta: reverter este commit (antes: 93679552). Produtos e Financeiro esperam o Fernando. Falta o iPhone.
+
 ## Clientes: tela nova, "A conquistar" no CRM e filtro na busca (01/01/2027, construção aprovada pelo Fernando; PUBLICAR espera outro ok)
 
 - Código novo em `servidor/publico/painel/clientes.js` (a página está a menos de 1,5 KB do limite). O `painel.tpl.html` só tem os ganchos `CLI.*`; sem o arquivo, a tela antiga continua.
