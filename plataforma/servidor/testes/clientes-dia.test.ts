@@ -132,9 +132,9 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     }
     await p.setViewportSize({ width: 390, height: 844 });
   });
-  it("Produto acabando e Mandar promoção abrem; base sem compras não mostra bloco vazio; carrinhos só quando existem", async () => {
+  it("Produto acabando e Mandar mensagem abrem; base sem compras não mostra bloco vazio; carrinhos só quando existem", async () => {
     await casa(); await p.click(".cnac [data-recgo]"); expect(await ev(() => [location.hash, (window as any).__painel.S.crmG])).toEqual(["#crm", "rec"]); // a lista mora no CRM
-    await casa(); await p.click(".cnac [data-clpromo]"); expect(await p.locator(".sheet").innerText()).toContain("Mandar promoção para quem?");
+    await casa(); await p.click(".cnac [data-clpromo]"); expect(await p.locator(".sheet").innerText()).toContain("Mandar mensagem para quem?");
     await casa(); expect(await p.locator('.cnac [data-clmodo="carr"]').count()).toBe(0);
     await ev(() => { const P = (window as any).__painel; (window as any).__cl = P.S.cl; P.S.cl = P.S.cl.filter((c: any) => !c.ped); P.render(); }); expect(await p.locator(".rclist").count()).toBe(0); expect(await p.locator("#main").innerText()).not.toContain("Compraram por último");
     await ev(() => { const P = (window as any).__painel; P.S.cl = (window as any).__cl; P.render(); });

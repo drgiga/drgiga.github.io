@@ -139,6 +139,16 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Se os pedidos não carregarem, o Início diz isso e oferece tentar de novo; nunca "Nenhum pedido esperando".
 - As janelas ficam em `publico/painel/inicio.js`, por causa do limite de 1 MB da página.
 
+## Fila de envio: Mandar mensagem com arte (01/01/2027, desenho aprovado pelo Fernando)
+
+- Mesma entrada de antes, agora chamada "Mandar mensagem": CRM, Clientes, cada lista e clientes marcados. Troca a janela antiga (`clCamp`), que só segue no aniversário, na barra da extensão e se `publico/painel/fila.js` não carregar.
+- Promoção: com "responda SAIR", descanso e contador do dia, como antes. Recado: sem SAIR e não conta no descanso (registro `conversa`, texto "Recado: nome"). Quem não quer mensagem fica fora dos dois.
+- Nomes: casal, empresa, título e nome estranho aparecem para conferir. O ajuste fica em `recompra.nomes` e vale nos próximos envios; o cadastro não muda.
+- Um cliente por vez: copia a arte (PNG) e abre a conversa. Só "Enviei" vira registro, e quem já recebeu sai dos registros do CRM (número `f<fila>_<cliente>_xxxx`), nunca de uma conta à parte. O envio aberto fica em `recompra.fila` e continua em outro aparelho.
+- A arte fica 60 dias no KV (`envio-arte:`), só com login. Nada é enviado sozinho.
+- No computador abre por api.whatsapp.com (o wa.me estragava o emoji, a confirmar no aparelho); no celular segue o wa.me, que abre o aplicativo.
+- Falta testar de verdade: WhatsApp do computador da loja (colar, emoji, mesma aba) e iPhone (colar a arte com o texto).
+
 ## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
 Código em `servidor/publico/painel/automacoes.js`, fora da página por causa do limite de 1 MB. Não aparece na barra do WhatsApp nem na prévia solta.
 Volta: reverter o commit. Sem migração. Teste: "automações" em `testes/crm.test.ts`. Só o painel; servidor e loja não mudam.
