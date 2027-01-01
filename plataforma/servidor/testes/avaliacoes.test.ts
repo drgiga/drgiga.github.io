@@ -126,6 +126,16 @@ describe("avaliações", () => {
       expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM avaliacao_sair").first()).n).toBe(0);
       await worker.fetch(new Request("https://srv/api/avaliar/sair?t=" + novo.c, { method: "POST", headers: { Origin: "https://srv" } }), env, { waitUntil() {} } as any);
       const outro = await um("novo@exemplo.com", "81911110002"); expect(await ja(4)).toBe(0); expect(saiu).toHaveLength(1); expect(outro.id).toBeTruthy();
+      // duas compras da mesma pessoa vencendo juntas: um e-mail só, e a outra continua na lista
+      saiu.length = 0; await um("dupla@exemplo.com", "81911110005"); await um("dupla@exemplo.com", "81911110005"); expect(await ja(3.5)).toBe(1); expect(await ja(3.6)).toBe(0); expect(saiu).toHaveLength(1);
+      // quem o painel mostra como "não quer mensagem": clube sem aceitar ofertas e janela sem marcar a caixinha; a ficha editada pela loja vale por cima
+      const agoraT = new Date(t).toISOString(), clube = (fone: string, cpf: string, promo: string | null) => env.DB.prepare("INSERT INTO clube_membros (nome, telefone, cpf, token, codigo, estado, teste, aceite_em, criado_em, origem, promo_em, promo_dito_em) VALUES ('X',?,?,?,?,'ativo',0,?,?,'site',?,?)").bind(fone, cpf, "tk" + cpf, "cd" + cpf, agoraT, agoraT, promo, agoraT).run();
+      await clube("81911110006", "11111111111", null); await clube("81911110007", "22222222222", agoraT); await clube("81911110009", "33333333333", null);
+      await env.DB.prepare("INSERT INTO janela_contatos (telefone, email, objetivo, cupom, criado_em, atualizado_em) VALUES ('81911110008','x@exemplo.com','massa','','2020-01-01T00:00:00.000Z',?)").bind(agoraT).run();
+      saiu.length = 0; for (const n of [6, 7, 8]) await um(`p${n}@exemplo.com`, "8191111000" + n); const nove = await um("p9@exemplo.com", "81911110009");
+      const id9 = (await env.DB.prepare("SELECT cliente_id AS i FROM pedidos WHERE id=?").bind(nove.id).first()).i;
+      await env.DB.prepare("UPDATE painel_estado SET valor=? WHERE chave='clExtra'").bind(JSON.stringify({ [id9]: { optout: false } })).run();
+      await ja(4.5); expect(saiu.map((m) => m.to).sort()).toEqual(["p7@exemplo.com", "p9@exemplo.com"]);
       // de noite não manda
       const madruga = Date.parse("2027-01-02T05:00:00Z"); expect(await pedirPorEmail(env, madruga)).toBe(0);
     } finally { globalThis.fetch = antigo; [env.EMAIL, env.EMAIL_REMETENTE] = email; await env.DB.prepare("DELETE FROM avaliacao_regras").run(); }

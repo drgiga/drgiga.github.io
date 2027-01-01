@@ -559,7 +559,7 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/janela")(c)) return json(await resultadoJanela(env));
   if (rota("GET", "/api/admin/avaliacoes")(c)) return json(await painelAvaliacoes(env));
   if (rota("PUT", "/api/admin/avaliacoes/regras")(c)) return json({ regras: await salvarRegrasAvaliacao(env, await lerJson(req), por, url.origin) });
-  if (rota("POST", "/api/admin/avaliacoes/teste")(c)) return json(await testarConvite(env, por, url.origin));
+  if (rota("POST", "/api/admin/avaliacoes/teste")(c)) return json(await testarConvite(env, por, url.origin, (await lerJson(req, 4_000)).emailTexto));
   const maa = url.pathname.match(/^\/api\/admin\/avaliacoes\/(foto\/|convite\/)?(DG\d+|\d+)$/);
   if (maa?.[1] === "foto/" && req.method === "GET") return fotoAvaliacao(env, Number(maa[2]), true);
   if (maa?.[1] === "convite/" && req.method === "POST") { const b = await lerJson(req); return json(await convidarAvaliar(env, maa[2], b.marcar === true, por, b.enviou === true)); }

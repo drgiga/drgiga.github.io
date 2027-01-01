@@ -6,6 +6,7 @@ import { ErroUsuario, agora, auditar, soDigitos } from "./util";
 import { tokenAcompanhar } from "./entrega";
 import { emailLigado, emailValido, esc, mandarEmail, moldura } from "./email";
 import { fichaDoSite, lerSite, paginaSair } from "./aviseme";
+import { clientesCompletos } from "./financeiro";
 
 export interface RegrasAvaliacao {
   dias: number;            // espera depois da entrega ou retirada
@@ -162,7 +163,7 @@ export async function avaliacoesDoProduto(env: Env, id: number) {
 export async function fotoAvaliacao(env: Env, id: number, painel = false) {
   const f = await env.DB.prepare(`SELECT f.tipo, f.dados FROM avaliacao_fotos f JOIN avaliacoes a ON a.id=f.avaliacao_id WHERE f.id=?${painel ? "" : ` AND ${SO_LOJA}`}`).bind(id).first<{ tipo: string; dados: string }>();
   if (!f) throw new ErroUsuario("Foto não encontrada.", 404);
-  return new Response(Uint8Array.from(atob(f.dados), (c) => c.charCodeAt(0)), { headers: { "Content-Type": f.tipo, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'", "Cache-Control": painel ? "private, max-age=600" : "public, max-age=3600", "Cross-Origin-Resource-Policy": "cross-origin" } });
+  return new Response(Uint8Array.from(atob(f.dados), (c) => c.charCodeAt(0)), { headers: { "Content-Type": f.tipo, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'", "Cache-Control": painel ? "private, max-age=600" : "public, max-age=300", "Cross-Origin-Resource-Policy": "cross-origin" } });
 }
 
 // ---------- painel ----------
@@ -213,6 +214,7 @@ export async function decidirAvaliacao(env: Env, id: number, b: Raw, por: string
 
 // ---------- pedido por e-mail, sozinho (01/01/2027) ----------
 // Um por pedido, sem oferta nem cupom no texto: o e-mail da loja só aceita aviso ligado a uma compra, nunca promoção.
+const DESCANSO = 7; // dias: duas compras perto uma da outra, um e-mail só; a outra continua em "Para pedir"
 const TENTATIVAS = 4, POR_VEZ = 15, MIN = 60_000;
 const SAIR = { rota: "/api/avaliar/sair", nome: "Pedidos de avaliação", pergunta: "Parar os pedidos de avaliação?", texto: "A loja não manda mais e-mail pedindo a sua opinião. Os avisos dos seus pedidos continuam.", botao: "Parar", pronto: "A loja não vai mais pedir a sua opinião por e-mail." };
 
@@ -221,15 +223,18 @@ const anotarNoCrm = (env: Env, id: string, canal: string, por: string) => env.DB
   SELECT ?1, 'conversa', CAST(c.id AS TEXT), substr(c.telefone, -8), COALESCE(NULLIF(c.nome, ''), 'Cliente'), ?2 || p.numero, ?3, ?4, ?4 FROM pedidos p JOIN clientes c ON c.id=p.cliente_id WHERE p.id=?5`)
   .bind(`avaliacao-${canal}-${id}`, `Pedido de avaliação por ${canal}, pedido nº `, por, agora(), id).run().then(() => {}, (e) => console.log("avaliação no CRM", String(e)));
 
-/** Quem pediu para não receber mensagem ("optout" na ficha) também não recebe este. A ficha pode estar pelo número do site, do Olist ou da janela de desconto. */
+/** Quem o painel mostra como "não quer mensagem" também não recebe este. Mesma conta de converterCliente (publico/painel/real.js): a resposta
+ *  mais nova às caixinhas do clube e da janela de desconto, e por cima o que a loja marcou na ficha (pelo número da janela, do Olist ou do site). */
 async function naoQuerem(env: Env) {
   const ids = new Set<number>(), fones = new Set<string>(), r = await env.DB.prepare("SELECT valor FROM painel_estado WHERE chave='clExtra'").first<{ valor: string }>();
-  const nao = Object.entries((r ? JSON.parse(r.valor) : {}) as Raw).filter(([, x]) => (x as Raw)?.optout).map(([k]) => Number(k)).filter(Number.isInteger);
-  nao.forEach((k) => ids.add(k));
-  for (let i = 0; i < nao.length; i += 45) {
-    const l = nao.slice(i, i + 45), q = l.map(() => "?").join(",");
-    for (const x of (await env.DB.prepare(`SELECT celular AS a, fone AS b FROM olist_contatos WHERE olist_id IN (${q}) UNION ALL SELECT telefone, NULL FROM janela_contatos WHERE -id IN (${q})`).bind(...l, ...l).all<Raw>()).results)
-      for (const f of [x.a, x.b]) { const d = soDigitos(f); if (d.length >= 10) fones.add(d.slice(-8)); }
+  const fichas = (r ? JSON.parse(r.valor) : {}) as Raw;
+  for (const c of (await clientesCompletos(env)).itens as Raw[]) {
+    const clube = c.clube && !(c.janela?.aceite > c.clube.em);
+    let nao = clube ? !c.clube.promo : !!c.janela && !c.janela.aceite && String(c.criado_em) >= c.janela.em;
+    for (const k of [c.janela && -c.janela.id, c.idOlist, c.id]) if (k && typeof fichas[k]?.optout === "boolean") nao = fichas[k].optout;
+    if (!nao) continue;
+    ids.add(c.id);
+    for (const f of [c.telefone, c.olist?.fone]) { const d = soDigitos(f); if (d.length >= 8) fones.add(d.slice(-8)); }
   }
   return (c: Raw) => ids.has(c.cliente_id) || fones.has(soDigitos(c.telefone).slice(-8));
 }
@@ -246,7 +251,7 @@ function montarConvite(env: Env, r: RegrasAvaliacao, dados: Raw, p: Raw, itens: 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #ececea;border-bottom:1px solid #ececea;margin-bottom:16px">${linhas}</table>
 <div style="font-size:34px;line-height:1;letter-spacing:5px;color:#f5a623;margin-bottom:16px" aria-hidden="true">★★★★★</div>
 <a href="${esc(link)}" style="display:block;background:#111;color:#fff;font-size:17px;font-weight:bold;text-decoration:none;border-radius:14px;padding:17px">AVALIAR MINHA COMPRA</a>`,
-      rodape: `Um e-mail por compra. <a href="${esc(sair)}" style="color:#6a6a70">Não quero mais pedidos de avaliação</a>` }),
+      rodape: `<a href="${esc(sair)}" style="color:#6a6a70">Não quero mais pedidos de avaliação</a>` }),
   };
 }
 
@@ -269,7 +274,9 @@ export async function pedirPorEmail(env: Env, t = Date.now(), sempre = false) {
     // quem gravar a vez primeiro manda; se o servidor cair no meio, sai na próxima
     const vez = await env.DB.prepare(`INSERT INTO avaliacao_emails (pedido_id, tentar_em) VALUES (?1,?2) ON CONFLICT(pedido_id) DO UPDATE SET tentativas=tentativas+1, tentar_em=excluded.tentar_em WHERE tentar_em<=?3 RETURNING tentativas`).bind(p.id, iso(t + 30 * MIN), t0).first<{ tentativas: number }>();
     if (!vez) continue;
-    const fora = nao(p) || !emailValido(p.email);
+    const ja = await env.DB.prepare(`SELECT 1 FROM avaliacao_pedidos v JOIN avaliacao_emails m ON m.pedido_id=v.pedido_id AND m.resultado='ok' JOIN pedidos q ON q.id=v.pedido_id JOIN clientes k ON k.id=q.cliente_id
+      WHERE v.em>? AND (k.id=? OR lower(k.email)=?) LIMIT 1`).bind(iso(t - DESCANSO * DIA), p.cliente_id, p.email).first();
+    const fora = !!ja || nao(p) || !emailValido(p.email);
     const res = fora ? "recusado" : await mandarEmail(env, { para: p.email, ...montarConvite(env, r, dados, p, await produtosDoPedido(env, p.id), await tokenAcompanhar(env, p.id)) });
     const fim = res === "ok" || res === "recusado" || vez.tentativas >= TENTATIVAS; // sem e-mail possível, o pedido continua em "Para pedir"
     await env.DB.batch([
@@ -282,11 +289,13 @@ export async function pedirPorEmail(env: Env, t = Date.now(), sempre = false) {
 }
 
 /** "Mandar teste" do painel: vai para o e-mail de quem está logado, com produtos da loja e um link que não abre pedido nenhum. */
-export async function testarConvite(env: Env, para: string, endereco: string) {
+export async function testarConvite(env: Env, para: string, endereco: string, texto?: unknown) {
   if (!emailLigado(env)) throw new ErroUsuario("O e-mail da loja ainda não está ligado.", 409);
   const n = await env.DB.prepare("INSERT INTO tentativas_login (chave, falhas, bloqueado_ate) VALUES (?,1,NULL) ON CONFLICT(chave) DO UPDATE SET falhas=falhas+1 RETURNING falhas").bind(`rl:aval-teste:${para}:${agora().slice(0, 13)}`).first<{ falhas: number }>();
   if ((n?.falhas ?? 0) > 5) throw new ErroUsuario("Já foram 5 testes nesta hora. Tente mais tarde.", 429);
-  const r = { ...await regrasAvaliacao(env), endereco }, d = await lerSite(env), ps = (d?.produtos ?? []).filter((x: Raw) => x.at !== false && x.img).slice(0, 2);
+  const r = { ...await regrasAvaliacao(env), endereco }, d = await lerSite(env), digitado = String(texto ?? "").replace(/\r/g, "").trim().slice(0, 400);
+  if (digitado) r.emailTexto = digitado; // o que está na tela, mesmo sem salvar
+  const ps = (d?.produtos ?? []).filter((x: Raw) => x.at !== false && x.img).slice(0, 2);
   const m = montarConvite(env, r, d, { nome: "Cliente", numero: 1234 }, ps.map((x: Raw) => ({ produtoId: x.id, nome: x.n, sabor: "" })), "exemplo-de-teste-sem-pedido");
   const x = await mandarEmail(env, { para, ...m, assunto: `Teste: ${m.assunto}` });
   if (x !== "ok") throw new ErroUsuario(x === "recusado" ? "Esse endereço não aceita os e-mails da loja." : "O e-mail não saiu agora. Tente de novo em alguns minutos.", 502);
