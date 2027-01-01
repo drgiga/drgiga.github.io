@@ -74,21 +74,21 @@ describe("no computador", () => {
     const u2 = await toca(p, "enviei"); expect(u2.searchParams.get("phone")).toBe("5581980000002"); expect(u2.searchParams.get("text")).toContain("Oi, Beto e Lia!"); await gravou(p);
     expect(await regs()).toMatchObject([{ tipo: "conversa", texto: "Recado: Feliz Ano Novo", cliente: "1" }]);
     await entra(p); expect(await p.textContent(".flfx")).toContain("1 de 4 enviados"); await p.click('[data-fl="segue"]'); await p.waitForSelector('a[data-fl="enviei"]'); expect(await p.textContent("#flNome")).toBe("Enviou para Beto e Lia?"); await p.click('[data-fl="nao"]'); expect(await p.locator(".flwa img").count()).toBe(1);
-    await p.click('[data-fl="desfaz"]'); await gravou(p); expect(await regs()).toHaveLength(0); expect(await p.textContent("#flNome")).toBe(CAIO);
+    await p.click('[data-fl="anterior"]'); expect(await p.innerText(".flsit")).toContain("Enviado hoje"); await p.click('[data-fl="volta1"]'); await p.waitForTimeout(450); await gravou(p); expect(await regs()).toHaveLength(0); expect(await p.textContent("#flNome")).toBe(CAIO);
     await toca(p, "abre"); await toca(p, "enviei"); await p.click('[data-fl="pula"]'); expect(await p.textContent("#flNome")).toBe("Academia Exemplo"); expect(await p.textContent("#flPv")).toContain("Oi, turma!");
     await toca(p, "abre"); await toca(p, "enviei"); expect(await p.textContent('[data-fl="enviei"]')).toContain("terminar"); await p.click('[data-fl="enviei"]'); await p.waitForSelector('[data-fl="conclui"]'); await gravou(p); expect((await regs()).map((x) => x.cliente).sort()).toEqual(["1", "3", "4"]);
     await p.click('[data-fl="pulados"]'); expect(await p.textContent("#flNome")).toBe("Beto Modelo (Lia)"); await p.waitForTimeout(700); await p.click('[data-fl="pula"]'); await p.click('[data-fl="conclui"]'); await gravou(p); expect((await api("GET", "/api/admin/estado")).j.recompra).toEqual({ nomes: { 2: "Beto e Lia", 3: "turma" } });
     await todos(p); expect(await p.textContent("#cpJa")).toBe("0"); expect(erros).toEqual([]); // recado não conta no descanso da promoção
   }, 90_000);
   it("dois aparelhos: quem já recebeu no outro não volta; quem pediu para parar sai da fila", async () => {
-    const p = pc; await entra(p); await todos(p); await p.fill("#flTx", "Oi, {nome}! Chegou novidade na loja."); await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector('a[data-fl="abre"]'); await gravou(p);
-    await entra(cel); await cel.click('[data-fl="segue"]'); await toca(cel, "abre"); await toca(cel, "enviei"); await gravou(cel); expect(await regs()).toMatchObject([{ tipo: "msg", texto: "Promoção", cliente: "1" }]);
+    const p = pc; await entra(p); await todos(p); await p.fill("#flN", "Novidade"); await p.fill("#flTx", "Oi, {nome}! Chegou novidade na loja."); await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector('a[data-fl="abre"]'); await gravou(p);
+    await entra(cel); await cel.click('[data-fl="segue"]'); await toca(cel, "abre"); await toca(cel, "enviei"); await gravou(cel); expect(await regs()).toMatchObject([{ tipo: "msg", texto: "Promoção: Novidade", cliente: "1" }]);
     await p.evaluate(() => { const S = (window as any).__painel.S; S.cl.find((c: any) => c.id == 2).optout = true; return (window as any).__painelReal.relerCrm(true); }); await p.waitForFunction(() => document.querySelector("#flNome")?.textContent === "Academia Exemplo");
     await p.click('.flh .ic'); await p.locator("[data-clpromo]:visible").first().click(); await p.click('[data-clpgo="todos"]'); expect(await p.textContent(".sheet")).toContain("Você tem um envio parado"); await p.click('[data-fl="novo"]'); expect(await p.textContent("#cpJa")).toBe("1"); expect(erros).toEqual([]);
   }, 90_000);
 });
 describe("painel fechado no meio e aba velha", () => {
-  const comeca = async (p: any, tx = "Oi, {nome}! Chegou novidade na loja.") => { await p.fill("#flTx", tx); await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector("#flNome"); await p.waitForTimeout(400); };
+  const comeca = async (p: any, tx = "Oi, {nome}! Chegou novidade na loja.") => { await p.fill("#flN", "Novidade"); await p.fill("#flTx", tx); await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector("#flNome"); await p.waitForTimeout(400); };
   const nome = (p: any) => p.textContent("#flNome"), fila = async () => (await api("GET", "/api/admin/estado")).j.recompra?.fila ?? null;
   it("fechou com a conversa aberta: ao voltar pergunta se enviou, neste aparelho e no outro, e não oferece abrir de novo", async () => {
     await entra(cel); await todos(cel); await comeca(cel); await toca(cel, "abre"); await entra(cel); await cel.click('[data-fl="segue"]'); expect(await nome(cel)).toBe("Enviou para Caio?"); expect(await cel.locator('[data-fl="abre"]').count()).toBe(0);
@@ -121,6 +121,40 @@ describe("painel fechado no meio e aba velha", () => {
     for (const b of [{ de: "x", fila: null }, { de: null, fila: { id: "abc" } }, { de: null, fila: { id: "abcdef12", tipo: "outro", ids: [], pul: [] } }]) expect((await api("PUT", "/api/admin/envio/fila", b)).s).toBe(400);
     expect((await api("PUT", "/api/admin/envio/fila", { de: null, fila: null }, "")).s).toBe(401);
   });
+});
+describe("voltar e não repetir a mesma mensagem (Fernando, 01/01)", () => { // o cliente 2 pediu para parar num teste acima: aqui são 4
+  const nome = (p: any) => p.textContent("#flNome"), põe = (id: string, cl: string, txt: string, em = new Date().toISOString(), tipo = "conversa") => env.DB.prepare("INSERT INTO crm_registros (id,tipo,cliente,fone,nome,texto,por,criado_em,atualizado_em) VALUES (?,?,?,'','',?,'dono@exemplo.com',?,?)").bind(id, tipo, cl, txt, em, em).run();
+  const recado = async (p: any, n = "Feliz Ano Novo") => { await p.click('[data-k="recado"]'); await p.fill("#flTx", "Oi, {nome}! Passando para te desejar um Feliz Ano Novo!"); await p.fill("#flN", n); };
+  const vai = async (p: any) => { await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector("#flNome"); await p.waitForTimeout(300); };
+  it("cliente anterior: volta em quem pulou e em quem marcou por engano; só olhar não muda nada; a lista corrige qualquer um", async () => {
+    const p = cel; await entra(p); await todos(p); await recado(p); await vai(p); expect(await p.isDisabled('[data-fl="anterior"]')).toBe(true);
+    await p.click('[data-fl="pula"]'); await p.waitForTimeout(750); await toca(p, "abre"); await toca(p, "enviei"); await p.click('[data-fl="nao"]'); const agora = await nome(p); await gravou(p); expect(await regs()).toHaveLength(1); await foto(p, "volta-a");
+    await p.click('[data-fl="anterior"]'); expect(await p.innerText(".flsit")).toMatch(/Enviado hoje, \d+h\d\d/); await foto(p, "volta-b"); await p.click('[data-fl="anterior"]'); expect(await nome(p)).toBe(CAIO); expect(await p.innerText(".flsit")).toContain("Pulado"); expect(await p.isDisabled('[data-fl="anterior"]')).toBe(true);
+    await p.click('[data-fl="continua"]'); expect(await nome(p)).toBe(agora); await gravou(p); expect(await regs()).toHaveLength(1);
+    await p.click('[data-fl="lista"]'); await foto(p, "volta-c"); await p.click('[data-fl="lfil"][data-k="pu"]'); expect(await p.locator("#flEn .flja").count()).toBe(1); await p.click('#flEn [data-fl="volta1"]'); await p.waitForTimeout(450); expect(await p.innerText("#flEn")).toContain("Ninguém aqui"); await p.click('[data-fl="lfil"][data-k="ok"]'); await p.click('#flEn [data-fl="volta1"]'); await p.waitForTimeout(450); await p.click(".sheet .btn.p[data-close]");
+    expect(await nome(p)).toBe(CAIO); expect(await p.innerText(".flpr")).toContain("faltam 4"); await gravou(p); expect(await regs()).toHaveLength(0); expect((await api("GET", "/api/admin/estado")).j.recompra.fila.pul).toEqual([]); expect(erros).toEqual([]);
+  }, 60_000);
+  it("voltou alguém com outra conversa aberta: a aberta continua sendo a da vez e a pergunta não some (botão e lista)", async () => {
+    const p = cel; await entra(p); await todos(p); await recado(p); await vai(p); await toca(p, "abre"); await toca(p, "enviei"); const perg = "Enviou para Academia Exemplo?"; expect(await nome(p)).toBe(perg);
+    await p.click('[data-fl="anterior"]'); await p.click('[data-fl="volta1"]'); await p.waitForTimeout(450); expect(await nome(p)).toBe(perg); expect(await p.locator('[data-fl="abre"]').count()).toBe(0); await gravou(p); await entra(p); await p.click('[data-fl="segue"]'); expect(await nome(p)).toBe(perg);
+    await toca(p, "enviei"); expect(await nome(p)).toBe("Enviou para Caio?"); await gravou(p); expect((await regs()).map((x) => x.cliente)).toEqual(["3"]); // quem voltou vem logo depois
+    await toca(p, "enviei"); expect(await nome(p)).toBe("Enviou para Nina?"); await p.click('[data-fl="lista"]'); await p.locator('#flEn [data-fl="volta1"]').first().click(); await p.waitForTimeout(450); await p.click(".sheet .btn.p[data-close]"); expect(await nome(p)).toBe("Enviou para Nina?");
+    await p.waitForTimeout(700); await p.click('[data-fl="pula"]'); expect(await nome(p)).toBe(CAIO); await p.waitForTimeout(700); await p.click('[data-fl="pula"]'); expect(await nome(p)).toBe("Ivo Exemplo"); await gravou(p); expect((await regs()).map((x) => x.cliente)).toEqual(["3"]); expect(erros).toEqual([]);
+  }, 60_000);
+  it("outra lista: quem já recebeu a mesma mensagem fica de fora, pela fila ou pela ficha, e dá para mandar de novo", async () => {
+    const velho = new Date(Date.now() - 100 * 864e5).toISOString(), ontem = new Date(Date.now() - 864e5).toISOString();
+    await põe("aaaaaaaa-1", "3", "Resposta: Feliz Ano Novo", ontem); await põe("aaaaaaaa-2", "4", "Resposta: Ano Novo Beto e Lia", ontem); await põe("aaaaaaaa-3", "5", "Recado: Feliz Ano Novo", velho); await põe("aaaaaaaa-4", "1", "Resposta: Chave Pix", ontem);
+    const p = cel; await entra(p); await todos(p); await recado(p, "Outra coisa"); expect(await p.locator("#cpJa").count()).toBe(0); for (const n of ["Ano Novo 2027", "FELIZ ANO NOVO!", "feliz ano novo 2027"]) { await p.fill("#flN", "x"); expect(await p.locator("#cpJa").count()).toBe(0); await p.fill("#flN", n); expect(await p.innerText("#cpJa")).toBe("2"); } expect(await p.innerText("#cpFal")).toBe("2"); expect(await p.locator('[data-fl="comeca"]:visible').innerText()).toContain("2 clientes");
+    await p.fill("#flN", ""); await p.locator('[data-fl="comeca"]:visible').click(); expect(await p.isVisible(".fltp")).toBe(true); await p.fill("#flN", "Feliz Ano Novo"); await vai(p);
+    await toca(p, "abre"); await toca(p, "enviei"); await p.click('[data-fl="enviei"]'); await p.waitForSelector('[data-fl="outra"]'); await foto(p, "outra-a"); await gravou(p); expect(await regs()).toHaveLength(6);
+    await p.click('[data-fl="outra"]'); await p.waitForSelector('[data-clpgo="todos"]'); expect(await p.innerText(".sheet")).toContain("Feliz Ano Novo para quem?"); expect(await p.innerText('[data-clpgo="todos"]')).toContain("todos já receberam"); await foto(p, "outra-b"); await p.click('[data-clpgo="todos"]'); await p.waitForSelector("#flQm");
+    expect(await p.inputValue("#flTx")).toContain("Feliz Ano Novo!"); expect(await p.innerText("#flQm")).toContain("Todos desta lista já receberam"); expect(await p.locator('[data-fl="comeca"]:visible').isDisabled()).toBe(true);
+    await p.click("#cpJaL summary"); await p.locator('#cpJaL [data-fl="denovo"][data-id="3"]').click(); expect(await p.innerText("#cpJa")).toBe("3"); await foto(p, "outra-c"); await vai(p); expect(await nome(p)).toBe("Academia Exemplo"); expect(await p.innerText(".flcl small")).toContain("Cliente 1 de 1"); expect(erros).toEqual([]);
+  }, 60_000);
+  it("promoção com o mesmo nome: soma quem está no descanso com quem já recebeu esta, sem contar duas vezes", async () => {
+    const d = (n: number) => new Date(Date.now() - n * 864e5).toISOString(); await põe("aaaaaaaa-1", "1", "Promoção: Whey", d(1), "msg"); await põe("aaaaaaaa-2", "4", "Promoção: Creatina", d(1), "msg"); await põe("aaaaaaaa-3", "3", "Promoção: Whey", d(60), "msg");
+    const p = pc; await entra(p); await todos(p); expect(await p.innerText("#cpJa")).toBe("2"); await p.fill("#flN", "Whey"); expect(await p.innerText("#cpJa")).toBe("3"); await p.locator(".sw:has(#cpDesc)").click(); expect(await p.locator('[data-fl="comeca"]:visible').innerText()).toContain("4 clientes"); await vai(p); await p.click('[data-fl="pula"]'); await p.click('[data-fl="anterior"]'); await foto(p, "volta-pc"); expect(erros).toEqual([]);
+  }, 60_000);
 });
 describe("no celular", () => {
   it("o toque abre o aplicativo direto, com a arte copiada, e nada passa da largura da tela", async () => {
