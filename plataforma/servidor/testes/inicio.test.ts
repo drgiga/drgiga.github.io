@@ -50,7 +50,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Início do pain
     expect(await linha("mon")).toMatchObject({ n: 1, at: false, t: expect.stringContaining("Há 15 min") }); expect(await linha("pro")).toMatchObject({ n: 2, at: false, t: expect.stringContaining("1 entrega, 1 retirada") });
     for (const k of ["at", "sep", "zap", "mon", "pro"]) {
       const n = (await linha(k)).n; await p.click(`[data-ini="${k}"]`); await p.waitForSelector(`.nv-pl [data-ppl="${k}"].on`); expect(await p.locator("#main .pcard").count(), k).toBe(n);
-      expect(await p.locator(`.nv-pl [data-ppl="${k}"].on`).count(), k).toBe(1); expect(await p.locator(`.nv-pl [data-ppl="${k}"]`).evaluate((e: any) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), k + " à vista").toBe(true); await p.click(".nv-top [data-ret]:visible, .nv-top [data-ofil]:visible, #hbk:visible"); if (!(await p.locator(".hjt").count())) await p.evaluate(() => (window as any).__painel.go("inicio", ""));
+      expect(await p.locator(`.nv-pl [data-ppl="${k}"].on`).count(), k).toBe(1); expect(await p.locator(`.nv-pl [data-ppl="${k}"]`).evaluate((e: any) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), k + " à vista").toBe(true); await p.click("#main .vb .back"); if (!(await p.locator(".hjt").count())) await p.evaluate(() => (window as any).__painel.go("inicio", ""));
     }
     // pelo menu, Pedidos abre inteiro, sem o filtro que veio do Início
     await p.click('[data-ini="at"]'); await p.click('#bot [data-go="inicio"]'); await p.click('#bot [data-go="pedidos"]'); expect(await p.locator(".nv-pl [data-ppl=at]").count()).toBe(0); expect(await p.locator(".nv-et [data-ofil='0'].on").count()).toBe(1);

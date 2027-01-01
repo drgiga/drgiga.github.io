@@ -120,12 +120,12 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Financeiro > O 
   });
   it("A receber e Vendas lado a lado; o voltar do aparelho volta ao Financeiro antes de sair, e quem veio do Início tem a seta (01/01)", async () => {
     const p = await abrir(), modo = () => p.locator(".fnor .on").innerText(), ir = (t: string) => p.evaluate((t: string) => { const b = document.createElement("button"); b.dataset.go = t; document.querySelector("#main")!.append(b); b.click(); }, t);
-    await p.evaluate(() => (window as any).__painel.go("inicio")); await ir("receber"); await expect.poll(() => p.locator("#hbk").getAttribute("aria-label")).toBe("Voltar para Início"); expect(await p.locator("#hbk").isVisible()).toBe(true); expect(await modo()).toContain("A receber");
+    await p.evaluate(() => (window as any).__painel.go("inicio")); await ir("receber"); await expect.poll(() => p.locator("#main .back").getAttribute("aria-label")).toBe("Voltar para Início"); expect(await p.locator("#main .back").isVisible()).toBe(true); expect(await modo()).toContain("A receber");
     await p.click("[data-fnhoje]"); expect(await modo()).toBe("Vendas"); await foto(p, "f8-vendas"); await p.locator(".fel").first().click(); await p.waitForSelector("#layer .sheet"); await p.goBack(); await expect.poll(() => p.locator("#layer .sheet").count()).toBe(0); expect(await modo()).toBe("Vendas");
     await p.goBack(); await expect.poll(modo).toContain("A receber"); await foto(p, "f9-receber");
-    await p.click('[data-fngo="ab|Contas em aberto"]'); await p.waitForSelector(".clmh"); expect(await p.locator("#hbk").getAttribute("aria-label")).toBe("Voltar para Financeiro"); expect(await p.locator(".fnor").count()).toBe(0); await p.goBack(); await expect.poll(() => p.locator(".fnor").count()).toBe(1);
+    await p.click('[data-fngo="ab|Contas em aberto"]'); await p.waitForSelector(".clmh"); expect(await p.locator("#main .back").getAttribute("aria-label")).toBe("Voltar para Financeiro"); expect(await p.locator(".fnor").count()).toBe(0); await p.goBack(); await expect.poll(() => p.locator(".fnor").count()).toBe(1);
     await p.click("[data-fnhoje]"); await p.click("[data-fnhome]"); expect(await modo()).toContain("A receber"); await p.goBack(); await expect.poll(() => p.evaluate(() => location.hash)).toBe("#inicio"); // troca pelos botões não deixa passo sobrando
-    await ir("receber"); await p.click("#hbk"); await expect.poll(() => p.evaluate(() => location.hash)).toBe("#inicio"); expect(erros).toEqual([]); await p.close();
+    await ir("receber"); await p.click("#main .back"); await expect.poll(() => p.evaluate(() => location.hash)).toBe("#inicio"); expect(erros).toEqual([]); await p.close();
   });
   it("no celular, imprimir e planilha ficam nos três pontinhos ao lado da busca, sem título repetido (01/01)", async () => {
     for (const width of [390, 320]) {

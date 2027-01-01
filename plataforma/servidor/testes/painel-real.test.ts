@@ -293,7 +293,7 @@ describe.skipIf(!pronto)("painel real", () => {
     await p.evaluate(() => (window as any).__painel.go("inicio", "")); await p.waitForTimeout(600);
     await p.screenshot({ path: "/tmp/painel-real-inicio.png" });
     // botão "Pedidos · hora" de Clientes recarrega do servidor
-    await p.evaluate(() => (window as any).__painel.go("clientes", ""));
+    await p.evaluate(() => (window as any).__painel.go("clientes", "")); await p.click('[data-clitab="grupos"]');
     await p.click("[data-clsync]");
     await expect.poll(() => p.textContent("body"), { timeout: 15000 }).toContain("Clientes atualizados");
     expect(await p.getAttribute("[data-clsync]", "aria-label")).toContain("Pedidos");
