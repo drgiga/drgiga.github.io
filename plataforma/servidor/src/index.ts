@@ -5,6 +5,7 @@ import { apurarJuntos, juntosDaLoja, juntosDoPainel } from "./junto";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
 import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago, cancelarPixMercadoPago } from "./mercadopago";
 import { temEsquema } from "./esquema";
+import { avaliacoesDaLoja, avaliacoesDoProduto, avaliar, convidar as convidarAvaliar, decidirAvaliacao, fotoAvaliacao, painelAvaliacoes, paraAvaliar, salvarRegrasAvaliacao, MAX_FOTO, MAX_FOTOS, pedirPorEmail, paginaSairAvaliacao, sairDosPedidos, testarConvite } from "./avaliacoes";
 import { avisarPedidos, avisoDeTeste, esquecerAparelhosDoDono, ligarAparelho, marcaPedidos, removerAparelho, salvarTiposAviso, situacaoAvisos } from "./avisos";
 import { aindaEsperam, avisePublico, cancelarAviso, limparAvise, marcarAvisado, paginaSair, painelAvise, pedirAviso, rodarAvise, salvarAjusteAvise, testarAviso } from "./aviseme";
 import { Est } from "./estado-sync";
@@ -468,6 +469,15 @@ async function publicas(c: Ctx): Promise<Response | null> {
     if (ma[2]) return (await fotoAcompanhar(env, ma[1])) ?? json({ erro: "Sem foto." }, 404);
     return json(await acompanhar(env, ma[1]), 200, { "Cache-Control": "no-store" });
   }
+  // Avaliações (27/12): a loja lê as aprovadas; o cliente avalia pelo link do pedido entregue
+  if (rota("GET", "/api/avaliacoes")(c)) return json(await avaliacoesDaLoja(env), 200, { "Cache-Control": "public, max-age=30" });
+  const mav = url.pathname.match(/^\/api\/avaliacoes\/(foto\/)?(\d{1,9})$/);
+  if (mav && req.method === "GET") return mav[1] ? await fotoAvaliacao(env, Number(mav[2])) : json(await avaliacoesDoProduto(env, Number(mav[2])), 200, { "Cache-Control": "public, max-age=30" });
+  if (rota("GET", "/api/avaliar/sair")(c)) return paginaSairAvaliacao(url.searchParams.get("t") ?? "");
+  if (rota("POST", "/api/avaliar/sair")(c)) return sairDosPedidos(env, url.searchParams.get("t") ?? "");
+  const mal = url.pathname.match(/^\/api\/avaliar\/([\w-]+)$/);
+  if (mal && req.method === "GET") return json(await paraAvaliar(env, mal[1]));
+  if (mal && req.method === "POST") return json(await avaliar(env, mal[1], await lerJson(req, MAX_FOTOS * (MAX_FOTO + 50) + 8_000)));
   const men = url.pathname.match(/^\/api\/entregador\/([\w-]+)$/);
   if (men && req.method === "GET") return json(await verEntrega(env, men[1]), 200, { "Cache-Control": "no-store" });
   if (men && req.method === "POST") return json(await marcarEntrega(env, men[1], await lerJson(req, 2_200_000)));
@@ -547,6 +557,13 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (mcl && req.method === "GET") return json(await extratoClube(env, Number(mcl[1])));
   if (mcl && req.method === "POST") return json(await mudarMembro(env, Number(mcl[1]), await lerJson(req), por));
   if (rota("GET", "/api/admin/janela")(c)) return json(await resultadoJanela(env));
+  if (rota("GET", "/api/admin/avaliacoes")(c)) return json(await painelAvaliacoes(env));
+  if (rota("PUT", "/api/admin/avaliacoes/regras")(c)) return json({ regras: await salvarRegrasAvaliacao(env, await lerJson(req), por, url.origin) });
+  if (rota("POST", "/api/admin/avaliacoes/teste")(c)) return json(await testarConvite(env, por, url.origin, (await lerJson(req, 4_000)).emailTexto));
+  const maa = url.pathname.match(/^\/api\/admin\/avaliacoes\/(foto\/|convite\/)?(DG\d+|\d+)$/);
+  if (maa?.[1] === "foto/" && req.method === "GET") return fotoAvaliacao(env, Number(maa[2]), true);
+  if (maa?.[1] === "convite/" && req.method === "POST") { const b = await lerJson(req); return json(await convidarAvaliar(env, maa[2], b.marcar === true, por, b.enviou === true)); }
+  if (maa && !maa[1] && req.method === "POST") return json(await decidirAvaliacao(env, Number(maa[2]), await lerJson(req), por));
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
   if (rota("GET", "/api/admin/crm")(c)) return json(await listarCrm(env));
   if (rota("PUT", "/api/admin/crm")(c)) return json(await salvarCrm(env, await lerJson(req, 210_000), por));
@@ -1020,6 +1037,7 @@ export default {
   },
   async scheduled(ev: ScheduledEvent, env: Env, ctx: ExecutionContext) {
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarPedidos(env).then(() => {}, (e) => console.log("avisos", e)));
+    if (ev.cron === "* * * * *") ctx.waitUntil(pedirPorEmail(env).then(() => {}, (e) => console.log("pedir avaliação", String(e))));
     if (ev.cron === "* * * * *") ctx.waitUntil(rodarAvise(env).then(() => {}, (e) => console.log("avise-me", e)));
     if (ev.cron === "* * * * *") ctx.waitUntil(avisarLembretes(env).then(() => {}, (e) => console.log("lembretes", e)));
     // medição do Olist (23/12), só leitura e só dentro da janela pedida no banco; à parte, para não atrasar o resto

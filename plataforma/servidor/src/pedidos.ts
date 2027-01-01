@@ -8,6 +8,7 @@ import { exportar } from "./catalogo";
 import { guardarCpf } from "./cpf";
 import { Est } from "./estado-sync";
 import { clubeNoPedido, conferirCredito, soltarCredito, prenderCredito, type CreditoSolto } from "./clube";
+import { tokenAcompanhar } from "./entrega";
 
 /** Situações e para onde cada uma pode ir. "sistema" = só o servidor muda (pagamento, prazo, rastreio). */
 export const SITUACOES: Record<string, { nome: string; vai: string[]; final?: boolean }> = {
@@ -338,6 +339,9 @@ export async function expirarReservas(env: Env, pagoLa?: (id: string) => Promise
   return vencidos.length;
 }
 
+/** O aparelho que comprou guarda este código para mostrar o convite de avaliação (27/12). Vai só na criação do pedido, nunca na repetição; sem ele o pedido vale igual. */
+const linkDoAparelho = (env: Env, id: string) => tokenAcompanhar(env, id).catch(() => undefined);
+
 /**
  * O cliente finalizou em dinheiro, a tela não confirmou, e ele refez a compra de outro jeito: o pedido novo diz qual substitui.
  * Só vale para pedido direto (sem WhatsApp), com número e telefone, das últimas 2 horas. O antigo só sai DEPOIS que o novo está
@@ -557,7 +561,7 @@ export async function registrarPedidoSite(env: Env, b: Raw, ip: string, pagoLa?:
       });
       if (ant && !ant.pago) await ligarPedidos(env, id, ant.id).catch((e) => console.log("ligar", String(e)));
       await concluirTroca(env, troca, id).catch((e) => console.log("troca", String(e))); // o pedido já está gravado: o cliente não pode ver erro
-      return { ok: true, id, numero: num };
+      return { ok: true, id, numero: num, c: await linkDoAparelho(env, id) };
     } catch (e: any) {
       // o mesmo pedido chegou duas vezes ao mesmo tempo: só um grava, os outros recebem o que ficou
       if (/UNIQUE constraint failed: pedido_chaves/.test(String(e?.message))) { const r = await registrado(); if (r) return r; }

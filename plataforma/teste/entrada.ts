@@ -7,6 +7,7 @@ import { gravarBase } from "../servidor/src/publicar";
 import { adminDaSessao } from "../servidor/src/auth";
 import { json } from "../servidor/src/util";
 import type { Raw } from "../servidor/src/tipos";
+import { pedirPorEmail } from "../servidor/src/avaliacoes";
 import { rodarAvise } from "../servidor/src/aviseme";
 import { contarJuntos } from "../servidor/src/junto";
 import { paginaEmails, paginaTeste, paginaZap } from "./paginas";
@@ -106,7 +107,7 @@ export default {
     // o que está em teste agora, para o botão do painel de verdade (é o mesmo título que a central já mostra; nada de login)
     if (p === "/teste/agora.json") return new Response(JSON.stringify({ titulo: (await pacote(env, "versao.json")).titulo }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     if (p === "/teste/emails") return html(paginaEmails(JSON.parse((await env.DB.prepare("SELECT valor FROM estado_sync WHERE chave='teste:emails'").first<{ valor: string }>())?.valor ?? "[]")));
-    if (p.startsWith("/teste/zap/")) return html(paginaZap(p.slice("/teste/zap/".length), url.searchParams.get("text") ?? ""));
+    if (p.startsWith("/teste/zap/")) return html(paginaZap(p.slice("/teste/zap/".length) || (url.searchParams.get("phone") ?? ""), url.searchParams.get("text") ?? ""));
     if (p === "/api/teste/preparar" && req.method === "POST") {
       // sem login, só age com o banco vazio (primeira subida)
       if (await env.DB.prepare("SELECT 1 FROM produtos LIMIT 1").first()) {
@@ -127,6 +128,7 @@ export default {
       const r = await servidor.fetch(req, env, ctx);
       // aqui não há tarefa de cada minuto: mudou o estoque no painel de teste, quem pediu aviso é avisado na hora
       if (r.ok && req.method === "POST" && p === "/api/admin/estoque") ctx.waitUntil(rodarAvise(env).then(() => {}, (e) => console.log("avise-me", e)));
+      if (r.ok && ["POST", "PUT"].includes(req.method) && /^\/api\/admin\/(avaliacoes\/regras|pedidos\/)/.test(p)) ctx.waitUntil(pedirPorEmail(env, Date.now(), true).then(() => {}, (e) => console.log("pedir avaliação", e)));
       return r;
     }
 
