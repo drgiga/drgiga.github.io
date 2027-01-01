@@ -1,13 +1,13 @@
 /* FILA DE ENVIO (desenho aprovado pelo Fernando em 01/01/2027): mandar mensagem, com arte, para uma lista, um cliente por vez. A pessoa sempre toca em enviar.
    Substitui a janela antiga de "Mandar mensagem" (clCamp), que só segue no aniversário, na barra da extensão e se este arquivo não carregar.
    Recado = sem "responda SAIR" e não conta no descanso (tipo conversa). Promoção = com SAIR e descanso (tipo msg). Quem não quer mensagem fica fora dos dois.
-   S.rec.fila = {id, tipo, nome, mot, tx, ids, arte, em, pul}: um envio por vez, continua em outro aparelho. Quem já recebeu sai dos registros do CRM (id "f<fila>_<cliente>_xxxx"),
+   S.rec.fila = {id, tipo, nome, mot, tx, ids, arte, em, pul, ab}: ab = cliente com a conversa aberta e sem resposta. Um envio por vez, continua em outro aparelho. Quem já recebeu sai dos registros do CRM (id "f<fila>_<cliente>_xxxx"),
    nunca de uma conta à parte. S.rec.nomes = {cliente: nome como sai na mensagem}; o cadastro não muda. */
 (() => {
 "use strict";
 const FILA=window.__painel.FILA,{$,BARRA,CLM,CP_SAIR,I,S,clEspera,clIni,clModoDef,clLista,clUlt,closeSheet,copiaTxt,cpConta,cpDeGrupo,cpSit,crmApaga,crmCfg,crmLendo,crmPoe,esc,fieldErr,fmtWa,go,norm,podeMsg,rcDataBR,recCfg,recLoc,recSet,render,respDado,resps,rolTo,sheet,toast,waCli,zapNum}=FILA.p();
 const fim=(n,a,b)=>`${n.toLocaleString('pt-BR')} ${n==1?a:b}`,cid=x=>String(x).replace(/[^\w-]/g,'');
-const API=(c,b)=>fetch('/api/admin/envio/arte'+c,{method:b?'POST':'GET',credentials:'same-origin',headers:{'Content-Type':'application/json'},...(b?{body:JSON.stringify(b)}:{})}).then(async r=>{if(r.status===401)location.reload();const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||'Não deu certo. Tente de novo.');return j});
+const API=(c,b,m=b?'POST':'GET')=>fetch('/api/admin/envio/'+c,{method:m,keepalive:m=='PUT'&&JSON.stringify(b).length<60000,credentials:'same-origin',headers:{'Content-Type':'application/json'},...(b?{body:JSON.stringify(b)}:{})}).then(async r=>{if(r.status===401)location.reload();const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(j.erro||'Não deu certo. Tente de novo.'),{status:r.status});return j});
 
 // ---------- nome como sai na mensagem ----------
 const EMP=/\b(ltda|mei|eireli|epp|academia|studio|estudio|crossfit|loja|clinica|farmacia|drogaria|suplementos|distribuidora|comercio|restaurante|igreja|escola|instituto|associacao|condominio|servicos)\b/,TIT=/^(dr|dra|sr|sra|prof|professora?|nutri|personal)\.?$/i;
@@ -17,8 +17,10 @@ function sugere(c){const n=(c.nome||'').trim().replace(/\s+/g,' '),P=n.split(' '
  if(c.tipo=='Jurídica'||EMP.test(norm(n)))return['pessoal','Empresa'];
  if(TIT.test(p)&&P[1])return[cap(p)+' '+arruma(P[1]),'Título'];
  if(!/^\p{L}[\p{L}'’-]+$/u.test(p))return['','Conferir'];
- // casal: "Beto Lima (Lia)", "Beto / Lia", "Beto & Lia", "Beto e Lia", "Beto Lima e Lia Souza". "João Costa e Silva" é sobrenome: fica de fora
- const m=n.match(/\(\s*(\p{L}{2,})\s*\)/u)||n.match(/[/&+]\s*(\p{L}{2,})/u)||n.match(/^\p{L}+ e (\p{L}{2,})/iu)||n.match(/ e (\p{L}{2,}) \p{L}/iu);
+ // casal: "Beto & Lia", "Beto e Lia", "Beto Lima e Lia Souza". "João Costa e Silva" é sobrenome: fica de fora
+ // parênteses, barra e + podem ser anotação ("Pedro (Nutri)"): vai só o primeiro nome, e a pessoa confirma o casal
+ const d=n.match(/\(\s*(\p{L}{2,})\s*\)/u)||n.match(/[/+]\s*(\p{L}{2,})/u);if(d)return[arruma(p),'Casal?',arruma(p)+' e '+arruma(d[1])];
+ const m=n.match(/&\s*(\p{L}{2,})/u)||n.match(/^\p{L}+ e (\p{L}{2,})/iu)||n.match(/ e (\p{L}{2,}) \p{L}/iu);
  if(m)return[arruma(p)+' e '+arruma(m[1]),'Casal'];
  const a=arruma(p);return[a,a==p?'':p==p.toUpperCase()?'Maiúsculas':'Minúsculas']}
 const nomes=()=>(S.rec||{}).nomes||{};
@@ -30,19 +32,26 @@ let A={h:'',u:'',png:null,erro:false};
 const imagem=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error('Não consegui abrir essa imagem. Tente JPG ou PNG.'));i.src=u});
 const desenha=(im,max)=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);return c};
 const png=im=>new Promise((ok,no)=>desenha(im,1600).toBlob(b=>b?ok(b):no(Error('Não consegui preparar a arte.')),'image/png'));
-async function novaArte(f){if(!/^image\//.test(f.type))throw Error('Escolha uma imagem');const o=URL.createObjectURL(f);try{const im=await imagem(o),c=desenha(im,1600);let u=c.toDataURL('image/jpeg',.9);if(u.length>1.9e6)u=c.toDataURL('image/jpeg',.7);const b=await png(im),{arte}=await API('',{foto:u});A={h:arte,u,png:b,erro:false};return arte}finally{URL.revokeObjectURL(o)}}
+async function novaArte(f){if(!/^image\//.test(f.type))throw Error('Escolha uma imagem');const o=URL.createObjectURL(f);try{const im=await imagem(o),c=desenha(im,1600);let u=c.toDataURL('image/jpeg',.9);if(u.length>1.9e6)u=c.toDataURL('image/jpeg',.7);const b=await png(im),{arte}=await API('arte',{foto:u});A={h:arte,u,png:b,erro:false};return arte}finally{URL.revokeObjectURL(o)}}
 let lendo='';
-function pedeArte(h){if(!h||A.h==h&&(A.png||A.erro)||lendo==h)return;lendo=h;API('/'+h).then(async r=>{A={h,u:r.foto,png:await png(await imagem(r.foto)),erro:false}},()=>{A={h,u:'',png:null,erro:true}}).catch(()=>{A={h,u:'',png:null,erro:true}}).finally(()=>{lendo='';if(FILA.on())render()})}
+function pedeArte(h){if(!h||A.h==h&&(A.png||A.erro)||lendo==h)return;lendo=h;API('arte/'+h).then(async r=>{A={h,u:r.foto,png:await png(await imagem(r.foto)),erro:false}},()=>{A={h,u:'',png:null,erro:true}}).catch(()=>{A={h,u:'',png:null,erro:true}}).finally(()=>{lendo='';if(FILA.on())render()})}
 const copiaArte=()=>{try{return navigator.clipboard.write([new ClipboardItem({'image/png':A.png})]).then(()=>true,()=>false)}catch(e){return Promise.resolve(false)}};
 
 // ---------- começar ----------
-// grava na hora: o WhatsApp abre por cima e o celular pode congelar o painel
-const grava=v=>{recSet('fila',v);window.__painelReal?.conferirMudancas()};
+// Grava na hora: o WhatsApp abre por cima e o celular pode fechar o painel. O servidor só aceita se ainda está no envio que esta tela conhece.
+let falta=null,indo=false;
+function grava(v){const de=falta?falta.de:(atual()||{}).id||null;recSet('fila',v);FILA.v++;falta={de,v};envia()}
+function envia(){if(indo||!falta||!S.real)return;const x=falta;indo=true;let espera=0;API('fila',{de:x.de,fila:x.v},'PUT').then(r=>{if(r.mudou){falta=null;recSet('fila',r.fila);toast('Este envio mudou em outro aparelho. A tela foi atualizada');if(FILA.on()||$('.flfx')||tela0())render()}else if(falta===x){falta=null;recSet('fila',x.v)}else falta.de=(x.v||{}).id||null},e=>{if(e.status>=400&&e.status<500){falta=null;toast('Não salvou o envio: '+e.message)}else espera=5000}).finally(()=>{indo=false;FILA.v++;if(falta)setTimeout(envia,espera)})}
+const tela0=()=>location.hash=='#crm'&&!$('#layer .sheet');
+// Conversa aberta e ainda sem resposta: fica também neste aparelho, para perguntar mesmo se o painel foi fechado antes de gravar
+const LS=v=>{try{if(v===undefined)return localStorage.getItem('fila-aberta')||'';localStorage.setItem('fila-aberta',v)}catch(e){return ''}};
+const aberto=F=>{const l=LS();return F.ab||(l.startsWith(F.id+'|')?l.slice(F.id.length+1):'')};
+const abriu=(id,o={})=>{LS(id?atual().id+'|'+id:'');muda({ab:id,...o})};
 const atual=()=>(S.rec||{}).fila||null;
 function abre(ids){const L=(ids?S.cl.filter(c=>ids.includes(c.id)):clLista()).filter(podeMsg),G=cpDeGrupo(),X=new Map(L.map(c=>[c,cpSit(c,G)]));if(!L.length)return toast('Ninguém aqui pode receber mensagem');
  L.sort((a,b)=>!!X.get(a).v-!!X.get(b).v||X.get(a).u-X.get(b).u); // quem nunca recebeu primeiro
  const m=S.clModo||'',lista=!ids&&m&&m!='todos'&&(CLM[m]||/^[sl]:/.test(m)),pad=(CLM[m]||[])[4]||S.clMsg||CLM.todos[4];
- const D={ids:L.map(c=>c.id),ja:L.filter(c=>X.get(c).v).sort((a,b)=>X.get(a).v-X.get(b).v).map(c=>[c.id,X.get(c).m,X.get(c).v]),fora:ids?ids.length-L.length:0,off:{},tipo:'promo',pular:true,nome:lista?clModoDef(m)[0]:'',grupo:lista?clModoDef(m)[0]:ids?'os clientes que você marcou':'todos que aceitam mensagem',tx:{promo:pad,recado:'Oi, {nome}! '},arte:''};
+ const D={ids:L.map(c=>c.id),ja:L.filter(c=>X.get(c).v).sort((a,b)=>X.get(a).v-X.get(b).v).map(c=>[c.id,X.get(c).m,X.get(c).v]),fora:ids?ids.length-L.length:0,off:{},tipo:'promo',pular:true,nome:lista?clModoDef(m)[0]:'',grupo:lista?clModoDef(m)[0]:ids?'os clientes que você marcou':'todos que aceitam mensagem',tx:{promo:pad,recado:'Oi, {nome}! '},arte:'',...(S.fl&&S.fl.mexeu?{tipo:S.fl.tipo,tx:S.fl.tx,arte:S.fl.arte,nome:S.fl.nome,mexeu:true}:{})}; // o que já estava escrito vai junto
  const F=atual(),ir=()=>{S.fl=D;closeSheet();go('crm');S.flT='prep';render();rolTo(0)};
  if(F&&!S.crmFalhou&&!crmLendo()&&est(F).fila.length){S._flIr=ir;const e=est(F);return sheet('Você tem um envio parado',`<div class="sbody"><p style="margin-top:0"><b>${esc(tit(F))}</b>: ${e.ok} de ${e.L.length} enviados.</p><p class="tiny">Ao começar outro, este é encerrado. O que já foi enviado continua na ficha de cada cliente.</p></div>`,`<button class="btn s" data-fl="novo">Começar outro</button><span style="flex:1"></span><button class="btn p" data-fl="segue">Continuar este</button>`)}
  ir()}
@@ -66,15 +75,15 @@ function prep(){const D=S.fl,M=mapa(),pr=D.tipo=='promo',E=noEnvio(D),n=vao(D).l
  ${at.length?`<b class="flpv">${at.length==1?'Este nome pede':`Estes ${at.length>6?at.length+' nomes pedem':'nomes pedem'}`} atenção</b>${at.slice(0,6).map(linhaNm).join('')}`:`<p class="sub" style="margin:0">${I('check','s')} Os nomes estão certos.</p>`}
  <button class="btn s flvt" data-fl="todos">Ver ${E.length==1?'o cliente':`os ${E.length.toLocaleString('pt-BR')} clientes`}</button></section></div></div>${bt('flcel')}</div>`}
 const balao=(c,F)=>`<div class="flwa"><div>${F.arte&&A.h==F.arte&&A.u?`<img src="${A.u}" alt="">`:''}<p id="flPv">${fmtWa(txt(c,F))}</p></div></div>`;
-function listaSheet(q=''){const D=S.fl,M=mapa(),k=norm(q),L=noEnvio(D).map(id=>M.get(cid(id))).filter(c=>c&&(!k||norm(c.nome).includes(k)));S._flQ=q;const h=L.slice(0,100).map(linhaNm).join('')+(L.length>100?`<p class="tiny">Mostrando 100 de ${L.length.toLocaleString('pt-BR')}. Busque pelo nome.</p>`:L.length?'':'<p class="sub">Ninguém encontrado.</p>');
+function listaSheet(q=''){const D=S.fl,M=mapa(),k=norm(q),at=c=>D.off[c.id]||!['','Você ajustou'].includes(nomeDe(c)[1]),L=noEnvio(D).map(id=>M.get(cid(id))).filter(c=>c&&(!k||norm(c.nome).includes(k))).sort((a,b)=>!!at(b)-!!at(a));S._flQ=q;const h=L.slice(0,100).map(linhaNm).join('')+(L.length>100?`<p class="tiny">Mostrando 100 de ${L.length.toLocaleString('pt-BR')}. Busque pelo nome.</p>`:L.length?'':'<p class="sub">Ninguém encontrado.</p>');
  if($('#flL')){$('#flL').innerHTML=h;return}
  sheet('Quem recebe',`<div class="sbody"><div class="pxsearch" style="margin-bottom:8px">${I('search','s')}<input id="flQ" placeholder="Buscar nome" value="${esc(q)}" autocomplete="off" aria-label="Buscar nome"></div><div id="flL" class="fl">${h}</div></div>`,'<span style="flex:1"></span><button class="btn p" data-close>Pronto</button>')}
-function nomeSheet(c,lst){const [n,t]=nomeDe(c);S._flNm={id:c.id,lst};sheet('Nome na mensagem',`<div class="sbody"><p class="sub" style="margin-top:0">No cadastro: <b>${esc(c.nome)}</b></p><label class="f">Como sai na mensagem<input class="in" id="flNm" maxlength="40" autocomplete="off" value="${esc(n)}"><small class="tiny" style="margin:0">Fica guardado para os próximos envios. O cadastro não muda. Em branco, a mensagem vai sem o nome.</small></label></div>`,`${t=='Você ajustou'?'<button class="btn t" data-fl="nomepad">Usar o sugerido</button>':''}<span style="flex:1"></span><button class="btn s" data-fl="nomevolta">Cancelar</button><button class="btn p" data-fl="nomeok">Salvar</button>`)}
+function nomeSheet(c,lst){const [n,t]=nomeDe(c);S._flNm={id:c.id,lst};sheet('Nome na mensagem',`<div class="sbody"><p class="sub" style="margin-top:0">No cadastro: <b>${esc(c.nome)}</b></p><label class="f">Como sai na mensagem<input class="in" id="flNm" maxlength="40" autocomplete="off" value="${esc(n)}"><small class="tiny" style="margin:0">Fica guardado para os próximos envios. O cadastro não muda. Em branco, a mensagem vai sem o nome.</small></label>${sugere(c)[2]?`<button class="btn s" data-fl="casal" data-v="${esc(sugere(c)[2])}">É casal: usar "${esc(sugere(c)[2])}"</button>`:''}</div>`,`${t=='Você ajustou'?'<button class="btn t" data-fl="nomepad">Usar o sugerido</button>':''}<span style="flex:1"></span><button class="btn s" data-fl="nomevolta">Cancelar</button><button class="btn p" data-fl="nomeok">Salvar</button>`)}
 function comeca(){const D=S.fl,tx=D.tx[D.tipo].trim(),ids=vao(D),x=tx.match(/\{(?!(?:nome|loja|endereco|horario|site)\})[^}\s]*\}/);
  if(S._flUp)return toast('Espere a arte ficar pronta');
  if(tx.replace(/\{nome\}/g,'').replace(/^(oi|olá)[,!\s]*$/i,'').length<5)return fieldErr('#flTx','Escreva a mensagem');if(x)return fieldErr('#flTx',`${x[0]} não funciona aqui. Apague ou escreva o texto`);
  if(!ids.length)return toast('Ninguém para receber');if(D.tipo=='promo')S.clMsg=tx;
- grava({id:Date.now().toString(36),tipo:D.tipo,nome:D.nome.trim(),mot:(D.tipo=='promo'?'Promoção':'Recado')+(D.nome.trim()?': '+D.nome.trim():''),tx,ids,arte:D.arte,em:new Date().toISOString(),pul:[]});S.fl=null;S.flT='fila';S.flV='';render();rolTo(0)}
+ grava({id:Date.now().toString(36),tipo:D.tipo,nome:D.nome.trim(),mot:(D.tipo=='promo'?'Promoção':'Recado')+(D.nome.trim()?': '+D.nome.trim():''),tx,ids,arte:D.arte,em:new Date().toISOString(),pul:[]});S.fl=null;S.flT='fila';render();rolTo(0)}
 
 // ---------- um por vez ----------
 function est(F){const ev=new Map(),p='f'+F.id+'_',M=mapa(),pul=new Set(F.pul.map(cid));(S.crm||[]).forEach(r=>{const i=r.id||'';if(i.startsWith(p))ev.set(i.slice(p.length,i.lastIndexOf('_')),r)});
@@ -85,7 +94,7 @@ const link=(c,F)=>{const t=txt(c,F);return celular()?waCli(c.cel,t):'https://api
 function fila(){const F=atual();if(!F){S.flT='';return null}pedeArte(F.arte);const e=est(F),N=e.L.length,c=(e.fila[0]||{}).c,nx=(e.fila[1]||{}).c,ult=e.L.filter(x=>x.k=='ok').sort((a,b)=>a.r.em<b.r.em?1:-1)[0];
  const cab=`<div class="flh"><button class="btn s ic" data-fl="sai" aria-label="Voltar">${I('back','s')}</button><h1>${esc(tit(F))}</h1><span class="sp"></span>${c?'<button class="btn s" data-fl="sai">Parar por agora</button>':''}</div>`,bar=`<section class="card flpb"><div class="flpr"><b>${e.ok}</b><span>de ${N} enviado${N==1?'':'s'}${c?`, falta${e.fila.length==1?'':'m'} ${e.fila.length}`:''}${e.pu?` · ${fim(e.pu,'pulado','pulados')}`:''}</span></div><div class="flbr" role="progressbar" aria-valuemin="0" aria-valuemax="${N}" aria-valuenow="${e.ok}"><i style="width:${Math.round(e.ok/N*100)}%"></i></div></section>`;
  if(!c)return`<div class="fl">${cab}${bar}<section class="card"><h3>Envio terminado</h3><p class="sub" style="margin:0 0 14px">${fim(e.ok,'mensagem enviada','mensagens enviadas')}. Cada uma está no histórico do cliente.</p>${e.pu?`<button class="btn s" data-fl="pulados">Voltar aos ${e.pu==1?'1 pulado':e.pu+' pulados'}</button> `:''}<button class="btn p" data-fl="conclui">Concluir</button></section></div>`;
- const volta=S.flV==e.fila[0].id,ar=!!F.arte,pronta=!ar||A.h==F.arte&&A.png,er=ar&&A.h==F.arte&&A.erro,nm=nomeDe(c)[0]||c.nome.split(' ')[0],i=e.L.findIndex(x=>!x.k),J=celular();
+ const volta=aberto(F)==e.fila[0].id,ar=!!F.arte,pronta=!ar||A.h==F.arte&&A.png,er=ar&&A.h==F.arte&&A.erro,nm=sugere(c)[1]=='Empresa'?c.nome:nomeDe(c)[0]||c.nome.split(' ')[0],i=e.L.findIndex(x=>!x.k),J=celular();
  const a=(k,alvo,ic,t)=>!pronta&&!er?`<button class="flbg" disabled>Preparando a arte...</button>`:`<a class="flbg" href="${esc(link(alvo,F))}" data-fl="${k}" data-id="${esc(cid(c.id))}" target="_blank" rel="noopener">${I(ic,'s')}${t}</a>`;
  const lado=`<section class="card flq">${e.L.slice(Math.max(0,i-2),i+6).map((x,q)=>{const at=x===e.fila[0];return`<div class="${at?'on':''}"><i class="${x.k=='ok'?'k':at?'n':''}">${x.k=='ok'?I('check','s'):Math.max(0,i-2)+q+1}</i><span>${esc(x.c?nomeDe(x.c)[0]&&x.c.nome:'Cadastro que saiu')||esc(x.c.nome)}</span><small>${x.k=='ok'?'Enviado':x.k=='pu'?'Pulado':x.k=='fo'?'Fora':at?'Agora':''}</small></div>`}).join('')}</section>`;
  return`<div class="fl">${cab}<div class="flg"><div>${J?bar:''}<section class="card"><div class="flcl"><i class="clav lg">${clIni(c.nome)}</i><div><b id="flNome">${volta?`Enviou para ${esc(nm)}?`:esc(c.nome)}</b><small>Cliente ${i+1} de ${N}${c.cel?' · '+esc(c.cel):''} · ${clUlt(c)}</small></div></div>${F.tipo=='promo'?cpConta():''}${er?`<p class="ljwarn">${I('alert','s')}A arte não está mais guardada. <label class="btn lk">Escolher de novo<input type="file" id="flArq" accept="image/*" hidden></label></p>`:''}
@@ -103,28 +112,29 @@ function leva(e,a){const F=atual(),ar=F.arte&&A.h==F.arte&&A.png,av='A arte não
  if(ar)copiaArte().then(ok=>{if(!ok)toast(av);ab()});else ab()}
 
 const FAZ={
- sai(){S.flT='';S.flV='';S.fl=null;render()},segue(){closeSheet();go('crm');S.flT='fila';S.flV='';render()},novo(){grava(null);S._flIr()},
- tipo(e,b){S.fl.tipo=b.dataset.k;render()},semarte(){S.fl.arte='';render()},todos(){listaSheet()},comeca,
+ sai(){S.flT='';render()},segue(){closeSheet();go('crm');S.flT='fila';render()},escreve(){S.flT='prep';render();rolTo(0)},descarta(){S.fl=null;toast('Mensagem descartada');render()},novo(){grava(null);S._flIr()},
+ tipo(e,b){S.fl.tipo=b.dataset.k;S.fl.mexeu=true;render()},semarte(){S.fl.arte='';render()},todos(){listaSheet()},comeca,
  tira(e,b){const D=S.fl,id=b.dataset.id;if(D.off[id])delete D.off[id];else D.off[id]=1;render();if($('#flL'))listaSheet(S._flQ)},
  nome(e,b){const c=mapa().get(cid(b.dataset.id));if(c)nomeSheet(c,!!$('#flL'))},
  nomevolta(){const l=S._flNm.lst;closeSheet();if(l)listaSheet(S._flQ)},
  nomeok(){const v=$('#flNm').value.trim().replace(/\s+/g,' ');recSet('nomes',{...nomes(),[S._flNm.id]:v});FAZ.nomevolta();render()},
+ casal(e,b){$('#flNm').value=b.dataset.v},
  nomepad(){const o={...nomes()};delete o[S._flNm.id];recSet('nomes',o);FAZ.nomevolta();render()},
- abre(e,b){if(Date.now()<trava)return e.preventDefault();trava=Date.now()+700;S.flV=b.dataset.id;leva(e,b);depois()},
- enviei(e,b){const F=atual(),x=F&&est(F).fila;if(Date.now()<trava||!x||!x[0]||x[0].id!=b.dataset.id)return e.preventDefault();trava=Date.now()+700;anota(x[0].c,F);S.flV=x[1]?x[1].id:'';if(x[1])leva(e,b);depois()},
- nao(){S.flV='';render()},
- pula(){const F=atual(),x=F&&est(F).fila[0];if(Date.now()<trava||!x)return;S.flV='';muda({pul:[...F.pul,x.c.id]});render()},
- soTx(){const F=atual(),x=est(F).fila[0];copiaTxt(txt(x.c,F)).then(()=>{S.flV=x.id;toast('Mensagem copiada. Cole na conversa');render()},()=>toast('Não deu para copiar. Use o botão verde'))},
- desfaz(e,b){if(Date.now()<trava)return;crmApaga([b.dataset.id]);S.flV='';toast('Voltou para a fila');render()},
- pulados(){muda({pul:[]});S.flV='';render()},
- conclui(){grava(null);S.flT='';S.flV='';toast('Envio concluído');render()},
+ abre(e,b){if(Date.now()<trava)return e.preventDefault();trava=Date.now()+700;leva(e,b);abriu(b.dataset.id);depois()},
+ enviei(e,b){const F=atual(),x=F&&est(F).fila;if(Date.now()<trava||!x||!x[0]||x[0].id!=b.dataset.id)return e.preventDefault();trava=Date.now()+700;if(x[1])leva(e,b);anota(x[0].c,F);abriu(x[1]?x[1].id:'');depois()},
+ nao(){abriu('');render()},
+ pula(){const F=atual(),x=F&&est(F).fila[0];if(Date.now()<trava||!x)return;abriu('',{pul:[...F.pul,x.c.id]});render()},
+ soTx(){const F=atual(),x=est(F).fila[0];copiaTxt(txt(x.c,F)).then(()=>{abriu(x.id);toast('Mensagem copiada. Cole na conversa');render()},()=>toast('Não deu para copiar. Use o botão verde'))},
+ desfaz(e,b){if(Date.now()<trava)return;crmApaga([b.dataset.id]);abriu('');toast('Voltou para a fila');render()},
+ pulados(){abriu('',{pul:[]});render()},
+ conclui(){grava(null);S.flT='';toast('Envio concluído');render()},
  encerra(){const F=atual(),e=est(F);sheet('Encerrar este envio?',`<div class="sbody"><p style="margin-top:0">${e.fila.length==1?'Falta 1 cliente':`Faltam ${e.fila.length} clientes`} de <b>${esc(tit(F))}</b>.</p><p class="tiny">O que já foi enviado continua na ficha de cada cliente.</p></div>`,'<span style="flex:1"></span><button class="btn s" data-close>Cancelar</button><button class="btn dg" data-fl="encerrasim">Encerrar</button>')},
  encerrasim(){grava(null);closeSheet();toast('Envio encerrado');render()}};
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-fl]');if(b&&!b.disabled&&FAZ[b.dataset.fl])FAZ[b.dataset.fl](e,b)});
-document.addEventListener('input',e=>{const t=e.target,D=S.fl;if(t.id=='flQ')return listaSheet(t.value);if(!D||S.flT!='prep')return;if(t.id=='flN')D.nome=t.value;if(t.id=='flTx'){D.tx[D.tipo]=t.value;const c=mapa().get(cid(vao(D)[0]));if(c&&$('#flPv'))$('#flPv').innerHTML=fmtWa(txt(c,{tx:t.value,tipo:D.tipo}))}});
+document.addEventListener('input',e=>{const t=e.target,D=S.fl;if(t.id=='flQ')return listaSheet(t.value);if(!D||S.flT!='prep')return;if(t.id=='flN'){D.nome=t.value;D.mexeu=true}if(t.id=='flTx'){D.mexeu=true;D.tx[D.tipo]=t.value;const c=mapa().get(cid(vao(D)[0]));if(c&&$('#flPv'))$('#flPv').innerHTML=fmtWa(txt(c,{tx:t.value,tipo:D.tipo}))}});
 document.addEventListener('toggle',e=>{if(e.target.id=='cpJaL'&&S.fl)S._flJa=e.target.open},true);
-document.addEventListener('change',e=>{const t=e.target,D=S.fl;if(t.id=='flArq'){const f=t.files&&t.files[0];if(!f||S._flUp)return;S._flUp=true;render();novaArte(f).then(h=>{if(D)D.arte=h;else if(atual())muda({arte:h})},x=>toast(x.message)).finally(()=>{S._flUp=false;render();window.__painelReal?.conferirMudancas()});return}
- if(!D)return;if(t.id=='cpDesc'){D.pular=t.checked;render()}if(t.id=='flRp'&&t.value!==''){const r=resps()[+t.value];D.tx.recado=r.m;if(!D.nome||D.nome==D.grupo)D.nome=r.t;render()}});
+document.addEventListener('change',e=>{const t=e.target,D=S.fl;if(t.id=='flArq'){const f=t.files&&t.files[0];if(!f||S._flUp)return;S._flUp=true;render();novaArte(f).then(h=>{if(D){D.arte=h;D.mexeu=true}else if(atual())muda({arte:h})},x=>toast(x.message)).finally(()=>{S._flUp=false;render();window.__painelReal?.conferirMudancas()});return}
+ if(!D)return;if(t.id=='cpDesc'){D.pular=t.checked;render()}if(t.id=='flRp'&&t.value!==''){const r=resps()[+t.value];D.tx.recado=r.m;D.mexeu=true;if(!D.nome||D.nome==D.grupo)D.nome=r.t;render()}});
 const st=document.createElement('style');st.textContent=`.flh{display:flex;align-items:center;gap:12px;margin:0 0 16px}.flh h1{font:800 24px Archivo,Inter,sans-serif;margin:0;min-width:0;overflow-wrap:anywhere}.flh .sp{flex:1}.flh .btn{flex:none}.flg{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,400px);gap:18px;align-items:start}.fl .card{padding:18px;margin:0 0 14px}.fl h3{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:9px}.fl h3 i{font:700 12px Inter,sans-serif;width:23px;height:23px;border-radius:50%;background:#16161a;color:#fff;display:grid;place-items:center}
 .fltp{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}.fltp button{display:flex;flex-direction:column;justify-content:flex-start;text-align:left;background:#fff;color:inherit;font:inherit;border:1.5px solid var(--line);border-radius:13px;padding:12px 14px;cursor:pointer}.fltp button.on{border-color:#d90429;background:#fff6f7}.fltp b{display:block;font-size:14px;margin-bottom:3px}.fltp small{display:block;color:var(--ink2);font-size:13px;line-height:1.45}
 .flar{display:flex;gap:14px;align-items:center;margin-bottom:14px}.flar img,.flav{width:104px;height:104px;border-radius:12px;flex:none;object-fit:contain;background:#f0f0f2}.flav{display:grid;place-items:center;text-align:center;font-size:12px;color:var(--ink2);padding:8px;box-sizing:border-box}.flar>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.flar small{color:var(--ink2);font-size:13px}.flar label.btn{cursor:pointer;min-height:44px}.flpv{display:block;font-size:13.5px;margin:12px 0 6px}
@@ -134,9 +144,9 @@ const st=document.createElement('style');st.textContent=`.flh{display:flex;align
 .flst{font-size:13.5px;line-height:1.7;color:var(--ink2);margin:12px 0 0}.flst b{color:var(--ink)}.flst kbd{font:700 12px Inter,sans-serif;border:1px solid #cfcfd6;border-bottom-width:2.5px;border-radius:7px;padding:3px 8px;background:#fff;color:#16161a}.flun{min-height:44px;margin-top:8px;padding-left:0;white-space:normal;text-align:left}.flq{padding:8px 18px!important}.flq>div{display:flex;align-items:center;gap:11px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}.flq>div:first-child{border-top:0}.flq>div.on{background:#fff6f7;margin:0 -18px;padding:12px 18px}.flq i{min-width:22px;height:22px;border-radius:12px;display:grid;place-items:center;background:#eeeef1;color:#6a6a72;font:600 11px Inter,sans-serif;flex:none}.flq i.n{background:#16161a;color:#fff}.flq i.k{background:#e8f7ee;color:#0b7a3e}.flq i .i{width:13px;height:13px}.flq span{flex:1;min-width:0;overflow-wrap:anywhere}.flq small{color:var(--ink2);font-size:12.5px}
 .flfx{display:flex;align-items:center;gap:12px;padding:12px 16px;margin:0 0 14px}.flfx .t{flex:1;min-width:0}.flfx b{display:block;font-size:14.5px;overflow-wrap:anywhere}.flfx small{color:var(--ink2);font-size:13px}.flcel{display:none!important}
 @media(max-width:860px){.flg{grid-template-columns:minmax(0,1fr);gap:0}.flh h1{font-size:20px}.fl .card{padding:15px;margin-bottom:12px}.flq{display:none}.flwa>div{width:170px}.flwa p{font-size:12.5px}.flpr b{font-size:21px}.flpc{display:none!important}.flcel{display:flex!important;width:100%;min-height:52px;justify-content:center}}`;document.head.append(st);
-const faixa=()=>{const F=atual();if(!F||BARRA||S.crmFalhou||crmLendo())return'';const e=est(F);return`<section class="card flfx"><span class="crmi ok">${I('zap','s')}</span><div class="t"><b>${esc(tit(F))}</b><small>${e.ok} de ${e.L.length} enviados</small></div><button class="btn t ic" data-fl="encerra" aria-label="Encerrar este envio" title="Encerrar este envio">${I('x','s')}</button><button class="btn p" data-fl="segue">${e.fila.length?'Continuar':'Ver'}</button></section>`};
+const faixa=()=>{const F=atual(),rasc=!BARRA&&S.fl&&S.fl.mexeu?`<section class="card flfx"><span class="crmi inf">${I('edit','s')}</span><div class="t"><b>Mensagem sem enviar</b><small>Você parou de escrever</small></div><button class="btn t ic" data-fl="descarta" aria-label="Descartar a mensagem" title="Descartar a mensagem">${I('x','s')}</button><button class="btn p" data-fl="escreve">Continuar</button></section>`:'';if(!F||BARRA||S.crmFalhou||crmLendo())return rasc;const e=est(F);return rasc+`<section class="card flfx"><span class="crmi ok">${I('zap','s')}</span><div class="t"><b>${esc(tit(F))}</b><small>${e.ok} de ${e.L.length} enviados</small></div><button class="btn t ic" data-fl="encerra" aria-label="Encerrar este envio" title="Encerrar este envio">${I('x','s')}</button><button class="btn p" data-fl="segue">${e.fila.length?'Continuar':'Ver'}</button></section>`};
 // sem o histórico não dá para saber quem já recebeu: não deixa continuar, para não mandar duas vezes
 const tela=()=>crmLendo()||S.clEst?clEspera():S.crmFalhou?`<p class="ljwarn">${I('alert','s')}O histórico não carregou, e sem ele não dá para saber quem já recebeu. Confira a internet e espere um pouco.</p><button class="btn s" data-fl="sai">Voltar</button>`:S.flT=='prep'&&S.fl?prep():fila();
-Object.assign(FILA,{abre,tela,faixa,on:()=>!BARRA&&!!S.flT&&location.hash=='#crm'&&(S.flT!='prep'||!!S.fl)&&(S.flT!='fila'||!!atual()),nome:sugere});
+Object.assign(FILA,{v:0,livre:()=>!falta&&!indo,abre,tela,faixa,on:()=>!BARRA&&!!S.flT&&location.hash=='#crm'&&(S.flT!='prep'||!!S.fl)&&(S.flT!='fila'||!!atual()),nome:sugere});
 if(document.querySelector('.crmtabs'))render();
 })();

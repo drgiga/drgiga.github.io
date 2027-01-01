@@ -55,8 +55,8 @@ describe("arte no servidor", () => {
 });
 describe("nome na mensagem", () => {
   it("arruma maiúsculas, casal, empresa e título; sobrenome com e não vira casal", async () => {
-    await entra(pc); const r = await pc.evaluate((L: string[]) => L.map((nome) => (window as any).__painel.FILA.nome({ nome })), ["CAIO EXEMPLO", "nina", "Ivo Exemplo", "Beto Lima (Lia)", "BETO / LIA", "Beto e Lia", "Beto Lima e Lia Souza", "João Costa e Silva", "Academia Exemplo LTDA", "Dra. ANA Lima", "M. Silva", "123", "Contato do site", ""]);
-    expect(r).toEqual([["Caio", "Maiúsculas"], ["Nina", "Minúsculas"], ["Ivo", ""], ["Beto e Lia", "Casal"], ["Beto e Lia", "Casal"], ["Beto e Lia", "Casal"], ["Beto e Lia", "Casal"], ["João", ""], ["pessoal", "Empresa"], ["Dra. Ana", "Título"], ["", "Conferir"], ["", "Conferir"], ["", "Sem nome"], ["", "Sem nome"]]);
+    await entra(pc); const r = await pc.evaluate((L: string[]) => L.map((nome) => (window as any).__painel.FILA.nome({ nome })), ["CAIO EXEMPLO", "nina", "Ivo Exemplo", "Beto Lima (Lia)", "BETO / LIA", "Pedro Lima (Nutri)", "Beto & Lia", "Beto e Lia", "Beto Lima e Lia Souza", "João Costa e Silva", "Academia Exemplo LTDA", "Dra. ANA Lima", "M. Silva", "123", "Contato do site", ""]);
+    expect(r).toEqual([["Caio", "Maiúsculas"], ["Nina", "Minúsculas"], ["Ivo", ""], ["Beto", "Casal?", "Beto e Lia"], ["Beto", "Casal?", "Beto e Lia"], ["Pedro", "Casal?", "Pedro e Nutri"], ["Beto e Lia", "Casal"], ["Beto e Lia", "Casal"], ["Beto e Lia", "Casal"], ["João", ""], ["pessoal", "Empresa"], ["Dra. Ana", "Título"], ["", "Conferir"], ["", "Conferir"], ["", "Sem nome"], ["", "Sem nome"]]);
   });
 });
 describe("no computador", () => {
@@ -65,18 +65,19 @@ describe("no computador", () => {
     await p.fill("#flN", "Feliz Ano Novo"); await p.fill("#flTx", "Oi, {nome}! Feliz Ano Novo 🎉 {cupom}"); expect(await p.textContent("#flPv")).not.toContain("SAIR");
     const arte = FOTO ? readFileSync(FOTO + "/arte.png") : PNG1; await p.setInputFiles("#flArq", { name: "a.png", mimeType: "image/png", buffer: arte }); await p.waitForSelector(".flar img"); expect(await p.inputValue("#flTx")).toContain("{cupom}");
     await p.locator('[data-fl="comeca"]:visible').click(); expect(await p.isVisible(".fltp")).toBe(true); await p.fill("#flTx", "Oi, {nome}! Passando para te desejar um Feliz Ano Novo 🎉 Um abraço de toda a equipe!");
-    const nm = await p.innerText(".flg"); for (const x of ["Como Caio recebe", "Vai sair: Beto e Lia", "Vai sair: pessoal"]) expect(nm).toContain(x); expect(nm).not.toContain("Sem Celular");
+    const nm = await p.innerText(".flg"); for (const x of ["Como Caio recebe", "Vai sair: Beto", "Casal?", "Vai sair: pessoal"]) expect(nm).toContain(x); expect(nm).not.toContain("Sem Celular");
+    await p.click('[data-fl="nome"][data-id="2"]'); await p.click('[data-fl="casal"]'); await p.click('[data-fl="nomeok"]'); expect(await p.innerText(".flg")).not.toContain("Casal?");
     await p.click('[data-fl="nome"][data-id="3"]'); await p.fill("#flNm", "turma"); await p.click('[data-fl="nomeok"]'); await p.click('[data-fl="todos"]'); await p.fill("#flQ", "ivo"); await p.click('#flL [data-fl="tira"]'); expect(await p.textContent("#flL")).toContain("Não vai receber"); await p.click(".sheet .btn.p[data-close]");
     await foto(p, "pc-1"); expect(await p.locator('[data-fl="comeca"]:visible').textContent()).toContain("4 clientes"); await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector('a[data-fl="abre"]'); await foto(p, "pc-2"); expect(await p.textContent("#flNome")).toBe(CAIO);
     const u = await toca(p, "abre"); expect(u.host).toBe("api.whatsapp.com"); expect(u.searchParams.get("phone")).toBe("5581980000001"); expect(u.searchParams.get("text")).toBe("Oi, Caio! Passando para te desejar um Feliz Ano Novo 🎉 Um abraço de toda a equipe!");
     expect(await p.evaluate(async () => (await navigator.clipboard.read())[0].types)).toContain("image/png"); await gravou(p); expect(await regs()).toHaveLength(0); await foto(p, "pc-3");
     const u2 = await toca(p, "enviei"); expect(u2.searchParams.get("phone")).toBe("5581980000002"); expect(u2.searchParams.get("text")).toContain("Oi, Beto e Lia!"); await gravou(p);
     expect(await regs()).toMatchObject([{ tipo: "conversa", texto: "Recado: Feliz Ano Novo", cliente: "1" }]);
-    await entra(p); expect(await p.textContent(".flfx")).toContain("1 de 4 enviados"); await p.click('[data-fl="segue"]'); await p.waitForSelector('a[data-fl="abre"]'); expect(await p.textContent("#flNome")).toBe("Beto Modelo (Lia)"); expect(await p.locator(".flwa img").count()).toBe(1);
+    await entra(p); expect(await p.textContent(".flfx")).toContain("1 de 4 enviados"); await p.click('[data-fl="segue"]'); await p.waitForSelector('a[data-fl="enviei"]'); expect(await p.textContent("#flNome")).toBe("Enviou para Beto e Lia?"); await p.click('[data-fl="nao"]'); expect(await p.locator(".flwa img").count()).toBe(1);
     await p.click('[data-fl="desfaz"]'); await gravou(p); expect(await regs()).toHaveLength(0); expect(await p.textContent("#flNome")).toBe(CAIO);
     await toca(p, "abre"); await toca(p, "enviei"); await p.click('[data-fl="pula"]'); expect(await p.textContent("#flNome")).toBe("Academia Exemplo"); expect(await p.textContent("#flPv")).toContain("Oi, turma!");
     await toca(p, "abre"); await toca(p, "enviei"); expect(await p.textContent('[data-fl="enviei"]')).toContain("terminar"); await p.click('[data-fl="enviei"]'); await p.waitForSelector('[data-fl="conclui"]'); await gravou(p); expect((await regs()).map((x) => x.cliente).sort()).toEqual(["1", "3", "4"]);
-    await p.click('[data-fl="pulados"]'); expect(await p.textContent("#flNome")).toBe("Beto Modelo (Lia)"); await p.waitForTimeout(700); await p.click('[data-fl="pula"]'); await p.click('[data-fl="conclui"]'); await gravou(p); expect((await api("GET", "/api/admin/estado")).j.recompra).toEqual({ nomes: { 3: "turma" } });
+    await p.click('[data-fl="pulados"]'); expect(await p.textContent("#flNome")).toBe("Beto Modelo (Lia)"); await p.waitForTimeout(700); await p.click('[data-fl="pula"]'); await p.click('[data-fl="conclui"]'); await gravou(p); expect((await api("GET", "/api/admin/estado")).j.recompra).toEqual({ nomes: { 2: "Beto e Lia", 3: "turma" } });
     await todos(p); expect(await p.textContent("#cpJa")).toBe("0"); expect(erros).toEqual([]); // recado não conta no descanso da promoção
   }, 90_000);
   it("dois aparelhos: quem já recebeu no outro não volta; quem pediu para parar sai da fila", async () => {
@@ -85,6 +86,36 @@ describe("no computador", () => {
     await p.evaluate(() => { const S = (window as any).__painel.S; S.cl.find((c: any) => c.id == 2).optout = true; return (window as any).__painelReal.relerCrm(true); }); await p.waitForFunction(() => document.querySelector("#flNome")?.textContent === "Academia Exemplo");
     await p.click('.flh .ic'); await p.locator("[data-clpromo]:visible").first().click(); await p.click('[data-clpgo="todos"]'); expect(await p.textContent(".sheet")).toContain("Você tem um envio parado"); await p.click('[data-fl="novo"]'); expect(await p.textContent("#cpJa")).toBe("1"); expect(erros).toEqual([]);
   }, 90_000);
+});
+describe("painel fechado no meio e aba velha", () => {
+  const comeca = async (p: any, tx = "Oi, {nome}! Chegou novidade na loja.") => { await p.fill("#flTx", tx); await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector("#flNome"); await p.waitForTimeout(400); };
+  const nome = (p: any) => p.textContent("#flNome"), fila = async () => (await api("GET", "/api/admin/estado")).j.recompra?.fila ?? null;
+  it("fechou com a conversa aberta: ao voltar pergunta se enviou, neste aparelho e no outro, e não oferece abrir de novo", async () => {
+    await entra(cel); await todos(cel); await comeca(cel); await toca(cel, "abre"); await entra(cel); await cel.click('[data-fl="segue"]'); expect(await nome(cel)).toBe("Enviou para Caio?"); expect(await cel.locator('[data-fl="abre"]').count()).toBe(0);
+    await entra(pc); await pc.click('[data-fl="segue"]'); expect(await nome(pc)).toBe("Enviou para Caio?");
+    await toca(cel, "enviei"); await gravou(cel); await entra(cel); await cel.click('[data-fl="segue"]'); expect(await nome(cel)).toBe("Enviou para Academia Exemplo?"); expect(await regs()).toHaveLength(1);
+    await cel.click('[data-fl="nao"]'); await cel.click('[data-fl="soTx"]'); await cel.waitForFunction(() => document.querySelector("#flNome")?.textContent?.startsWith("Enviou")); await cel.waitForTimeout(300); await entra(cel); await cel.click('[data-fl="segue"]'); expect(await nome(cel)).toBe("Enviou para Academia Exemplo?");
+    // fechado antes de a gravação chegar: o aparelho lembra sozinho
+    await cel.click('[data-fl="nao"]'); await cel.waitForTimeout(400); await cel.route("**/api/admin/envio/fila", (r: any) => r.abort()); await toca(cel, "abre"); expect((await fila()).ab).toBe(""); await cel.unroute("**/api/admin/envio/fila"); await entra(cel); await cel.click('[data-fl="segue"]'); expect(await nome(cel)).toBe("Enviou para Academia Exemplo?"); expect(erros).toEqual([]);
+  }, 60_000);
+  it("aba velha não apaga o envio novo nem ressuscita o encerrado; a releitura troca o que está na tela", async () => {
+    await entra(pc); await todos(pc); await comeca(pc); const um = (await fila()).id; await entra(cel); await cel.click('[data-fl="encerra"]'); await cel.click('[data-fl="encerrasim"]'); await cel.waitForTimeout(400); expect(await fila()).toBeNull();
+    await pc.click('[data-fl="pula"]'); await pc.waitForSelector(".crmtabs"); expect(await fila()).toBeNull(); // encerrado continua encerrado
+    await todos(pc); await comeca(pc); await entra(cel); await cel.locator("[data-clpromo]:visible").first().click(); await cel.click('[data-clpgo="todos"]'); await cel.click('[data-fl="novo"]'); await cel.waitForSelector(".fltp"); await comeca(cel, "Oi, {nome}! Envio dois."); const dois = (await fila()).id; expect(dois).not.toBe(um);
+    await pc.click('[data-fl="pula"]'); await pc.waitForFunction(() => document.querySelector("#flPv")?.textContent?.includes("Envio dois")); expect(await fila()).toMatchObject({ id: dois, pul: [] });
+    await cel.click('[data-fl="pula"]'); await cel.waitForTimeout(400); await pc.evaluate(() => (window as any).__painelReal.relerCrm(true)); await pc.waitForFunction(() => document.querySelector("#flNome")?.textContent?.startsWith("Academia")); expect(erros).toEqual([]);
+  }, 60_000);
+  it("sem internet na hora: guarda e grava quando ela volta", async () => {
+    await entra(pc); await todos(pc); await comeca(pc); await pc.route("**/api/admin/envio/fila", (r: any) => r.abort()); await pc.click('[data-fl="pula"]'); await pc.waitForTimeout(300); expect((await fila()).pul).toEqual([]); await pc.unroute("**/api/admin/envio/fila"); await pc.waitForTimeout(5600); expect((await fila()).pul).toHaveLength(1);
+  }, 60_000);
+  it("sair pelo menu no meio do texto não perde o que foi escrito", async () => {
+    await entra(pc); await todos(pc); await pc.click('[data-k="recado"]'); await pc.fill("#flTx", "Oi, {nome}! Texto pela metade"); await pc.evaluate(() => { const P = (window as any).__painel; P.go("pedidos"); P.go("crm"); }); await pc.click('[data-fl="escreve"]'); expect(await pc.inputValue("#flTx")).toBe("Oi, {nome}! Texto pela metade");
+    await pc.click(".flh .ic"); await todos(pc); expect(await pc.inputValue("#flTx")).toBe("Oi, {nome}! Texto pela metade"); await pc.click(".flh .ic"); await pc.click('[data-fl="descarta"]'); expect(await pc.locator(".flfx").count()).toBe(0); expect(erros).toEqual([]);
+  }, 60_000);
+  it("o servidor recusa envio com formato errado e pede login", async () => {
+    for (const b of [{ de: "x", fila: null }, { de: null, fila: { id: "abc" } }, { de: null, fila: { id: "abcdef12", tipo: "outro", ids: [], pul: [] } }]) expect((await api("PUT", "/api/admin/envio/fila", b)).s).toBe(400);
+    expect((await api("PUT", "/api/admin/envio/fila", { de: null, fila: null }, "")).s).toBe(401);
+  });
 });
 describe("no celular", () => {
   it("o toque abre o aplicativo direto, com a arte copiada, e nada passa da largura da tela", async () => {

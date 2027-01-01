@@ -410,7 +410,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   S.share.kits = []; // o kit da prévia é exemplo
   // entrada por nota: as notas que já entraram (para não somar duas vezes) e o que você ligou a cada código do fornecedor
   const limpo = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k && k.length <= 80 && !/["\\]/.test(k)));
-  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}), recompra: () => limpo(S.rec || {}), pedConf: () => limpo(S.pedConf || {}) };
+  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}), recompra: () => { const { fila, ...o } = S.rec || {}; return limpo(o); } /* a fila de envio grava por conta própria (fila.js) */, pedConf: () => limpo(S.pedConf || {}) };
   let fotoItens = null; // como estão no servidor; null = ainda não carregou, então não grava
   /** Produtos já conferidos em cada pedido: o que veio do servidor, mais o que foi tocado nesta tela e ainda não gravou.
    *  Pedido que já saiu da bancada perde a conferência (some do servidor na gravação seguinte). */
@@ -1572,7 +1572,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   /** Relê do servidor sem perder o que a pessoa fez enquanto a resposta vinha: tudo é comparado na chegada, não na saída. */
   async function carregarCrm() {
     voltarCrm();
-    const saida = new Map(fotoCrm), etapas = () => JSON.stringify(fotoItens?.recompra?.etapas ?? null), etSaida = etapas();
+    const saida = new Map(fotoCrm), etapas = () => JSON.stringify(fotoItens?.recompra?.etapas ?? null), etSaida = etapas(), FI = window.__painel.FILA, fiSaida = FI?.v;
     let r; const falhava = S.crmFalhou; try { r = await API("/api/admin/crm"); } catch (e) { if (e.status === 401) throw e; if (!crmLido) S.crmFalhou = true; return false; } finally { S.crmLendo = false; } // já leu uma vez: segue com o que tem
     const morto = (id) => crmMortos.has(id) || (S.crmApagar || []).includes(id);
     const L = new Map(r.itens.map(crmLinha).filter((x) => !morto(x.id)).map((x) => [x.id, x])), foto = new Map([...L].map(([id, x]) => [id, JSON.stringify(x)])), fica = new Map(L);
@@ -1588,7 +1588,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     // etapas mudadas no outro aparelho: entram aqui, menos quando esta tela mexeu nelas enquanto a resposta vinha
     const etNovo = JSON.stringify(r.etapas ?? null), etMudou = !!fotoItens && etapas() === etSaida && JSON.stringify(S.rec?.etapas ?? null) === etSaida && etNovo !== etSaida;
     if (etMudou) { for (const o of [S.rec, fotoItens.recompra]) if (r.etapas) o.etapas = JSON.parse(etNovo); else delete o.etapas; }
-    const mudou = etMudou || foto.size !== fotoCrm.size || [...foto].some(([id, j]) => fotoCrm.get(id) !== j);
+    // envio aberto: vale o do servidor, menos quando esta tela gravou enquanto a resposta vinha
+    const fiMudou = !!FI?.livre?.() && FI.v === fiSaida && JSON.stringify(S.rec?.fila ?? null) !== JSON.stringify(r.fila ?? null);
+    if (fiMudou) { S.rec = { ...(S.rec || {}) }; if (r.fila) S.rec.fila = r.fila; else delete S.rec.fila; }
+    const mudou = etMudou || fiMudou || foto.size !== fotoCrm.size || [...foto].some(([id, j]) => fotoCrm.get(id) !== j);
     fotoCrm = foto; crmMudarGuardado = []; S.crm = [...fica.values()].sort((a, b) => (a.em < b.em ? 1 : -1)); crmLido = true; crmEm = Date.now(); S.crmFalhou = false;
     window.__painel.crmMexeu(); guardarCrm(); return mudou || falhava;
   }

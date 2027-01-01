@@ -143,8 +143,8 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 
 - Mesma entrada de antes, agora chamada "Mandar mensagem": CRM, Clientes, cada lista e clientes marcados. Troca a janela antiga (`clCamp`), que só segue no aniversário, na barra da extensão e se `publico/painel/fila.js` não carregar.
 - Promoção: com "responda SAIR", descanso e contador do dia, como antes. Recado: sem SAIR e não conta no descanso (registro `conversa`, texto "Recado: nome"). Quem não quer mensagem fica fora dos dois.
-- Nomes: casal, empresa, título e nome estranho aparecem para conferir. O ajuste fica em `recompra.nomes` e vale nos próximos envios; o cadastro não muda.
-- Um cliente por vez: copia a arte (PNG) e abre a conversa. Só "Enviei" vira registro, e quem já recebeu sai dos registros do CRM (número `f<fila>_<cliente>_xxxx`), nunca de uma conta à parte. O envio aberto fica em `recompra.fila` e continua em outro aparelho.
+- Nomes: casal, empresa, título e nome estranho aparecem para conferir. Com parênteses, barra ou +, vai só o primeiro nome até a pessoa confirmar o casal. O ajuste fica em `recompra.nomes` e vale nos próximos envios; o cadastro não muda.
+- Um cliente por vez: copia a arte (PNG) e abre a conversa. Só "Enviei" vira registro, e quem já recebeu sai dos registros do CRM (número `f<fila>_<cliente>_xxxx`), nunca de uma conta à parte. O envio aberto fica em `recompra.fila` e continua em outro aparelho. Ele guarda também a conversa aberta sem resposta (`ab`, e no aparelho): se o painel fechar no meio, ao voltar pergunta "Enviou?". Grava por `PUT /api/admin/envio/fila`, que só aceita se o servidor ainda está no envio que a tela conhece; a releitura do CRM traz a troca feita em outro aparelho.
 - A arte fica 60 dias no KV (`envio-arte:`), só com login. Nada é enviado sozinho.
 - No computador abre por api.whatsapp.com (o wa.me estragava o emoji, a confirmar no aparelho); no celular segue o wa.me, que abre o aplicativo.
 - Falta testar de verdade: WhatsApp do computador da loja (colar, emoji, mesma aba) e iPhone (colar a arte com o texto).
