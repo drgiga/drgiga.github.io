@@ -76,6 +76,17 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Pedidos no padr
     await p.close(); expect(erros).toEqual([]);
   }, 60_000);
 
+  it("trocar de etapa desmarca: nada que saiu da tela fica selecionado; tocar na mesma etapa mantém", async () => {
+    const p = await abrir(); const marcados = async () => [await marc(p), await p.locator(".pbulk").count()];
+    await etapa(p, "f"); await p.click(".pdl .pckh"); expect((await marc(p)).length).toBe(3); await etapa(p, "f"); expect((await marc(p)).length).toBe(3);
+    await etapa(p, "0"); expect(await marcados()).toEqual([[], 0]);
+    await p.click(`[data-psel="${novo.numero}"]`); expect(await marc(p)).toEqual([novo.numero]); await p.click("[data-pdmenu]"); await p.click('#layer [data-ofil="todos"]'); expect(await marcados()).toEqual([[], 0]);
+    await p.click("#main .back:visible"); await p.click("[data-pfopen]"); await p.click('[data-pfk="per|7"]'); await p.click("[data-pfok]"); await p.click(".pdl .pckh"); expect((await marc(p)).length).toBe(4); // o filtro mostra todas as etapas
+    await etapa(p, "0"); expect(await marcados()).toEqual([[], 0]); await p.close();
+    const q = await abrir({ width: 1366, height: 800 }); await q.click(`[data-psel="${novo.numero}"]`); await q.click('.nv-col.kf [data-ofil="f"]'); expect(await marc(q)).toEqual([]); expect(await q.locator(".pbulk").count()).toBe(0);
+    await q.close(); expect(erros).toEqual([]);
+  }, 60_000);
+
   it("menu da ordem: fica aberto quando a tela se redesenha, fecha tocando fora sem abrir o pedido, e Esc fecha", async () => {
     const p = await abrir(); await etapa(p, "f"); await p.click("[data-pdord]"); await p.evaluate(() => (window as any).__painel.render()); expect(await p.locator(".pdm").count()).toBe(1); await foto(p, "pp2-ordem");
     await p.locator("#main .pcard").first().click({ position: { x: 90, y: 20 } }); expect(await p.locator(".pdm").count()).toBe(0); expect(await p.locator("#layer .sheet").count()).toBe(0);

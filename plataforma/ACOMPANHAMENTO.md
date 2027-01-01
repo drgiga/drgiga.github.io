@@ -8,7 +8,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Código novo em `servidor/publico/painel/pedidos.js`; o `painel.tpl.html` só tem os ganchos `PED.*`. Sem o arquivo, a tela antiga continua (tem teste).
 - Bolinha azul de filtrar dentro da busca, três pontinhos no quadrado azul clarinho, celular e computador. Janela "Filtrar pedidos" com quadradinho de voltar, "Limpar" no alto, "Sem filtro" no Período e Voltar e Ver iguais.
 - "Ordem" (Mais novo, Mais antigo, Maior valor) e um só "Selecionar todos" em Concluídos, Todos os pedidos, busca e filtro; em Vendas do Olist, só a ordem. Por valor não há datas. Novos, Separando e Entregar seguem por grupo.
-- A planilha sai na ordem da tela. A ordem volta para "Mais novo" ao recarregar o painel. Nada muda em preço, situação, estoque ou pagamento.
+- Trocar de etapa desmarca tudo. A planilha sai na ordem da tela. A ordem volta para "Mais novo" ao recarregar o painel. Nada muda em preço, situação, estoque ou pagamento.
 - Testes: `pedidos-padrao.test.ts` e R27/R28 da prévia. Volta: reverter este commit (antes: 93679552). Produtos e Financeiro esperam o Fernando. Falta o iPhone.
 
 ## Clientes: tela nova, "A conquistar" no CRM e filtro na busca (01/01/2027, construção aprovada pelo Fernando; PUBLICAR espera outro ok)

@@ -29,6 +29,8 @@ PED.ord=(k,L)=>{if(!vale(k))return null;const o=qual(),A=poe(L),m=pTds(A,'a list
  return {G,h:`<div class="pdl">${esq}<button class="pdo" data-pdord aria-haspopup="menu" aria-expanded="${ab}" aria-label="Ordem: ${ORD[o]}. Toque para mudar"><span>Ordem:</span> <b>${ORD[o]}</b>${I('chev')}</button>${ab?menu():''}</div>`}};
 // a planilha sai na ordem da tela
 PED.arr=L=>vale(pBusca()?'todos':S.ofil)?poe(L):L;
+// trocar de etapa desmarca, como já era entre site e Olist: marcado que saiu da tela não pode ser mudado nem excluído sem ninguém ver
+document.addEventListener('click',e=>{const k=e.target.closest?.('[data-ofil]')?.dataset.ofil;if(k&&(k!=S.ofil||pBusca())){S.psel={};S.pselOn=false}},true);
 const fecha=()=>{ab=false;$('.pdm')?.remove();$('.pdo')?.setAttribute('aria-expanded','false')};
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-pdord]'),o=e.target.closest?.('[data-pdok]');
  if(o){e.preventDefault();e.stopPropagation();ab=false;S.pOrd=o.dataset.pdok;S.pLim=0;const y=rolY();render();rolTo(y);$('.pdo')?.focus({preventScroll:true});return}
