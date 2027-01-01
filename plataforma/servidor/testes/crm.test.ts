@@ -351,7 +351,7 @@ describe.skipIf(!pronto)("no painel", () => {
   });
   it("botão Produto acabando: filtra a mesma fila, mostra também quem tem lembrete, e a mensagem é a da recompra", async () => {
     await api("PUT", "/api/admin/crm", { itens: [lemb({ cliente: "101", nome: "Acaba Logo", fone: "80000101" }), neg({ cliente: "102", nome: "Outra Pessoa", fone: "80000102" })] }); await abrir();
-    await p.evaluate(() => (window as any).__painel.go("clientes")); expect(await p.textContent("main [data-recgo]")).toContain("1 para chamar"); await p.click("main [data-recgo]"); await p.waitForSelector(".crmmt2");
+    await p.evaluate(() => (window as any).__painel.go("crm")); expect(await p.textContent('[data-crmg="rec"]')).toContain("1"); await p.click('[data-crmg="rec"]'); await p.waitForSelector(".crmmt2");
     const nomes = () => p.$$eval(".crmh .rco b", (l: any[]) => l.map((x) => x.textContent)); expect(await nomes()).toEqual(["Acaba Logo"]); expect(await p.textContent(".crmrc + p")).toContain("Mais 1 em negociação"); expect(await p.textContent('[data-crmg="rec"]')).toContain("1");
     await p.click(".crmh [data-crmsel]"); expect(await p.textContent("#layer .crmpd")).toContain("Comprou em"); expect(decodeURIComponent((await p.getAttribute("#layer [data-crmat]", "href"))!)).toContain("acabando"); await fechar();
     const [n] = await Promise.all([ctx.waitForEvent("page"), p.click(".crmh [data-crmat]")]); await n.close(); await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.tipo === "msg")).toMatchObject([{ texto: "Produto acabando", cliente: "101" }]);

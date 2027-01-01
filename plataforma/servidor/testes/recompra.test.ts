@@ -61,7 +61,7 @@ beforeAll(async () => {
 }, 90_000);
 afterAll(async () => { await nav?.close(); await fim?.(); vi.unstubAllGlobals(); });
 
-async function abrir() { await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__painel?.S.cl?.length >= 8 && (window as any).__painel.S.produtos.some((x: any) => x.real)); await p.evaluate(() => (window as any).__painel.go("clientes")); await p.click("#main [data-recgo]"); await p.waitForSelector(".crmh .recr"); }
+async function abrir() { await p.goto(BASE + "/painel/"); await p.waitForFunction(() => (window as any).__painel?.S.cl?.length >= 8 && (window as any).__painel.S.produtos.some((x: any) => x.real)); await p.evaluate(() => (window as any).__painel.go("crm")); await p.click('[data-crmg="rec"]'); await p.waitForSelector(".crmh .recr"); }
 const lista = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".recr")].map((x: any) => [x.querySelector("b").textContent, x.querySelector(".recp").textContent])));
 const gravou = async () => { await p.waitForTimeout(900); await p.evaluate(() => (window as any).__painelReal.espera()); };
 

@@ -132,9 +132,8 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     }
     await p.setViewportSize({ width: 390, height: 844 });
   });
-  it("Produto acabando e Mandar mensagem abrem; base sem compras não mostra bloco vazio; carrinhos só quando existem", async () => {
-    await casa(); await p.click(".cnac [data-recgo]"); expect(await ev(() => [location.hash, (window as any).__painel.S.crmG])).toEqual(["#crm", "rec"]); // a lista mora no CRM
-    await casa(); await p.click(".cnac [data-clpromo]"); expect(await p.locator(".sheet").innerText()).toContain("Mandar mensagem para quem?");
+  it("sem atalho repetido do CRM; filtrando, ainda dá para mandar mensagem; base sem compras não mostra bloco vazio; carrinhos só quando existem", async () => {
+    await casa(); expect(await p.locator("#main").innerText()).not.toMatch(/Produto acabando|Mandar mensagem/); await p.click('[data-clmodo="todos"]'); expect(await p.locator("[data-clcamp]").count()).toBe(1);
     await casa(); expect(await p.locator('.cnac [data-clmodo="carr"]').count()).toBe(0);
     await ev(() => { const P = (window as any).__painel; (window as any).__cl = P.S.cl; P.S.cl = P.S.cl.filter((c: any) => !c.ped); P.render(); }); expect(await p.locator(".rclist").count()).toBe(0); expect(await p.locator("#main").innerText()).not.toContain("Compraram por último");
     await ev(() => { const P = (window as any).__painel; P.S.cl = (window as any).__cl; P.render(); });
@@ -146,7 +145,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
   });
   it("tipo de cadastro: fornecedor sai das listas, dos totais e das mensagens, com etiqueta, e volta quando a pessoa quiser (30/12)", async () => {
     const tipo = async (id: number, v: string) => { await ev((i: number) => { const b = document.createElement("button"); b.dataset.clv = String(i); document.querySelector("#main")!.append(b); b.click(); }, id); await p.click('#layer [data-crmaba$="|dados"]'); await p.selectOption("#layer [data-clcadm]", v); await ev(() => (window as any).__painelReal.conferirMudancas()); };
-    const extra = async () => (await lerEstado(env)).clExtra?.["104"], promo = async () => { await casa(); await p.click("[data-clpromo]"); const t = await p.innerText("#layer"); await ev(() => (window as any).__painel.closeSheet(true)); return t; };
+    const extra = async () => (await lerEstado(env)).clExtra?.["104"], promo = async () => { await ev(() => (window as any).__painel.go("crm")); await p.click("[data-clpromo]"); const t = await p.innerText("#layer"); await ev(() => (window as any).__painel.closeSheet(true)); await casa(); return t; };
     await casa(); expect(await p.innerText("#main")).toMatch(/5\s+clientes/); expect(await p.innerText("#main")).not.toContain("Fora da lista de clientes"); expect(await promo()).toMatch(/Todos que aceitam mensagem\s+5/);
     await tipo(104, "forn"); expect(await extra()).toEqual({ cad: "forn" }); expect(await p.locator(".sheet .clhd").innerText()).toContain("Fornecedor");
     await casa(); expect(await p.innerText("#main")).toMatch(/4\s+clientes/); expect(await promo()).toMatch(/Todos que aceitam mensagem\s+4/);
