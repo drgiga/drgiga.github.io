@@ -1,10 +1,10 @@
 /* Financeiro > Vendas: site e Olist (era "O que entrou" até 01/01; Fernando, 30/12): de onde veio (Total, Site, Olist) e um "Filtrar" só, os dois abrem ao tocar.
    Site = pagamento recebido, pela data do pagamento. Olist = venda feita, pela data da venda, sem cancelada nem marketplace; taxa e data em
    que o dinheiro cai ficam no Olist. A venda do Olist que é o mesmo pedido do site já vem de fora (vendasOlist, no servidor).
-   Fica fora da página pelo limite de peso; a página chama por FIN {on, tela, abre, home, imprime, csv} e empresta as funções em FIN.p. */
+   Fica fora da página pelo limite de peso; a página chama por FIN {on, tela, abre, imprime, csv} e empresta as funções em FIN.p. */
 (() => {
 "use strict";
-const FIN = window.__painel.FIN, { toast } = window.__painel, { $, I, S, brl, bkB, buscaTem, diaLocal, diaMenos, esc, fieldErr, bl, maisT, fnCts, fnCtPad, fnGrp, fnNum, fnRecs, maisBt, norm, csvR, planilha, rcDataBR, rcSaldo, render, rolTo, sheet, aReceber } = FIN.p();
+const FIN = window.__painel.FIN, { toast } = window.__painel, { $, I, S, brl, buscaTem, diaLocal, diaMenos, esc, fieldErr, bl, maisT, fnCts, fnCtPad, fnGrp, fnNum, fnRecs, maisBt, norm, csvR, planilha, rcDataBR, rcSaldo, render, rolTo, sheet, aReceber } = FIN.p();
 const NOME = "O que entrou", LIM = 60, FM = { pix: "Pix", car: "Cartão", din: "Dinheiro", out: "Outras" }, IC = { pix: "qr", car: "pagamento", din: "money", out: "money" };
 const PER = [["hoje", "Hoje"], ["ontem", "Ontem"], ["7", "7 dias"], ["mes", "Este mês"], ["int", "Escolher datas"]];
 const novo = () => ({ or: "", op: "", q: "hoje", de: "", ate: "", fm: "", ct: "", v0: "", v1: "", mais: false });
@@ -68,15 +68,14 @@ function tela() {
   const ab = E.or === "o" ? [] : aReceber().filter((p) => { const d = diaMenos(p.dias); return d >= de && d <= ate && (!E.fm || fnGrp(p.pag) === E.fm); }), abV = ab.reduce((a, p) => a + rcSaldo(p), 0);
   const notas = (ab.length ? `<button class="btn lk clopl fep" data-fngo="ab|Contas em aberto">${I("clock", "s")}Fora do total: ${ab.length} pedido${ab.length === 1 ? "" : "s"} do site sem pagamento registrado, ${brl(abV)}</button>` : "")
     + (E.or !== "s" && de < diaMenos(LIM) ? `<p class="tiny">As vendas do Olist aparecem só dos últimos ${LIM} dias.</p>` : "");
-  return `<div class="clmh">${bkB("data-fnhome", "Financeiro")}<div><b>${titulo()}</b></div></div>${barra}${E.op === "fi" ? painel(L) : ""}${etq}${topo}${gr}${lista}${notas}`;
+  return `${barra}${E.op === "fi" ? painel(L) : ""}${etq}${topo}${gr}${lista}${notas}`;
 }
-function home() { const h = diaLocal(), L = itens().filter((x) => x.dia === h); return `Hoje: ${brl(soma(L))} em ${vendas(L)}`; }
 function imprime() {
   const L = daOrigem(base(), E.or), nome = ORI.find((x) => x[0] === E.or)[1], T = tags().filter((x) => x[0] !== "q").map((x) => x[1]).join(", ");
   sheet("Imprimir", `<div class="sbody"><div id="printArea" class="prt"><b>${titulo()} · ${nome} ${quando()}</b><small>${vendas(L)}, ${brl(soma(L))}${T ? " · " + esc(T) : ""}</small>${E.or ? "" : `<small>Recebido no Site ${brl(soma(L.filter((x) => x.o === "s")))} · Vendido no Olist ${brl(soma(L.filter((x) => x.o === "o")))}</small>`}<table>${L.map((x) => `<tr><td>${dm(x.dia)} ${x.hora}</td><td>${esc(x.cli)}</td><td>${x.o === "s" ? "Site" : x.pdv ? "PDV" : "Olist"}</td><td>${x.fm === "out" ? esc(x.forma || "Outra") : FM[x.fm]}</td><td class="num">${brl(x.v)}</td></tr>`).join("")}</table></div></div>`,
     `<span style="flex:1"></span><button class="btn s" data-close>Fechar</button><button class="btn p" data-pbprint>${I("print", "s")}Imprimir</button>`);
 }
-Object.assign(FIN, { on: () => !!S.fnModo && S.fnObj === NOME, tela, home, nome: titulo, imprime, csv,
+Object.assign(FIN, { on: () => !!S.fnModo && S.fnObj === NOME, tela, imprime, csv,
   abre() { E = novo(); Object.assign(S, { fnModo: 1, fnObj: NOME, fnOpen: "", fnSelOn: false, fnSel: [], rcQ: "", rcBusca: false, rcF: "todos" }); render(); rolTo(0); } });
 
 const AC = {

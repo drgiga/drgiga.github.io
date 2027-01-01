@@ -75,7 +75,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Financeiro > O 
   });
 
   it("Total soma Site e Olist uma vez só; cancelada, marketplace e pedido sem pagamento ficam fora", async () => {
-    const p = await abrir(); expect(await p.innerText('[data-fnhoje]')).toContain("R$ 656,60 em 5 vendas"); await p.click("[data-fnhoje]");
+    const p = await abrir(); expect(await p.locator(".fnor button").allInnerTexts()).toEqual(["A receber · 1", "Vendas"]); await p.click("[data-fnhoje]");
     expect(await hero(p)).toMatch(/TOTAL DE HOJE[\s\S]*R\$ 656,60[\s\S]*5 vendas[\s\S]*R\$ 499,60[\s\S]*R\$ 157,00/i); expect(await linhas(p)).toBe(5);
     expect(await p.innerText(".feg")).toMatch(/Pix\s+R\$ 499,60\s+Cartão\s+R\$ 100,00\s+Dinheiro\s+R\$ 50,00\s+Outras\s+R\$ 7,00/);
     const t = await tela(p); expect(t).not.toMatch(/Cancelada|Cliente ML|Taxas da maquininha/); expect(t).toContain("Fora do total: 1 pedido do site sem pagamento registrado, R$ 249,80"); expect(t).toMatch(/Balcão Cartão\s+Olist PDV · Cartão · vendido/);
@@ -117,6 +117,15 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Financeiro > O 
     await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, forma, itens, itens_ok, cliente_fone, lido_em) VALUES (9010,'9010',?,'Davi Desistiu',24980,'Aprovado','Pix','[]',1,'81977771010','x')").bind(dia(0)).run();
     const p = await abrir(); await p.click("[data-fnhoje]"); expect(await hero(p)).toContain("R$ 906,40"); expect(await p.locator(".fel", { hasText: "Davi Desistiu" }).innerText()).toMatch(/Olist · Pix/);
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id=9010").run(); expect(erros).toEqual([]); await p.close();
+  });
+  it("A receber e Vendas lado a lado; o voltar do aparelho volta ao Financeiro antes de sair, e quem veio do Início tem a seta (01/01)", async () => {
+    const p = await abrir(), modo = () => p.locator(".fnor .on").innerText(), ir = (t: string) => p.evaluate((t: string) => { const b = document.createElement("button"); b.dataset.go = t; document.querySelector("#main")!.append(b); b.click(); }, t);
+    await p.evaluate(() => (window as any).__painel.go("inicio")); await ir("receber"); await expect.poll(() => p.locator("#main .ph .back").innerText()).toContain("Início"); expect(await modo()).toContain("A receber");
+    await p.click("[data-fnhoje]"); expect(await modo()).toBe("Vendas"); await foto(p, "f8-vendas"); await p.locator(".fel").first().click(); await p.waitForSelector("#layer .sheet"); await p.goBack(); await expect.poll(() => p.locator("#layer .sheet").count()).toBe(0); expect(await modo()).toBe("Vendas");
+    await p.goBack(); await expect.poll(modo).toContain("A receber"); await foto(p, "f9-receber");
+    await p.click('[data-fngo="ab|Contas em aberto"]'); await p.waitForSelector(".clmh"); expect(await p.locator(".fnor").count()).toBe(0); await p.goBack(); await expect.poll(() => p.locator(".fnor").count()).toBe(1);
+    await p.click("[data-fnhoje]"); await p.click("[data-fnhome]"); expect(await modo()).toContain("A receber"); await p.goBack(); await expect.poll(() => p.evaluate(() => location.hash)).toBe("#inicio"); // troca pelos botões não deixa passo sobrando
+    await ir("receber"); await p.click("#main .ph .back"); await expect.poll(() => p.evaluate(() => location.hash)).toBe("#inicio"); expect(erros).toEqual([]); await p.close();
   });
   it("no celular, imprimir e planilha ficam nos três pontinhos ao lado da busca, sem título repetido (01/01)", async () => {
     for (const width of [390, 320]) {

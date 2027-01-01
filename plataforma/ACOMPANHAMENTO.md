@@ -92,7 +92,7 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - "Todos" confundia: em Novos não aparecia venda do Olist, que fica em Concluídos. Saiu. Ficam "Pedidos do site" (abre sempre aqui, com as etapas) e "Vendas do Olist" (lista única, sem etapas, com o aviso dos pedidos do site em andamento).
 - PDV e digitados juntos, com a etiqueta em cada venda; separar os dois só em Filtrar > De onde veio (`F.or`).
 - Os dois lados aparecem juntos só na busca escrita, em Cancelados e em Todos os pedidos (`pMix`). Os números das etapas contam só o site. Sem venda do Olist, os botões não aparecem (`pTemOl`).
-- Financeiro: "O que entrou" passa a se chamar "Vendas: site e Olist" (ou só "Vendas", na loja sem Olist). As contas não mudaram.
+- Financeiro: dois botões no alto, "A receber" e "Vendas" (`fnDois`), no lugar do quadrado "O que entrou". As contas não mudaram. O voltar do aparelho dentro de Vendas ou de uma lista volta ao Financeiro (`fnPasso`, `finHome`; antes saía para a tela anterior), e quem vem de outra tela tem a seta de voltar.
 - Topo mais baixo no celular (ok dele no cartão, 01/01 3h03): em Pedidos, Financeiro e Relatórios sai o título repetido; imprimir, exportar e planilha ficam nos três pontinhos ao lado da busca (`phc`, `maisT`, `tMais`). Quem vem de outra tela continua vendo o botão de voltar. No computador nada muda. CRM e Loja: mostrar imagem antes.
 - **Controles do painel:** nenhum ajuste novo. Testes: R32 novo; R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
 
