@@ -93,13 +93,14 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
 
-## Pedidos: site ou Olist, um de cada vez (01/01, pedido do Fernando; aprovado para publicar em 01/01 3h20, no cartão)
+## Pedidos: site ou Olist, um de cada vez (01/01, pedido do Fernando; NO AR em 01/01 4h05, oficial 86d7a034, painel 884496b3b0, volta da6b810d)
 - "Todos" confundia: em Novos não aparecia venda do Olist, que fica em Concluídos. Saiu. Ficam "Pedidos do site" (abre sempre aqui, com as etapas) e "Vendas do Olist" (lista única, sem etapas, com o aviso dos pedidos do site em andamento).
 - PDV e digitados juntos, com a etiqueta em cada venda; separar os dois só em Filtrar > De onde veio (`F.or`).
 - Os dois lados aparecem juntos só na busca escrita, em Cancelados e em Todos os pedidos (`pMix`). Os números das etapas contam só o site. Sem venda do Olist, os botões não aparecem (`pTemOl`).
 - Financeiro: dois botões no alto, "A receber" e "Vendas" (`fnDois`), no lugar do quadrado "O que entrou". As contas não mudaram. O voltar do aparelho dentro de Vendas ou de uma lista volta ao Financeiro (`fnPasso`, `finHome`; antes saía para a tela anterior), e quem vem de outra tela tem a seta de voltar.
 - Topo mais baixo no celular (ok dele no cartão, 01/01 3h03): em Pedidos, Financeiro e Relatórios sai o título repetido; imprimir, exportar e planilha ficam nos três pontinhos ao lado da busca (`phc`, `maisT`, `tMais`). Quem vem de outra tela continua vendo o botão de voltar. No computador nada muda. CRM e Loja: mostrar imagem antes.
 - Setinha de voltar (pedido dele, 01/01 3h21, "só onde for preciso"): no celular, em todas as telas, o botão "‹ Nome" vira uma setinha redonda no alto, antes da logo (`#hbk`). Ela toca no botão da própria tela, que fica escondido; com dois, vale o de dentro. No computador e na extensão do CRM continua o botão com o nome.
+- Para a próxima (leves, do supervisor): o "avançar" depois de sair de Contas em aberto cai em Pedidos; a seta da Janela de desconto ainda diz "Voltar para Loja" (agora é Aparência); Parceiros e Compartilhar abertos por atalho ficam sem setinha. Falta o teste do Fernando no iPhone.
 - **Controles do painel:** nenhum ajuste novo. Testes: R32 e R33 novos; R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
 
 ## Pedidos: origem à vista e Filtrar novo (31/12, pedido do Fernando)
