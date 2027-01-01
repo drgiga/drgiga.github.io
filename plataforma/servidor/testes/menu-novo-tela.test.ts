@@ -59,7 +59,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("menu novo na te
 
   it("computador: Produtos e Aparência no menu, nada sai", async () => {
     const p = await abrir({ width: 1366, height: 768 });
-    expect(await p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go + ":" + b.querySelector(".sdn").textContent))).toEqual(["inicio:Início", "crm:CRM", "pedidos:Pedidos", "receber:Financeiro", "clientes:Clientes", "parceiros:Parceiros", "clube:Clube", "relatorios:Relatórios", "produtos:Produtos", "vendas:Cupons", "vitrine:Aparência", "compartilhar:Compartilhar", "mais:Configurar"]);
+    expect(await p.evaluate(() => [...document.querySelectorAll("#side [data-go]")].map((b: any) => b.dataset.go + ":" + b.querySelector(".sdn").textContent))).toEqual(["inicio:Início", "crm:CRM", "pedidos:Pedidos", "receber:Financeiro", "clientes:Clientes", "parceiros:Parceiros", "clube:Clube", "avaliacoes:Avaliações", "relatorios:Relatórios", "produtos:Produtos", "vendas:Cupons", "vitrine:Aparência", "compartilhar:Compartilhar", "mais:Configurar"]);
     await p.click('#side [data-go="produtos"]'); await titulo(p, "Produtos"); expect(await p.textContent("#side .on")).toContain("Produtos"); expect((await p.locator(".sg2").boundingBox()).width).toBeLessThan(500);
     await p.click('#side [data-go="vitrine"]'); await titulo(p, "Aparência"); expect(await p.textContent("#side .on")).toContain("Aparência"); expect(erros).toEqual([]);
   }, 60_000);

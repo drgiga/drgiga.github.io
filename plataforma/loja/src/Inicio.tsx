@@ -1,5 +1,6 @@
 // Seções da página inicial: banners, bolinhas das categorias, lançamentos, mais vendidos, banners de categoria e "para você".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight, Bike, Check, ChevronLeft, ChevronRight, CreditCard, Package, Plus, QrCode, Sparkles, Star, Trophy, Truck, type LucideIcon,
 } from "lucide-react";
@@ -9,6 +10,8 @@ import {
   readDeviceOrders, type Settings,
 } from "./comum";
 import { ProductCard, readViewedProducts } from "./cartao";
+import { linkAvaliar } from "./Avaliacoes";
+import { convitePendente } from "./shim/avaliacoes";
 import {
   type Tab,
 } from "./navegacao";
@@ -1073,7 +1076,7 @@ export const CATEGORY_CARD_TINTS = [
 
 // "Pra você" na home (ideias 4 e 5, 17/12/2026): só aparece pra quem
 // já usou o site neste aparelho. Vistos recentemente, Comprar de novo
-// (último pedido) e, 2 dias depois do pedido, convite pra avaliar.
+// (último pedido) e o convite pra avaliar o pedido que chegou.
 export function ForYouSection({
   products,
   settings,
@@ -1094,6 +1097,8 @@ export function ForYouSection({
   const [viewedIds] = useState<number[]>(() => readViewedProducts());
   const [orders] = useState<DeviceOrder[]>(() => readDeviceOrders());
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  // Convite para avaliar (27/12): só depois que o pedido feito neste aparelho consta como entregue e passou a espera do painel.
+  const convite = useQuery({ queryKey: ["convite-avaliar"], queryFn: convitePendente, staleTime: 10 * 60_000, retry: false }).data ?? null;
   const byId = (id: number) => products.find((p) => p.id === id) ?? null;
   const viewed = viewedIds
     .map(byId)
@@ -1107,40 +1112,27 @@ export function ForYouSection({
       const st = flavorStock(x.p, x.it.flavor);
       return st === null || st > 0;
     });
-  const reviewable =
-    last && Date.now() - new Date(last.at).getTime() > 2 * 24 * 3600 * 1000
-      ? (last.items.map((it) => byId(it.productId)).filter(Boolean) as Product[])
-      : [];
-  if (viewed.length < 2 && again.length === 0 && reviewable.length === 0) return null;
-  const openReview = (p: Product) => {
-    onOpenProduct(p);
-    window.setTimeout(() => {
-      document
-        .querySelector('section[aria-label="Avaliações de clientes"]')
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 450);
-  };
+  if (viewed.length < 2 && again.length === 0 && !convite) return null;
   return (
     <section aria-label="Pra você" className="mt-12 sm:mt-16">
-      {reviewable.length > 0 && (
+      {convite && (
         <div className="mb-8 rounded-3xl bg-black p-4 text-white sm:p-5">
           <p className="flex items-center gap-2 font-display text-[18px] font-black uppercase">
             <Star size={19} className="fill-[#ffe14d] text-[#ffe14d]" aria-hidden /> Como foi seu pedido?
           </p>
           <p className="mt-1 text-[13px] text-white/75">
-            Sua avaliação ajuda outros clientes a escolher. Leva 10 segundos.
+            Sua avaliação ajuda outros clientes a escolher. Leva menos de um minuto.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {reviewable.slice(0, 4).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => openReview(p)}
+            {convite.itens.slice(0, 4).map((i) => (
+              <a
+                key={i.produtoId}
+                href={linkAvaliar(convite.c)}
                 className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-full bg-white px-3 text-left text-[13px] font-bold text-black"
               >
                 <Star size={14} className="shrink-0 fill-[#f5b301] text-[#f5b301]" aria-hidden />
-                <span className="line-clamp-1">Avaliar {p.name}</span>
-              </button>
+                <span className="line-clamp-1">Avaliar {byId(i.produtoId)?.name ?? i.nome}</span>
+              </a>
             ))}
           </div>
         </div>

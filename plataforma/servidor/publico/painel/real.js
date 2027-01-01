@@ -2330,7 +2330,7 @@ ${fixo ? "" : blocoLinha(linha, marca, cp?.skus ? cp : doPadrao(pad), cp?.pagina
     render(); abriu(); // só a lista de clientes, que demora mais, chega com a tela já aberta
     await abrirClientes();
     faixa(eu, n === 0);
-    window.__avisosPode = true; window.__avisosPronto?.(); window.__avisePronto?.(); // se o avisos.js ainda não chegou, ele começa sozinho quando chegar
+    window.__avisosPode = true; window.__avisosPronto?.(); window.__avisePronto?.(); window.__avalPronto?.(); // se o avisos.js ainda não chegou, ele começa sozinho quando chegar
     limparAvisos();
   })();
 })();

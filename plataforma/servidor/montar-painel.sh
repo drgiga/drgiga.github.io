@@ -25,6 +25,9 @@ assert h.count(_t) == 1
 h = h.replace(_t, _j.dumps(_novo))
 # Catálogo de exemplo da prévia (30/12): o painel real usa os produtos da loja (ljProds), então a lista fixa não vai para o ar.
 import re as _r2
+# Avaliações: a tela de verdade vem de publico/painel/avaliacoes.js; a de exemplo fica só na prévia (01/01)
+h, _n = _r2.subn(r"(?m)^V\.avaliacoes=.*\n", "", h); assert _n == 1
+h, _n = _r2.subn(r"(?m)^ if\(d\.av\)\{const a=S\.aval\.splice.*\n", "", h); assert _n == 1
 h, _n = _r2.subn(r"(?m)^const LJ_CATALOGO=\[.*\];$", "const LJ_CATALOGO=[];", h); assert _n == 1
 # Linhas que são só comentário ficam na fonte e não vão para o ar (29/12): a página estava no limite de 1 MB do teste de abertura.
 # É por linha e não entende o código: em texto de várias linhas (entre crases), nunca comece uma linha com "// " ou "/*", porque ela some do painel sem aviso.
@@ -50,8 +53,9 @@ vp = __import__("hashlib").sha256(pathlib.Path("publico/painel/comprovante.js").
 vn = __import__("hashlib").sha256(pathlib.Path("publico/painel/aniversario.js").read_bytes()).hexdigest()[:8]
 vi = __import__("hashlib").sha256(pathlib.Path("publico/painel/inicio.js").read_bytes()).hexdigest()[:8]
 vv = __import__("hashlib").sha256(pathlib.Path("publico/painel/voltar.js").read_bytes()).hexdigest()[:8]
+vz = __import__("hashlib").sha256(pathlib.Path("publico/painel/avaliacoes.js").read_bytes()).hexdigest()[:8]
 vf = __import__("hashlib").sha256(pathlib.Path("publico/painel/financeiro.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={vq}"></script>\n<script src="/painel/cancelar.js?v={vo}"></script>\n<script src="/painel/envio.js?v={ve}"></script>\n<script src="/painel/automacoes.js?v={vm}"></script>\n<script src="/painel/fila.js?v={vl}"></script>\n<script src="/painel/aniversario.js?v={vn}"></script>\n<script src="/painel/inicio.js?v={vi}"></script>\n<script src="/painel/financeiro.js?v={vf}"></script>\n<script src="/painel/voltar.js?v={vv}"></script>\n<script src="/painel/comprovante.js?v={vp}"></script>\n<script src="/painel/aviseme.js?v={vw}"></script>\n</body>')
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={vq}"></script>\n<script src="/painel/cancelar.js?v={vo}"></script>\n<script src="/painel/envio.js?v={ve}"></script>\n<script src="/painel/automacoes.js?v={vm}"></script>\n<script src="/painel/fila.js?v={vl}"></script>\n<script src="/painel/aniversario.js?v={vn}"></script>\n<script src="/painel/inicio.js?v={vi}"></script>\n<script src="/painel/financeiro.js?v={vf}"></script>\n<script src="/painel/voltar.js?v={vv}"></script>\n<script src="/painel/comprovante.js?v={vp}"></script>\n<script src="/painel/aviseme.js?v={vw}"></script>\n<script src="/painel/avaliacoes.js?v={vz}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
 # Nada de exemplo no painel real (25/12): sem o aviso de prévia, e com uma capa até o real.js trazer os dados da loja (ele tira a capa).
 import re
