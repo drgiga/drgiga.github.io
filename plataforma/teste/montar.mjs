@@ -44,7 +44,7 @@ for (const d of ["painel", "parceiro"]) cpSync(join(REPO, "plataforma/servidor/p
 cpSync(join(REPO, "plataforma/paginas"), SAI, { recursive: true });
 
 // 5. troca os endereços de verdade e marca as páginas
-const TROCAS = [["https://drgiga-plataforma.drgiga.workers.dev", URL_TESTE], ["https://drgigasuplementos.com.br", URL_TESTE], ["drgigasuplementos.com.br", new URL(URL_TESTE).host], ["https://drgiga.github.io", URL_TESTE], ["drgiga.github.io", new URL(URL_TESTE).host], ["https://wa.me/", URL_TESTE + "/teste/zap/"]];
+const TROCAS = [["https://drgiga-plataforma.drgiga.workers.dev", URL_TESTE], ["https://drgigasuplementos.com.br", URL_TESTE], ["drgigasuplementos.com.br", new URL(URL_TESTE).host], ["https://drgiga.github.io", URL_TESTE], ["drgiga.github.io", new URL(URL_TESTE).host], ["https://wa.me/", URL_TESTE + "/teste/zap/"], ["https://api.whatsapp.com/send?", URL_TESTE + "/teste/zap/?"]];
 const PROIBIDO = /drgiga\.github\.io|drgigasuplementos\.com\.br|loja-endereco" content|drgiga-plataforma\.|wa\.me\/|api\.whatsapp\.com|whatsapp:\/\/|api\.github\.com|raw\.githubusercontent|api\.tiny\.com|api\.asaas/;
 const SELO = '<div aria-hidden="true" style="position:fixed;left:0;top:50%;z-index:2147483647;transform:translateY(-50%);writing-mode:vertical-rl;background:#d90429;color:#fff;font:700 11px/1 system-ui,sans-serif;letter-spacing:.12em;padding:10px 4px;border-radius:0 6px 6px 0;pointer-events:none">TESTE</div>';
 const arquivos = (d) => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? arquivos(f) : [f]; });

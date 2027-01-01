@@ -88,10 +88,11 @@ export async function cancelarAviso(env: Env, token: unknown, todos = false) {
   return { ok: true };
 }
 /** Página do "Não quero mais avisos". Abrir não apaga nada (leitores de e-mail abrem links sozinhos): só o botão. */
-export function paginaSair(token: string, feito = false) {
-  const h = feito ? "<h1>Pronto</h1><p>Você não vai mais receber avisos de produto da loja.</p>"
-    : `<h1>Parar os avisos?</h1><p>Você deixa de ser avisado de todos os produtos que está esperando.</p><form method="post" action="/api/avise/sair?t=${encodeURIComponent(token)}"><button>Parar os avisos</button></form>`;
-  return new Response(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Avisos de produto</title><style>body{margin:0;background:#f4f4f2;color:#17171a;font:16px/1.5 system-ui,sans-serif}main{max-width:420px;margin:12vh auto 0;padding:0 20px}h1{font-size:26px;line-height:1.2;margin:0 0 8px}button{width:100%;min-height:52px;border:0;border-radius:12px;background:#111;color:#fff;font:700 16px system-ui,sans-serif;margin-top:10px}</style></head><body><main>${h}</main></body></html>`,
+const SAIR_AVISE = { rota: "/api/avise/sair", nome: "Avisos de produto", pergunta: "Parar os avisos?", texto: "Você deixa de ser avisado de todos os produtos que está esperando.", botao: "Parar os avisos", pronto: "Você não vai mais receber avisos de produto da loja." };
+export function paginaSair(token: string, feito = false, o = SAIR_AVISE) {
+  const h = feito ? `<h1>Pronto</h1><p>${o.pronto}</p>`
+    : `<h1>${o.pergunta}</h1><p>${o.texto}</p><form method="post" action="${o.rota}?t=${encodeURIComponent(token)}"><button>${o.botao}</button></form>`;
+  return new Response(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${o.nome}</title><style>body{margin:0;background:#f4f4f2;color:#17171a;font:16px/1.5 system-ui,sans-serif}main{max-width:420px;margin:12vh auto 0;padding:0 20px}h1{font-size:26px;line-height:1.2;margin:0 0 8px}button{width:100%;min-height:52px;border:0;border-radius:12px;background:#111;color:#fff;font:700 16px system-ui,sans-serif;margin-top:10px}</style></head><body><main>${h}</main></body></html>`,
     { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } });
 }
 
@@ -122,7 +123,7 @@ ${f.foto ? `<img src="${esc(f.foto)}" alt="" height="190" style="display:block;h
   };
 }
 
-const lerSite = (env: Env): Promise<Raw> => fetch(`${siteArquivos(env)}/dados.json`, { headers: { "User-Agent": "plataforma-loja" }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+export const lerSite = (env: Env): Promise<Raw> => fetch(`${siteArquivos(env)}/dados.json`, { headers: { "User-Agent": "plataforma-loja" }, signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 /** Histórico do CRM: quem já é cliente fica com a linha do aviso na ficha. É anotação, não mensagem de venda: não conta no descanso. */
 const anotarNoCrm = (env: Env, a: Raw, canal: string) => env.DB.prepare(`INSERT OR IGNORE INTO crm_registros (id, tipo, cliente, fone, nome, texto, por, criado_em, atualizado_em)
