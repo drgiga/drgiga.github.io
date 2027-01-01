@@ -4,6 +4,11 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Painel: menu novo da Loja e submenu em barra (01/01, ok do Fernando no cartão "Pode construir")
+- Celular: o botão Loja abre em Produtos, sempre na Lista. "Gerenciar" agora se chama Produtos e a edição da loja, Aparência, também no computador. Nada saiu do menu; os endereços (`#produtos`, `#vitrine`) são os mesmos.
+- Submenu de Produtos (Lista, Estoque, Avise-me) e de Compartilhar (Toda loja, Itens, Ofertas, Categorias, Kits) em barra (`.seg.sg2`); só o menu fica em quadrados (`.ptiles`). Tela nova com submenu segue esta regra.
+- Teste: `menu-novo-tela.test.ts`. Volta: reverter este commit (antes: 1fe72a9b). Falta o teste no iPhone.
+
 ## Clientes: aniversariantes, data na ficha e presente (30/12, ok do Fernando no cartão das 20h53, com o presente DESLIGADO)
 - Clientes > Aniversariantes abre em "7 dias" (Hoje, com "Dar parabéns", e Chegando). "Este mês" é a lista de sempre, com busca, seleção e parabéns para vários. "Sem data" = comprou nos últimos 90 dias e falta a data: abre a conversa com a pergunta pronta e anota ali mesmo.
 - Data: anotada em Ficha > Dados (dia e mês, sem o ano; grava em `clExtra`, só no painel, nada vai ao Olist). A do clube passou a chegar a Clientes e ao CRM (`nascClube`, `juntarPromoClube`). Vale nesta ordem: anotada no painel, Olist, clube. Sem o ano = `0000-MM-DD`: `rcDataBR` mostra só dia e mês. 29/02 vale em 28/02 nos anos sem o dia 29 (`nivEm`).
@@ -94,7 +99,8 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Os dois lados aparecem juntos só na busca escrita, em Cancelados e em Todos os pedidos (`pMix`). Os números das etapas contam só o site. Sem venda do Olist, os botões não aparecem (`pTemOl`).
 - Financeiro: dois botões no alto, "A receber" e "Vendas" (`fnDois`), no lugar do quadrado "O que entrou". As contas não mudaram. O voltar do aparelho dentro de Vendas ou de uma lista volta ao Financeiro (`fnPasso`, `finHome`; antes saía para a tela anterior), e quem vem de outra tela tem a seta de voltar.
 - Topo mais baixo no celular (ok dele no cartão, 01/01 3h03): em Pedidos, Financeiro e Relatórios sai o título repetido; imprimir, exportar e planilha ficam nos três pontinhos ao lado da busca (`phc`, `maisT`, `tMais`). Quem vem de outra tela continua vendo o botão de voltar. No computador nada muda. CRM e Loja: mostrar imagem antes.
-- **Controles do painel:** nenhum ajuste novo. Testes: R32 novo; R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
+- Setinha de voltar (pedido dele, 01/01 3h21, "só onde for preciso"): no celular, em todas as telas, o botão "‹ Nome" vira uma setinha redonda no alto, antes da logo (`#hbk`). Ela toca no botão da própria tela, que fica escondido; com dois, vale o de dentro. No computador e na extensão do CRM continua o botão com o nome.
+- **Controles do painel:** nenhum ajuste novo. Testes: R32 e R33 novos; R31 refeito; R25, R26, painel-real, pedidos-dia e financeiro-entrou acertados.
 
 ## Pedidos: origem à vista e Filtrar novo (31/12, pedido do Fernando)
 - Pedido: filtro mais moderno e a origem mais fácil. Aprovou o desenho e mandou publicar. NO AR desde 01/01 2h35 (Recife), oficial 1fe72a9b, volta 592dd858. A escolha "Todos" foi trocada em 01/01 (seção acima).

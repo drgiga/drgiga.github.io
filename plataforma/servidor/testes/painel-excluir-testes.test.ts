@@ -55,7 +55,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     expect((await env.DB.prepare("SELECT id FROM pedidos ORDER BY numero").all()).results.map((x: any) => x.id)).toEqual([recebido.id, espera.id, cliente.id, pago.id]);
     await foto("4-depois");
     // só cliente marcado: nada para excluir, e o botão leva ao cancelamento
-    await p.click(".tslk"); await p.click(`.pcards [data-psel="${cliente.numero}"]`); await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbcan]"); expect(await p.locator("[data-pbdelgo]").count()).toBe(0); await foto("5-cliente");
+    await p.click(".tslk:visible, #hbk:visible"); await p.click(`.pcards [data-psel="${cliente.numero}"]`); await p.click('[data-pb="del"]'); await p.waitForSelector("[data-pbcan]"); expect(await p.locator("[data-pbdelgo]").count()).toBe(0); await foto("5-cliente");
     await p.click("[data-pbcan]"); await p.waitForSelector("[data-pbgo]"); await foto("6-cancelar"); await p.click("[data-pbgo]");
     await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE id=?").bind(cliente.id).first()).situacao).toBe("cancelado");
     expect(await quantos()).toBe(4); expect(erros).toEqual([]);
@@ -99,10 +99,10 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("excluir vários
     await p.click("[data-fnpick]"); expect(await p.locator("#layer [data-rcb]").count()).toBe(2); await foto("s6-receber"); await p.click("#layer [data-close]");
     await p.click('[data-fngo="ts|Testes"]'); await p.waitForSelector(".rclist"); expect(await p.innerText(".rclist .fnft")).toContain("5 contas"); // 3 em aberto (um com entrada; o já pago não deve), 1 cancelado, 1 recebimento
     const lista = await p.innerText(".rclist"); expect(lista).not.toContain("Maria"); await foto("s7-fin-testes");
-    await p.click("[data-fnhome]"); await p.click('[data-fngo="tudo|"]'); await p.waitForSelector('[data-fnsit="ts"]'); expect(await p.innerText(".rclist")).not.toMatch(/teste/i);
+    await p.click("[data-fnhome]:visible, #hbk:visible"); await p.click('[data-fngo="tudo|"]'); await p.waitForSelector('[data-fnsit="ts"]'); expect(await p.innerText(".rclist")).not.toMatch(/teste/i);
     // engano: "Não é teste" volta para a fila
-    await ir("#pedidos"); await p.waitForSelector(".tslk"); await p.click(`.pcards [data-ped="${t1.numero}"] .pc-c`); await p.waitForSelector("[data-tsnao]"); await foto("s8-ficha"); await p.click("[data-tsnao]");
-    await expect.poll(marcados).toEqual([t2.id, m1.id, m2.id, m3.id]); await p.waitForSelector("[data-tsnao]", { state: "detached" }); await p.click(".tslk"); await expect.poll(() => conta("0")).toBe("3");
+    await ir("#pedidos"); await p.waitForSelector(".tslk", { state: "attached" }); await p.click(`.pcards [data-ped="${t1.numero}"] .pc-c`); await p.waitForSelector("[data-tsnao]"); await foto("s8-ficha"); await p.click("[data-tsnao]");
+    await expect.poll(marcados).toEqual([t2.id, m1.id, m2.id, m3.id]); await p.waitForSelector("[data-tsnao]", { state: "detached" }); await p.click(".tslk:visible, #hbk:visible"); await expect.poll(() => conta("0")).toBe("3");
     expect(erros).toEqual([]);
     if (FOTOS) { await p.setViewportSize({ width: 1280, height: 800 }); await foto("s9-pc"); }
   }, 120_000);

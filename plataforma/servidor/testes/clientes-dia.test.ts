@@ -113,7 +113,7 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
   it("voltar de um grupo devolve a tela no mesmo ponto; tocar em Clientes de novo volta ao começo", async () => {
     await casa(); const y = () => ev(() => document.querySelector("#rol")!.scrollTop || scrollY);
     await p.locator('.cng [data-clmodo="nunca"]').scrollIntoViewIfNeeded(); const antes = await y(); expect(antes).toBeGreaterThan(100);
-    await p.click('.cng [data-clmodo="nunca"]'); await p.click(".clmh .back"); expect(Math.abs((await y()) - antes)).toBeLessThan(3);
+    await p.click('.cng [data-clmodo="nunca"]'); await p.click(".clmh .back:visible, #hbk:visible"); expect(Math.abs((await y()) - antes)).toBeLessThan(3);
     await p.click('.cng [data-clmodo="top"]'); await p.click('.ptiles [data-go="clientes"]'); expect(await p.locator(".cnres").count()).toBe(1);
   });
   it("entrada: resumo certo, quem comprou por último primeiro, grupos e listas com a contagem", async () => {

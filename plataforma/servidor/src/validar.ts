@@ -182,7 +182,7 @@ export function validarJanelaDesconto(j: Raw, cupons: Raw[], politica: boolean) 
   if (!int(j.voltaDias) || j.voltaDias < 1 || j.voltaDias > 365) throw new ErroUsuario("Janela de desconto: para ver de novo, de 1 a 365 dias.", 400, "voltaDias");
   texto(frase, 60, "Janela de desconto"); texto(letreiro, 80, "Janela de desconto");
   if (j.foto && !/^(c|banners)\/[\w-]+\.(webp|jpg|png)$/.test(String(j.foto))) throw new ErroUsuario("Janela de desconto: escolha a foto de novo.", 400, "foto");
-  if (ativo && !politica) throw new ErroUsuario("Para mostrar a janela de desconto, escreva a política de privacidade em Loja > Rodapé.", 400, "politica");
+  if (ativo && !politica) throw new ErroUsuario("Para mostrar a janela de desconto, escreva a política de privacidade em Aparência > Rodapé.", 400, "politica");
   if (ativo && !frase) throw new ErroUsuario("Janela de desconto: escreva a frase.", 400, "frase");
   if (ativo && (!c || c.ativo === false || !["percent", "fixed"].includes(c.tipo) || c.selo || Array.isArray(c.skus))) throw new ErroUsuario("Janela de desconto: escolha um cupom ligado, que valha para a loja toda.", 400, "cupom");
   return { ativo, segundos: j.segundos, voltaDias: j.voltaDias, cupom, frase, letreiro, email: j.email !== false, ...(j.foto ? { foto: String(j.foto) } : {}) };
