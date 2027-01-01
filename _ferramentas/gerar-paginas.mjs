@@ -85,7 +85,7 @@ for (const nome of marcas.values()) {
   grava(caminho, pagina({ caminho, titulo: `${nome} | ${LOJA}`, descricao: corta(`Produtos ${nome} na ${LOJA}. ${PADRAO}`) }));
   urls.push(caminho);
 }
-for (const [chave, nome, indexar] of [["marcas", "Marcas", true], ["ofertas", "Ofertas", true], ["mais-vendidos", "Mais vendidos", true], ["favoritos", "Favoritos", false]]) {
+for (const [chave, nome, indexar] of [["marcas", "Marcas", true], ["ofertas", "Ofertas", true], ["mais-vendidos", "Mais vendidos", true], ["favoritos", "Favoritos", false], ["avaliar", "Avaliar minha compra", false]]) {
   const caminho = `/${chave}/`;
   grava(caminho, pagina({ caminho, titulo: `${nome} | ${LOJA}`, descricao: `${nome} na ${LOJA}. ${PADRAO}`, indexar }));
   if (indexar) urls.push(caminho);
@@ -96,4 +96,4 @@ writeFileSync(join(RAIZ, "404.html"), base.replace(/<link rel="canonical"[^>]*>\
 const hoje = new Date().toISOString().slice(0, 10);
 writeFileSync(join(RAIZ, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${SITE}${u}</loc><lastmod>${hoje}</lastmod></url>`).join("\n")}\n</urlset>\n`);
 writeFileSync(join(RAIZ, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /ajustes/\nDisallow: /teste-leitor/\nDisallow: /_ferramentas/\nSitemap: ${SITE}/sitemap.xml\n`);
-console.log(`${np} produtos (${fora} fora da vitrine: noindex e fora do sitemap), ${nc} categorias, ${marcas.size} marcas, 4 seções, sitemap com ${urls.length} endereços`);
+console.log(`${np} produtos (${fora} fora da vitrine: noindex e fora do sitemap), ${nc} categorias, ${marcas.size} marcas, 5 seções, sitemap com ${urls.length} endereços`);

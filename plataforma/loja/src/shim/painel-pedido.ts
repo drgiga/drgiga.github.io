@@ -5,6 +5,8 @@
 // Se o envio falhar (24/12), a cópia fica guardada neste aparelho e vai de novo sozinha: em alguns segundos, quando a
 // internet volta ou quando a loja é reaberta. Tem dado pessoal, então sai do aparelho assim que o painel confirma ou
 // depois de 24 horas. O servidor reconhece a repetição (mesmo número e telefone) e não cria outro pedido.
+import { guardarLinkAvaliar } from "./avaliacoes";
+
 const CHAVE = "drgiga:pedidos-a-enviar";
 const PRAZO = 24 * 3600_000;
 const MAXIMO = 5;
@@ -73,7 +75,10 @@ async function mandar(base: string, p: Pendente): Promise<RespostaPainel | null>
       // a tela já tinha desistido de esperar: fica na fila só para o painel saber que o cliente viu um erro
       gravar(ler().filter((x) => x.id !== p.id || (r.ok && x.dados.unconfirmed === true && p.dados.unconfirmed !== true)));
     }
-    return r.ok ? ((await r.json().catch(() => null)) ?? {}) : null;
+    if (!r.ok) return null;
+    const j = (await r.json().catch(() => null)) ?? {};
+    guardarLinkAvaliar(j.c); // para convidar a avaliar quando o pedido chegar
+    return j;
   } catch {
     return null; // sem internet: fica guardado
   } finally {

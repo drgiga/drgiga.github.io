@@ -4,6 +4,20 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Avaliações de clientes (27/12, pedido e desenho aprovados pelo Fernando; em teste, fora da loja até o ok dele)
+- Só quem comprou avalia, pelo link do próprio pedido (`/avaliar/?c=...`), depois de entregue ou retirado. Uma avaliação por produto do pedido, com nota, texto e até 3 fotos. Nada aparece na loja antes de aprovar no painel. O formulário aberto que mandava avaliação pelo WhatsApp saiu.
+- Na loja: página do produto (média, contagem por nota, lista, resposta da loja), estrelas nos cartões, "Quem comprou, aprovou" depois dos mais vendidos (só notas 4 e 5 com texto) e o convite "Como foi seu pedido?" no aparelho que comprou. Nota baixa aprovada conta na média e aparece no produto. O nome sai abreviado.
+- As avaliações não passam pelo Publicar: vêm de `/api/avaliacoes` e mudam em até 1 minuto. Sem servidor, sem a migração ou desligadas, a loja abre igual, sem avaliação.
+- As fotos são reduzidas no celular do cliente (até uns 290 KB, sem a localização) e ficam no banco, não no repositório.
+- Arquivos: `servidor/src/avaliacoes.ts`, migração 0049 (só tabelas novas), `publico/painel/avaliacoes.js`, `loja/src/Avaliacoes.tsx`, `loja/src/shim/avaliacoes.ts`. Testes: `testes/avaliacoes.test.ts`, `testes/painel-avaliacoes.test.ts`, `loja/testes/avaliacoes.cjs`.
+- Voltar atrás: reverter o commit; as tabelas podem ficar.
+- 27/12: ajuste na resposta do pedido repetido.
+- 01/01: no painel, a tela abre por uma linha no fim do CRM (em Atender) e pelo menu do computador. Código em `publico/painel/avaliacoes.js`; a página só tem dois ganchos (`S.avCrm`, `S.avPed`).
+- 01/01: pedido de avaliação por e-mail (`pedirPorEmail`, migração 0091), **nasce desligado**. No máximo um por semana a cada pessoa, das 9h às 20h, a quem deixou e-mail, só para pedidos que vencem a espera depois de ligar (não escreve a clientes antigos). Não vai a quem o painel mostra como "não quer mensagem" (mesma conta de `converterCliente`) nem a quem tocou em sair. Falhou 4 vezes ou o endereço não aceita: o pedido continua em "Para pedir". O convite, por e-mail ou WhatsApp, entra no histórico do cliente como conversa (não conta no descanso das promoções).
+- O e-mail da Cloudflare é só para aviso ligado a uma compra, nunca promoção: o texto não leva oferta nem cupom. A página deles não diz se pedido de avaliação conta como aviso. Ligar para os clientes depende do ok do Fernando e da política de privacidade citar as avaliações.
+- Ordem de subida: as migrações 0049 e 0091 vão antes ou junto do servidor.
+- Falta: vídeo (custo de guardar os arquivos a conferir) e WhatsApp automático (depende do WhatsApp oficial; o painel mostra "Ainda não").
+
 ## Clientes: tela nova, "A conquistar" no CRM e filtro na busca (01/01/2027, construção aprovada pelo Fernando; PUBLICAR espera outro ok)
 
 - Código novo em `servidor/publico/painel/clientes.js` (a página está a menos de 1,5 KB do limite). O `painel.tpl.html` só tem os ganchos `CLI.*`; sem o arquivo, a tela antiga continua.
@@ -677,6 +691,7 @@ Trava LIGADA em 23/12 23h58 (Recife): Pages em "GitHub Actions". Conferido no ar
 - **Rodapé** (28/12): Loja > Rodapé. A política de privacidade mora só ali e abre direto em `/#politica-de-privacidade`, em qualquer página, também com o rodapé desligado; janelas e avisos apontam para esse endereço em vez de repetir o texto. O olho liga e desliga; CNPJ, razão social, Instagram, frase, trocas, privacidade, e o que mostrar (`config.rodape`).
 - **Cupom no carrinho** (28/12): Configurar > Pedido e checkout > "Tem cupom?" no carrinho (`config.pagamento.cupomNoCarrinho`; sem a chave = ligado).
 - **Busca por necessidade** (28/12): Loja > Topo da loja > Busca e carrinho. Ligar ou desligar (`config.busca.necessidades`; sem a chave = ligada). As palavras ainda ficam no código (search.ts).
+- **Avaliações** (27/12): CRM > Avaliações > botão de ajuste. Dias de espera, aceitar foto, cupom de agradecimento (vale para qualquer nota), mensagem do convite, onde aparece (produto, cartões, página inicial) e título da página inicial. Por e-mail (01/01): ligar, texto e "Mandar teste".
 - **Aviso de pedido** (26/12): sino do painel. Avisar neste aparelho, Mandar teste, remover outros aparelhos, e o que avisa: pedido pago no site, pedido em dinheiro, pedido pelo WhatsApp (este vem ligado só enquanto o pagamento online está desligado; KV `ajuste:avisos`).
 - Aviso de recompra: Clientes > Produto acabando > botão de ajuste (mensagem, dias de antecedência, duração de cada produto; 0 desliga).
 - **Temas da loja** (24/12): Loja > Temas (ou Configurar > Temas da loja). Desligado, Ligar agora ou Por data; frase no letreiro (opcional); cada enfeite com seu botão. Carnaval e São João, um ligado por vez; Ver na loja.

@@ -42,7 +42,7 @@ export function isOfferProduct(p: Product): boolean {
 
 export function routeHash(): string {
   const h = window.location.hash;
-  if (!PATH_ROUTES || /^#(produto-|categoria-|marca-|marcas$|mais-vendidos$|ofertas$|favoritos$|inicio$)/.test(h)) return h;
+  if (!PATH_ROUTES || /^#(produto-|categoria-|marca-|marcas$|mais-vendidos$|ofertas$|favoritos$|avaliar$|inicio$)/.test(h)) return h;
   const path = window.location.pathname.replace(/\/+$/, "");
   let m = /^\/produto\/(.+)$/.exec(path);
   if (m) return `#produto-${m[1]}`;
@@ -50,13 +50,14 @@ export function routeHash(): string {
   if (m) return `#categoria-${m[1]}`;
   m = /^\/marca\/(.+)$/.exec(path);
   if (m) return `#marca-${m[1]}`;
-  m = /^\/(mais-vendidos|ofertas|favoritos|marcas)$/.exec(path);
+  m = /^\/(mais-vendidos|ofertas|favoritos|marcas|avaliar)$/.exec(path);
   if (m) return `#${m[1]}`;
   return h;
 }
 export function routeUrl(hash: string): string {
   if (!PATH_ROUTES) return hash;
-  const q = window.location.search;
+  // o "c" é o link pessoal de avaliar o pedido: não acompanha o cliente para o resto da loja
+  const q = hash === "#avaliar" ? window.location.search : window.location.search.replace(/([?&])c=[^&]*&?/, "$1").replace(/[?&]$/, "");
   if (hash === "#inicio") return `/${q}`;
   let m = /^#produto-(.+)$/.exec(hash);
   if (m) return `/produto/${m[1]}/${q}`;
@@ -64,7 +65,7 @@ export function routeUrl(hash: string): string {
   if (m) return `/categoria/${m[1]}/${q}`;
   m = /^#marca-(.+)$/.exec(hash);
   if (m) return `/marca/${m[1]}/${q}`;
-  m = /^#(mais-vendidos|ofertas|favoritos|marcas)$/.exec(hash);
+  m = /^#(mais-vendidos|ofertas|favoritos|marcas|avaliar)$/.exec(hash);
   if (m) return `/${m[1]}/${q}`;
   return hash;
 }
@@ -72,7 +73,7 @@ export function routeUrl(hash: string): string {
 // Páginas de seção da home ("Ver todos"): endereço próprio e
 // estável, no mesmo padrão do produto e da categoria.
 // Marcas (24/12/2026): "marcas" = todas; "marca-<nome>" = os produtos de uma.
-export type SectionRoute = "mais-vendidos" | "ofertas" | "favoritos" | "marcas" | `marca-${string}`;
+export type SectionRoute = "mais-vendidos" | "ofertas" | "favoritos" | "marcas" | "avaliar" | `marca-${string}`;
 
 /* ------------------------- Objetivos (quadradinhos) ------------------------ */
 
