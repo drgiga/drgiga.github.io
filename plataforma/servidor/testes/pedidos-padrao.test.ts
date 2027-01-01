@@ -84,6 +84,9 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Pedidos no padr
     await p.click("#main .back:visible"); await p.click("[data-pfopen]"); await p.click('[data-pfk="per|7"]'); await p.click("[data-pfok]"); await p.click(".pdl .pckh"); expect((await marc(p)).length).toBe(4); // o filtro mostra todas as etapas
     await etapa(p, "0"); expect(await marcados()).toEqual([[], 0]); await p.close();
     const q = await abrir({ width: 1366, height: 800 }); await q.click(`[data-psel="${novo.numero}"]`); await q.click('.nv-col.kf [data-ofil="f"]'); expect(await marc(q)).toEqual([]); expect(await q.locator(".pbulk").count()).toBe(0);
+    // pelo menu, sair de "Todos os pedidos" também volta para a fila: nada fica marcado
+    await q.click("[data-pdmenu]"); await q.click('#layer [data-ofil="todos"]'); await q.click(".pdl .pckh"); expect((await marc(q)).length).toBeGreaterThan(1);
+    await q.click('#side [data-go="pedidos"]:visible'); expect(await marc(q)).toEqual([]); expect(await q.locator(".pbulk").count()).toBe(0);
     await q.close(); expect(erros).toEqual([]);
   }, 60_000);
 
