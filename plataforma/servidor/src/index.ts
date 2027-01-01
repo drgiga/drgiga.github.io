@@ -1,5 +1,6 @@
 import { anotarGasto, podeGastar, LIMITE_FUNDO, LIMITE_ESTOQUE } from "./gasto-d1";
 import { porcoesDaLoja } from "./recompra";
+import { guardarArte, lerArte, gravarFila } from "./envio-arte";
 import { apurarJuntos, juntosDaLoja, juntosDoPainel } from "./junto";
 import { criarLinkInfinitePay, conferirInfinitePay, avisoInfinitePay } from "./infinitepay";
 import { criarPixMercadoPago, dadosCartaoMercadoPago, pagarCartaoMercadoPago, conferirPixDoPedido, avisoMercadoPago, pagoNoMercadoPago, cancelarPixMercadoPago } from "./mercadopago";
@@ -549,6 +550,10 @@ async function painel(c: Ctx): Promise<Response | null> {
   if (rota("GET", "/api/admin/clientes")(c)) return json(await clientesCompletos(env));
   if (rota("GET", "/api/admin/crm")(c)) return json(await listarCrm(env));
   if (rota("PUT", "/api/admin/crm")(c)) return json(await salvarCrm(env, await lerJson(req, 210_000), por));
+  if (rota("POST", "/api/admin/envio/arte")(c)) return json(await guardarArte(env, (await lerJson(req, 2_200_000)).foto));
+  if (rota("PUT", "/api/admin/envio/fila")(c)) { const b = await lerJson(req, 210_000); return json(await gravarFila(env, b.de ?? null, b.fila ?? null, por)); }
+  const mea = url.pathname.match(/^\/api\/admin\/envio\/arte\/([0-9a-f]{16})$/);
+  if (mea && req.method === "GET") return json(await lerArte(env, mea[1]));
   if (rota("GET", "/api/admin/recompra/porcoes")(c)) return json(await porcoesDaLoja(env));
   if (rota("GET", "/api/admin/juntos")(c)) return json(await juntosDoPainel(env));
   if (rota("GET", "/api/admin/recebimentos")(c)) return json({ itens: await listarRecebimentos(env) });

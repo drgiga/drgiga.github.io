@@ -150,7 +150,7 @@ describe.skipIf(!pronto)("aviso de recompra no painel", () => {
     // a mesma regra vale para "Mandar promoção"
     const n = await p.evaluate(() => { const S = (window as any).__painel.S; return [S.cl.some((c: any) => c.id == 140), S.clMkt.find((c: any) => c.id == 140).soMkt]; }); expect(n).toEqual([false, "Mercado Livre"]); // à parte: fora de grupo e total (28/12)
     await p.click('[data-crmg=""]'); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]').catch(() => {});
-    const t = await p.locator(".sheet").innerText(); expect(t).toContain("Quem não quer mensagem"); expect(t).not.toContain("marketplace");
+    const t = await p.locator("#main").innerText(); expect(t).toContain("Quem não quer mensagem"); expect(t).not.toContain("marketplace");
   });
   it("só marketplace: não aparece em Clientes, nem na busca (Fernando, 30/12); quem também comprou direto conta e mostra só as diretas", async () => {
     await p.keyboard.press("Escape"); await p.evaluate(() => { const P = (window as any).__painel; P.closeSheet?.(); P.S.clModo = ""; P.S.clQ = ""; P.go("clientes"); });

@@ -93,7 +93,7 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - Link de produto no banner: a lista de escolha era fixa (cópia antiga do catálogo, 15 KB na página); agora são os produtos da loja (`ljProds`), e os fora do site vêm marcados. A página caiu de 998 KB para 985 KB (limite de 1 MB).
 - **Controles do painel:** nenhum ajuste novo; é o jeito de a tela funcionar.
 
-## Pedidos: site ou Olist, um de cada vez (01/01, pedido do Fernando; falta o ok dele para publicar)
+## Pedidos: site ou Olist, um de cada vez (01/01, pedido do Fernando; aprovado para publicar em 01/01 3h20, no cartão)
 - "Todos" confundia: em Novos não aparecia venda do Olist, que fica em Concluídos. Saiu. Ficam "Pedidos do site" (abre sempre aqui, com as etapas) e "Vendas do Olist" (lista única, sem etapas, com o aviso dos pedidos do site em andamento).
 - PDV e digitados juntos, com a etiqueta em cada venda; separar os dois só em Filtrar > De onde veio (`F.or`).
 - Os dois lados aparecem juntos só na busca escrita, em Cancelados e em Todos os pedidos (`pMix`). Os números das etapas contam só o site. Sem venda do Olist, os botões não aparecem (`pTemOl`).
@@ -152,6 +152,16 @@ Só o painel: loja e servidor não mudam, sem migração. Volta: reverter o comm
 - **Saiu do Início:** tirar do ar (a etiqueta leva a Dados da loja), Vender no balcão (fica em Criar e no fim do menu do computador), clientes para chamar e lembretes (CRM), sem foto e sem descrição (Produtos), e a explicação das origens (agora na janela do botão).
 - Se os pedidos não carregarem, o Início diz isso e oferece tentar de novo; nunca "Nenhum pedido esperando".
 - As janelas ficam em `publico/painel/inicio.js`, por causa do limite de 1 MB da página.
+
+## Fila de envio: Mandar mensagem com arte (01/01/2027, desenho aprovado pelo Fernando)
+
+- Mesma entrada de antes, agora chamada "Mandar mensagem": CRM, Clientes, cada lista e clientes marcados. Troca a janela antiga (`clCamp`), que só segue no aniversário, na barra da extensão e se `publico/painel/fila.js` não carregar.
+- Promoção: com "responda SAIR", descanso e contador do dia, como antes. Recado: sem SAIR e não conta no descanso (registro `conversa`, texto "Recado: nome"). Quem não quer mensagem fica fora dos dois.
+- Nomes: casal, empresa, título e nome estranho aparecem para conferir. Com parênteses, barra ou +, vai só o primeiro nome até a pessoa confirmar o casal. O ajuste fica em `recompra.nomes` e vale nos próximos envios; o cadastro não muda.
+- Um cliente por vez: copia a arte (PNG) e abre a conversa. Só "Enviei" vira registro, e quem já recebeu sai dos registros do CRM (número `f<fila>_<cliente>_xxxx`), nunca de uma conta à parte. O envio aberto fica em `recompra.fila` e continua em outro aparelho. Ele guarda também a conversa aberta sem resposta (`ab`, e no aparelho): se o painel fechar no meio, ao voltar pergunta "Enviou?". Grava por `PUT /api/admin/envio/fila`, que só aceita se o servidor ainda está no envio que a tela conhece; a releitura do CRM traz a troca feita em outro aparelho.
+- A arte fica 60 dias no KV (`envio-arte:`), só com login. Nada é enviado sozinho.
+- No computador abre por api.whatsapp.com (o wa.me estragava o emoji, a confirmar no aparelho); no celular segue o wa.me, que abre o aplicativo.
+- Falta testar de verdade: WhatsApp do computador da loja (colar, emoji, mesma aba) e iPhone (colar a arte com o texto).
 
 ## Automações no CRM (29/12, desenho aprovado pelo Fernando; só ajuste, NADA é enviado)
 Código em `servidor/publico/painel/automacoes.js`, fora da página por causa do limite de 1 MB. Não aparece na barra do WhatsApp nem na prévia solta.

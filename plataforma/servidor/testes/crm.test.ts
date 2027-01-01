@@ -122,6 +122,8 @@ const abrir = async (c = "") => { await p.goto(BASE + "/painel/" + c); await p.w
 const clientes = async () => { await p.evaluate(() => { const P = (window as any).__painel; P.S.clModo = P.S.clQ = ""; P.go("clientes"); }); await p.waitForSelector(".cnres"); };
 const ficha = async (nome: string) => { await p.evaluate(() => (window as any).__painel.closeSheet()); await clientes(); await p.fill("#clQ", nome); await p.click(".rclist .rco"); await p.waitForSelector(".crmtb"); };
 const gravou = async () => { await p.waitForTimeout(700); await p.evaluate(() => (window as any).__painelReal.espera()); };
+const comecar = async () => { await p.locator('[data-fl="comeca"]:visible').click(); await p.waitForSelector("#flNome"); };
+const encerrar = async () => { await p.click('.flh .ic'); await p.click('[data-fl="encerra"]'); await p.click('[data-fl="encerrasim"]'); await p.waitForSelector('.crmtabs'); };
 const crm = async (aba = "") => { await p.evaluate((a: string) => { const P = (window as any).__painel; P.closeSheet(); P.S.crmG = P.S.recAba = ""; P.S.crmAba = a; P.S.crmSel = null; P.S.crmQ = ""; P.go("crm"); }, aba); await p.waitForSelector(".crmtabs"); };
 const fila = async () => { await crm(); return p.$$eval(".crmh .rcr", (l: any[]) => l.map((x) => x.querySelector("b").textContent + ": " + x.querySelector("small").textContent)); };
 const chamar = async (nome: string) => { await crm(); const [n] = await Promise.all([ctx.waitForEvent("page"), p.click(`.crmh .rcr:has-text("${nome}") [data-crmat]`)]); const u = n.url(); await n.close(); await p.waitForTimeout(400); return u; };
@@ -146,9 +148,10 @@ describe.skipIf(!pronto)("no painel", () => {
     expect((await listarCrm(env)).itens).toMatchObject([{ tipo: "msg", texto: "Produto acabando", cliente: "101" }]);
     await abrir(); expect((await fila()).join()).not.toContain("Acaba Logo");
     await ficha("Acaba Logo"); expect(await p.textContent(".crmtl")).toContain("Você chamou no WhatsApp"); await fechar();
-    await crm(); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); expect(await p.textContent(".sheet")).toMatch(/Faltam\s*3\s*Já receberam\s*1/);
-    await p.click("[data-cpgo]"); const total = await p.textContent(".sheet h2"); expect(total).toBe("Enviando 1 de 3");
-    const [m] = await Promise.all([ctx.waitForEvent("page"), p.click("[data-cpsent]")]); await m.close(); await gravou();
+    await crm(); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); expect(await p.textContent("#main")).toMatch(/Faltam\s*3\s*Já receberam\s*1/);
+    await comecar(); expect(await p.textContent(".flcl small")).toContain("Cliente 1 de 3");
+    const [m] = await Promise.all([ctx.waitForEvent("page"), p.click('[data-fl="abre"]')]); await m.close(); await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.texto === "Promoção")).toHaveLength(0); // abrir não prova envio
+    const [m2] = await Promise.all([ctx.waitForEvent("page"), p.click('[data-fl="enviei"]')]); await m2.close(); await gravou();
     expect((await listarCrm(env)).itens.filter((x: any) => x.texto === "Promoção")).toHaveLength(1);
   });
   it("promoção mandada por outra ferramenta tira da recompra; conversa na ficha não", async () => {
@@ -247,11 +250,11 @@ describe.skipIf(!pronto)("no painel", () => {
     const m = await msgs(); expect(m.length).toBe(antes + 1); expect(m.find((x: any) => x.cliente === "101")).toMatchObject({ texto: "Produto acabando" }); expect(await p.$("#layer .sheet")).toBeNull(); expect(erros).toEqual([]);
   });
   it("promoção copiada: dois toques no Enviei contam uma vez e não pulam o próximo", async () => {
-    await api("PUT", "/api/admin/crm", { itens: [] }); await abrir(); await p.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } }); });
-    await crm(); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); await p.click("[data-cpgo]"); const nome = () => p.textContent("#layer .clhd b"), a = await nome(), tit = await p.textContent(".sheet h2"), n = +tit.split(" de ")[1]; expect(tit).toBe(`Enviando 1 de ${n}`);
-    await p.click("[data-cpcop]"); await p.waitForSelector(".crmcop"); await p.evaluate(() => { const b = document.querySelector(".crmcop [data-cpsent]") as any; b.click(); b.click(); (document.querySelector("[data-cpskip]") as any).click(); });
-    await p.waitForTimeout(500); expect(await p.textContent(".sheet h2")).toBe(`Enviando 2 de ${n}`); expect(await nome()).not.toBe(a); expect(await p.isVisible("[data-cpcop]")).toBe(true);
-    await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.texto === "Promoção")).toHaveLength(1); await fechar(); expect(erros).toEqual([]);
+    await api("PUT", "/api/admin/crm", { itens: [] }); await abrir(); await p.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } }); (window as any).open = () => ({}); });
+    await crm(); await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); await comecar(); const a = await p.textContent("#flNome"), sub = () => p.textContent(".flcl small"); expect(await sub()).toContain("Cliente 1 de ");
+    await p.click('[data-fl="soTx"]'); await p.waitForFunction(() => document.querySelector("#flNome")?.textContent?.startsWith("Enviou para")); await p.evaluate(() => { const b = document.querySelector('[data-fl="enviei"]') as any; b.click(); b.click(); (document.querySelector('[data-fl="pula"]') as any).click(); });
+    await p.waitForTimeout(800); expect(await sub()).toContain("Cliente 2 de "); await p.click('[data-fl="nao"]'); expect(await p.textContent("#flNome")).not.toBe(a); expect(await p.isVisible('[data-fl="soTx"]')).toBe(true);
+    await gravou(); expect((await listarCrm(env)).itens.filter((x: any) => x.texto === "Promoção")).toHaveLength(1); await encerrar(); expect(erros).toEqual([]);
   });
   it("promoção: descansa 15 dias, quem nunca recebeu vem primeiro, e a tela separa Faltam de Já receberam (30/12)", async () => {
     const m = (id: string, cliente: string, texto: string, d: number) => lemb({ id, tipo: "msg", texto, cliente, fone: "80000" + cliente, quando: undefined, avisar: undefined, em: new Date(Date.now() - d * 864e5).toISOString() });
@@ -259,9 +262,9 @@ describe.skipIf(!pronto)("no painel", () => {
     const nomes = ["Acaba Logo", "Outra Pessoa", "Sem Nada", "Comprou Ontem"];
     await p.click("[data-clpromo]"); expect(await p.innerText('[data-clpgo="todos"]')).toContain(`${nomes.length - 1} faltam · 1 já recebeu`); await p.click('[data-clpgo="todos"]');
     expect(await p.innerText("#cpFal")).toBe(String(nomes.length - 1)); expect(await p.innerText("#cpJa")).toBe("1"); await p.click("#cpJaL summary"); const v = new Date(Date.now() + 5 * 864e5), dm = String(v.getDate()).padStart(2, "0") + "/" + String(v.getMonth() + 1).padStart(2, "0"); expect(await p.innerText("#cpJaL")).toContain(nomes[0]); expect(await p.innerText("#cpJaL")).toContain("volta em " + dm);
-    await p.click("[data-cpgo]"); const vistos: string[] = []; for (let i = 0; i < nomes.length - 1; i++) { vistos.push((await p.textContent("#layer .clhd b"))!); await p.click("[data-cpskip]"); }
-    expect(vistos).not.toContain(nomes[0]); expect(vistos.at(-1)).toBe(nomes[2]); expect(vistos).toContain(nomes[1]); await fechar(); // 10 dias de outra mensagem não segura; promoção de 16 dias volta, no fim da fila
-    await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); await p.locator('label.sw:has(#cpDesc), .sw:has(#cpDesc)').first().click(); await p.click("[data-cpgo]"); expect(await p.textContent(".sheet h2")).toBe(`Enviando 1 de ${nomes.length}`); await fechar(); // desligou o Pular: manda para todos
+    await comecar(); const vistos: string[] = []; for (let i = 0; i < nomes.length - 1; i++) { vistos.push((await p.textContent("#flNome"))!); await p.click('[data-fl="pula"]'); }
+    expect(vistos).not.toContain(nomes[0]); expect(vistos.at(-1)).toBe(nomes[2]); expect(vistos).toContain(nomes[1]); await p.click('[data-fl="conclui"]'); // 10 dias de outra mensagem não segura; promoção de 16 dias volta, no fim da fila
+    await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); await p.locator('label.sw:has(#cpDesc), .sw:has(#cpDesc)').first().click(); await comecar(); expect(await p.textContent(".flcl small")).toContain(`Cliente 1 de ${nomes.length}`); await encerrar(); // desligou o Pular: manda para todos
     await p.click("[data-crmcfg]"); expect(await p.inputValue("#crmPd")).toBe("15"); await fechar(); expect(erros).toEqual([]);
   });
   it("aniversário aparece mesmo para quem recebeu promoção há pouco; parabéns já dado não repete (30/12)", async () => {
@@ -276,11 +279,11 @@ describe.skipIf(!pronto)("no painel", () => {
     const antiga = new Date(Date.now() - 3 * 864e5).toISOString();
     await api("PUT", "/api/admin/crm", { itens: [] }); await abrir(); await crm();
     const com = (n: number) => p.evaluate(([n, velha]: any) => { const S = (window as any).__painel.S; S.crm = [...Array.from({ length: n }, (_, i) => ({ id: "x" + i, tipo: "msg", txt: "Promoção", cliente: "z" + i, em: new Date().toISOString() })), { id: "v", tipo: "msg", txt: "Promoção", cliente: "zz", em: velha }, { id: "c", tipo: "conversa", txt: "Conversa", cliente: "zc", em: new Date().toISOString() }]; }, [n, antiga]);
-    const comeca = async () => { await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); const t = await p.innerText("#cpDia"); await p.click("[data-cpgo]"); expect(await p.innerText("#cpDia")).toBe(t); return t; };
-    await com(1); expect(await comeca()).toBe("1 enviada hoje"); await fechar(); await com(49); expect(await comeca()).toBe("49 enviadas hoje");
-    const [m] = await Promise.all([ctx.waitForEvent("page"), p.click("[data-cpsent]")]); await m.close(); await p.waitForTimeout(500);
-    expect(await p.innerText("#cpDia")).toContain("50 enviadas hoje. Melhor continuar amanhã"); expect(await p.isVisible("[data-cpsent]")).toBe(true); // avisa, mas o envio segue livre
-    await fechar(); await abrir(); await crm(); await p.click("[data-crmcfg]"); expect(await p.inputValue("#crmMx")).toBe("50"); await p.selectOption("#crmMx", "0"); await p.click("[data-crmcfgok]"); await com(80); expect(await comeca()).toBe("80 enviadas hoje"); await fechar();
+    const comeca = async () => { await p.click("[data-clpromo]"); await p.click('[data-clpgo="todos"]'); const t = await p.innerText("#cpDia"); await comecar(); expect(await p.innerText("#cpDia")).toBe(t); return t; };
+    await com(1); expect(await comeca()).toBe("1 enviada hoje"); await encerrar(); await com(49); expect(await comeca()).toBe("49 enviadas hoje");
+    for (const k of ["abre", "enviei"]) { const [m] = await Promise.all([ctx.waitForEvent("page"), p.click(`[data-fl="${k}"]`)]); await m.close(); await p.waitForTimeout(800); }
+    expect(await p.innerText("#cpDia")).toContain("50 enviadas hoje. Melhor continuar amanhã"); expect(await p.isVisible('[data-fl="enviei"]')).toBe(true); // avisa, mas o envio segue livre
+    await encerrar(); await gravou(); await abrir(); await crm(); await p.click("[data-crmcfg]"); expect(await p.inputValue("#crmMx")).toBe("50"); await p.selectOption("#crmMx", "0"); await p.click("[data-crmcfgok]"); await com(80); expect(await comeca()).toBe("80 enviadas hoje"); await encerrar();
     await p.click("[data-crmcfg]"); await p.selectOption("#crmMx", "50"); await p.click("[data-crmcfgok]"); await gravou(); expect(erros).toEqual([]);
   });
   it("negociação: pessoa nova, muda de etapa, motivo, e some da fila quando fecha", async () => {
