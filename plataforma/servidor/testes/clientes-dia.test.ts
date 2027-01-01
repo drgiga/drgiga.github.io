@@ -178,6 +178,20 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
     await casa(); await filtro("mais"); await p.selectOption('[data-clif="tipo"]', "Física"); await p.click("[data-clifok]"); const n = (await nomes()).length; await p.click("[data-clsalvarf]"); await p.click('[data-clsalv2="auto"]'); await p.fill("#clnN", "Pessoas"); await p.click("[data-clnovaok]"); expect((await nomes()).length).toBe(n); expect(await p.locator(".cllauto").innerText()).toContain("Já comprou");
     await p.click("[data-cleditf]"); await p.click('[data-clifw="mais"]'); await p.fill('[data-clif="min"]', "300"); expect(await verN()).toBe("Salvar na lista"); await p.click("[data-clifok]"); expect((await nomes()).length).toBe(2); await ev(() => { const S = (window as any).__painel.S; S.clListas = S.clListas.filter((l: any) => l.nome !== "Pessoas"); }); await casa();
   });
+  it("Selecionar todos soma com quem já estava marcado e só tira quem está na tela", async () => {
+    await casa(); const n = () => p.locator(".clselt b").innerText();
+    await p.click('.cjx[data-clck="101"]'); await p.click('.cjx[data-clck="102"]'); const tds = p.locator("[data-clitds]");
+    await p.fill("#clQ", "Natália"); await expect.poll(async () => (await nomes()).length).toBe(1);
+    const jaTinha = (await p.locator(".cjx").getAttribute("aria-pressed")) == "true", base = 2; expect(await tds.innerText()).toBe(jaTinha ? "Desmarcar todos" : "Selecionar todos");
+    if (jaTinha) { await tds.click(); expect(await n()).toBe("1 selecionado"); await tds.click(); expect(await n()).toBe("2 selecionados"); }
+    else { await tds.click(); expect(await n()).toBe(base + 1 + " selecionados"); expect(await p.locator('[data-clsa="all"]').innerText()).toBe("Desmarcar todos"); await p.click('[data-clsa="all"]'); expect(await n()).toBe("2 selecionados"); }
+    await p.fill("#clQ", ""); await expect.poll(async () => (await nomes()).length).toBe(4); expect(await p.locator('.cjx[aria-pressed="true"]').count()).toBe(2); await p.click('[data-clsa="sair"]');
+  });
+  it("lista automática feita com 'Comprou por' não leva quem nunca comprou", async () => {
+    await casa(); await filtro("mais"); await p.selectOption('[data-clif="orig"]', "Balcão"); await p.click("[data-clifok]"); const n = (await nomes()).length; expect(n).toBeGreaterThan(0);
+    expect(await ev(() => (window as any).__painel.S.cl.some((c: any) => !c.ped && c.orig == "Balcão"))).toBe(true);
+    await p.click("[data-clsalvarf]"); await p.click('[data-clsalv2="auto"]'); await p.fill("#clnN", "Do Olist"); await p.click("[data-clnovaok]"); expect((await nomes()).length).toBe(n); expect(await p.locator(".cllauto").innerText()).toContain("Já comprou");
+  });
   it("tipo de cadastro: fornecedor sai das listas, dos totais e das mensagens, com etiqueta, e volta quando a pessoa quiser (30/12)", async () => {
     const tipo = async (id: number, v: string) => { await ev((i: number) => { const b = document.createElement("button"); b.dataset.clv = String(i); document.querySelector("#main")!.append(b); b.click(); }, id); await p.click('#layer [data-crmaba$="|dados"]'); await p.selectOption("#layer [data-clcadm]", v); await ev(() => (window as any).__painelReal.conferirMudancas()); };
     const extra = async () => (await lerEstado(env)).clExtra?.["104"], promo = async () => { await ev(() => (window as any).__painel.go("crm")); await p.click("[data-clpromo]"); const t = await p.innerText("#layer"); await ev(() => (window as any).__painel.closeSheet(true)); await casa(); return t; };

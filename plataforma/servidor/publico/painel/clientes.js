@@ -73,6 +73,7 @@ function topo(a){const n=abAb().length,T=[['','Lista'],['grupos','Grupos'],...(n
  return ph('Clientes',planBt('clientes'))+pseg('clientes')+`<div class="crmtabs cjtb" role="group" aria-label="Partes de Clientes">${T.map(([k,l,q])=>`<button class="${a==k?'on':''}" aria-pressed="${a==k}" data-clitab="${k}">${l}${q?`<em>${q}</em>`:''}</button>`).join('')}</div>`}
 // o botão de filtrar mora só aqui e em .cjf: bolinha azul dentro da busca, com os 3 tracinhos (Fernando, 01/01, 18h53)
 const busca=(fl=1,ph2)=>{const n=nAt(S.clF);return `<div class="cjt"><div class="pxsearch">${I('search','s')}<input id="clQ" placeholder="${ph2||`Buscar em ${mil(cliN().length)} clientes`}" value="${esc(S.clQ||'')}" autocomplete="off" aria-label="Buscar clientes por nome, telefone, bairro ou e-mail">${fl?`<button class="cjf" data-clifab aria-label="Filtrar e ordenar${n?', '+n+(n==1?' filtro ligado':' filtros ligados'):''}" title="Filtrar e ordenar">${I('mais')}${n?`<em>${n}</em>`:''}</button>`:''}</div></div>`};
+CLI.tds=L=>{const A=new Set(S.clSel||[]);return L.length>0&&L.every(c=>A.has(c.id))};
 const ORC={ult:'Última compra',gasto:'Mais gastou',nome:'Nome',novo:'Cadastro novo'};
 function grupos(){const cnt=k=>S.cl.filter(CLM[k][3]).length,L=cliN();
  const b=(k,ic,c,t,d,n)=>`<button data-clmodo="${k}"><span class="pxi ${c}">${I(ic,'s')}</span><span class="t"><b>${esc(t)}</b><small>${esc(d)}</small></span><em>${typeof n=='number'?mil(n):n}</em>${I('chev','s')}</button>`;
@@ -100,7 +101,7 @@ CLI.tela=()=>{if(BARRA||S.clEst)return '';let m=S.clModo||'';if(m=='todos')m=S.c
  const head=m?`<div class="clmh">${bkB('data-clmodo=""','Clientes')}<div><b>${esc(M[0])}</b><small>${mil(L.length)} cliente${L.length==1?'':'s'}${m=='top'?' que mais gastaram':''}${podem!=L.length&&m!='optout'?` · ${mil(podem)} pode${podem==1?'':'m'} receber mensagem`:''}</small></div>${lst?`<button class="btn s ic" data-cllmenu="${lId}" aria-label="Opções da lista" title="Opções da lista">${I('dots','s')}</button>`:''}</div>`:'';
  const acts=m||at.length?[m=='optout'?`<button class="btn p" data-clpkopen="nomsg">${I('plus','s')}Marcar clientes</button>`:'',msg,salva].join(''):'';
  const chips=at.length?`<div class="clach">${at.map(k=>`<button class="chip on" data-clfx1="${k}">${esc(clFLabel(k,F))}${I('x','s')}</button>`).join('')}<button class="btn lk" data-clfclr>Limpar</button></div>`:'';
- const tds=SL.length&&SL.length>=L.length,linha=L.length?`<div class="cjl"><button data-clitds class="${tds?'on':''}" aria-pressed="${!!tds}"><i>${I('check')}</i>${tds?'Desmarcar todos':'Selecionar todos'}</button>${m=='aniv'||m=='top'?'':`<button class="cjo2" data-clior="" aria-label="Ordem: ${ORD[ordDe(m)]}. Toque para mudar"><span>Ordem:</span> <b>${ORC[ordDe(m)]}</b>${I('chev')}</button>`}</div>`:'';
+ const tds=CLI.tds(L),linha=L.length?`<div class="cjl"><button data-clitds class="${tds?'on':''}" aria-pressed="${!!tds}"><i>${I('check')}</i>${tds?'Desmarcar todos':'Selecionar todos'}</button>${m=='aniv'||m=='top'?'':`<button class="cjo2" data-clior="" aria-label="Ordem: ${ORD[ordDe(m)]}. Toque para mudar"><span>Ordem:</span> <b>${ORC[ordDe(m)]}</b>${I('chev')}</button>`}</div>`:'';
  const qts=!m&&(q||at.length)?`<p class="cjct">${pl(L.length)}${X.length?` e <b>${X.length}</b> a conquistar`:''}</p>`:'';
  const caixa=(c,h)=>h.replace('<div class="rcr ',`<div class="rcr ${SL.includes(c.id)?'clon ':''}`).replace('<button class="rco"',`<button class="cjx" data-clck="${c.id}" aria-pressed="${SL.includes(c.id)}" aria-label="Selecionar ${esc(c.nome)}"><i>${I('check')}</i></button><button class="rco"`);
  const vz=lst&&lst.tipo!='auto'&&!q&&!at.length?`<p class="sub">Lista vazia.</p><button class="btn p" data-claddl="${lId}">${I('plus','s')}Adicionar clientes</button>`:`<p class="sub">${q?`Ninguém com "${esc(q)}" ${m||at.length?'aqui':'no cadastro'}.`:'Nenhum cliente aqui.'}</p>${q&&(m||at.length)?'<button class="btn s" data-cltodosq>Procurar em todos os clientes</button>':''}`;
@@ -142,7 +143,8 @@ CLI.clica=(d,t)=>{
  if(d.clifab!==undefined){S._editL=null;fNovo(S.clF);return true}
  if(d.clifv!==undefined){fAbre();return true}
  if(d.clifw){fSub(d.clifw);return true}
- if(d.clitds!==undefined){const L=clLista().map(c=>c.id);S.clSel=(S.clSel||[]).length>=L.length?null:L;render();return true}
+ if(d.clitds!==undefined||d.clsa=='all'){const L=clLista(),ids=L.map(c=>c.id),I2=new Set(ids),A=S.clSel||[],R=CLI.tds(L)?A.filter(x=>!I2.has(x)):[...new Set([...A,...ids])];S.clSel=R.length?R:null;render();return true} // soma e tira só os que estão na tela: quem foi marcado em outra busca fica
+
  if(d.clck){const id=+d.clck,A=S.clSel||[];S.clSel=A.includes(id)?A.filter(x=>x!=id):[...A,id];if(!S.clSel.length)S.clSel=null;render();return true}
  if(d.clior!==undefined){if(d.clior){S.clOrd=d.clior;S.clMais=0;closeSheet();render()}else jan('Ordem','Clientes',`<div role="radiogroup" aria-label="Ordem">${Object.entries(ORD).map(([k,l])=>{const on=ordDe(S.clModo||'')==k;return `<button class="cjr ${on?'on':''}" role="radio" aria-checked="${on}" data-clior="${k}"><i></i>${l}</button>`}).join('')}</div>`);return true}
  if(d.clifo){D.o=d.clifo;document.querySelectorAll('#layer [data-clifo]').forEach(b=>{const on=b.dataset.clifo==D.o;b.classList.toggle('on',on);b.setAttribute('aria-checked',on)});return true}
@@ -150,7 +152,7 @@ CLI.clica=(d,t)=>{
  if(d.clifok!==undefined){if(eLst()){if(!clFAtivos(D.F).length)return toast('Escolha pelo menos um filtro'),true;S.clF=D.F;closeSheet();return clCrmClick(t,{clsalvarf:''})}
   S.clF=D.F;if(D.o!=ordDe(S.clModo||''))S.clOrd=D.o;S.clMais=0;S.clSel=null;closeSheet();render();rolTo(0);return true}
  // lista automática feita aqui guarda só quem já comprou, como na tela
- if(d.clsalv2=='auto'&&!S.clF?.nunca&&!S.clF?.pmin&&!S.clF?.orig){S.clF={...S.clF,pmin:1};return false}
+ if(d.clsalv2=='auto'&&!S.clF?.nunca&&!(S.clF?.pmin>0)){S.clF={...S.clF,pmin:1};return false}
  if(d.clisel){const c=crmCli(d.clisel);closeSheet();if(crmTela())go('clientes');if(S.clModo&&!clLista().includes(c))S.clModo='';S.clTab='';S.clSel=[...new Set([...(S.clSel||[]),c.id])];render();return true}
  if(d.clifora!==undefined){S._cliF=!S._cliF;S.clMais=0;render();return true}
  if(d.clitira){const c=crmCli(d.clitira);if(!c)return true;jan('Tirar deste grupo',c.nome,`<p class="cjp" style="margin:0">O que é este cadastro? Nada é apagado, e dá para pôr de volta.</p><div class="am cjm">${c.av?'':lin(`data-clicad="${esc(c.id)}|forn"`,'estoque','Fornecedor','Sai das listas e das mensagens')+lin(`data-clicad="${esc(c.id)}|uso"`,'pdv','Despesa ou uso interno','Sai das listas e das mensagens')}${lin(`data-clitirok="${esc(c.id)}"`,'x','Outro motivo','Só sai deste grupo. Continua na busca')}</div>`,cel()?{volta:`data-clv="${esc(c.id)}"`}:{});return true}
