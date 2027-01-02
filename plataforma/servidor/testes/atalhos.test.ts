@@ -118,6 +118,14 @@ describe.skipIf(!pronto)("Atalhos do painel", () => {
     expect(await p.evaluate(() => JSON.stringify((window as any).__painel.S.produtos.map((z: any) => [z.sku, z.v, z.st])))).toBe(q0); // só olhou: nada mudou
   });
 
+  it("Estoque: sabor escondido da loja vem marcado e fica fora da conta", async () => {
+    const e = await p.evaluate((s: string) => { const y = (window as any).__painel.S.produtos.find((z: any) => z.sku === s); (window as any).__vel = [y.vh, y.v[0][1]]; y.v[0][1] = 7; y.vh = [y.v[0][0]]; return { nome: y.v[0][0], resto: y.v.slice(1).reduce((a: number, v: any) => a + v[1], 0) }; }, A.sku);
+    await abrir(); await p.click('[data-atl="estoque"]'); await p.fill("#atq", A.sku); const c = p.locator(".atc").first();
+    expect((await c.locator(".atv span").first().innerText()).replace(/\s+/g, " ")).toBe(`${e.nome} 7 · fora do site`); expect(await c.locator(".atv span").nth(1).innerText()).not.toContain("fora do site");
+    expect(await c.locator(".atf").innerText()).toContain(e.resto > 0 ? e.resto + " em estoque" : "Esgotado");
+    await p.evaluate((s: string) => { const w = window as any, y = w.__painel.S.produtos.find((z: any) => z.sku === s); [y.vh, y.v[0][1]] = w.__vel; w.__painel.closeSheet(); }, A.sku);
+  });
+
   it("Estoque pelo código: mesma tela com o sabor marcado; repetido avisa; sem cadastro diz; o leitor de Produtos não muda", async () => {
     const ler = async () => { await abrir(); await p.click('[data-atl="estoque"]'); await p.click('[data-atl="ler"]'); await p.waitForSelector("#camV"); };
     await mostrar([UPC, 0.5]); await ler(); await p.waitForSelector(".atv .ach", { timeout: 8000 }); expect(await titulo()).toBe("Ver estoque"); expect(await p.locator("#camV").count()).toBe(0);

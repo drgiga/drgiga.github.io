@@ -24,13 +24,15 @@ function cupom(){const hoje=recLoc(Date.now()),L=S.cupons.map((c,i)=>[c,i]).filt
 
 // ---------- estoque: digitando ou pelo código, a mesma tela
 const LIM=15;let lidos=null; // lidos: o que a câmera achou, [[produto, variação]]
-function cartao(p,ach){const pr=p.pp||p.pr,t=stk(p);
- return`<section class="atc"><div class="ath"><img src="${fotoK(p.k)}" alt="" loading="lazy"><p><b>${esc(pN(p))}</b><span>${p.pp?`<s>${brl(p.pr)}</s> `:''}<strong>${brl(pr)}</strong>${S.pix?` · Pix ${brl(Math.round(pr*(1-S.pix/100)))}`:''}</span></p></div>${p.v?`<div class="atv">${p.v.map((v,i)=>{const a=p.vpr?.[i]??(p.va?.[i]?pr+p.va[i]:0);return`<span class="${v[1]>0?'':'z'}${ach.includes(i)?' ach':''}">${esc(v[0])}${a&&a!=pr?` (${brl(a)})`:''} <b>${v[1]>0?v[1]:'esgotado'}</b></span>`}).join('')}</div>`:''}
+// Sabor escondido da loja não existe para o cliente: aparece com o número, marcado, e não entra na conta de "em estoque"
+const fora=(p,v)=>(p.vh||[]).includes(v[0]),vende=p=>p.v?p.v.reduce((a,v)=>a+(fora(p,v)?0:v[1]),0):stk(p);
+function cartao(p,ach){const pr=p.pp||p.pr,t=vende(p);
+ return`<section class="atc"><div class="ath"><img src="${fotoK(p.k)}" alt="" loading="lazy"><p><b>${esc(pN(p))}</b><span>${p.pp?`<s>${brl(p.pr)}</s> `:''}<strong>${brl(pr)}</strong>${S.pix?` · Pix ${brl(Math.round(pr*(1-S.pix/100)))}`:''}</span></p></div>${p.v?`<div class="atv">${p.v.map((v,i)=>{const a=p.vpr?.[i]??(p.va?.[i]?pr+p.va[i]:0);return`<span class="${v[1]>0?'':'z'}${ach.includes(i)?' ach':''}">${esc(v[0])}${a&&a!=pr?` (${brl(a)})`:''} <b>${v[1]>0?v[1]:'esgotado'}</b>${fora(p,v)?' · fora do site':''}</span>`}).join('')}</div>`:''}
  <div class="atf"><span>${t>0?`<b>${t}</b> em estoque`:'<b>Esgotado</b>'}</span>${p.site?`<button class="btn go" data-sh="p" data-key="${esc(p.sku)}">${I('compartilhar','s')}Enviar ao cliente</button>`:'<small>Fora do site</small>'}</div></section>`}
 function lista(){const q=($('#atq')?.value||'').trim();
  if(lidos){const P=[...new Set(lidos.map(x=>x[0]))];return(lidos.length>1?'<p class="atn">Este código está em mais de um item. Confira qual é.</p>':'')+P.map(p=>cartao(p,lidos.filter(x=>x[0]==p).map(x=>x[1]))).join('')}
  if(!q)return'<p class="atn">Digite o nome do produto ou toque no leitor ao lado.</p>';
- const L=S.produtos.filter(p=>prodTem(p,q)).sort((a,b)=>(stk(b)>0)-(stk(a)>0));
+ const L=S.produtos.filter(p=>prodTem(p,q)).sort((a,b)=>(vende(b)>0)-(vende(a)>0));
  return L.length?L.slice(0,LIM).map(p=>cartao(p,[])).join('')+(L.length>LIM?`<p class="atn">Mais ${L.length-LIM}. Escreva mais do nome para achar.</p>`:''):'<p class="atn">Nenhum produto com esse nome.</p>'}
 function estoque(R,q=''){lidos=R||null;
  sheet('Ver estoque',`<div class="atw"><div class="atb"><label>${I('search')}<input id="atq" value="${esc(q)}" placeholder="Nome ou SKU" aria-label="Buscar produto no estoque" autocomplete="off" enterkeyhint="search"></label><button data-atl="ler" aria-label="Ler código de barras">${I('bar')}</button></div><div id="atr"></div></div>`,VOLTA);$('#atr').innerHTML=lista();
