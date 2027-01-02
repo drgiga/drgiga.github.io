@@ -4,6 +4,18 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Pedidos: separar bipando e trocar o sabor (02/01/2027, ok do Fernando no cartão "Pode construir" às 02h05 e na troca às 02h10; PUBLICAR espera outro ok)
+Só painel e servidor: a loja não muda e não tem migração. Funciona sem ERP. Volta: reverter o commit; `pedBip` e `pedBipCfg` ficam no banco sem uso.
+- **Etapas em ícones** na ficha: Pago, Separando, Separado, Na rua, Entregue (retirada: Pago, Separando, Pronto, Retirado). "Na entrega" e "A pagar" no lugar de Pago quando for o caso. "Separado" não é situação nova: é Separando com tudo conferido. Voltar etapa fica dentro da caixa.
+- **Conferência por unidade** em Separando: código de barras, SKU (a tela não mostra qual é) ou à mão. Sabor errado, produto de fora e sobra não contam; código repetido pergunta qual é. Fica no histórico do pedido quem conferiu e como. Vale entre aparelhos (`pedBip`, item a item, apagado quando o pedido sai de Separando).
+- **Etiqueta do cliente travada** até tudo bater; antes sai só a lista de separação. Saiu p/ entrega, postado e pronto p/ retirar também esperam, na ficha e em lote. É trava de tela: o servidor continua aceitando a mudança, como já era com "falta conferir os produtos".
+- **Trocar o sabor** (`src/trocar-sabor.ts`), só em Separando e só do mesmo produto: opções com estoque livre, mensagem pronta no WhatsApp, "O cliente aceitou". Troca tudo ou parte das unidades, baixa o novo e devolve o antigo no mesmo lote (só em pedido que controla estoque). O total do pedido não muda: preço diferente só avisa. Se o antigo acabou, sai da loja; com o Olist no comando, a marca `estoque:acabou` segura o zero até o número de lá zerar ou subir, sem ajuste somado. Nada é escrito no Olist: venda já lançada lá gera o lembrete "Troque também no Olist".
+- **Cartão do cliente** na ficha do pedido abre Cadastro em Clientes, com volta para o pedido.
+- **Etiquetas de SKU** (Code 128) em Produtos: itens com estoque sem código ou com código repetido, papel de 80 mm ou 10 x 15.
+- **Controles do painel:** Configurar > Separar bipando: ligar ou desligar (desligado volta a marcar na tela e a imprimir direto), mensagem da troca e Etiquetas de SKU.
+- Tela em `publico/painel/bipar.js`, fora da página (página com 999.302 bytes). Testes: `painel-bipar.test.ts` (inclui câmera simulada lendo a etiqueta impressa). `pedidos-dia`, `painel-impressao` e `voltar-pedido-tela` agora cobrem o modo desligado.
+- Depende do Fernando: testar no iPhone e imprimir uma etiqueta de SKU na impressora dele.
+
 ## Painel: botão do meio da barra no celular vira "Atalhos" (01/01/2027, lista do Fernando; "Pode tirar Pdv Olist por hora"; PUBLICAR espera outro ok)
 - Código novo em `servidor/publico/painel/atalhos.js`; o `painel.tpl.html` só tem os ganchos `ATL.*` e um segundo parâmetro em `scanSheet`. Sem o arquivo, a janela "Criar" antiga continua.
 - Produtos e Categorias abrem Compartilhar já na parte certa. Cupom lista os ligados e não vencidos, com Enviar. Estoque busca por nome ou SKU, ou pelo leitor ao lado, e mostra preço, Pix, estoque por sabor e "Enviar ao cliente"; pelo código, o sabor vem marcado.

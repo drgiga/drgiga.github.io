@@ -11,6 +11,7 @@ import { nomeDaGrade } from "./tipo-variacao";
 import type { Env, Raw } from "./tipos";
 import { agora, auditar, ErroUsuario, iguaisSeguro, tokenAleatorio } from "./util";
 import { pendentesPorItem } from "./estoque";
+import { acabados, soltarAcabados } from "./trocar-sabor";
 
 const BASE = "https://api.tiny.com.br/api2/";
 const POR_EXECUCAO = 25; // chamadas ao Olist por execução (Cloudflare grátis: 50 externas)
@@ -324,12 +325,13 @@ export const chaveSabor = (s: unknown) => norm(s).replace(/ /g, "");
 
 /** Compara o estoque do Olist (lido) com o do painel. Não muda nada. */
 export async function conferirOlistV2(env: Env) {
-  const [its, ps, vs, pend] = await Promise.all([
+  const [its, ps, vs, pend, fim] = await Promise.all([
     env.DB.prepare("SELECT * FROM olist_itens ORDER BY olist_id").all<Raw>(), // recriado no Olist com o mesmo código: o último cadastro (número maior) é o que vale
     env.DB.prepare("SELECT id, sku, nome, ativo, categoria, estoque, reservado, ajuste_local FROM produtos").all<Raw>(),
     env.DB.prepare("SELECT produto_id, rotulo, sku, estoque, reservado, ajuste_local, ativo FROM variacoes").all<Raw>(),
-    pendentesPorItem(env),
+    pendentesPorItem(env), acabados(env),
   ]);
+  const soltar: string[] = [];
   const porCodigo = new Map<string, Raw>(), filhos = new Map<number, Raw[]>();
   for (const i of its.results) {
     if (i.codigo) porCodigo.set(String(i.codigo).trim().toUpperCase(), i);
@@ -346,9 +348,12 @@ export async function conferirOlistV2(env: Env) {
   let iguais = 0;
   const comparar = (p: Raw, r: Raw, rotulo: string | null, i: Raw) => {
     const noSite = !!p.ativo && (rotulo == null || !!r.ativo);
-    pares.push({ olistId: i.olist_id, codigo: i.codigo, nome: p.nome, sku: p.sku, rotulo, estoque: Number(r.estoque ?? 0), reservado: Number(r.reservado ?? 0), noSite });
+    pares.push({ olistId: i.olist_id, produtoId: p.id, codigo: i.codigo, nome: p.nome, sku: p.sku, rotulo, estoque: Number(r.estoque ?? 0), reservado: Number(r.reservado ?? 0), noSite });
     if (i.saldo_em == null) { semSaldo.push({ id: p.id, nome: p.nome, rotulo }); return; }
-    const novo = alvo(disp(i), r, `${p.id}|${rotulo ?? ""}`);
+    const ch = `${p.id}|${rotulo ?? ""}`, d = disp(i);
+    pares[pares.length - 1].noOlist = d;
+    if (!fim.vale(ch, d)) soltar.push(ch);
+    const novo = fim.esconde(ch, d) ? Number(r.reservado ?? 0) : alvo(d, r, ch); // acabou na separação: fora da loja até o Olist mudar
     if (novo === r.estoque) { iguais++; return; }
     (ehFora(p.categoria) ? separados : mudancas).push({ id: p.id, nome: p.nome, sku: p.sku, categoria: p.categoria, rotulo, codigo: i.codigo, olistId: i.olist_id, antes: r.estoque, depois: novo, noSite });
   };
@@ -376,7 +381,7 @@ export async function conferirOlistV2(env: Env) {
     lidoEm: await Est.get(env, "olist2:lido"),
     completoEm: await Est.get(env, "olist2:completo"),
     itensOlist: its.results.length,
-    mudancas, separados, fora, semPar, semSaldo: semSaldo.length, iguais, pares,
+    mudancas, separados, fora, semPar, semSaldo: semSaldo.length, iguais, pares, soltar,
   };
 }
 
@@ -409,6 +414,7 @@ export async function aplicarOlistV2(env: Env, por: string) {
     await env.KV.put("dono:estoque", "plataforma"); // a cópia do site para; a loja passa a mostrar o estoque do painel na hora
     await Est.put(env, "olist2:auto", "1");
   }
+  await soltarAcabados(env, c.soltar);
   await Est.put(env, "olist2:aplicado", t);
   if (c.mudancas.length || primeira) await auditar(env, por, "estoque", "olist-v2", "aplicar estoque do Olist", null, { mudancas: c.mudancas.length, semPar: c.semPar.length, primeira });
   return { aplicadas: c.mudancas.length, semPar: c.semPar.length, primeira };

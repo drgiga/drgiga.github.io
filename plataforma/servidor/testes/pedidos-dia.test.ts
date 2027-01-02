@@ -14,6 +14,8 @@ let env: any, fim: any, nav: any;
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste" })); await importar(env, JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), "teste"); nav = await chromium.launch();
   await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: J, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Dono", email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env);
+  // aqui a loja está com "Separar bipando" desligado (confere marcando na tela); ligado, quem testa é painel-bipar.test.ts
+  await env.DB.prepare("INSERT INTO painel_estado (chave, valor, atualizado_em, por) VALUES ('pedBipCfg', '{\"on\":false}', '2027-01-02', 'teste')").run();
 }, 60_000);
 afterAll(async () => { await nav?.close(); await fim?.(); });
 

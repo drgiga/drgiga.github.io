@@ -37,6 +37,17 @@ export async function voltarEtapa(env: Env, id: string, de: unknown, por: string
   return { ok: true, de, para };
 }
 
+/** Separação conferida (Fernando, 02/01): fica no histórico quem conferiu e quanto foi bipado, pelo SKU ou à mão. Repetir o aviso não duplica a linha. */
+export async function anotarConferencia(env: Env, id: string, b: Raw, por: string) {
+  const n = (v: unknown) => Math.min(9999, Math.max(0, Math.trunc(Number(v)) || 0));
+  const bip = n(b?.bip), sku = n(b?.sku), mao = (Array.isArray(b?.mao) ? b.mao : []).slice(0, 30).map((x: unknown) => String(x).slice(0, 90)).filter(Boolean);
+  if (!bip && !sku && !mao.length) throw new ErroUsuario("Nada foi conferido ainda.");
+  const nota = ("Produtos conferidos: " + [bip && `${bip} ${bip === 1 ? "bipado" : "bipados"}`, sku && `${sku} pelo SKU`, mao.length && `à mão ${mao.join(", ")}`].filter(Boolean).join("; ")).slice(0, 500), t = agora();
+  const r = await env.DB.prepare(`INSERT INTO pedido_eventos (pedido_id, de, para, nota, por, em) SELECT id, situacao, situacao, ?1, ?2, ?3 FROM pedidos WHERE id=?4 AND situacao='separando'
+    AND COALESCE((SELECT nota FROM pedido_eventos WHERE pedido_id=?4 ORDER BY id DESC LIMIT 1),'')<>?1`).bind(nota, por, t, id).run();
+  return { ok: true, anotado: !!r.meta.changes };
+}
+
 /** Pedido novo, sem pagamento, com o mesmo cliente, produtos, preços e entrega do cancelado. Um pedido só tem uma cópia aberta por vez. */
 export async function duplicarPedido(env: Env, id: string, por: string) {
   const p = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Raw>();

@@ -35,7 +35,8 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { voltarEtapa, duplicarPedido, historicoDoPedido } from "./voltar-pedido";
+import { opcoesDeTroca, trocarSabor, trocaNoOlistFeita } from "./trocar-sabor";
+import { voltarEtapa, duplicarPedido, historicoDoPedido, anotarConferencia } from "./voltar-pedido";
 import { EM_ANDAMENTO, prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
 import { linkConectar, retornoOAuth, sincronizarDoOlist, webhookOlist, tokenAcesso, chaveTokens } from "./olist";
@@ -147,7 +148,7 @@ async function pedidosCompletos(env: Env) {
         }
       }
     })(),
-    env.DB.prepare(`SELECT i.pedido_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
+    env.DB.prepare(`SELECT i.pedido_id, i.produto_id, i.nome, i.variacao, i.sku, i.quantidade, i.unitario FROM pedido_itens i
       WHERE i.pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300) ORDER BY i.pedido_id, i.linha`).all<Raw>(),
   ]);
   const porPedido: Record<string, Raw[]> = {};
@@ -161,7 +162,7 @@ async function pedidosCompletos(env: Env) {
   for (const p of site as Raw[]) if (envios.has(p.id)) p.envio = envios.get(p.id);
   // tela nova de Pedidos (28/12): desde quando está na etapa, por que a entrega não deu certo, quando pagou e quando o dinheiro voltou
   const h = await historicoDosPedidos(env);
-  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota, sit_por: x.sit.por } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, devolvido_empresa: x.devolvido_empresa, devolvido_por: x.devolvido_por, atencao: x.atencao }); }
+  for (const p of site as Raw[]) { const x = h.get(p.id); if (x) Object.assign(p, x.sit?.para === p.situacao ? { sit_em: x.sit.em, sit_nota: x.sit.nota, sit_por: x.sit.por } : {}, { pago_em: x.pago_em, devolvido_em: x.devolvido_em, devolvido_empresa: x.devolvido_empresa, devolvido_por: x.devolvido_por, atencao: x.atencao, trocas: x.trocas, troca_olist: x.troca_olist }); }
   const situacoes = Object.fromEntries(Object.entries(SITUACOES).map(([k, s]) => [k, EM_ANDAMENTO.includes(k) && !s.vai.includes("cancelado") ? { ...s, vai: [...s.vai, "cancelado"] } : s]));
   const olist = (await vendasOlist(env, site)).map((o) => canc.has("OL" + o.olist_id) ? { ...o, canc: canc.get("OL" + o.olist_id) } : o);
   return { itens: site, olist, situacoes, agora: agora() };
@@ -169,11 +170,14 @@ async function pedidosCompletos(env: Env) {
 /** O que o histórico conta sobre cada pedido da lista: a última mudança de situação, o pagamento e a devolução. */
 async function historicoDosPedidos(env: Env) {
   const ev = (await env.DB.prepare(`SELECT pedido_id, de, para, nota, COALESCE((SELECT nome FROM admins WHERE email=por), por) AS por, em FROM pedido_eventos WHERE pedido_id IN (SELECT id FROM pedidos ORDER BY numero DESC LIMIT 300)
-    AND (de IS NOT para OR nota LIKE '%estornado%' OR nota LIKE 'Contestação%' OR nota LIKE 'Dinheiro devolvido%' OR nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%' OR nota LIKE 'Aviso conferido%') ORDER BY id`).all<Raw>()).results;
+    AND (de IS NOT para OR nota LIKE '%estornado%' OR nota LIKE 'Contestação%' OR nota LIKE 'Dinheiro devolvido%' OR nota LIKE 'ATENÇÃO%' OR nota LIKE '%não deu para confirmar%' OR nota LIKE 'Aviso conferido%' OR nota LIKE 'Trocou o sabor%' OR nota LIKE 'Falta trocar no Olist%' OR nota='Sabor trocado no Olist') ORDER BY id`).all<Raw>()).results;
   const m = new Map<string, Raw>(), dev = await empresasDevolvidas(env);
   for (const e of ev) {
     const x = m.get(e.pedido_id) ?? {}; m.set(e.pedido_id, x);
     if (e.de !== e.para) { x.sit = { para: e.para, em: e.em, nota: e.nota, por: e.por }; if (e.para === "pago" && e.de !== "separando") x.pago_em = e.em; }
+    else if (e.nota.startsWith("Trocou o sabor")) (x.trocas ??= []).push({ nota: e.nota, por: e.por, em: e.em });
+    else if (e.nota.startsWith("Falta trocar no Olist")) (x.troca_olist ??= []).push(e.nota);
+    else if (e.nota === "Sabor trocado no Olist") delete x.troca_olist;
     else if (e.nota.startsWith("Aviso conferido")) delete x.atencao; // "Já resolvi" no painel
     else if (/^ATENÇÃO|não deu para confirmar/.test(e.nota)) { x.atencao = e.nota; if (/pagamento confirmado/.test(e.nota)) x.pago_em = e.em; } // cobrança dupla, pago fora do prazo: antes ficava só no histórico
     else { // de qual empresa era o pagamento: o aviso dela diz no texto; no "Devolvi o dinheiro", vale o pagamento aposentado naquela hora
@@ -777,8 +781,13 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json(r);
   }
   // voltar uma etapa, duplicar o cancelado e ver o histórico (Fernando, 30/12)
-  const mvd = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/(voltar|duplicar|historico)$/);
+  const mvd = url.pathname.match(/^\/api\/admin\/pedidos\/(DG\d+)\/(voltar|duplicar|historico|conferido|troca|troca-olist)$/);
   if (mvd && req.method === "GET" && mvd[2] === "historico") return json(await historicoDoPedido(env, mvd[1]));
+  if (mvd && req.method === "POST" && mvd[2] === "conferido") return json(await anotarConferencia(env, mvd[1], await lerJson(req), por));
+  // trocar o sabor no meio da separação (Fernando, 02/01)
+  if (mvd && req.method === "GET" && mvd[2] === "troca") return json(await opcoesDeTroca(env, mvd[1], url.searchParams.get("pos") ?? "x"));
+  if (mvd && req.method === "POST" && mvd[2] === "troca") return json(await trocarSabor(env, mvd[1], await lerJson(req), por, async () => { const v = (await vendaDosPedidos(env)).get(mvd[1]); return v && !/^cancel/i.test(String(v.situacao ?? "")) ? String(v.numero ?? "") : null; }));
+  if (mvd && req.method === "POST" && mvd[2] === "troca-olist") return json(await trocaNoOlistFeita(env, mvd[1], por));
   if (mvd && req.method === "POST" && mvd[2] === "voltar") return json(await voltarEtapa(env, mvd[1], (await lerJson(req)).de, por));
   if (mvd && req.method === "POST" && mvd[2] === "duplicar") return json(await duplicarPedido(env, mvd[1], por));
   // data combinada de entrega ou retirada (29/12): só a loja vê; vazio tira

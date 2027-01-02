@@ -174,6 +174,9 @@ describe.skipIf(!pronto)("painel real", () => {
     await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE numero=?").bind(a.numero).first()).situacao, { timeout: 15000 }).toBe("separando");
     await expect.poll(async () => (await ped(a.numero)).st, { timeout: 15000 }).toBe(1);
     const e1 = await est(); expect(e1.estoque).toBe(prod.estoque - 1); expect(e1.reservado).toBe(1); // separar baixa o estoque e tira da reserva
+    // sem conferir os produtos não fica pronto (separar bipando, 02/01): avisa e não pergunta a etapa
+    await p.click(`[data-setst="${a.numero}|6"]`); expect(await p.innerText("#layer")).toContain("Falta conferir"); expect(await p.locator("[data-dost]").count()).toBe(0);
+    await p.evaluate((n: number) => { const P = (window as any).__painel, o = P.S.pedidos.find((x: any) => x.n == n); (P.S.pedConf ??= {})[n] = o.itens.map((_: any, i: number) => i); P.pedSheet(n); }, a.numero);
     // Pronto para retirar
     await p.click(`[data-setst="${a.numero}|6"]`);
     await p.click(`[data-dost="${a.numero}|6"]`);
@@ -217,7 +220,7 @@ describe.skipIf(!pronto)("painel real", () => {
     // data combinada, ficha do cliente e lista
     await p.evaluate((n: any) => { const S = (window as any).__painel.S; S.pedidos.find((x: any) => x.n === n).vence = "2026-12-30"; const c = S.cl.find((x: any) => x.nome === "Carla Teste"); c.marc = ["VIP"]; c.obs = "Gosta de chocolate"; S.clListas.push({ id: "l1", nome: "Teste", cor: "az", tipo: "manual", ids: [c.id], F: null }); document.body.click(); }, c2.numero);
     await expect.poll(async () => (await env.DB.prepare("SELECT vence_em FROM pedidos WHERE id=?").bind(c2.id).first()).vence_em, { timeout: 15000 }).toBe("2026-12-30");
-    await expect.poll(async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM painel_estado").first()).n, { timeout: 15000 }).toBe(2);
+    await expect.poll(async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM painel_estado WHERE chave NOT IN ('pedConf','pedBip')").first()).n, { timeout: 15000 }).toBe(2);
     // recarregou: tudo volta do servidor
     await p.reload(); await p.waitForSelector("#rl-faixa");
     await expect.poll(async () => (await S()).cl?.find((c: any) => c.nome === "Carla Teste")?.obs, { timeout: 15000 }).toBe("Gosta de chocolate");

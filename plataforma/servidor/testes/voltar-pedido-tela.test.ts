@@ -13,6 +13,8 @@ let env: any, fim: any, nav: any;
 beforeAll(async () => {
   ({ env, fim } = await ambiente({ SETUP_TOKEN: "codigo-de-instalacao-teste" })); await importar(env, JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8")), "teste"); nav = await chromium.launch();
   await worker.fetch(new Request(BASE + "/api/admin/instalar", { method: "POST", headers: J, body: JSON.stringify({ setup: "codigo-de-instalacao-teste", nome: "Dono", email: "d@exemplo.com", senha: "Senha-forte-123" }) }), env);
+  // aqui a loja está com "Separar bipando" desligado (confere marcando na tela); ligado, quem testa é painel-bipar.test.ts
+  await env.DB.prepare("INSERT INTO painel_estado (chave, valor, atualizado_em, por) VALUES ('pedBipCfg', '{\"on\":false}', '2027-01-02', 'teste')").run();
 }, 60_000);
 afterAll(async () => { await nav?.close(); await fim?.(); });
 
@@ -64,7 +66,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("voltar etapa, h
   });
   it("tela velha: outra pessoa já tinha voltado, o painel avisa e não volta duas vezes", async () => {
     const a = await enviar({ ref: "8802", delivery: "retirada", paymentMethod: "dinheiro", ...base }); for (const para of ["separando", "pronto_retirada"]) await api(`pedidos/${a.id}/situacao`, { para });
-    const p = await abrir(); await etapa(p, "2"); await ficha(p, a.numero); expect(await p.innerText("[data-vt]")).toContain("Voltar para Separando"); await p.click("[data-vt]");
+    const p = await abrir(); await etapa(p, "2"); await ficha(p, a.numero); expect(await p.innerText("[data-vt]")).toContain("Voltar etapa"); await p.click("[data-vt]");
     await api(`pedidos/${a.id}/voltar`, { de: "pronto_retirada" }); await p.click("[data-vtok]"); await p.waitForFunction(() => /acabou de ser alterado/.test(document.body.innerText)); expect((await sit(a.id)).situacao).toBe("separando");
     await p.close(); expect(erros).toEqual([]);
   });

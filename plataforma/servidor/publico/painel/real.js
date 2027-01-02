@@ -410,16 +410,18 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   S.share.kits = []; // o kit da prévia é exemplo
   // entrada por nota: as notas que já entraram (para não somar duas vezes) e o que você ligou a cada código do fornecedor
   const limpo = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k && k.length <= 80 && !/["\\]/.test(k)));
-  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}), recompra: () => { const { fila, ...o } = S.rec || {}; return limpo(o); } /* a fila de envio grava por conta própria (fila.js) */, pedConf: () => limpo(S.pedConf || {}) };
+  const POR_ITEM = { kits: mapaKits, nfNotas: () => limpo(Object.fromEntries((S.nf?.nfs || []).map((n) => [n.chave, n]))), nfMapa: () => limpo(S.nf?.map || {}), recompra: () => { const { fila, ...o } = S.rec || {}; return limpo(o); } /* a fila de envio grava por conta própria (fila.js) */, pedConf: () => limpo(S.pedConf || {}), pedBip: () => limpo(S.pedBip || {}) };
   let fotoItens = null; // como estão no servidor; null = ainda não carregou, então não grava
   /** Produtos já conferidos em cada pedido: o que veio do servidor, mais o que foi tocado nesta tela e ainda não gravou.
    *  Pedido que já saiu da bancada perde a conferência (some do servidor na gravação seguinte). */
   function juntarConferidos(conf) {
-    const meu = fotoItens ? diferenca(fotoItens.pedConf, POR_ITEM.pedConf()) : {};
-    if (fotoItens) fotoItens.pedConf = JSON.parse(JSON.stringify(conf));
-    S.pedConf = { ...conf };
-    for (const [n, v] of Object.entries(meu)) if (v) S.pedConf[n] = v; else delete S.pedConf[n];
-    for (const p of S.pedidos || []) if (p.real && ![0, 1].includes(p.st)) delete S.pedConf[p.n];
+    for (const k of ["pedConf", "pedBip"]) { // pedBip (02/01): quantas unidades de cada produto, e se foi bipe, SKU ou à mão
+      const meu = fotoItens ? diferenca(fotoItens[k], POR_ITEM[k]()) : {}, la = conf[k] || {};
+      if (fotoItens) fotoItens[k] = JSON.parse(JSON.stringify(la));
+      S[k] = { ...la };
+      for (const [n, v] of Object.entries(meu)) if (v) S[k][n] = v; else delete S[k][n];
+      for (const p of S.pedidos || []) if (p.real && ![0, 1].includes(p.st)) delete S[k][p.n];
+    }
   }
   let baseProd = {}; // como cada produto está no site (para publicar só o que mudou)
   function converter(p) {
@@ -482,10 +484,10 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (meus.length) { const { fora } = porProdutos(meus); if (fora.length) toast(`Mudou na loja enquanto você editava: ${fora.join(", ")}. Vale o que está na loja.`); }
     if (est) { S.share.kits = Object.entries(est.kits || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, k]) => ({ id, nome: k.nome, cup: k.cup || "", itens: (k.itens || []).map((i) => ({ p: S.produtos.find((x) => x.sku === i.sku), sab: i.sab, q: i.q })).filter((i) => i.p) })).filter((k) => k.itens.length); 
       S.nf = { cur: S.nf?.cur || null, nfs: Object.values(est.nfNotas || {}).sort((a, b) => (a.em < b.em ? 1 : -1)), map: est.nfMapa || {} };
-      juntarConferidos(est.pedConf || {});
+      juntarConferidos(est); S.bipCfg = est.pedBipCfg || null;
       S.rec = { ...(est.recompra || {}) }; // aviso de recompra: quem já foi chamado, duração corrigida à mão e a mensagem
       fotoItens = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(POR_ITEM).map(([k, f]) => [k, f()]))));
-      fotoItens.pedConf = JSON.parse(JSON.stringify(est.pedConf || {}));
+      for (const k of ["pedConf", "pedBip"]) fotoItens[k] = JSON.parse(JSON.stringify(est[k] || {}));
       { const velho = new Date(Date.now() - 400 * 86400e3).toISOString(); for (const [k, v] of Object.entries(S.rec)) if (k.startsWith("c:") && v?.em < velho) delete S.rec[k]; } } // chamado de mais de um ano sai na próxima gravação
     S.notif = []; // avisos de exemplo não valem no modo real
     render();
@@ -525,7 +527,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
       // pedido do site: o número que o cliente viu na mensagem do WhatsApp aparece junto (o nº do painel é sequencial)
       pag: forma + (p.ref_site ? ` · ${p.direto ? "direto do site, nº" : "WhatsApp nº"} ${p.ref_site}` : p.situacao === "novo" ? " (pedido pelo WhatsApp)" : ""), ent, st: SIT_ST[p.situacao] ?? 0,
       pg: p.pagamento_status === "pago" ? "pago" : p.pagamento_status === "estornado" ? "estornado" : "aguardando", dias: diasDe(Date.parse(p.criado_em), agoraMs), min, parado,
-      itens: p.itens.map((i) => [i.nome + (i.variacao ? " · " + i.variacao : ""), i.quantidade, i.unitario]),
+      itens: p.itens.map((i) => [i.nome + (i.variacao ? " · " + i.variacao : ""), i.quantidade, i.unitario, { id: i.produto_id, vr: i.variacao || "" }]),
     };
     if (p.reserva_ativa && p.reserva_expira_em) o.resH = Math.max(0, Math.round((Date.parse(p.reserva_expira_em) - agoraMs) / 3600000));
     if (p.rastreio) o.rastreio = p.rastreio;
@@ -543,6 +545,8 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
     if (p.pago_em) { o.pagoQ = quando(p.pago_em); o.pagoMin = haMin(p.pago_em); }
     if (p.devolvido_em) { o.devQ = quando(p.devolvido_em); o.devMin = haMin(p.devolvido_em); o.devE = p.devolvido_empresa || ""; o.devP = p.devolvido_por || ""; }
     if (p.atencao) o.atencao = p.atencao;
+    if (p.trocas) o.trocas = p.trocas; // sabor trocado na separação (bipar.js)
+    if (p.troca_olist) o.trocaOl = p.troca_olist;
     if (p.situacao === "aguardando_pagamento") o.falta = "Esperando o pagamento no site";
     if (p.observacao) o.obs = p.observacao;
     // janela do pedido completa (22/12): endereço inteiro e os valores (subtotal, desconto, cupom, Pix, frete)
@@ -595,7 +599,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   async function carregarPedidos() {
     const r = await API("/api/admin/pedidos?completo=1"), seq = ++seqNota;
     let notas = notasPed, conf = null;
-    try { const e = await API("/api/admin/estado"); notas = e.pedNotas || {}; conf = e.pedConf || {}; prodExtra = e.prodExtra || {}; } catch {}
+    try { const e = await API("/api/admin/estado"); notas = e.pedNotas || {}; conf = e; S.bipCfg = e.pedBipCfg || null; prodExtra = e.prodExtra || {}; } catch {}
     // daqui até trocar S.pedidos não há espera: as duas coisas mudam juntas
     for (const [n, x] of Object.entries(notaSalva)) if (x.seq > seq) { if (x.v) notas[n] = x.v; else delete notas[n]; }
     const digitando = (S.pedidos || []).filter((p) => p.real && (p.nota || "") !== (notasPed[p.n] || "")).map((p) => [p.n, p.nota]);

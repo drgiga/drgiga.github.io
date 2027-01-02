@@ -4,6 +4,7 @@
 import type { Env, Raw } from "./tipos";
 import { ErroUsuario, agora, auditar, auditarVarios } from "./util";
 import { olist, OlistIncerto } from "./olist";
+import { soltarAcabados } from "./trocar-sabor";
 import { escritaOlistV2, parOlistV2, lancarEstoqueOlistV2, OlistIncertoV2 } from "./olist-v2";
 
 const alvo = (id: number, rotulo: string | null) => rotulo
@@ -38,6 +39,7 @@ export async function ajustarEstoque(env: Env, b: Raw, por: string) {
       .bind(id, rotulo, modo, q, delta, antes, depois, String(b.motivo ?? "").slice(0, 200) || null, por, agora(), status),
   ]);
   if (!res[0].meta.changes) throw new ErroUsuario("O estoque mudou enquanto você editava. Tente de novo.", 409);
+  await soltarAcabados(env, [`${id}|${rotulo ?? ""}`]); // a loja disse o número: vale ele, não o "acabou" da separação
   await auditar(env, por, "estoque", `${id}${rotulo ? "|" + rotulo : ""}`, soSite ? `${modo} só no site` : modo, antes, depois);
   const envio = soSite ? null : await enviarPendentes(env);
   return { antes, depois, olist: soSite ? "só no site" : !conectado ? "só na loja (Olist não conectado)" : envio?.enviados ? "enviado" : envio?.motivo ?? "na fila" };

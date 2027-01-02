@@ -130,7 +130,7 @@ export async function sincronizarDoOlist(env: Env, modo: "simular" | "aplicar", 
   const porSku = new Map(lista.map((p) => [String(p.sku).trim().toUpperCase(), p]));
   const nossos = (await env.DB.prepare("SELECT id, sku, olist_id, preco, preco_promo, preco_local, promo_local, promo_olist_status, estoque, reservado, ajuste_local FROM produtos").all<Raw>()).results.filter((n) => !filtro || filtro.has(String(n.sku).toUpperCase()));
   const varsSku = (await env.DB.prepare("SELECT produto_id, rotulo, sku, olist_id, estoque, reservado, ajuste_local FROM variacoes WHERE sku IS NOT NULL").all<Raw>()).results.filter((v) => !filtro || filtro.has(String(v.sku).toUpperCase()));
-  const pend = await pendentesPorItem(env);
+  const pend = await pendentesPorItem(env), { acabados, soltarAcabados } = await import("./trocar-sabor"), fim = await acabados(env), soltar: string[] = [];
   const dif: Raw[] = [], semPar: string[] = [];
   const st: D1PreparedStatement[] = [];
   const t = agora();
@@ -170,7 +170,9 @@ export async function sincronizarDoOlist(env: Env, modo: "simular" | "aplicar", 
     const o = porSku.get(String(v.sku).toUpperCase());
     if (!o) { semPar.push(v.sku); continue; }
     const disp = await lerDisp(o.id);
-    const novo = alvo(disp, v, `${v.produto_id}|${v.rotulo}`);
+    const ch = `${v.produto_id}|${v.rotulo}`;
+    if (!fim.vale(ch, disp)) soltar.push(ch);
+    const novo = fim.esconde(ch, disp) ? Number(v.reservado ?? 0) : alvo(disp, v, ch);
     if (novo !== v.estoque) dif.push({ sku: v.sku, estoque: [v.estoque, novo], ...(v.ajuste_local ? { soNoSite: v.ajuste_local } : {}) });
     if (modo === "aplicar") {
       st.push(env.DB.prepare("UPDATE variacoes SET olist_id=?, olist_estoque=?, estoque=? WHERE produto_id=? AND rotulo=?").bind(o.id, disp, novo, v.produto_id, v.rotulo));
@@ -178,6 +180,7 @@ export async function sincronizarDoOlist(env: Env, modo: "simular" | "aplicar", 
     }
   }
   if (st.length) for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
+  if (modo === "aplicar") await soltarAcabados(env, soltar);
   await estado(env, "conectada", `Última ${modo === "aplicar" ? "atualização" : "comparação"}: ${dif.length} diferenças, ${semPar.length} SKUs sem par no Olist.`);
   return { modo, diferencas: dif, semParNoOlist: semPar, totalOlist: lista.length };
 }
