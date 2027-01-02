@@ -208,7 +208,7 @@ body.haspub .ljver{display:none!important}/* com a faixa, o Ver fica nela */
   const VERSAO = document.querySelector('meta[name="painel-versao"]')?.content || "";
   function temAlteracao() {
     if ([...document.querySelectorAll("#rl-login input")].some((i) => i.value)) return true;
-    return (S.pend.length > 0 && !guardarRascunho()) || !!document.querySelector("#layer [role=dialog], #rl-ol2-jan") || Object.keys(pend).length > 0 || publicando
+    return (S.pend.length > 0 && !guardarRascunho()) || !!document.querySelector("#layer [role=dialog], #rl-ol2-jan, .calx") || Object.keys(pend).length > 0 || publicando
       || crmPendente() || !!S.nf?.cur || Object.keys(S.share?.sel || {}).length > 0; // nota aberta na entrada e lista montada em Compartilhar também se perdem
   }
   function atualizarPainel() {
@@ -237,7 +237,7 @@ body.haspub .ljver{display:none!important}/* com a faixa, o Ver fica nela */
   (() => {
     let y0 = null, dica = null;
     const noTopo = (el) => { for (let e = el; e && e !== document.body; e = e.parentElement) if (e.scrollTop > 0) return false; return (window.scrollY || document.documentElement.scrollTop) <= 0; };
-    document.addEventListener("touchstart", (e) => { y0 = e.touches.length === 1 && !document.querySelector("#layer [role=dialog]") && !document.getElementById("rl-ol2-jan") && noTopo(e.target) ? e.touches[0].clientY : null; }, { passive: true });
+    document.addEventListener("touchstart", (e) => { y0 = e.touches.length === 1 && !document.querySelector("#layer [role=dialog], #rl-ol2-jan, .calx") && noTopo(e.target) ? e.touches[0].clientY : null; }, { passive: true });
     document.addEventListener("touchmove", (e) => {
       if (y0 == null) return;
       const d = e.touches[0].clientY - y0;

@@ -99,11 +99,13 @@ document.addEventListener("click", (ev) => {
 CAL.t['[data-fef="q|int"]'] = () => ({ onde: "Financeiro · Vendas", de: E.q === "int" ? E.de : "", ate: E.q === "int" ? E.ate : "", max: diaLocal(),
   conta: (de, ate) => { const g = E; E = { ...E, q: "int", de, ate }; const t = "Ver " + vendas(daOrigem(base(), E.or)); E = g; return t; },
   // o valor mínimo e máximo da janela passa pela mesma conferência do botão "Ver N vendas"
-  ok: (de, ate) => { Object.assign(E, { q: "int", de, ate, mais: false }); if (AC.fever() !== false) render(); } });
+  ok: (de, ate) => { Object.assign(E, { q: "int", de, ate, mais: false }); render(); if (AC.fever() !== false) render(); } });
 // vencimento pode ser no futuro: sem data máxima
 CAL.t['[data-fnq="int"]'] = () => { fnVl(); const P = S.fnPer || {}, com = (de, ate) => ({ por: "venc", ...P, q: de || ate ? "int" : "tudo", de, ate }), i = P.q === "int"; return { onde: "Contas · " + ({ emis: "Emissão", pag: "Pagamento" }[P.por] || "Vencimento"), de: i ? P.de : "", ate: i ? P.ate : "",
   conta: (de, ate) => { const g = S.fnPer; S.fnPer = com(de, ate); const { A, R, C, T } = fnItens(), s = S.fnSit || "ab", n = fnFiltra(s === "ab" ? A : s === "atr" ? A.filter((x) => x.atr) : s === "rec" ? R : s === "cn" ? C : s === "ts" ? T : [...A, ...R, ...C]).length; S.fnPer = g; return `Ver ${n} conta${n === 1 ? "" : "s"}`; },
-  ok: (de, ate) => { S.fnPer = com(de, ate); $("[data-fnvok]").click(); } }; };
+  ok: (de, ate) => { S.fnPer = com(de, ate); $("[data-fnvok]").click();
+    // valor inválido segura o painel aberto: os botões de período já mostram o escolhido, sem redesenhar (perderia o que foi digitado)
+    document.querySelectorAll("[data-fnq]").forEach((b) => { const k = b.dataset.fnq; b.classList.toggle("on", k === S.fnPer.q); if (k === "int") b.textContent = S.fnPer.q === k ? CAL.tx(de, ate) : "Escolher datas"; }); } }; };
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && E.op === "or" && FIN.on()) { E.op = ""; render(); $('[data-feop="or"]')?.focus(); } });
 document.addEventListener("input", (ev) => { const k = { feV0: "v0", feV1: "v1" }[ev.target.id]; if (!k) return; E[k] = ev.target.value; const b = $("[data-fever]"); if (b) b.textContent = "Ver " + vendas(daOrigem(base(), E.or)); });
 document.addEventListener("change", (ev) => { const k = { feDe: "de", feAte: "ate" }[ev.target.id]; if (k) { E[k] = ev.target.value; render(); } });

@@ -119,6 +119,23 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Janela Escolher
     expect(erros).toEqual([]);
   }, 90_000);
 
+  it("puxar para baixo fecha só o calendário, sem recarregar o painel nem fechar a janela de baixo", async () => {
+    const p = await abrir(); const cdp = await p.context().newCDPSession(p); await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    const puxa = async (sel: string, d: number) => { await p.waitForTimeout(300); const r = await p.locator(sel).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2, t = (type: string, yy?: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: yy === undefined ? [] : [{ x, y: yy }] }); await t("touchStart", y); for (let i = 1; i <= 8; i++) await t("touchMove", y + d * i / 8); await t("touchEnd"); await p.waitForTimeout(350); };
+    await p.evaluate(() => { (window as any).__vivo = 1; }); const vivo = () => p.evaluate(() => (window as any).__vivo === 1); p.on("dialog", (d: any) => { erros.push("perguntou: " + d.message()); d.dismiss(); });
+    await contas(p); await p.click('[data-fnq="int"]'); await p.click('[data-ca="0"]');
+    await puxa(".calx .cald", 200); expect(await vivo()).toBe(true); expect(await p.locator(".calx").count()).toBe(1); expect(await p.locator("#rl-puxar").count()).toBe(0); // pelo meio: nada acontece
+    await puxa(".calx h2", 50); expect(await p.locator(".calx").count()).toBe(1); await puxa(".calx h2", 200); expect(await p.locator(".calx").count()).toBe(0); expect(await vivo()).toBe(true); expect(await p.locator(".fnpan").count()).toBe(1);
+    await p.evaluate(() => (window as any).__painel.go("pedidos", "")); await p.click("[data-pfopen]"); await p.click('[data-pfk="per|datas"]'); await puxa(".calx .grab", 220); expect(await p.locator(".calx").count()).toBe(0); expect(await p.locator("#layer .sheet").count()).toBe(1); expect(await vivo()).toBe(true);
+    await p.context().close(); expect(erros).toEqual([]);
+  }, 60_000);
+
+  it("valor inválido no filtro: o painel fica aberto com o erro e já com as datas novas", async () => {
+    const p = await abrir(); await vendas(p); await p.fill("#feV0", "50"); await p.fill("#feV1", "10"); await p.click(INT); await toque(p, dia(5)); await toque(p, dia(1)); await p.click("[data-cok]"); expect(await p.innerText(INT)).toBe(`${curto(dia(5))} a ${curto(dia(1))}`); expect(await p.locator("#feV1.err").count()).toBe(1);
+    await p.click("[data-fnhome]"); await contas(p); await p.fill("#fnVde", "50"); await p.fill("#fnVate", "10"); await p.click('[data-fnq="int"]'); await toque(p, dia(5)); await toque(p, dia(1)); await p.click("[data-cok]"); expect(await p.innerText('[data-fnq="int"]')).toBe(`${curto(dia(5))} a ${curto(dia(1))}`); expect(await p.locator("#fnVate.err").count()).toBe(1); expect(await p.inputValue("#fnVde")).toBe("50");
+    await p.context().close(); expect(erros).toEqual([]);
+  }, 60_000);
+
   it("sem o arquivo do calendário, os campos de data antigos continuam valendo", async () => {
     const p = await abrir(undefined, "receber", "/calendario.js"); await vendas(p); await p.click(INT); await p.fill("#feDe", dia(5)); await p.fill("#feAte", dia(1)); await p.click("[data-fever]"); expect(await p.innerText(".feh")).toContain("2 vendas");
     await p.click("[data-fnhome]"); await contas(p); await p.click('[data-fnq="int"]'); expect(await p.locator("#fnDe").count()).toBe(1); await p.evaluate(() => (window as any).__painel.go("pedidos", "")); await p.click("[data-pfopen]"); await p.click('[data-pfk="per|datas"]'); await p.fill("#pfDe", dia(40)); await p.fill("#pfAte", dia(5)); await p.click("[data-pfok]"); expect(await p.locator("#main .pcard").count()).toBe(2);

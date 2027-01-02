@@ -7,6 +7,7 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 ## Filtros por data: uma janela "Escolher datas" só (02/01/2027, vídeo do Fernando às 02h18; "Construir nos quatro filtros" às 02h21; PUBLICAR espera outro ok)
 - Código novo em `servidor/publico/painel/calendario.js`, usado em Pedidos, Financeiro > Vendas, Contas em aberto e Clientes. Cada tela se inscreve em `CAL.t`; no `painel.tpl.html` ficam só os ganchos `CAL.*`. Sem o arquivo, os dois campos de data antigos continuam (tem teste).
 - Primeiro toque começa, segundo termina (em qualquer ordem); um toque só vale o dia. Atalhos 7 dias, 30 dias, Este mês, Mês passado; o nome do mês é uma lista; "De" e "Até" mudam só aquela ponta. O botão azul já conta; nada muda na tela antes dele. No computador, dois meses lado a lado.
+- Puxar para baixo pela barrinha ou pelo título fecha o calendário e só ele; o "puxar para atualizar" do painel não age com ele aberto.
 - Dias que ainda não chegaram só podem ser escolhidos em Contas em aberto, por causa do vencimento. Limpar e Ver tira o período.
 - Depois de escolher, as datas ficam no próprio botão do filtro. Clientes: "Última compra há (dias)" passou de "Escolher datas" para "Mais filtros".
 - Os outros campos de data do painel (oferta, cupom, promoção, temas, pagamento, parceiros, lembrete, entrega) ganharam largura certa só no iPhone e no iPad. Causa provável: o Safari dá largura própria ao campo. Não foi reproduzido aqui, falta o iPhone.

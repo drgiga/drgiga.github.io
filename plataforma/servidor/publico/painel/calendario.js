@@ -43,10 +43,18 @@ function abre(c, sel) {
   const de = c.de || (c.ate ? c.ate : ""), ate = c.ate || (c.de ? c.max || c.de : ""); // período só com uma ponta, feito nos campos antigos
   C = { c, sel, a: de, b: ate, f: "de" }; C.m = vira(mesDe(ate || hoje()));
   cx = document.createElement("div"); cx.className = "sheet calx";
-  cx.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Escolher datas"><div class="sh"><button class="cjb" data-cv aria-label="Voltar">${I("back")}</button><div class="cjh"><h2>Escolher datas</h2><small></small></div><button class="pdz" data-cl>Limpar</button></div><div class="sbody cal"></div><div class="sfoot"><button class="cjo" data-cv>Voltar</button><button class="cjo a" data-cok></button></div></div>`;
-  cx.querySelector(".cjh small").textContent = c.onde; document.body.append(cx); desenha();
+  cx.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Escolher datas"><button class="grab" data-cv aria-label="Fechar"></button><div class="sh"><button class="cjb" data-cv aria-label="Voltar">${I("back")}</button><div class="cjh"><h2>Escolher datas</h2><small></small></div><button class="pdz" data-cl>Limpar</button></div><div class="sbody cal"></div><div class="sfoot"><button class="cjo" data-cv>Voltar</button><button class="cjo a" data-cok></button></div></div>`;
+  cx.querySelector(".cjh small").textContent = c.onde; document.body.append(cx); arrasta(cx); desenha();
   // voltar do aparelho fecha só esta janela: um passo a mais no histórico, tirado ao fechar
   history.pushState({ ...history.state, cal: 1 }, ""); cx.querySelector("[data-cv]").focus({ preventScroll: true });
+}
+// puxar pela barrinha ou pelo título fecha, como nas outras janelas. O gesto não chega à página, que fecharia a janela de baixo
+function arrasta(x) {
+  const box = x.firstChild; let g = null;
+  x.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (largo() || !e.target.closest(".grab,.sh") || e.target.closest("button:not(.grab)")) return; g = { y: e.clientY, id: e.pointerId, d: 0 }; e.target.setPointerCapture?.(e.pointerId); box.style.transition = "none"; });
+  x.addEventListener("pointermove", (e) => { if (!g || e.pointerId !== g.id) return; g.d = Math.max(0, e.clientY - g.y); box.style.transform = `translateY(${g.d}px)`; });
+  const fim = () => { if (!g) return; const d = g.d; g = null; box.style.transition = ""; if (d <= 90) { box.style.transform = ""; return; } box.style.transform = "translateY(100%)"; setTimeout(() => { if (cx === x) fecha(); }, 180); };
+  x.addEventListener("pointerup", fim); x.addEventListener("pointercancel", fim);
 }
 function fecha(peloVoltar) {
   const s = C.sel; cx.remove(); C = cx = null;
@@ -87,7 +95,7 @@ CAL.volta = () => { if (pulo) { pulo = false; return true; } if (C) { fecha(true
 let lg = largo(); addEventListener("resize", () => { if (lg !== largo()) { lg = largo(); if (C) desenha(); } });
 
 document.head.insertAdjacentHTML("beforeend", `<style>
-.calx{z-index:70}.calx>div{background:#fff}.calx .sh .cjh{flex:1;min-width:0}.calx .pdz{flex:none;min-height:44px;padding:0 4px 0 10px;border:0;background:none;font:600 15.5px Inter,sans-serif;color:#1d4ed8;cursor:pointer}.calx .pdz[hidden]{display:none}.cal button{cursor:pointer}.sheet .sbody.cal{padding:14px 16px 6px}
+.calx{z-index:70}.calx .sh{touch-action:none}.calx>div{background:#fff}.calx .sh .cjh{flex:1;min-width:0}.calx .pdz{flex:none;min-height:44px;padding:0 4px 0 10px;border:0;background:none;font:600 15.5px Inter,sans-serif;color:#1d4ed8;cursor:pointer}.calx .pdz[hidden]{display:none}.cal button{cursor:pointer}.sheet .sbody.cal{padding:14px 16px 6px}
 .calat{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 14px;padding:0 16px}.calat::-webkit-scrollbar{display:none}.calat button{flex:1 0 auto;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:#fff;box-shadow:0 0 0 1px #dcdce2 inset;font:600 14px Inter,sans-serif;color:#16161a}.calat .on{background:#16161a;color:#fff;box-shadow:none}
 .calp{display:grid;grid-template-columns:1fr 1fr;border-radius:14px;box-shadow:0 0 0 1px #dcdce2 inset;margin:0 0 12px}.calp button{padding:9px 14px;min-width:0;min-height:58px;border:0;background:none;text-align:left}.calp small{display:block;font:500 12.5px Inter,sans-serif;color:#5b5b64}.calp b{font:650 16px Inter,sans-serif;color:#16161a}.calp .v b{color:#6d6d77;font-weight:500;font-size:15px}.calp .a{box-shadow:0 0 0 2px #1d4ed8 inset;border-radius:14px}
 .calms{display:grid;gap:28px}.calm{display:flex;align-items:center;justify-content:space-between;height:48px}.calm b{font:700 17px Inter,sans-serif;color:#16161a}.calm>button,.calm>i{width:44px;height:44px;border:0;border-radius:13px;background:#f1f3f8;color:#1d4ed8;display:grid;place-items:center}.calm>i{background:none}.calm .r{transform:rotate(180deg)}.calm button:disabled{color:#c3c3cb;cursor:default}.calm button svg{width:20px;height:20px;stroke-width:2.3}
