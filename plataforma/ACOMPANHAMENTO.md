@@ -4,6 +4,15 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Pedidos: pedido mais simples, chave da bipagem, leitor de mais longe e lista curta (02/01/2027, desenho aceito pelo Fernando às 13h52, chave às 13h45; lista curta e PUBLICAR esperam outro ok)
+- O botão da próxima etapa fica logo abaixo das etapas, com Voltar etapa na mesma linha. Embaixo ficam só Voltar e Cancelar pedido; as outras ações ficam nos três pontinhos do alto.
+- Toda pergunta do pedido abre no centro da tela, com um salto curto e o pedido escurecido atrás. Tocar fora e Esc valem "Não". Etapa tocada antes da hora mostra "Falta conferir". O último bipe abre "Tudo conferido", com Imprimir etiqueta. Nenhuma regra mudou: são os mesmos botões, em outro lugar.
+- Chave "Separar bipando" dentro do pedido, só para o dono (o servidor recusa dos outros). Desligar pergunta antes e guarda o que já foi bipado.
+- Leitor: a câmera perdia o foco e o zoom a cada ajuste, porque um apagava o outro; agora vão juntos. Pede imagem mais nítida e tenta realçar o código. Na bancada leu códigos com cerca de metade do tamanho. A regra de só aceitar o código igual em várias imagens continua a mesma. Falta o teste no iPhone.
+- Lista de produtos: nome em uma linha, tamanho e sabor sempre inteiros, quantidade na foto, SKU à direita (escondido enquanto se confere, para ninguém copiar da tela).
+- **Controles do painel:** a mesma chave aparece no pedido e em Configurar > Separar bipando.
+- Telas em `publico/painel/janela.js` (novo) e `bipar.js`. Página com 999.846 bytes, sobram 154: a próxima mudança na página precisa abrir espaço. Sem migração. Testes: `painel-bipar`, `painel-leitor`, `pedidos-dia`, `painel-voltar`, `voltar-pedido-tela`.
+
 ## Pedidos: separar bipando e trocar o sabor (02/01/2027, ok do Fernando no cartão "Pode construir" às 02h05 e na troca às 02h10; NO AR em 02/01 às 03h19, oficial b1548777, painel e413e30989, volta de3b8790)
 Só painel e servidor: a loja não muda e não tem migração. Nasce ligado. Desligado, as etapas em ícones e o cartão do cliente continuam. Funciona sem ERP. Volta: reverter o commit; `pedBip` e `pedBipCfg` ficam no banco sem uso.
 - **Etapas em ícones** na ficha: Pago, Separando, Separado, Na rua, Entregue (retirada: Pago, Separando, Pronto, Retirado). "Na entrega" e "A pagar" no lugar de Pago quando for o caso. "Separado" não é situação nova: é Separando com tudo conferido. Voltar etapa fica dentro da caixa.

@@ -41,6 +41,9 @@ Como rodar: `node regressao.js /caminho/index.html` (celular 390 e PC 1366). Var
 ## Falsos positivos conhecidos da varredura
 - "Produtos", "Todos", "Em oferta" em Produtos aparecem como "NOTHING": aba já ativa, ou todos os produtos de exemplo estão em oferta (a lista não muda).
 
+## 02/01/2027: leitor só lia com o celular muito perto
+- Causa: cada ajuste da câmera (foco, zoom, luz) era enviado sozinho e apagava o anterior, e a imagem pedida era pequena. Correção: os ajustes vão juntos, imagem maior e três forças de nitidez. Teste: `painel-leitor.test.ts`, "longe e fora de foco". Falta confirmar no iPhone.
+
 ## Pendências e limites
 - A prévia não salva de verdade: tudo some ao recarregar a página. Persistência real só com servidor e banco (etapa 1). O teste de "persistência após recarregar" entra na bateria quando houver banco.
 - Reflexo na loja e consistência com o Olist só são testáveis com o servidor no ar.
