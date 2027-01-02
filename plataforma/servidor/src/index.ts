@@ -35,7 +35,7 @@ import { limiteOlist } from "./olist-v2";
 import { escritaOlistV2, parOlistV2, passoComplementoOlist, codigosDoOlist } from "./olist-v2";
 import { codigosDoPainel, salvarCodigos } from "./codigos";
 import { passoOlistV2, conferirOlistV2, aplicarOlistV2, situacaoOlistV2, cronOlistV2, avisoEstoqueOlist, lerAvisoOlist, enderecoAvisoOlist } from "./olist-v2";
-import { opcoesDeTroca, trocarSabor, trocaNoOlistFeita } from "./trocar-sabor";
+import { listarAcabados, devolverALoja, opcoesDeTroca, trocarSabor, trocaNoOlistFeita } from "./trocar-sabor";
 import { voltarEtapa, duplicarPedido, historicoDoPedido, anotarConferencia } from "./voltar-pedido";
 import { EM_ANDAMENTO, prepararTroca, desfazerTroca, concluirTroca, guardarTroca, ligarPedidos, AVISO_TENTOU_PAGAR, criarPedido, registrarPedidoSite, mudarSituacao, expirarReservas, SITUACOES, horasReservaWhatsapp, chaveIdempotencia, respostaRepetida, guardarResposta, limitarPedidos, limitesPedido, FAIXA_LIMITES, LIMITE_PEDIDOS, empresasPagamento, EMPRESAS_PAGAMENTO, EMPRESAS_PADRAO, empresasProntas, contarChegadaPagamento, funilPagamento } from "./pedidos";
 import { criarCheckout, webhookAsaas, pagamentoOnlineAtivo, pagoNoAsaas, cancelarCheckoutAsaas } from "./asaas";
@@ -967,6 +967,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     return json(await ajustarEstoque(env, corpo, por));
   }
   if (rota("POST", "/api/admin/estoque/desfazer-so-site")(c)) { const b = await lerJson(req); return json(await zerarAjusteLocal(env, Number(b.produtoId), b.rotulo ?? null, por)); }
+  if (rota("GET", "/api/admin/estoque/acabou")(c)) return json({ itens: await listarAcabados(env) });
+  if (rota("POST", "/api/admin/estoque/acabou")(c)) return json(await devolverALoja(env, await lerJson(req), por));
   if (rota("GET", "/api/admin/estoque/incertos")(c)) return json({ itens: await listarIncertos(env) });
   const minc = url.pathname.match(/^\/api\/admin\/estoque\/incertos\/(\d+)$/);
   if (minc && req.method === "POST") { const b = await lerJson(req); return json(await resolverIncerto(env, Number(minc[1]), String(b.acao ?? ""), por)); }

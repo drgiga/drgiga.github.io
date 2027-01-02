@@ -136,7 +136,17 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("separar bipando
     const a = await novo("7905", "(81) 98888-0105", [L(sab, 1, sab.v[0].l)]); await mudar(dono, a.id, "separando");
     const r = await (await req("POST", `/api/admin/pedidos/${a.id}/troca`, { pos: 0, de: sab.v[0].l, para: sab.v[1].l, q: 1, aceitou: true, acabou: true }, dono)).json() as any; expect(r).toMatchObject({ ok: true, acertarNoOlist: true });
     expect(await est()).toBe(0); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(0); // o Olist ainda diz 2: a loja não volta a vender
-    await olist(12); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(12); await olist(1); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(1); // chegou mercadoria: a marca acabou de vez
+    await olist(1); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(1); await olist(2); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(2); // acertado lá, para menos ou para mais: a marca saiu de vez
+    // à vista em Produtos e na ficha, com a volta
+    const b = await novo("7907", "(81) 98888-0107", [L(sab, 1, sab.v[0].l)]); await mudar(dono, b.id, "separando"); await req("POST", `/api/admin/pedidos/${b.id}/troca`, { pos: 0, de: sab.v[0].l, para: sab.v[1].l, q: 1, aceitou: true, acabou: true }, dono); expect(await est()).toBe(0);
+    const p = await abrir(dono); await p.evaluate(() => { const P = (window as any).__painel; P.S.pview = "produtos"; P.go("produtos"); }); await p.waitForSelector("#main .bp-ac"); expect(await p.innerText("#main .bp-ac")).toContain(sab.v[0].l);
+    await p.locator(`#main [data-prod="${sab.sku}"]`).first().click(); await p.waitForSelector("#layer .bp-ac"); await p.click("#layer [data-bpac]"); await p.waitForFunction(() => !document.querySelector(".bp-ac")); expect(await est()).toBe(2); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(2); await p.context().close();
+    // venda já lançada lá com o sabor antigo: corrigir a venda soma 1 e não traz o sabor de volta
+    const c = await novo("7908", "(81) 98888-0108", [L(sab, 1, sab.v[0].l)]); await mudar(dono, c.id, "separando"); await env.DB.prepare("INSERT INTO olist_envios (pedido_id, ref, estado, proxima_em, criado_em, olist_id, olist_numero) VALUES (?,?,'conferido','','',99002,'5502')").bind(c.id, c.id).run();
+    await req("POST", `/api/admin/pedidos/${c.id}/troca`, { pos: 0, de: sab.v[0].l, para: sab.v[1].l, q: 1, aceitou: true, acabou: true }, dono); await olist(3); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(0); await olist(12); await aplicarOlistV2(env, "teste"); expect(await est()).toBe(12);
+    // promoção do produto: a diferença é a que a loja cobraria
+    const pr = (s: string) => env.DB.prepare(s).bind(Number(sab.id)).run(); await pr("UPDATE produtos SET preco=20000, preco_promo=15000 WHERE id=?"); await pr("UPDATE variacoes SET preco=NULL, preco_promo=NULL WHERE produto_id=?"); await env.DB.prepare("UPDATE variacoes SET preco=18000, estoque=4 WHERE produto_id=? AND rotulo=?").bind(Number(sab.id), sab.v[2].l).run();
+    const d = await novo("7909", "(81) 98888-0109", [L(sab, 1, sab.v[0].l)]); await mudar(dono, d.id, "separando"); const op = await (await worker.fetch(new Request(`${BASE}/api/admin/pedidos/${d.id}/troca?pos=0`, { headers: { Cookie: dono } }), env)).json() as any; expect(op.opcoes.find((o: any) => o.sabor === sab.v[2].l).dif).toBe(3000);
     await Est.put(env, "olist2:auto", "0");
-  }, 30_000);
+  }, 60_000);
 });
