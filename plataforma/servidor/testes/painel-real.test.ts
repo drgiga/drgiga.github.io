@@ -256,13 +256,12 @@ describe.skipIf(!pronto)("painel real", () => {
       const ol = (or: string, tot: number, st = 3) => ({ ol: true, id: tot, n: String(tot), or, cli: "x", tel: "—", quando: "", tot, pag: "Dinheiro", ent: "", sit: "", st, dias: 0, min: 5, _em: agora - 300000, _forma: "dinheiro", _retira: or === "PDV", _bairro: "", itens: [], _itens: [] });
       const antes = S.pedOl; S.pedOl = [ol("PDV", 5000), ol("Olist", 7000), ol("PDV", 9900, 5)];
       const t = (k: string) => { S.ror = k; return S.relReal("hoje").T; };
-      const r: any = { todas: t("todas"), site: t("Site"), pdv: t("PDV"), olist: t("Olist") };
+      const r: any = { todas: t("todas"), site: t("Site"), olist: t("Olist") };
       S.pedOl = [{ ...ol("Olist", 3000), _forma: "" }]; S.ror = "Olist"; r.outras = S.relReal("hoje").real.pag.find((x: any) => /Outras/.test(x[0]))?.[1];
       S.ror = "todas"; S.pedOl = antes; return r; });
     expect(orig.outras).toBe(3000); // forma vazia não some da soma
     expect(orig.site).toMatchObject({ pedidos: banco.n, vendas: banco.v });
-    expect(orig.pdv).toMatchObject({ pedidos: 1, vendas: 5000 });
-    expect(orig.olist).toMatchObject({ pedidos: 1, vendas: 7000 });
+    expect(orig.olist).toMatchObject({ pedidos: 2, vendas: 12000 }); // 02/01 (Fernando): PDV e digitadas juntos
     expect(orig.todas).toMatchObject({ pedidos: banco.n + 2, vendas: banco.v + 12000 });
     // 30/12 (Fernando): marketplace não aparece em lugar nenhum do painel. O servidor segue marcando a venda; a tela não a recebe, e Pedidos, Início, Relatórios e Financeiro não têm botão nem valor dela
     await env.DB.prepare("INSERT INTO olist_pedidos (olist_id, numero, data, nome, valor, situacao, canal, itens_ok, lido_em) VALUES (7701,'7701',date('now'),'Cliente ML',1000,'Aprovado','Mercado Livre',0,'x'), (7702,'7702',date('now'),'Cliente direto',1000,'Entregue',NULL,0,'x'), (7703,'7703',date('now'),'Cliente PDV',3000,'Entregue',NULL,0,'x')").run();
@@ -274,15 +273,15 @@ describe.skipIf(!pronto)("painel real", () => {
       S.ofil = "todos"; P.go("pedidos", ""); P.render(); r.lista = main().innerText; r.cartoes = main().querySelectorAll(".pcard").length;
       (main().querySelector("[data-pdmenu]") as HTMLElement).click(); r.menu = caixa(); P.closeSheet();
       (main().querySelector("[data-pfopen]") as HTMLElement).click(); r.filtro = caixa(); P.closeSheet();
-      r.v = {}; for (const k of ["todas", "Site", "PDV", "Olist"]) { S.ror = k; r.v[k] = S.relReal("hoje").T.vendas; } S.ror = "todas";
+      r.v = {}; for (const k of ["todas", "Site", "Olist"]) { S.ror = k; r.v[k] = S.relReal("hoje").T.vendas; } S.ror = "todas";
       P.go("inicio", ""); P.render(); (main().querySelector("[data-irorab]") as HTMLElement).click(); r.inicio = caixa(); P.closeSheet();
       P.go("relatorios", ""); P.render(); r.rel = main().innerText; r.origens = [...main().querySelectorAll("[data-ror]")].map((b: any) => b.dataset.ror);
       P.go("receber", ""); P.render(); r.fin = main().innerText; return r; });
     expect(mk.servidor).toEqual([["7701", "Mercado Livre"], ["7702", ""], ["7703", ""]]);
     expect(mk.tela).toEqual([["7702", "Olist"], ["7703", "PDV"]]);
     expect(mk.lista).toContain("Cliente direto"); expect(mk.lista).toContain("Cliente PDV"); expect(mk.lista).not.toContain("Cliente ML");
-    expect(mk.v).toEqual({ todas: banco.v + 4000, Site: banco.v, PDV: 3000, Olist: 1000 });
-    expect(mk.origens).toEqual(["todas", "Site", "PDV", "Olist"]);
+    expect(mk.v).toEqual({ todas: banco.v + 4000, Site: banco.v, Olist: 4000 });
+    expect(mk.origens).toEqual(["todas", "Site", "Olist"]);
     for (const k of ["lista", "menu", "filtro", "inicio", "rel", "fin"]) expect(mk[k], k).not.toMatch(/marketplace|mercado livre|shopee/i);
     await env.DB.prepare("DELETE FROM olist_pedidos WHERE olist_id IN (7701,7702,7703)").run(); await env.DB.prepare("DELETE FROM olist_pedido_origem WHERE olist_id=7703").run();
     await p.reload(); await p.waitForTimeout(1500);

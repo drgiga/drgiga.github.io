@@ -125,4 +125,22 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Pedidos no padr
     await p.goto(BASE + "/painel/#pedidos"); await p.waitForSelector(".nv-et"); await p.waitForFunction(() => (window as any).__painel?.S.pedidos.every((x: any) => x.real)); await p.click('[data-ofil="f"]');
     expect((await nums(p)).length).toBe(3); await p.click("[data-pfopen]"); await p.click('[data-pfk="per|7"]'); await p.click("[data-pfok]"); expect((await nums(p)).length).toBe(4); expect(er).toEqual([]); await ctx.close();
   }, 60_000);
+
+  it("Relatórios (02/01): origem Todas, Site e Olist, com PDV e digitadas somados, período numa barra e três pontinhos azuis", async () => {
+    for (const w of [320, 390, 820, 1120, 1366]) {
+      const p = await abrir({ width: w, height: 844 });
+      await p.evaluate(() => { const P = (window as any).__painel, ol = (or: string, tot: number) => ({ ol: true, id: tot, n: String(tot), or, cli: "x", tel: "—", quando: "", tot, pag: "Pix", ent: "", sit: "", st: 3, dias: 0, min: 5, _em: Date.now() - 1000, _forma: "pix", _bairro: "", itens: [], _itens: [] });
+        P.S.pedOl = [ol("PDV", 5000), ol("Olist", 7000)]; P.go("relatorios", ""); });
+      expect(await p.locator("#main [data-ror]").allInnerTexts()).toEqual(["Todas", "Site", "Olist"]); expect(await p.locator("#main [data-rper]").allInnerTexts()).toEqual(["7 dias", "30 dias", "Este mês"]);
+      const vendas = async () => Number((await p.innerText('[data-rmet="vendas"] b')).replace(/\D/g, "")), todas = await vendas();
+      await p.click('[data-ror="Olist"]'); expect(await vendas()).toBe(12000); expect(await p.getAttribute('[data-ror="Olist"]', "aria-pressed")).toBe("true"); await foto(p, "rl-" + w);
+      await p.click('[data-ror="Site"]'); expect(await vendas()).toBe(todas - 12000);
+      await p.click('[data-rper="30"]'); expect(await p.locator("#main [data-rper].on").innerText()).toBe("30 dias"); expect(await p.innerText("#main")).toContain("vs. 30 dias anteriores");
+      const m = await p.evaluate(() => ({ larg: document.documentElement.scrollWidth - innerWidth, alt: [...document.querySelectorAll("#main [data-ror], #main [data-rper]")].map((b: any) => [b.offsetHeight, b.scrollWidth - b.clientWidth]), pt: (document.querySelector("#main [data-tmais=rel]") as HTMLElement)?.offsetHeight ?? 0 }));
+      expect(m.larg).toBeLessThanOrEqual(0); for (const [h, s] of m.alt) { expect(h).toBeGreaterThanOrEqual(42); expect(s).toBeLessThanOrEqual(0); }
+      if (w <= 860) { expect(m.pt).toBe(54); await p.click("[data-tmais=rel]"); expect(await p.locator("#layer [data-plan=rel], #layer [data-act=exportar]").count()).toBe(2); }
+      await p.context().close();
+    }
+    expect(erros).toEqual([]);
+  }, 90_000);
 });
