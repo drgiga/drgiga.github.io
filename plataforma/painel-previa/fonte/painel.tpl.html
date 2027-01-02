@@ -4798,11 +4798,11 @@ function leitorRegra(conhece){let V=[],trava='',visto=0;return(L,t)=>{
  V.push({c,a:t});const n=V.filter(y=>y.c==c).length,ou=V.length-n,min=sei?3:x.t.length<=8?10:6;
  if(n<(ou?min*2:min)||ou*4>n)return{e:'lendo'};trava=c;visto=t;V=[];return{e:'ok',t:x.t}}}
 const upcE=c=>{if(!/^\d{8}$/.test(c))return c;const[n,a,b,d,e,f,g,k]=c,m=+g<3?a+b+g+'0000'+d+e+f:g=='3'?a+b+d+'00000'+e+f:g=='4'?a+b+d+e+'00000'+f:a+b+d+e+f+'0000'+g;return n+m+k};
-// junta k linhas em uma: tira o chuvisco de lugar escuro sem borrar as barras
-function leitorJunta(im,k){if(k<2)return im;const W=im.width,H=Math.floor(im.height/k),s=im.data,o=new ImageData(W,H),d=o.data;for(let y=0;y<H;y++)for(let x=0;x<W;x++){let r=0,g=0,b=0;for(let j=0;j<k;j++){const q=((y*k+j)*W+x)*4;r+=s[q];g+=s[q+1];b+=s[q+2]}const q=(y*W+x)*4;d[q]=r/k;d[q+1]=g/k;d[q+2]=b/k;d[q+3]=255}return o}
-// cada imagem: primeiro como veio; se não leu, de novo sem o chuvisco (alterna 3 e 6 linhas)
-async function leitorZx(im,n=0){const le=x=>ZXingWASM.readBarcodes(x,{formats:['EAN13','EAN8','UPCA','UPCE','Code128'],tryHarder:true,tryInvert:false,minLineCount:2,maxNumberOfSymbols:4});let r=await le(im);if(!r.length)r=await le(leitorJunta(im,n%2?6:3));return r.filter(x=>x.text&&x.isValid!==false).map(x=>({t:x.text,fraco:!/^(EAN-?13|EAN-?8|UPC-?A)$/i.test(x.format)}))}
-window.__leitor={regra:leitorRegra,junta:leitorJunta,zx:leitorZx,gtinOk,codN,upcE};
+// junta k linhas em uma (tira o chuvisco) e realça a borda das barras a r pontos de distância: recupera código longe ou fora de foco
+function leitorNitido(im,k,r,f){const W=im.width,H=Math.floor(im.height/k),s=im.data,o=new ImageData(W,H),d=o.data.fill(255),L=new Float32Array(W);for(let y=0;y<H;y++){L.fill(0);for(let j=0;j<k;j++)for(let x=0,q=(y*k+j)*W*4+1;x<W;x++,q+=4)L[x]+=s[q];for(let x=0;x<W;x++){const c=L[x],m=(c+(L[x-1]??c)+(L[x+1]??c))/3,q=(y*W+x)*4;d[q]=d[q+1]=d[q+2]=(m+f*(2*m-(L[x-r]??c)-(L[x+r]??c)))/k}}return o}
+// cada imagem: primeiro como veio; se não leu, de novo mais nítida (reveza 3 forças: longe, meio, fora de foco). Medido em 02/01/2027
+async function leitorZx(im,n=0){const le=x=>ZXingWASM.readBarcodes(x,{formats:['EAN13','EAN8','UPCA','UPCE','Code128'],tryHarder:true,tryInvert:false,minLineCount:2,maxNumberOfSymbols:4});let r=await le(im);if(!r.length){const[k,q,f]=[[6,2,2],[12,3,1],[12,5,2]][n%3];r=await le(leitorNitido(im,k,Math.ceil(q*im.width/1720),f))}return r.filter(x=>x.text&&x.isValid!==false).map(x=>({t:x.text,fraco:!/^(EAN-?13|EAN-?8|UPC-?A)$/i.test(x.format)}))}
+window.__leitor={regra:leitorRegra,zx:leitorZx,gtinOk,codN,upcE};
 // só o que está dentro da mira branca (com uma folga dos lados): código do produto vizinho não entra
 function leitorMira(v){const c=$('.cam')?.getBoundingClientRect(),a=$('.cam .aim')?.getBoundingClientRect(),W=v.videoWidth,H=v.videoHeight;if(!c?.width||!a?.width||!W)return null;
  const k=Math.max(c.width/W,c.height/H),fx=a.width*.06,x=Math.max(0,(W-c.width/k)/2+(a.left-c.left-fx)/k),y=Math.max(0,(H-c.height/k)/2+(a.top-c.top)/k);return[x,y,Math.min(W-x,(a.width+2*fx)/k),Math.min(H-y,a.height/k)]}
@@ -4842,9 +4842,12 @@ function scanSheet(mode,f){S._scanMode=mode||'venda';
  const T0=performance.now();S._lt={};let det=null;
  try{if('BarcodeDetector' in window)det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']})}catch(e){det=null}
  if(!det)leitorPrep().then(()=>S._lt.leitor=Math.round(performance.now()-T0)).catch(()=>{});
- navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}}).then(async st=>{S._lt.camera=Math.round(performance.now()-T0);
+ const K={width:{ideal:3840},height:{ideal:2160}},A={};
+ navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',...K}}).then(async st=>{S._lt.camera=Math.round(performance.now()-T0);
   if(!vivo()){st.getTracks().forEach(t=>t.stop());return}S._stream=st;v.srcObject=st;v.play().catch(()=>{});
-  const tk=st.getVideoTracks()[0];let cap={};try{cap=tk.getCapabilities?.()||{}}catch(e){}const ap=o=>tk.applyConstraints({advanced:[o]}).catch(()=>{});
+  const tk=st.getVideoTracks()[0];let cap={};try{cap=tk.getCapabilities?.()||{}}catch(e){}
+  // cada pedido à câmera substitui o anterior: manda sempre tudo junto, senão ligar a luz tirava a aproximação e o tamanho da imagem
+  const ap=o=>tk.applyConstraints({...K,advanced:[Object.assign(A,o)]}).catch(()=>{});
   if((cap.focusMode||[]).includes?.('continuous'))await ap({focusMode:'continuous'});
   // começa com 2x de aproximação: dá para ler de longe, onde a câmera do celular consegue focar
   const B=$('#camB'),z2=cap.zoom&&cap.zoom.max>=2;let z=z2?2:1,luz=false;if(z2)await ap({zoom:2});
@@ -4852,12 +4855,12 @@ function scanSheet(mode,f){S._scanMode=mode||'venda';
    B.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.cz!==undefined){z=z==2?1:2;b.textContent=z+'x';ap({zoom:Math.max(cap.zoom.min||1,z)})}else{luz=!luz;b.classList.toggle('on',luz);b.setAttribute('aria-pressed',luz);ap({torch:luz})}}}
   if(!det){msg('Carregando o leitor…');try{await leitorPrep()}catch(e){msg('O leitor não carregou. Digite o código abaixo.');return}}
   const PADRAO='Deixe o código dentro da mira',ver=leitorRegra(c=>acharTodos(c).length>0),cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true});
-  let nq=0,ult=-1,visto=performance.now(),fixo=0;msg(PADRAO);
+  let nq=0,lim=1920,ult=-1,visto=performance.now(),fixo=0;msg(PADRAO);
   const loop=async()=>{if(!vivo()||S._stream!==st)return;const m=v.readyState>=2&&v.currentTime!==ult?leitorMira(v):null;if(!m){setTimeout(loop,15);return}
    ult=v.currentTime; // só imagem nova da câmera conta como nova confirmação
-   const k=Math.min(1,1280/m[2]);cv.width=Math.round(m[2]*k);cv.height=Math.round(m[3]*k);g.drawImage(v,m[0],m[1],m[2],m[3],0,0,cv.width,cv.height);
+   const t0=performance.now(),k=Math.min(1,lim/m[2]);cv.width=Math.round(m[2]*k);cv.height=Math.round(m[3]*k);g.drawImage(v,m[0],m[1],m[2],m[3],0,0,cv.width,cv.height);
    let L=[];try{L=det?(await det.detect(cv)).map(x=>({t:x.format=='upc_e'?upcE(x.rawValue):x.rawValue,fraco:x.format=='upc_e'||x.format=='code_128'})):await leitorZx(g.getImageData(0,0,cv.width,cv.height),nq++)}catch(e){}
-   if(!vivo()||S._stream!==st)return;const t=performance.now(),r=ver(L,t);if(r.e)visto=t;
+   if(!vivo()||S._stream!==st)return;const t=performance.now(),r=ver(L,t);if(t-t0>150)lim=1280;if(r.e)visto=t;
    if(r.e=='ok'){S._lt.leu=Math.round(t-T0);window.__leitorTempos={...S._lt};fixo=t+1200;msg('Lido: '+r.t);lido(r.t)}
    else if(t>fixo)msg(r.e=='varios'?'Tem mais de um código na mira. Deixe só um.':r.e=='outro'?'Esse não é o código do produto. Procure o de 12 ou 13 números.':r.e=='lendo'?'Conferindo… segure firme':r.e=='mesmo'?'Já lido. Afaste e aponte o próximo.':t-visto>5000?'Não leu? Afaste um palmo, evite o brilho e deite as barras na linha vermelha.':PADRAO);
    setTimeout(loop,15)};loop()

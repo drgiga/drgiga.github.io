@@ -90,6 +90,27 @@ describe.skipIf(!pronto)("leitor de código de barras", () => {
     expect(r.parado.filter((x: string) => x.startsWith("ok")).length).toBe(1);
   });
 
+  it("longe e fora de foco: lê com a imagem grande da câmera, sem nenhum código errado, e a luz não tira a aproximação", async () => {
+    const r = await p.evaluate(async (EAN: string) => {
+      const Z = (window as any).__leitor, L = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"], R = L.map((x) => [...x].map((b) => (b === "1" ? "0" : "1")).join("")), G = R.map((x) => [...x].reverse().join("")), PAR = ["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLL","LGLGLG","LGLGGL","LGGLGL"];
+      const bits = (c: string) => { let o = "101"; for (let i = 0; i < 6; i++) o += (PAR[+c[0]][i] === "L" ? L : G)[+c[i + 1]]; o += "01010"; for (let i = 7; i < 13; i++) o += R[+c[i]]; return o + "101"; };
+      await (window as any).__leitorPrep(); const out: any = {};
+      for (const [nome, px, bl] of [["longe", 3, 1.5], ["foco", 5, 2.5], ["muitoFora", 8, 4]] as any) {
+        const ver = Z.regra((c: string) => c === EAN), lidos: string[] = [];
+        for (let n = 0; n < 30; n++) { const a = document.createElement("canvas"), b0 = document.createElement("canvas"); a.width = b0.width = 1720; a.height = b0.height = 620; const g = b0.getContext("2d")!, f = a.getContext("2d", { willReadFrequently: true })!; g.fillStyle = "#7b726c"; g.fillRect(0, 0, 1720, 620); g.translate(860 + Math.random() * 20, 310); g.rotate((Math.random() - .5) * .08); const w = 95 * px, h = w * .45; g.fillStyle = "#e8e6e2"; g.fillRect(-w / 2 - 11 * px, -h / 2 - 12, w + 22 * px, h + 24); g.fillStyle = "#222"; [...bits(EAN)].forEach((b, i) => { if (b === "1") g.fillRect(-w / 2 + i * px, -h / 2, px + .3, h); });
+          f.filter = `blur(${bl}px)`; f.drawImage(b0, 0, 0); const im = f.getImageData(0, 0, 1720, 620), d = im.data; for (let i = 0; i < d.length; i += 4) { const v = (Math.random() - .5) * 30; d[i] += v; d[i + 1] += v; d[i + 2] += v; }
+          const e = ver(await Z.zx(im, n), n * 60); if (e.e === "ok") lidos.push(e.t); }
+        out[nome] = lidos; }
+      return out;
+    }, EAN);
+    expect(r).toEqual({ longe: [EAN], foco: [EAN], muitoFora: [EAN] });
+    // câmera com aproximação e luz: cada pedido leva tudo junto
+    await p.evaluate(() => { const w = window as any; w.__pediu = []; w.__tc = MediaStreamTrack.prototype.getCapabilities; w.__ta = MediaStreamTrack.prototype.applyConstraints; MediaStreamTrack.prototype.getCapabilities = () => ({ zoom: { min: 1, max: 6 }, torch: true }) as any; MediaStreamTrack.prototype.applyConstraints = async (c: any) => { w.__pediu.push(JSON.parse(JSON.stringify(c))); }; });
+    await mostrar(); await abrirLeitor('[data-act="scanBusca"]'); await p.click("[data-cl]");
+    expect((await p.evaluate(() => (window as any).__pediu)).pop()).toEqual({ width: { ideal: 3840 }, height: { ideal: 2160 }, advanced: [{ zoom: 2, torch: true }] });
+    await p.evaluate(() => { const w = window as any; MediaStreamTrack.prototype.getCapabilities = w.__tc; MediaStreamTrack.prototype.applyConstraints = w.__ta; w.__painel.closeSheet(); });
+  }, 60_000);
+
   it("busca: código americano de 12 números no cadastro abre o sabor certo (antes: não encontrado)", async () => {
     await mostrar([UPC, 0.5]); await abrirLeitor('[data-act="scanBusca"]');
     await p.waitForSelector(".achado", { timeout: 8000 });
