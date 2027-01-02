@@ -8,7 +8,7 @@ import pathlib
 h = pathlib.Path("../painel-previa/dist/index.html").read_text(encoding="utf-8")
 assert h.count("</body>") == 1 and h.count("window.__qa={") == 1
 # a prévia guarda tudo dentro de um bloco; expõe só o necessário para a camada real (no mesmo ponto em que expõe o __qa)
-h = h.replace("window.__qa={", "window.__painel={AUTOM,CLI,FILA,NIV,CMP,sw,INI,FIN,euSou,crmAbrir,crmMexeu,S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,STAT,nextSt,precRec,pndMotivo,precoCentral:prCentralCard};window.__qa={")
+h = h.replace("window.__qa={", "window.__painel={AUTOM,ATL,CLI,PED,FILA,NIV,CMP,sw,INI,FIN,euSou,crmAbrir,crmMexeu,S,TEMAS,render,go,IMG,toast,closeSheet,pedSheet,FLOW,stOf,V,ph,card,sheet,pseg,I,olSt,rorOk,STAT,nextSt,precRec,pndMotivo,precoCentral:prCentralCard};window.__qa={")
 # Imagens fora da página (28/12): embutidas, eram baixadas de novo a cada abertura do painel. Em arquivo próprio, com o nome tirado do conteúdo,
 # o celular guarda (ver _headers) e só baixa quando a tela mostra. A logo fica na página: aparece junto com o topo.
 import base64, hashlib as _h, json as _j, shutil
@@ -47,12 +47,14 @@ ve = __import__("hashlib").sha256(pathlib.Path("publico/painel/envio.js").read_b
 vm = __import__("hashlib").sha256(pathlib.Path("publico/painel/automacoes.js").read_bytes()).hexdigest()[:8]
 vl = __import__("hashlib").sha256(pathlib.Path("publico/painel/fila.js").read_bytes()).hexdigest()[:8]
 vk = __import__("hashlib").sha256(pathlib.Path("publico/painel/clientes.js").read_bytes()).hexdigest()[:8]
+vd = __import__("hashlib").sha256(pathlib.Path("publico/painel/pedidos.js").read_bytes()).hexdigest()[:8]
+vt = __import__("hashlib").sha256(pathlib.Path("publico/painel/atalhos.js").read_bytes()).hexdigest()[:8]
 vp = __import__("hashlib").sha256(pathlib.Path("publico/painel/comprovante.js").read_bytes()).hexdigest()[:8]
 vn = __import__("hashlib").sha256(pathlib.Path("publico/painel/aniversario.js").read_bytes()).hexdigest()[:8]
 vi = __import__("hashlib").sha256(pathlib.Path("publico/painel/inicio.js").read_bytes()).hexdigest()[:8]
 vv = __import__("hashlib").sha256(pathlib.Path("publico/painel/voltar.js").read_bytes()).hexdigest()[:8]
 vf = __import__("hashlib").sha256(pathlib.Path("publico/painel/financeiro.js").read_bytes()).hexdigest()[:8]
-h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={vq}"></script>\n<script src="/painel/cancelar.js?v={vo}"></script>\n<script src="/painel/envio.js?v={ve}"></script>\n<script src="/painel/automacoes.js?v={vm}"></script>\n<script src="/painel/fila.js?v={vl}"></script>\n<script src="/painel/clientes.js?v={vk}"></script>\n<script src="/painel/aniversario.js?v={vn}"></script>\n<script src="/painel/inicio.js?v={vi}"></script>\n<script src="/painel/financeiro.js?v={vf}"></script>\n<script src="/painel/voltar.js?v={vv}"></script>\n<script src="/painel/comprovante.js?v={vp}"></script>\n<script src="/painel/aviseme.js?v={vw}"></script>\n</body>')
+h = h.replace("</body>", f'<script src="/painel/real.js?v={v}" onerror="__naoAbriu(\'O painel não carregou inteiro. Confira a internet.\')"></script>\n<script src="/painel/clube.js?v={vc}"></script>\n<script src="/painel/copia.js?v={vb}"></script>\n<script src="/painel/avisos.js?v={va}"></script>\n<script src="/painel/assistente.js?v={vs}"></script>\n<script src="/painel/equipe.js?v={vq}"></script>\n<script src="/painel/cancelar.js?v={vo}"></script>\n<script src="/painel/envio.js?v={ve}"></script>\n<script src="/painel/automacoes.js?v={vm}"></script>\n<script src="/painel/fila.js?v={vl}"></script>\n<script src="/painel/clientes.js?v={vk}"></script>\n<script src="/painel/pedidos.js?v={vd}"></script>\n<script src="/painel/aniversario.js?v={vn}"></script>\n<script src="/painel/inicio.js?v={vi}"></script>\n<script src="/painel/financeiro.js?v={vf}"></script>\n<script src="/painel/voltar.js?v={vv}"></script>\n<script src="/painel/comprovante.js?v={vp}"></script>\n<script src="/painel/aviseme.js?v={vw}"></script>\n<script src="/painel/atalhos.js?v={vt}"></script>\n</body>')
 h = h.replace("<head>", '<head><meta name="robots" content="noindex">', 1)
 # Nada de exemplo no painel real (25/12): sem o aviso de prévia, e com uma capa até o real.js trazer os dados da loja (ele tira a capa).
 import re

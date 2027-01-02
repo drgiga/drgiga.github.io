@@ -4,6 +4,21 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
+## Painel: botão do meio da barra no celular vira "Atalhos" (01/01/2027, lista do Fernando; "Pode tirar Pdv Olist por hora"; PUBLICAR espera outro ok)
+- Código novo em `servidor/publico/painel/atalhos.js`; o `painel.tpl.html` só tem os ganchos `ATL.*` e um segundo parâmetro em `scanSheet`. Sem o arquivo, a janela "Criar" antiga continua.
+- Produtos e Categorias abrem Compartilhar já na parte certa. Cupom lista os ligados e não vencidos, com Enviar. Estoque busca por nome ou SKU, ou pelo leitor ao lado, e mostra preço, Pix, estoque por sabor e "Enviar ao cliente"; pelo código, o sabor vem marcado.
+- Só lê e compartilha: não muda estoque, preço nem cupom. O leitor de Produtos > Estoque continua igual.
+- Saíram do botão: PDV Olist (segue no menu do computador; no celular não há outro caminho no painel) e Entrada por nota (segue em Produtos > Estoque > Dar entrada).
+- Para depois (ideia do Fernando): venda digitada. Entra como mais um item de `ITENS`.
+- Testes: `atalhos.test.ts`. Volta: reverter este commit (antes: 1b5d56ad). Falta o iPhone.
+
+## Pedidos: busca, filtro e ordem no padrão de Clientes (01/01/2027, desenho aceito pelo Fernando às 18h55; "coloque esse padrão" às 20h13)
+- Código novo em `servidor/publico/painel/pedidos.js`; o `painel.tpl.html` só tem os ganchos `PED.*`. Sem o arquivo, a tela antiga continua (tem teste).
+- Bolinha azul de filtrar dentro da busca, três pontinhos no quadrado azul clarinho, celular e computador. Janela "Filtrar pedidos" com quadradinho de voltar, "Limpar" no alto, "Sem filtro" no Período e Voltar e Ver iguais.
+- "Ordem" (Mais novo, Mais antigo, Maior valor) e um só "Selecionar todos" em Concluídos, Todos os pedidos, busca e filtro; em Vendas do Olist, só a ordem. Por valor não há datas. Novos, Separando e Entregar seguem por grupo.
+- Trocar de etapa desmarca tudo. A planilha sai na ordem da tela. A ordem volta para "Mais novo" ao recarregar o painel. Nada muda em preço, situação, estoque ou pagamento.
+- Testes: `pedidos-padrao.test.ts` e R27/R28 da prévia. Volta: reverter este commit (antes: 93679552). Produtos e Financeiro esperam o Fernando. Falta o iPhone.
+
 ## Clientes: tela nova, "A conquistar" no CRM e filtro na busca (01/01/2027, construção aprovada pelo Fernando; PUBLICAR espera outro ok)
 
 - Código novo em `servidor/publico/painel/clientes.js` (a página está a menos de 1,5 KB do limite). O `painel.tpl.html` só tem os ganchos `CLI.*`; sem o arquivo, a tela antiga continua.
