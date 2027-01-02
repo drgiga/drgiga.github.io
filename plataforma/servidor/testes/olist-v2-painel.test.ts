@@ -66,11 +66,11 @@ describe.skipIf(!pronto)("painel: estoque do Olist", () => {
     // na abertura seguinte já vem pronto, antes da resposta
     atraso = 8000; await p.reload(); await p.waitForSelector("nav.side .vbs", { state: "attached", timeout: 6000 }); expect(await p.locator("#rl-ol2").count()).toBe(0); atraso = 0; // a capa de abertura ainda pode estar por cima
     await p.reload(); await p.waitForSelector("#rl-ol2", { state: "attached" });
-    // Vender no balcão (28/12): Olist ligado = item no menu do computador e em Criar, fora do Início (30/12); só abre o PDV do Olist
+    // Vender no balcão (28/12): Olist ligado = item no menu do computador, fora do Início (30/12); só abre o PDV do Olist
     expect(await p.locator("#main .vbal").count()).toBe(0);
     expect(await p.getAttribute("nav.side .vbs", "href")).toBe("https://erp.olist.com/pdv"); expect(await p.getAttribute("nav.side .vbs", "rel")).toBe("noopener");
-    await p.click('[data-act="criar"]'); await p.waitForSelector(".vbc"); expect(await p.locator('[data-go="pdv"]').count()).toBe(0);
-    expect(await p.innerText(".vbc b")).toBe("PDV Olist"); expect(await p.getAttribute("nav.side .vbs", "aria-label")).toBe("PDV Olist"); // nome pedido pelo Fernando em 30/12
+    await p.click('[data-act="criar"]'); await p.waitForSelector(".atg"); expect(await p.locator('#layer .vbal, [data-go="pdv"]').count()).toBe(0); // fora dos Atalhos (Fernando, 01/01/2027); segue no menu do computador
+    expect(await p.getAttribute("nav.side .vbs", "aria-label")).toBe("PDV Olist"); // nome pedido pelo Fernando em 30/12
     await p.evaluate(() => (window as any).__painel.closeSheet());
     await p.setViewportSize({ width: 1280, height: 800 }); expect(await p.isVisible("nav.side .vbs")).toBe(true); await p.setViewportSize({ width: 390, height: 844 });
     await p.click("#rl-mais"); await p.click("#rl-ol2");
