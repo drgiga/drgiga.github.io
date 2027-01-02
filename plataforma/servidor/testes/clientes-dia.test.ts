@@ -7,6 +7,7 @@ import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
 import { lerEstado } from "../src/financeiro";
+import { diasNoCalendario } from "./calendario-escolha";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", site = JSON.parse(readFileSync(resolve(__dirname, "./amostra/dados.json"), "utf8"));
@@ -86,9 +87,12 @@ describe.skipIf(!pronto)("Clientes no dia a dia", () => {
   it("filtro por tempo: Hoje primeiro, Sem filtro por último e já marcado; datas escolhidas valem pelo dia (01/01/2027)", async () => {
     await casa(); await filtro(); expect(await p.locator(".cjq button").allInnerTexts()).toEqual(["Hoje", "7 dias", "30 dias", "+60 dias", "Escolher datas ›", "Sem filtro"]); expect(await p.locator(".cjq .on").allInnerTexts()).toEqual(["Sem filtro"]);
     for (const [k, n] of [["hoje", 0], ["30", 1], ["60", 3]] as [string, number][]) { await p.click(`[data-clifp="${k}"]`); expect(await verN(), k).toBe(`Ver ${n} cliente${n === 1 ? "" : "s"}`); expect(await p.locator(".cjq .on").count()).toBe(1); }
-    await p.click('[data-clifw="datas"]'); const dia = (d: number) => ev((n: number) => { const x = new Date(Date.now() - n * 864e5), z = (v: number) => String(v).padStart(2, "0"); return `${x.getFullYear()}-${z(x.getMonth() + 1)}-${z(x.getDate())}`; }, d);
-    await p.fill('[data-clif="de"]', await dia(71)); await p.fill('[data-clif="ate"]', await dia(69)); expect(await verN()).toBe("Ver 1 cliente"); await p.click("[data-clifok]"); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA"]); expect(await p.locator(".cjf em").innerText()).toBe("1");
-    await filtro(); expect(await p.locator(".cjq .on").allInnerTexts()).toEqual(["Escolher datas ›"]); await p.click('[data-clifp=""]'); await p.click("[data-clifok]"); expect((await nomes()).length).toBe(4);
+    const dia = (d: number) => ev((n: number) => { const x = new Date(Date.now() - n * 864e5), z = (v: number) => String(v).padStart(2, "0"); return `${x.getFullYear()}-${z(x.getMonth() + 1)}-${z(x.getDate())}`; }, d);
+    await diasNoCalendario(p, '[data-clifw="datas"]', await dia(71), await dia(69)); expect(await p.innerText("[data-cok]")).toBe("Ver 1 cliente"); if (process.env.FOTOS) await p.screenshot({ path: process.env.FOTOS + "/cal-clientes.png" }); await p.click("[data-cok]"); expect(await nomes()).toEqual(["ACADEMIA XPTO LTDA"]); expect(await p.locator(".cjf em").innerText()).toBe("1");
+    await filtro(); expect(await p.locator(".cjq .on").innerText()).toMatch(/^\d\d\/\d\d(\/\d\d)? a \d\d\/\d\d(\/\d\d)? ›$/);
+    // quantidade de dias passou para "Mais filtros", e uma tira a outra
+    await p.click('[data-clifw="mais"]'); await p.fill('[data-clif="dmin"]', "60"); await p.fill('[data-clif="dmax"]', "90"); expect(await verN()).toBe("Ver 1 cliente"); await p.click("#layer .cjo[data-clifv]");
+    expect(await p.locator(".cjq .on").count()).toBe(0); expect(await p.innerText('[data-clifw="mais"]')).toContain("1 ligado"); await p.click('[data-clifw="datas"]'); expect(await p.locator(".calg .i, .calg .e").count()).toBe(0); await p.click(".calx .cjo[data-cv]"); await p.click('[data-clifp=""]'); await p.click("[data-clifok]"); expect((await nomes()).length).toBe(4);
   });
   it("ordem: última compra, quem mais gastou, nome e cadastro novo; a tela diz qual é (01/01/2027)", async () => {
     await casa(); const por = async (k: string) => { await filtro(); await p.click(`[data-clifo="${k}"]`); await p.click("[data-clifok]"); return nomes(); };
