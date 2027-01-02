@@ -3,7 +3,7 @@
    A página chama por PED {ord, arr, jan} e empresta as funções em PED.p. Usa os estilos .cj* de clientes.js: sem ele, ou sem este arquivo, fica a tela antiga. */
 (() => {
 "use strict";
-const PED=window.__painel.PED,{$,CLI,I,S,pBusca,pGrupos,pMix,pOlSo,pTds,render,rolTo,rolY,sheet}=PED.p();
+const PED=window.__painel.PED,{$,CLI,I,S,PTT,inTab,pNaTela,pedBase,pedMatch,pBusca,pGrupos,pMix,pOlSo,pTds,render,rolTo,rolY,sheet}=PED.p(),CAL=window.__painel.CAL;
 if(!CLI.tela)return;
 const st=document.createElement('style');st.textContent=`.pxsearch:has([data-pfopen]){min-height:54px;border-radius:28px;padding:5px 6px 5px 17px}.pxsearch .pfbtn[data-pfopen],.pxsearch .pfbtn.on[data-pfopen]{width:44px;height:44px;padding:0;border-radius:50%;background:#1d4ed8;color:#fff;box-shadow:none}.pfbtn[data-pfopen] .i{width:23px;height:23px;color:#fff;stroke-width:2}
 .pxsearch .pfbtn[data-pfopen] .pfn{top:-6px;right:-5px;min-width:22px;height:22px;box-sizing:border-box;padding:0;border:2px solid #fff;border-radius:11px;background:#16161a;font:700 12px/18px Inter,sans-serif;text-align:center}
@@ -38,9 +38,15 @@ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-pdord]')
  if(ab){fecha();if(e.target.closest?.('.pcard')){e.preventDefault();e.stopPropagation()}}},true); // tocar fora só fecha: não abre o pedido que está embaixo
 document.addEventListener('keydown',e=>{if(ab&&e.key=='Escape'){e.stopPropagation();fecha();$('.pdo')?.focus({preventScroll:true})}},true);
 
+const onde=()=>pOlSo()?'Vendas do Olist':S.ofil=='ts'?'Pedidos de teste':pMix()?'Site e Olist':'Pedidos do site';
 // ---------- janela do filtro: a mesma de sempre por dentro, com o quadradinho de voltar, "Limpar" no alto e os dois botões iguais embaixo
 PED.jan=(t,corpo,pe)=>{const ver=(/<button class="btn p pfgo"[\s\S]*?<\/button>/.exec(pe)||[''])[0],lim=pe.includes('data-pfreset');
  sheet(t,corpo.replace('sbody pfbody','sbody pfbody cjn pdf'),`<button class="cjo" data-close>Voltar</button>${ver}`);
- $('#layer .sh').innerHTML=`<button class="cjb" data-close aria-label="Voltar">${I('back')}</button><div class="cjh"><h2>${t}</h2><small>${pOlSo()?'Vendas do Olist':S.ofil=='ts'?'Pedidos de teste':pMix()?'Site e Olist':'Pedidos do site'}</small></div>${lim?'<button class="pdz" data-pfreset>Limpar</button>':''}`;
- const p=$('#layer .pdf .pfc'),on=!S._pfd.per;p?.insertAdjacentHTML('beforeend',`<button class="chip pfo ${on?'on':''}" data-pfk="per|" aria-pressed="${on}">Sem filtro</button>`)};
+ $('#layer .sh').innerHTML=`<button class="cjb" data-close aria-label="Voltar">${I('back')}</button><div class="cjh"><h2>${t}</h2><small>${onde()}</small></div>${lim?'<button class="pdz" data-pfreset>Limpar</button>':''}`;
+ const p=$('#layer .pdf .pfc'),on=!S._pfd.per;p?.insertAdjacentHTML('beforeend',`<button class="chip pfo ${on?'on':''}" data-pfk="per|" aria-pressed="${on}">Sem filtro</button>`);
+ // com o calendário, as datas ficam no próprio botão e os dois campos saem
+ if(CAL.tx){$('#pfDe')?.closest('.g2').remove();const b=$('#layer [data-pfk="per|datas"]');if(b&&S._pfd.per=='datas')b.lastChild.textContent=CAL.tx(S._pfd.de,S._pfd.ate)}};
+CAL.t['[data-pfk="per|datas"]']=()=>{const F=S._pfd,com=(de,ate)=>({...F,per:de||ate?'datas':'',de,ate});return {onde:onde(),de:F.per=='datas'?F.de:'',ate:F.per=='datas'?F.ate:'',max:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),
+ conta:(de,ate)=>{const G=com(de,ate),n=pedBase().filter(p=>(PTT[S.ofil]?pNaTela(p):inTab(p,'todos'))&&pedMatch(p,G)).length;return n?`Ver ${n} pedido${n>1?'s':''}`:'Nenhum pedido'},
+ ok:(de,ate)=>{S._pfd=com(de,ate);$('#layer [data-pfok]').click()}}};
 })();

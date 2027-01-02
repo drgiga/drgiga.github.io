@@ -4,7 +4,7 @@
    Fica fora da página pelo limite de peso; a página chama por FIN {on, tela, abre, imprime, csv} e empresta as funções em FIN.p. */
 (() => {
 "use strict";
-const FIN = window.__painel.FIN, { toast } = window.__painel, { $, I, S, brl, buscaTem, diaLocal, diaMenos, esc, fieldErr, bl, maisT, fnCts, fnCtPad, fnGrp, fnNum, fnRecs, maisBt, norm, csvR, planilha, rcDataBR, rcSaldo, render, rolTo, sheet, aReceber } = FIN.p();
+const FIN = window.__painel.FIN, { toast } = window.__painel, { $, I, S, brl, buscaTem, diaLocal, diaMenos, esc, fieldErr, bl, maisT, fnCts, fnCtPad, fnGrp, fnNum, fnRecs, maisBt, norm, csvR, planilha, rcDataBR, rcSaldo, render, rolTo, sheet, aReceber, fnItens, fnFiltra, fnVl } = FIN.p(), { CAL } = window.__painel;
 const NOME = "O que entrou", LIM = 60, FM = { pix: "Pix", car: "Cartão", din: "Dinheiro", out: "Outras" }, IC = { pix: "qr", car: "pagamento", din: "money", out: "money" };
 const PER = [["hoje", "Hoje"], ["ontem", "Ontem"], ["7", "7 dias"], ["mes", "Este mês"], ["int", "Escolher datas"]];
 const novo = () => ({ or: "", op: "", q: "hoje", de: "", ate: "", fm: "", ct: "", v0: "", v1: "", mais: false });
@@ -40,7 +40,7 @@ const soma = (L) => L.reduce((a, x) => a + x.v, 0);
 // pedido pago em duas vezes são dois recebimentos e uma venda só
 const vendas = (L) => { const n = new Set(L.map((x) => x.o + x.n)).size; return n + (n === 1 ? " venda" : " vendas"); };
 const dm = (d) => rcDataBR(d).slice(0, 5);
-const intTxt = () => { const [a, b] = faixa(); return !E.de && !E.ate ? "todas as datas" : !E.de ? "até " + dm(b) : !E.ate ? "desde " + dm(a) : a === b ? dm(a) : `${dm(a)} a ${dm(b)}`; };
+const intTxt = () => { const [a, b] = faixa(); return CAL.tx && E.de && E.ate ? CAL.tx(a, b) : !E.de && !E.ate ? "todas as datas" : !E.de ? "até " + dm(b) : !E.ate ? "desde " + dm(a) : a === b ? dm(a) : `${dm(a)} a ${dm(b)}`; };
 const quando = (tot) => ({ hoje: tot ? "de hoje" : "hoje", ontem: tot ? "de ontem" : "ontem", 7: tot ? "dos 7 dias" : "em 7 dias", 60: tot ? "dos 60 dias" : "em 60 dias", mes: tot ? "deste mês" : "neste mês" })[E.q] || (tot ? "· " : "") + intTxt();
 const tags = () => [E.q !== "hoje" && ["q", E.q === "int" ? intTxt() : E.q === "60" ? "60 dias" : PER.find((x) => x[0] === E.q)[1]], E.fm && ["fm", FM[E.fm]], E.ct && ["ct", E.ct],
   (val(E.v0) != null || val(E.v1) != null) && ["v", `${brl(val(E.v0) || 0)} a ${val(E.v1) != null ? brl(val(E.v1)) : "…"}`]].filter(Boolean);
@@ -49,7 +49,7 @@ const grade = (L) => Object.keys(FM).map((k) => [k, soma(L.filter((x) => x.fm ==
 const ORI = [["", "Total", "Site e Olist juntos"], ["s", "Site", "Pago no site ou pelo WhatsApp"], ["o", "Olist", "PDV e vendas digitadas"]];
 const menu = (B) => `<div class="fem" role="group" aria-label="De onde veio">${ORI.map(([k, l, d]) => `<button data-feor="${k}" aria-pressed="${E.or === k}" class="${E.or === k ? "on" : ""}"><i></i><span><b>${l}</b><small>${d}</small></span><em>${brl(soma(daOrigem(B, k)))}</em></button>`).join("")}</div>`;
 const chips = (k, A) => `<div class="chips">${A.map(([v, l]) => `<button class="chip ${E[k] === v ? "on" : ""}" data-fef="${k}|${esc(v)}" aria-pressed="${E[k] === v}">${esc(l)}</button>`).join("")}</div>`;
-const painel = (L) => `<div class="fnpan"><small>Período</small>${chips("q", PER)}${E.q === "int" ? `<div class="g2"><label class="f">De<input class="in" type="date" id="feDe" value="${E.de}"></label><label class="f">Até<input class="in" type="date" id="feAte" value="${E.ate}"></label></div>` : ""}
+const painel = (L) => `<div class="fnpan"><small>Período</small>${chips("q", PER.map(([k, l]) => [k, k === "int" && E.q === k && CAL.tx ? CAL.tx(E.de, E.ate) : l]))}${E.q === "int" && !CAL.tx ? `<div class="g2"><label class="f">De<input class="in" type="date" id="feDe" value="${E.de}"></label><label class="f">Até<input class="in" type="date" id="feAte" value="${E.ate}"></label></div>` : ""}
 <small>Forma de pagamento</small>${chips("fm", [["", "Todas"], ...Object.entries(FM)])}${E.or === "o" ? "" : `<small>Conta <span style="font-weight:450">· só para os pagamentos do site</span></small>${chips("ct", [["", "Todas"], ...[...new Set([...fnCts(), ...itens().map((x) => x.ct).filter(Boolean)])].map((c) => [c, c])])}`}
 <small>Valor</small><div class="g2"><label class="f">De (R$)<input class="in" id="feV0" inputmode="decimal" placeholder="0,00" value="${esc(E.v0)}"></label><label class="f">Até (R$)<input class="in" id="feV1" inputmode="decimal" placeholder="Sem limite" value="${esc(E.v1)}"></label></div>
 <div class="fea"><button class="btn s" data-felimpa>Limpar</button><button class="btn p" data-fever>Ver ${vendas(L)}</button></div></div>`;
@@ -95,6 +95,17 @@ document.addEventListener("click", (ev) => {
   ev.preventDefault(); ev.stopImmediatePropagation();
   if (AC[Object.keys(AC).find((k) => b.dataset[k] !== undefined)](b.dataset) !== false) render();
 }, true);
+// janela "Escolher datas" (calendario.js): Vendas e Contas em aberto
+CAL.t['[data-fef="q|int"]'] = () => ({ onde: "Financeiro · Vendas", de: E.q === "int" ? E.de : "", ate: E.q === "int" ? E.ate : "", max: diaLocal(),
+  conta: (de, ate) => { const g = E; E = { ...E, q: "int", de, ate }; const t = "Ver " + vendas(daOrigem(base(), E.or)); E = g; return t; },
+  // o valor mínimo e máximo da janela passa pela mesma conferência do botão "Ver N vendas"
+  ok: (de, ate) => { Object.assign(E, { q: "int", de, ate, mais: false }); render(); if (AC.fever() !== false) render(); } });
+// vencimento pode ser no futuro: sem data máxima
+CAL.t['[data-fnq="int"]'] = () => { fnVl(); const P = S.fnPer || {}, com = (de, ate) => ({ por: "venc", ...P, q: de || ate ? "int" : "tudo", de, ate }), i = P.q === "int"; return { onde: "Contas · " + ({ emis: "Emissão", pag: "Pagamento" }[P.por] || "Vencimento"), de: i ? P.de : "", ate: i ? P.ate : "",
+  conta: (de, ate) => { const g = S.fnPer; S.fnPer = com(de, ate); const { A, R, C, T } = fnItens(), s = S.fnSit || "ab", n = fnFiltra(s === "ab" ? A : s === "atr" ? A.filter((x) => x.atr) : s === "rec" ? R : s === "cn" ? C : s === "ts" ? T : [...A, ...R, ...C]).length; S.fnPer = g; return `Ver ${n} conta${n === 1 ? "" : "s"}`; },
+  ok: (de, ate) => { S.fnPer = com(de, ate); $("[data-fnvok]").click();
+    // valor inválido segura o painel aberto: os botões de período já mostram o escolhido, sem redesenhar (perderia o que foi digitado)
+    document.querySelectorAll("[data-fnq]").forEach((b) => { const k = b.dataset.fnq; b.classList.toggle("on", k === S.fnPer.q); if (k === "int") b.textContent = S.fnPer.q === k ? CAL.tx(de, ate) : "Escolher datas"; }); } }; };
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && E.op === "or" && FIN.on()) { E.op = ""; render(); $('[data-feop="or"]')?.focus(); } });
 document.addEventListener("input", (ev) => { const k = { feV0: "v0", feV1: "v1" }[ev.target.id]; if (!k) return; E[k] = ev.target.value; const b = $("[data-fever]"); if (b) b.textContent = "Ver " + vendas(daOrigem(base(), E.or)); });
 document.addEventListener("change", (ev) => { const k = { feDe: "de", feAte: "ate" }[ev.target.id]; if (k) { E[k] = ev.target.value; render(); } });

@@ -7,6 +7,7 @@ import { resolve, join } from "node:path";
 import { ambiente } from "./ambiente";
 import worker from "../src/index";
 import { importar } from "../src/catalogo";
+import { diasNoCalendario } from "./calendario-escolha";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const PUB = resolve(__dirname, "../publico"), BASE = "https://painel.teste", FOTOS = process.env.FOTOS, J = { "Content-Type": "application/json" };
@@ -95,7 +96,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("Financeiro > O 
     await p.click('[data-feop="fi"]'); await p.click("[data-felimpa]"); expect(await p.locator(".fnc.on").count()).toBe(0); await p.click('[data-fef="q|ontem"]'); await p.click("[data-fever]"); expect(await hero(p)).toMatch(/TOTAL DE ONTEM[\s\S]*R\$ 30,00/i);
     // conta é só do site: escolher uma mostra o Site; ir para o Olist tira a conta
     await p.click('[data-feop="fi"]'); await p.click("[data-felimpa]"); await p.click('[data-fef="ct|Itaú"]'); await p.click("[data-fever]"); expect(await hero(p)).toMatch(/SITE · RECEBIDO HOJE[\s\S]*499,60/i); await origem(p, "o"); expect(await p.locator(".fnc.on").count()).toBe(0);
-    await p.click('[data-feop="fi"]'); expect(await p.locator('[data-fef^="ct|"]').count()).toBe(0); await p.click('[data-fef="q|int"]'); await p.fill("#feDe", dia(90)); await p.fill("#feAte", dia(10)); await p.click("[data-fever]");
+    await p.click('[data-feop="fi"]'); expect(await p.locator('[data-fef^="ct|"]').count()).toBe(0); await diasNoCalendario(p, '[data-fef="q|int"]', dia(90), dia(10)); await p.click("[data-cok]");
     expect(await hero(p)).toContain("R$ 11,00"); expect(await tela(p)).toContain("só dos últimos 60 dias");
     await p.click("[data-fnhome]"); await p.click("[data-fnhoje]"); expect(await p.locator(".fnc.on").count()).toBe(0);
     await p.click('[data-rcbusca="1"]'); await p.fill("#rcQ", "antiga"); await p.click("[data-fe60]"); expect(await hero(p)).toContain("R$ 11,00"); expect(await p.inputValue("#rcQ")).toBe("antiga");
