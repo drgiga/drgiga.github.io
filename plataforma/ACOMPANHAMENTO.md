@@ -4,7 +4,7 @@ Atualizado: 21/12/2026. Ler antes de continuar o trabalho; não repetir o que es
 Auditoria completa (não refazer): https://claude.ai/artifact/TyHMUoR5WGgcwRsBvJTbA7
 Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (fonte em /mnt/project-files/painel/previa-completa/)
 
-## Pedidos: separar bipando e trocar o sabor (02/01/2027, ok do Fernando no cartão "Pode construir" às 02h05 e na troca às 02h10; publicação liberada pelo Fernando no cartão às 02h46)
+## Pedidos: separar bipando e trocar o sabor (02/01/2027, ok do Fernando no cartão "Pode construir" às 02h05 e na troca às 02h10; NO AR em 02/01 às 03h19, oficial b1548777, painel e413e30989, volta de3b8790)
 Só painel e servidor: a loja não muda e não tem migração. Nasce ligado. Desligado, as etapas em ícones e o cartão do cliente continuam. Funciona sem ERP. Volta: reverter o commit; `pedBip` e `pedBipCfg` ficam no banco sem uso.
 - **Etapas em ícones** na ficha: Pago, Separando, Separado, Na rua, Entregue (retirada: Pago, Separando, Pronto, Retirado). "Na entrega" e "A pagar" no lugar de Pago quando for o caso. "Separado" não é situação nova: é Separando com tudo conferido. Voltar etapa fica dentro da caixa.
 - **Conferência por unidade** em Separando: código de barras, SKU (a tela não mostra qual é) ou à mão. Sabor errado, produto de fora e sobra não contam; código repetido pergunta qual é. Fica no histórico do pedido quem conferiu e como. Vale entre aparelhos (`pedBip`, item a item, apagado quando o pedido sai de Separando).
