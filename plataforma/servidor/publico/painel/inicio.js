@@ -3,7 +3,10 @@
 (() => {
 "use strict";
 const INI=window.__painel.INI,{I,S,ROR,closeSheet,esc,horLoja,iniCfg,iniRor,recSet,render,sheet,toast}=INI.p();
-function iniRorSheet(){const D={todas:'Site, PDV Olist e digitadas.',Site:'Pedidos feitos na loja online. Lançou no Olist depois, conta uma vez só',PDV:'Vendas do PDV do Olist, dos últimos 60 dias',Olist:'Lançadas à mão no Olist, dos últimos 60 dias'};
+// Relatórios (02/01): período numa barra só e três pontinhos no azul clarinho, como em Pedidos
+const st=document.createElement('style');st.textContent=`.rlp{display:flex;padding:5px;border-radius:17px;background:#fff;box-shadow:0 0 0 1px var(--line) inset}.rlp button{flex:1;min-width:0;height:44px;padding:0;border:0;border-radius:13px;background:none;font:600 14.5px Inter,sans-serif;color:var(--ink2);white-space:nowrap}.rlp .on{background:#16161a;color:#fff}.nv-bl>.nv-b[data-tmais=rel]{width:54px;height:54px;border-radius:17px;background:#e3ecff;color:#1d4ed8;box-shadow:none}[data-tmais=rel] .i{width:24px;height:24px;color:#1d4ed8}@media(min-width:861px){.rlo,.rlp{max-width:520px}.rlp{margin:0 0 12px}}
+/* ajustar o CRM: o mesmo botão, um pouco maior e mais escuro (Fernando, 02/01) */.btn.ic[data-crmcfg]{width:44px;height:44px;padding:0;border-radius:13px;background:#fff;color:#16161a;box-shadow:0 0 0 1px #cfcfd6 inset}.btn.ic[data-crmcfg] .i{width:23px;height:23px;color:#16161a;stroke-width:2.1}`;document.head.append(st);
+function iniRorSheet(){const D={todas:'Site e Olist juntos',Site:'Pedidos feitos na loja online. Lançou no Olist depois, conta uma vez só',Olist:'PDV e vendas digitadas, dos últimos 60 dias'};
  sheet('Vendas de onde?',`<div class="sbody"><div class="am">${ROR.map(([k,l])=>`<button class="am-i ${iniRor()==k?'on':''}" data-iror="${k}" aria-pressed="${iniRor()==k}"><span>${l}<small>${D[k]}</small></span>${iniRor()==k?I('check','s'):''}</button>`).join('')}</div></div>`)}
 // prazos do vermelho: Configurar > Página inicial
 function iniCfgSheet(){const c=iniCfg(),s=(k,l,o,f)=>`<label class="f">${l}<select class="in" data-inip="${k}">${o.map(n=>`<option value="${n}" ${c[k]==n?'selected':''}>${f(n)}</option>`).join('')}</select></label>`,H=n=>n<60?n+' minutos':n/60+(n==60?' hora':' horas'),m=[30,60,120,180,240,480,1440];

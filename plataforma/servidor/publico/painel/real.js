@@ -1440,7 +1440,7 @@ ${dono ? `<details id="rl-ol2-env"><summary>Ajuste no painel vai para o Olist: <
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const FORMA_REL = { pix: ["Pix", "com o desconto do Pix"], cartao: ["Cartão", "até 3x sem juros"], dinheiro: ["Dinheiro", "na entrega ou retirada"] };
   function relatorioReal(per) {
-    // 24/12 (Fernando): somam também Olist e PDV, com o filtro de origem (Todas / Site / PDV Olist / Digitadas no Olist); 28/12: marketplace fora de tudo desde 30/12
+    // 24/12 (Fernando): somam também Olist e PDV, com o filtro de origem (Todas / Site / Olist; PDV e digitadas juntos desde 02/01/2027); 28/12: marketplace fora de tudo desde 30/12
     const agoraD = new Date(), validos = (S.pedidos || []).filter((p) => p.real && !p.teste).concat(S.pedOl || []).filter((p) => p.st !== 5 && p._em && rorOk(p));
     const dia0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
     let buckets = [], prevB = [], lbl, cmp;

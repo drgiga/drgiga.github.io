@@ -12,6 +12,12 @@ Prévia clicável do painel: https://claude.ai/artifact/NRrpGUqWeC1KoKwrCcrM1o (
 - Para depois (ideia do Fernando): venda digitada. Entra como mais um item de `ITENS`.
 - Testes: `atalhos.test.ts`. Volta: reverter este commit (antes: 1b5d56ad). Falta o iPhone.
 
+## Relatórios e Início: origem Todas, Site e Olist; botão do CRM (02/01/2027, pedido do Fernando às 01h18 e 01h22, "Construir, e no Início também" às 01h21)
+- PDV e vendas digitadas contam juntos em "Olist", em Relatórios, no Início e na planilha. "Todas" e "Site" dão o mesmo número de antes. O quadro "Vendas por região" segue separando PDV e digitado.
+- Relatórios no desenho de Pedidos: origem em azul, período numa barra (7 dias, 30 dias, Este mês) e três pontinhos no azul clarinho. Estilo em `inicio.js`, para aliviar a página.
+- CRM: o botão "Ajustar o CRM" é o mesmo, com 44 px e cor escura, no celular e no computador.
+- Testes: `pedidos-padrao.test.ts` (Relatórios), `inicio.test.ts` e `painel-real.test.ts`. Volta: reverter este commit (antes: b5dd1b39). Falta o iPhone.
+
 ## Pedidos: busca, filtro e ordem no padrão de Clientes (01/01/2027, desenho aceito pelo Fernando às 18h55; "coloque esse padrão" às 20h13)
 - Código novo em `servidor/publico/painel/pedidos.js`; o `painel.tpl.html` só tem os ganchos `PED.*`. Sem o arquivo, a tela antiga continua (tem teste).
 - Bolinha azul de filtrar dentro da busca, três pontinhos no quadrado azul clarinho, celular e computador. Janela "Filtrar pedidos" com quadradinho de voltar, "Limpar" no alto, "Sem filtro" no Período e Voltar e Ver iguais.
