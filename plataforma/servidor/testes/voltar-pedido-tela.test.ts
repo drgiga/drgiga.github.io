@@ -57,7 +57,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("voltar etapa, h
     const a = await enviar({ ref: "8801", delivery: "entrega", address: endereco, paymentMethod: "dinheiro", ...base }); await api(`pedidos/${a.id}/situacao`, { para: "separando" });
     const p = await abrir(); await etapa(p, "1"); await ficha(p, a.numero); await p.click(`[data-pck="${a.numero}|0"]`);
     expect(await p.innerText("#vth")).toMatch(/Dono começou a separar[\s\S]*Pedido do site/); await foto(p, "v1-historico"); await p.evaluate(() => { document.querySelector(".sheet>div")!.scrollTop = 0; }); await foto(p, "v1-separando");
-    const bt = await p.locator("[data-vt]").boundingBox(), azul = await p.locator("#layer .st-f .btn.p").boundingBox(); expect(bt.height).toBeGreaterThanOrEqual(44); expect(azul.y - bt.y).toBeGreaterThan(150);
+    const bt = await p.locator("[data-vt]").boundingBox(), azul = await p.locator("#layer .jc-r .btn.p").boundingBox(); expect(bt.height).toBeGreaterThanOrEqual(44); expect(azul.x - bt.x - bt.width).toBeGreaterThan(20); // mesma linha, um de cada lado (desenho de 02/01)
     await p.click("[data-vt]"); expect(await p.innerText("#layer")).toMatch(/Voltar etapa\?[\s\S]*Separando[\s\S]*Novo[\s\S]*não é avisado/); await foto(p, "v2-pergunta"); expect((await sit(a.id)).situacao).toBe("separando");
     await p.click("[data-vtok]"); await expect.poll(async () => (await sit(a.id)).situacao).toBe("novo");
     await expect.poll(() => p.innerText("#vth")).toMatch(/Dono voltou para Novos/); expect(await p.locator("[data-vt]").count()).toBe(0); await foto(p, "v3-voltou");

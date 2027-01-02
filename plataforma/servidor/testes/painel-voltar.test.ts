@@ -39,7 +39,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("dois aparelhos 
     await env.DB.batch([env.DB.prepare("UPDATE pedidos SET controla_estoque=1 WHERE id=?").bind(a.id), env.DB.prepare("UPDATE produtos SET estoque=5 WHERE id=?").bind(Number(prod.id))]);
     const p = await abrir(dono), antes = await est(); // a tela do dono foi aberta antes de a Ana separar
     expect((await mudar(ana, a.id, "separando")).ok).toBe(true); const depois = await est();
-    await p.click(`.pcard[data-ped="${a.numero}"]`, { position: { x: 60, y: 20 } }); await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`); await p.click(`[data-dost="${a.numero}|1"]`);
+    await p.click(`.pcard[data-ped="${a.numero}"]`, { position: { x: 60, y: 20 } }); await p.click(`#layer .jc-r [data-setst="${a.numero}|1"]`); await p.click(`[data-dost="${a.numero}|1"]`);
     await p.waitForSelector("[data-jasep]"); const t = await p.innerText("#layer"); expect(t).toContain("Este pedido já está sendo separado"); expect(t).toMatch(/Ana Exemplo já está separando, desde hoje às \d\d:\d\d/); expect(t).not.toContain("exemplo.com");
     expect(await est()).toBe(depois); expect([antes, depois]).toEqual([5, 4]);
     await p.click(`#layer [data-ped="${a.numero}"]`); expect(await p.innerText("#layer .st-h")).toContain("Separando com Ana");
@@ -53,18 +53,18 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("dois aparelhos 
     const ir = (t: string) => p.evaluate((x: string) => { const P = (window as any).__painel; P.closeSheet(true); P.go(x); }, t), ficha = async () => { await p.click(`.pcard[data-ped="${a.numero}"]`, { position: { x: 60, y: 20 } }); await p.waitForSelector("#layer .st-h"); };
     await ir("pedidos"); await ficha(); expect(await volta()).toEqual(["#pedidos", false]); expect(await p.locator(`.pcard[data-ped="${a.numero}"]`).count()).toBe(1); expect(await volta()).toEqual(["#inicio", false]);
     // fechada pelo X: o voltar seguinte já muda de tela, sem toque perdido; abrir e fechar várias vezes não acumula passos
-    await ir("pedidos"); for (let i = 0; i < 3; i++) { await ficha(); await p.click("#layer .sh [data-close]"); } expect(await volta()).toEqual(["#inicio", false]);
+    await ir("pedidos"); for (let i = 0; i < 3; i++) { await ficha(); await p.click("#layer .sfoot [data-close]"); } expect(await volta()).toEqual(["#inicio", false]);
     // ficha aberta, fechada, outra tela, e de volta
-    await ir("pedidos"); await ficha(); await p.click("#layer .sh [data-close]"); await ir("clientes"); expect(await volta()).toEqual(["#pedidos", false]); expect(await volta()).toEqual(["#inicio", false]);
+    await ir("pedidos"); await ficha(); await p.click("#layer .sfoot [data-close]"); await ir("clientes"); expect(await volta()).toEqual(["#pedidos", false]); expect(await volta()).toEqual(["#inicio", false]);
     // endereço novo com a ficha aberta (link ou aviso) não é voltar: a tela muda
     await ir("pedidos"); await ficha(); await p.evaluate(() => { location.hash = "#mais"; }); await p.waitForTimeout(250); expect((await aqui())[0]).toBe("#mais");
     // dentro da ficha: volta para a ficha, depois fecha
-    await ir("pedidos"); await ficha(); await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`); await p.waitForSelector(`[data-dost="${a.numero}|1"]`); await volta(); let n = 0; while ((await aqui())[1] && n++ < 3) await volta(); expect(await aqui()).toEqual(["#pedidos", false]); expect(n).toBeLessThan(3);
+    await ir("pedidos"); await ficha(); await p.click(`#layer .jc-r [data-setst="${a.numero}|1"]`); await p.waitForSelector(`[data-dost="${a.numero}|1"]`); await volta(); let n = 0; while ((await aqui())[1] && n++ < 3) await volta(); expect(await aqui()).toEqual(["#pedidos", false]); expect(n).toBeLessThan(3);
     // a lista fica onde estava, mesmo quando outra ficha já tinha sido aberta em outro ponto; e cada tela volta no seu ponto
     await ir("clientes"); await ir("pedidos"); await p.evaluate(() => { const P = (window as any).__painel; P.S.pedidos = [...P.S.pedidos, ...Array.from({ length: 40 }, (_, i) => ({ ...P.S.pedidos[0], n: 90000 + i }))]; P.render(); const f = document.createElement("div"); f.style.height = "3000px"; document.querySelector("#main")!.after(f); });
     const rola = (y: number) => p.evaluate((v: number) => { const r = document.querySelector("#rol")!; if (getComputedStyle(r).overflowY !== "visible") r.scrollTop = v; else scrollTo(0, v); }, y), onde = () => p.evaluate(() => { const r = document.querySelector("#rol")!; return Math.round(getComputedStyle(r).overflowY !== "visible" ? r.scrollTop : scrollY); });
     const abre = async () => { await p.evaluate((x: number) => { const b = document.createElement("button"); b.dataset.ped = String(x); document.querySelector("#main")!.append(b); b.click(); b.remove(); }, a.numero); await p.waitForSelector("#layer .st-h"); };
-    await rola(100); await abre(); await p.click("#layer .sh [data-close]"); await p.waitForTimeout(100); await rola(600); await p.waitForTimeout(100); await abre(); expect(await volta()).toEqual(["#pedidos", false]); expect(await onde()).toBe(600);
+    await rola(100); await abre(); await p.click("#layer .sfoot [data-close]"); await p.waitForTimeout(100); await rola(600); await p.waitForTimeout(100); await abre(); expect(await volta()).toEqual(["#pedidos", false]); expect(await onde()).toBe(600);
     await ir("produtos"); expect(await onde()).toBe(0); await volta(); expect(await aqui()).toEqual(["#pedidos", false]); expect(await onde()).toBe(600);
     // mexeu e não salvou: pergunta antes de perder
     await p.evaluate(() => (window as any).__painel.go("produtos")); await p.waitForTimeout(100);

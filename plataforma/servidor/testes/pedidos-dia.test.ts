@@ -60,7 +60,7 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     expect(await c.locator("a.w").getAttribute("target")).toBeNull(); // mesma aba
     // registra e separa em seguida, com o servidor lento: o pagamento não pode se perder no meio
     lentidao.ms = 500; await c.click({ position: { x: 60, y: 20 } }); await foto(p, "d1-nao-pagou"); await p.click(`#layer [data-rcb="${a.numero}"]`); await p.click(`[data-rcbok="${a.numero}"]`);
-    await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`); await p.click(`[data-dost="${a.numero}|1"]`);
+    await p.click(`#layer .jc-r [data-setst="${a.numero}|1"]`); await p.click(`[data-dost="${a.numero}|1"]`);
     await expect.poll(async () => sit(a.id), { timeout: 15000 }).toEqual({ situacao: "separando", pg: "pago" }); expect(await recs(a.id)).toEqual([{ valor: 24980, forma: "Pix", desf: 0 }]);
     await p.waitForSelector("#layer [data-pck]"); lentidao.ms = 0; expect(await p.innerText("#layer .st-h")).toContain("0 de 2 conferidos");
     await p.click(`[data-pck="${a.numero}|1"]`); expect(await p.innerText("#layer .st-h")).toContain("1 de 2 conferidos"); await foto(p, "d2-separando");
@@ -68,10 +68,10 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     // outro aparelho vê o que já foi conferido, e o aviso aparece se for concluir faltando produto
     const q = await abrir({ width: 1280, height: 800 }); expect(await q.locator(".nv-col").count()).toBe(4); // 29/12: Concluídos entrou como quarta coluna
      await cartao(q, a.numero).click({ position: { x: 60, y: 20 } }); expect(await q.innerText("#layer .st-h")).toContain("1 de 2 conferidos");
-    await q.click(`#layer .st-f [data-setst="${a.numero}|6"]`); expect(await q.innerText("#layer")).toContain("Falta conferir 1 produto"); await q.click("[data-stback]"); await q.click(`[data-pck="${a.numero}|0"]`); expect(await q.innerText("#layer .st-h")).toContain("Tudo conferido");
-    await q.click(`#layer .st-f [data-setst="${a.numero}|6"]`); expect(await q.innerText("#layer")).not.toContain("Falta conferir"); await q.click(`[data-dost="${a.numero}|6"]`); await expect.poll(async () => (await sit(a.id)).situacao).toBe("pronto_retirada");
+    await q.click(`#layer .jc-r [data-setst="${a.numero}|6"]`); expect(await q.innerText("#layer")).toContain("Falta conferir 1 produto"); await q.click("#layer [data-jcnao]"); await q.click(`[data-pck="${a.numero}|0"]`); expect(await q.innerText("#layer .st-h")).toContain("Tudo conferido");
+    await q.click(`#layer .jc-r [data-setst="${a.numero}|6"]`); expect(await q.innerText("#layer")).not.toContain("Falta conferir"); await q.click(`[data-dost="${a.numero}|6"]`); await expect.poll(async () => (await sit(a.id)).situacao).toBe("pronto_retirada");
     await q.waitForSelector("#layer .st-h.ok"); expect(await q.innerText("#layer .st-h")).toContain("Já está pago"); const pr = decodeURIComponent(await q.locator("#layer .st-m a.z").getAttribute("href")); expect(pr).toContain("pronto para retirar"); expect(pr).toContain("Endereço:"); expect(pr).not.toContain("Total a pagar"); await foto(q, "d3-pronto-pc");
-    await q.click(`#layer .st-f [data-setst="${a.numero}|4"]`); await q.click(`[data-dost="${a.numero}|4"]`); await expect.poll(async () => (await sit(a.id)).situacao).toBe("retirado");
+    await q.click(`#layer .jc-r [data-setst="${a.numero}|4"]`); await q.click(`[data-dost="${a.numero}|4"]`); await expect.poll(async () => (await sit(a.id)).situacao).toBe("retirado");
     await q.waitForSelector("[data-dost]", { state: "detached" }); // a limpeza vai na gravação seguinte
     await expect.poll(async () => { await q.evaluate(() => document.body.click()); await q.waitForTimeout(600); return (await api("estado")).j.pedConf?.[a.numero] ?? null; }, { timeout: 10000 }).toBeNull(); // conferência velha não fica guardada
     await q.close(); await p.close(); expect(erros).toEqual([]);
@@ -109,12 +109,12 @@ describe.skipIf(!existsSync(resolve(PUB, "painel/index.html")))("um dia na tela 
     expect(await p.innerText("#layer .st-h")).toMatch(/Devolvido · Pix \(InfinitePay\)[\s\S]*Devolvido hoje[\s\S]*avisado pela empresa[\s\S]*Não entregue antes de resolver/); await foto(p, "d10-estornou");
     // em vários de uma vez também não anda
     await p.click("#layer [data-close]"); await p.click(`[data-psel="${c.numero}"]`); await p.click('[data-pb="st"]'); await p.click('[data-pbst="next"]'); expect(await p.innerText("#layer")).toContain("resolva antes"); await p.click("#layer [data-close]"); await p.click('[data-pb="clear"]');
-    await p.click(`.pcard button[data-ped="${c.numero}"]`); await p.click(`[data-pdev="${c.numero}|cob"]`); await p.click(`[data-pdok="${c.numero}|cob"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pendente"); await p.waitForSelector(`#layer .st-f [data-rcb="${c.numero}"]`);
-    await p.click(`#layer .st-f [data-rcb="${c.numero}"]`); await p.click(`[data-rcbok="${c.numero}"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pago");
+    await p.click(`.pcard button[data-ped="${c.numero}"]`); await p.click(`[data-pdev="${c.numero}|cob"]`); await p.click(`[data-pdok="${c.numero}|cob"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pendente"); await p.waitForSelector(`#layer .jc-r [data-rcb="${c.numero}"]`);
+    await p.click(`#layer .jc-r [data-rcb="${c.numero}"]`); await p.click(`[data-rcbok="${c.numero}"]`); await expect.poll(async () => (await sit(c.id)).pg).toBe("pago");
     // pago: cancelar pede a devolução antes; depois de anotada, o cancelamento passa e o dinheiro sai do Financeiro
     await p.click(`[data-pmais="${c.numero}"]`); expect(await p.innerText("#layer")).toMatch(/Compartilhar comprovante[\s\S]*Últimas compras[\s\S]*Data prevista[\s\S]*Imprimir[\s\S]*Cancelar pedido/); await foto(p, "d11-cancelar"); await p.click(`#layer .am-i[data-setst="${c.numero}|5"]`); expect(await p.innerText("#layer")).toContain("devolva antes"); await p.click(`[data-pdev="${c.numero}|dev"]`); expect(await p.innerText("#layer")).toContain("O painel só anota"); await p.click(`[data-pdok="${c.numero}|dev"]`);
     await expect.poll(async () => (await sit(c.id)).pg).toBe("estornado"); expect(await recs(c.id)).toEqual([{ valor: 24980, forma: "Pix", desf: 1 }]);
-    await p.click(`#layer .st-f [data-setst="${c.numero}|5"]`); expect(await p.innerText("#layer")).toContain("não mexeu no estoque do site"); await p.click(`[data-dost="${c.numero}|5"]`); await expect.poll(async () => (await sit(c.id)).situacao).toBe("cancelado"); await p.close(); expect(erros).toEqual([]);
+    await p.click(`#layer .jc-f [data-setst="${c.numero}|5"]`); expect(await p.innerText("#layer")).toContain("não mexeu no estoque do site"); await p.click(`[data-dost="${c.numero}|5"]`); await expect.poll(async () => (await sit(c.id)).situacao).toBe("cancelado"); await p.close(); expect(erros).toEqual([]);
   }, 90_000);
 
   it("pago depois de cancelado avisa na fila; busca acha em qualquer etapa; exporta sem fórmula", async () => {

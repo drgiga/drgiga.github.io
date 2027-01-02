@@ -576,6 +576,8 @@ async function painel(c: Ctx): Promise<Response | null> {
     const b = await lerJson(req, 210_000), k = req.method === "PATCH" ? "itens" : "valor";
     // quem não vê o custo recebeu as notas sem ele: ao gravar, o custo guardado continua lá
     if (mes[1] === "nfNotas" && b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && !(await podeVerCusto(env, a))) b[k] = devolverCusto(b[k], (await lerEstado(env)).nfNotas ?? {});
+    // ligar e desligar a bipagem é do dono; o texto da mensagem, não
+    if (mes[1] === "pedBipCfg" && a.papel && a.papel !== "dono" && ((b.valor as any)?.on !== false) !== ((await lerEstado(env)).pedBipCfg?.on !== false)) throw new ErroUsuario("Só o dono liga e desliga a bipagem.", 403);
     return json(await (req.method === "PATCH" ? mudarEstado : gravarEstado)(env, mes[1], b[k], por));
   }
   if (rota("GET", "/api/admin/produtos")(c)) {

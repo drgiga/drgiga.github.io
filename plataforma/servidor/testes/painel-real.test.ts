@@ -169,7 +169,7 @@ describe.skipIf(!pronto)("painel real", () => {
     expect((await ped(a.numero)).st).toBe(0);
     // Separar pelo botão da lista -> confirma
     await p.click(`.pcard[data-ped="${a.numero}"]`, { position: { x: 60, y: 20 } }); // ainda não pagou: o botão do cartão é cobrar; separar fica na ficha
-    await p.click(`#layer .st-f [data-setst="${a.numero}|1"]`);
+    await p.click(`#layer .jc-r [data-setst="${a.numero}|1"]`);
     await p.click(`[data-dost="${a.numero}|1"]`);
     await expect.poll(async () => (await env.DB.prepare("SELECT situacao FROM pedidos WHERE numero=?").bind(a.numero).first()).situacao, { timeout: 15000 }).toBe("separando");
     await expect.poll(async () => (await ped(a.numero)).st, { timeout: 15000 }).toBe(1);
